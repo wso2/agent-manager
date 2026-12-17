@@ -42,7 +42,9 @@ data:
   # requests the scan token for none.
   AMP_SHADOW_RUNNER_ENABLED: {{ dig "shadowRunner" "enabled" true .Values.agentManagerService.config | quote }}
   {{- $runner := .Values.agentManagerService.config.shadowRunner.image }}
-  AMP_SHADOW_RUNNER_IMAGE: {{ printf "%s:%s" $runner.repository (required "agentManagerService.config.shadowRunner.image.tag is required" $runner.tag) | quote }}
+  {{- $runnerTag := required "agentManagerService.config.shadowRunner.image.tag is required" $runner.tag }}
+  {{- $runnerDigest := required "agentManagerService.config.shadowRunner.image.digest is required: it pins the scan command's image. A mirror that rebuilds the image sets the digest it pushed" $runner.digest }}
+  AMP_SHADOW_RUNNER_IMAGE: {{ printf "%s:%s@%s" $runner.repository $runnerTag $runnerDigest | quote }}
   AMP_SHADOW_RUNNER_RESOURCE: {{ dig "shadowRunner" "resource" "" .Values.agentManagerService.config | quote }}
   AMP_SHADOW_RUNNER_CLIENT_ID: {{ dig "shadowRunner" "clientId" "" .Values.agentManagerService.config | quote }}
   AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED: {{ dig "shadowRunner" "orgTokenEndpointEnabled" false .Values.agentManagerService.config | quote }}
@@ -50,6 +52,12 @@ data:
   # shadowAgents.enabled is true.
   SHADOW_AGENTS_ENABLED: {{ dig "shadowAgents" "enabled" false .Values.agentManagerService.config | quote }}
   SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS: {{ dig "shadowAgents" "allowPrivateEndpoints" false .Values.agentManagerService.config | quote }}
+  SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS: {{ dig "shadowAgents" "maxConcurrentUploads" 2 .Values.agentManagerService.config | quote }}
+  SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR: {{ dig "shadowAgents" "inventoryUploadsPerHour" 10 .Values.agentManagerService.config | int | quote }}
+  SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR: {{ dig "shadowAgents" "resultUploadsPerHour" 30 .Values.agentManagerService.config | int | quote }}
+  SHADOW_AGENTS_SCANS_PER_HOUR: {{ dig "shadowAgents" "scansPerHour" 10 .Values.agentManagerService.config | int | quote }}
+  SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE: {{ dig "shadowAgents" "scansKeptPerSource" 50 .Values.agentManagerService.config | int | quote }}
+  SHADOW_AGENTS_MAX_STORED_AGENTS: {{ dig "shadowAgents" "maxStoredAgents" 50000 .Values.agentManagerService.config | int | quote }}
   # Domain suffix env-Thunder's developer-facing hostnames are built from:
   # "<handle>.<IDP_HOST_BASE_DOMAIN>". Must match the value the
   # deployment-wide provisioning uses, or the identity-provider endpoints the API

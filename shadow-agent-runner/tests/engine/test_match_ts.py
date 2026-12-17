@@ -84,6 +84,95 @@ SIGNATURE_CASES = [
         'import { AgentExecutor } from "langchain/agents";\nconst x = AgentExecutor.fromAgentAndTools({ agent: a });',
         "langchain",
     ),
+    # Rule pack 5.
+    (
+        'import { RealtimeAgent } from "@openai/agents/realtime";\nconst x = new RealtimeAgent({ instructions: "i", tools: [weather] });',
+        "openai-agents",
+    ),
+    (
+        'import { RealtimeAgent } from "@openai/agents-realtime";\nconst x = new RealtimeAgent({ instructions: "i" });',
+        "openai-agents",
+    ),
+    (
+        'import { SandboxAgent } from "@openai/agents/sandbox";\nconst x = new SandboxAgent({ model: "gpt-5.4", instructions: "i" });',
+        "openai-agents",
+    ),
+    (
+        'import { SandboxAgent } from "@openai/agents-core/sandbox";\nconst x = new SandboxAgent({ instructions: "i" });',
+        "openai-agents",
+    ),
+    (
+        'import { createOpenAIFunctionsAgent } from "langchain/agents";\nconst x = await createOpenAIFunctionsAgent({ llm, tools, prompt });',
+        "langchain",
+    ),
+    (
+        'import { createStructuredChatAgent } from "langchain/agents";\nconst x = await createStructuredChatAgent({ llm, tools, prompt });',
+        "langchain",
+    ),
+    (
+        'import { createXmlAgent } from "langchain/agents";\nconst x = await createXmlAgent({ llm, tools, prompt });',
+        "langchain",
+    ),
+    (
+        'import { initializeAgentExecutorWithOptions } from "langchain/agents";\nconst x = await initializeAgentExecutorWithOptions(tools, model, { agentType: "openai-functions" });',
+        "langchain",
+    ),
+    (
+        'import { initializeAgentExecutor } from "langchain/agents";\nconst x = await initializeAgentExecutor(tools, model, "zero-shot-react-description");',
+        "langchain",
+    ),
+    (
+        'import { createReactAgent } from "@langchain/classic/agents";\nconst x = await createReactAgent({ llm, tools, prompt });',
+        "langchain",
+    ),
+    (
+        'import { createToolCallingAgent } from "@langchain/classic/agents";\nconst x = await createToolCallingAgent({ llm, tools, prompt });',
+        "langchain",
+    ),
+    (
+        'import { createOpenAIToolsAgent } from "@langchain/classic/agents";\nconst x = await createOpenAIToolsAgent({ llm, tools, prompt });',
+        "langchain",
+    ),
+    (
+        'import { createOpenAIFunctionsAgent } from "@langchain/classic/agents";\nconst x = await createOpenAIFunctionsAgent({ llm, tools, prompt });',
+        "langchain",
+    ),
+    (
+        'import { createStructuredChatAgent } from "@langchain/classic/agents";\nconst x = await createStructuredChatAgent({ llm, tools, prompt });',
+        "langchain",
+    ),
+    (
+        'import { createXmlAgent } from "@langchain/classic/agents";\nconst x = await createXmlAgent({ llm, tools, prompt });',
+        "langchain",
+    ),
+    (
+        'import { initializeAgentExecutorWithOptions } from "@langchain/classic/agents";\nconst x = await initializeAgentExecutorWithOptions(tools, model, { agentType: "openai-functions" });',
+        "langchain",
+    ),
+    (
+        'import { initializeAgentExecutor } from "@langchain/classic/agents";\nconst x = await initializeAgentExecutor(tools, model, "zero-shot-react-description");',
+        "langchain",
+    ),
+    (
+        'import { AgentExecutor } from "@langchain/classic/agents";\nconst x = new AgentExecutor({ agent: a, tools });',
+        "langchain",
+    ),
+    (
+        'import { AgentExecutor } from "@langchain/classic/agents";\nconst x = AgentExecutor.fromAgentAndTools({ agent: a, tools });',
+        "langchain",
+    ),
+    (
+        'import { Agent } from "@strands-agents/sdk";\nconst x = new Agent({ tools: [weatherTool] });',
+        "strands",
+    ),
+    (
+        'import { LlmAgent } from "@google/adk";\nconst x = new LlmAgent({ model: "gemini-2.5-flash", instruction: "i", tools: [getWeather] });',
+        "google-adk",
+    ),
+    (
+        'import { Agent } from "@google/adk";\nconst x = new Agent({ model: "gemini-2.5-flash", instruction: "i" });',
+        "google-adk",
+    ),
 ]
 
 
@@ -132,6 +221,14 @@ def test_resolves_through_imports(source: str) -> None:
         'import type { Agent } from "ai";\nconst x = new Agent({ model, tools });',
         # StateGraph is from another package.
         'import { StateGraph } from "langgraph-lite";\nconst g = new StateGraph(s);',
+        # A same-named function of another package, and what the new frameworks export that is no agent: an
+        # MCP server or tool of the Claude Agent SDK, a realtime session, and ADK's workflow agents.
+        'import { query } from "./db";\nconst rows = query("select 1");',
+        'import { query } from "@anthropic-ai/sdk";\nconst r = query({ prompt: "p" });',
+        'import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";\nconst s = createSdkMcpServer({ tools });',
+        'import { RealtimeSession } from "@openai/agents/realtime";\nconst s = new RealtimeSession(agent);',
+        'import { SequentialAgent } from "@google/adk";\nconst s = new SequentialAgent({ subAgents: [a, b] });',
+        'import { Agent } from "@strands-agents/sdk";\nfunction f(a: Agent): Agent { return a; }',
     ],
 )
 def test_no_match(source: str) -> None:
@@ -143,6 +240,7 @@ def test_no_match(source: str) -> None:
     [
         ("{ model, tools: { weather }, maxSteps: 5 }", True),
         ("{ model, tools, stopWhen: stepCountIs(5) }", True),
+        ("{ model, tools, stopWhen: isStepCount(5) }", True),
         ("{ model, tools, stopWhen }", True),
         ("{ model, tools: { weather }, maxSteps: 2 }", True),
         # Tools but no loop: Not sure.
@@ -161,6 +259,10 @@ def test_no_match(source: str) -> None:
         ("{ model, tools, stopWhen: ai.stepCountIs(0) }", False),
         ("{ model, tools, stopWhen: stepCountIs(n) }", True),
         ("{ model, tools, stopWhen: [stepCountIs(1)] }", True),
+        # AI SDK 7 renamed stepCountIs to isStepCount.
+        ("{ model, tools, stopWhen: isStepCount(1) }", False),
+        ("{ model, tools, stopWhen: ai.isStepCount(0) }", False),
+        ("{ model, tools, stopWhen: isStepCount(n) }", True),
     ],
 )
 def test_ai_sdk_tool_loop(options: str, met: bool) -> None:
@@ -607,3 +709,17 @@ TWO_AGENTS = [
 @pytest.mark.parametrize("code", TWO_AGENTS)
 def test_two_agents_stay_two(code: str) -> None:
     assert len(_matches(f'import {{ Agent }} from "@mastra/core/agent";\n{code}\n')) == 2
+
+
+@pytest.mark.parametrize("package", ["@anthropic-ai/claude-agent-sdk", "@anthropic-ai/claude-code"])
+def test_claude_agent_sdk_query_is_named_after_its_function(package: str) -> None:
+    source = (
+        f'import {{ query }} from "{package}";\n'
+        "export async function reviewCode() {\n"
+        '  for await (const message of query({ prompt: "Review utils.ts", options: { allowedTools: ["Read"] } })) {\n'
+        "    console.log(message);\n  }\n}\n"
+        'const result = query({ prompt: "hi" });\n'
+    )
+    first, second = _matches(source)
+    assert (first.framework, first.line, first.name, first.signature.since) == ("claude-agent-sdk", 3, "reviewCode", 5)
+    assert (second.framework, second.line, second.name) == ("claude-agent-sdk", 7, "claude-agent-sdk-agent")

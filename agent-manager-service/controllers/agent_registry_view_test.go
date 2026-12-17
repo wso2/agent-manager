@@ -18,6 +18,7 @@ package controllers
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,6 +28,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 // registryViewAgentService records which listing the handler asked for. Every other method
@@ -34,6 +36,8 @@ import (
 type registryViewAgentService struct {
 	services.AgentManagerService
 	called *string
+	// registryErr, when set, is what the registry views answer.
+	registryErr error
 }
 
 func (s registryViewAgentService) ListOrgAgents(context.Context, string) ([]*models.AgentSummary, error) {
@@ -43,6 +47,9 @@ func (s registryViewAgentService) ListOrgAgents(context.Context, string) ([]*mod
 
 func (s registryViewAgentService) ListOrgAgentRegistry(context.Context, string) ([]*models.AgentSummary, error) {
 	*s.called = "ListOrgAgentRegistry"
+	if s.registryErr != nil {
+		return nil, s.registryErr
+	}
 	return []*models.AgentSummary{}, nil
 }
 
@@ -53,6 +60,9 @@ func (s registryViewAgentService) GetAgent(context.Context, string, string, stri
 
 func (s registryViewAgentService) GetAgentWithRegistry(context.Context, string, string, string) (*models.AgentResponse, error) {
 	*s.called = "GetAgentWithRegistry"
+	if s.registryErr != nil {
+		return nil, s.registryErr
+	}
 	return &models.AgentResponse{Name: "notes"}, nil
 }
 
@@ -68,7 +78,11 @@ func setShadowAgentsEnabled(t *testing.T, on bool) {
 
 // serveRegistryView sends one request to the list or the single-agent handler.
 func serveRegistryView(target, scopes string, called *string) *httptest.ResponseRecorder {
-	ctrl := NewAgentController(registryViewAgentService{called: called}, nil, nil)
+	return serveRegistryViewWith(registryViewAgentService{called: called}, target, scopes)
+}
+
+func serveRegistryViewWith(svc registryViewAgentService, target, scopes string) *httptest.ResponseRecorder {
+	ctrl := NewAgentController(svc, nil, nil)
 	req := httptest.NewRequest(http.MethodGet, target, nil)
 	req = req.WithContext(jwtassertion.ContextWithScopes(req.Context(), scopes))
 	w := httptest.NewRecorder()
@@ -165,5 +179,25 @@ func TestRegistryViewNeedsAgentRegistryRead(t *testing.T) {
 				t.Errorf("service call = %q, want %q", called, tc.wantCall)
 			}
 		})
+	}
+}
+
+// Past the Agent Registry limit, both registry views answer 429 with its message.
+func TestRegistryViewOverTheLimitIs429(t *testing.T) {
+	setShadowAgentsEnabled(t, true)
+	const registryRead = "amp:agent:read amp:agent-registry:read"
+	for _, target := range []string{"/orgs/o/agents?view=registry", "/orgs/o/projects/p/agents/notes?view=registry"} {
+		var called string
+		svc := registryViewAgentService{
+			called:      &called,
+			registryErr: fmt.Errorf("%w: wait", utils.ErrAgentRegistryRequestLimit),
+		}
+		w := serveRegistryViewWith(svc, target, registryRead)
+		if w.Code != http.StatusTooManyRequests {
+			t.Fatalf("%s: status = %d, want 429; body=%s", target, w.Code, w.Body.String())
+		}
+		if !strings.Contains(w.Body.String(), "Too many Agent Registry requests in the last minute") {
+			t.Errorf("%s: body = %s", target, w.Body.String())
+		}
 	}
 }

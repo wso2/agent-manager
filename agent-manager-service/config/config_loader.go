@@ -341,6 +341,16 @@ func loadEnvs() {
 		validateShadowRunnerConfig(config, r)
 	}
 	config.ShadowAgentsAllowPrivateEndpoints = r.readOptionalBool("SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS", false)
+	config.ShadowAgentsMaxConcurrentUploads = int(r.readOptionalInt64("SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS", 2))
+	config.ShadowAgentsInventoryUploadsPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", 10))
+	config.ShadowAgentsResultUploadsPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", 30))
+	config.ShadowAgentsScansPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_SCANS_PER_HOUR", 10))
+	config.ShadowAgentsScansKeptPerSource = int(r.readOptionalInt64("SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE", 50))
+	config.ShadowAgentsMaxStoredAgents = int(r.readOptionalInt64("SHADOW_AGENTS_MAX_STORED_AGENTS", 50000))
+	if config.ShadowAgentsEnabled {
+		validateShadowAgentsMaxConcurrentUploads(config, r)
+		validateShadowAgentsUploadLimits(config, r)
+	}
 
 	config.TLSConfig = TLSConfig{
 		EnableTLS: r.readOptionalBool("TLS_ENABLED", false),
@@ -712,6 +722,12 @@ const shadowRunnerRepository = "ghcr.io/wso2/amp-agent-discovery-scanner"
 // its own, so every Agent Manager release can use the same image.
 const shadowRunnerVersion = "0.1.1"
 
+// shadowRunnerDigest is the digest shadowRunnerVersion was published with,
+// which the Helm chart pins too. The command names the image by tag and
+// digest, so a tag pushed again later is never run. Bump it with
+// shadowRunnerVersion.
+const shadowRunnerDigest = "sha256:c72f6734ac5d23d76b1d950f57f93f8e7c5251009e9e95e276c38e2b0edeb7ae"
+
 // publishedVersionPattern matches the versions the workflows push images
 // under: a release (v1.1.0, v1.1.0-rc1), a nightly (0.0.0-dev-20261201), a
 // nightly dry run (0.0.0-dryrun-20261201-<run id>) and a dev build
@@ -719,9 +735,10 @@ const shadowRunnerVersion = "0.1.1"
 var publishedVersionPattern = regexp.MustCompile(
 	`^(v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?|0\.0\.0-(dev|snapshot|dryrun)-[0-9A-Za-z-]+)$`)
 
-// shadowRunnerImage trims AMP_SHADOW_RUNNER_IMAGE. When nothing is left, a
-// published build (version is config.Version) gives the runner version this
-// code pins, or empty for any other build, such as a source build ("dev"),
+// shadowRunnerImage trims AMP_SHADOW_RUNNER_IMAGE. A value without a digest is
+// accepted (validateShadowRunnerConfig warns about it). When nothing is left, a
+// published build (version is config.Version) gives the runner version and
+// digest this code pins, or empty for any other build, such as a source build ("dev"),
 // whose runner may differ from any published one: scan commands then stay off
 // until AMP_SHADOW_RUNNER_IMAGE is set.
 func shadowRunnerImage(v, version string) string {
@@ -729,9 +746,19 @@ func shadowRunnerImage(v, version string) string {
 		return v
 	}
 	if publishedVersionPattern.MatchString(version) {
-		return shadowRunnerRepository + ":" + shadowRunnerVersion
+		return shadowRunnerRepository + ":" + shadowRunnerVersion + "@" + shadowRunnerDigest
 	}
 	return ""
+}
+
+// digestPinnedImagePattern matches an image reference that ends in a sha256
+// digest, such as repo:tag@sha256:<64 hex>.
+var digestPinnedImagePattern = regexp.MustCompile(`@sha256:[a-f0-9]{64}$`)
+
+// imagePinnedByDigest tells whether an image reference names its image by a
+// sha256 digest, so a tag pushed again later cannot change what runs.
+func imagePinnedByDigest(image string) bool {
+	return digestPinnedImagePattern.MatchString(image)
 }
 
 // validateShadowRunnerConfig checks the scan token's resource indicator the
@@ -752,6 +779,41 @@ func validateShadowRunnerConfig(cfg *Config, r *configReader) {
 	if cfg.ShadowRunner.Enabled {
 		if conflicts := cfg.ShadowRunnerClientConflicts(); len(conflicts) > 0 {
 			slog.Warn("Source code scan commands stay off", "reason", strings.Join(conflicts, "; "))
+		}
+		// A local build such as amp-agent-discovery-scanner:dev has no registry
+		// digest, so an override without one is allowed, with a warning.
+		if img := cfg.ShadowRunner.Image; img != "" && !imagePinnedByDigest(img) {
+			slog.Warn("AMP_SHADOW_RUNNER_IMAGE is not pinned by digest: the scan command runs whatever image the tag points to when the customer runs it",
+				"image", img)
+		}
+	}
+}
+
+// validateShadowAgentsMaxConcurrentUploads refuses a
+// SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS below 1, which would answer every
+// publish and upload with 503.
+func validateShadowAgentsMaxConcurrentUploads(cfg *Config, r *configReader) {
+	if n := cfg.ShadowAgentsMaxConcurrentUploads; n < 1 {
+		r.errors = append(r.errors, fmt.Errorf("SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS must be at least 1, got %d", n))
+	}
+}
+
+// validateShadowAgentsUploadLimits refuses an organization upload or scan
+// limit below 1, which would refuse every upload or scan of its kind, and a
+// count of kept scans below 1, which would keep none.
+func validateShadowAgentsUploadLimits(cfg *Config, r *configReader) {
+	for _, l := range []struct {
+		name string
+		n    int
+	}{
+		{"SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", cfg.ShadowAgentsInventoryUploadsPerHour},
+		{"SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", cfg.ShadowAgentsResultUploadsPerHour},
+		{"SHADOW_AGENTS_SCANS_PER_HOUR", cfg.ShadowAgentsScansPerHour},
+		{"SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE", cfg.ShadowAgentsScansKeptPerSource},
+		{"SHADOW_AGENTS_MAX_STORED_AGENTS", cfg.ShadowAgentsMaxStoredAgents},
+	} {
+		if l.n < 1 {
+			r.errors = append(r.errors, fmt.Errorf("%s must be at least 1, got %d", l.name, l.n))
 		}
 	}
 }

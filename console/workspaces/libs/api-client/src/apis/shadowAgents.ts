@@ -23,9 +23,9 @@ import type {
   ShadowConnectionRequest,
   ShadowConnectionResponse,
   ShadowConnectionTest,
+  ShadowConnectionTestRequest,
   ShadowFindingClearResponse,
   ShadowFindingDetail,
-  ShadowFindingHiddenRequest,
   ShadowFindingListQuery,
   ShadowFindingListResponse,
   ShadowInventoryFormat,
@@ -142,6 +142,20 @@ export async function testShadowConnection(
   return res.json();
 }
 
+/**
+ * Tests a connection form before it is saved: a new connection, or the unsaved
+ * changes to a saved one (body.connectionId). Nothing is stored.
+ */
+export async function testShadowConnectionDraft(
+  orgName: string | undefined,
+  body: ShadowConnectionTestRequest,
+  getToken?: () => Promise<string>,
+): Promise<ShadowConnectionTest> {
+  const token = await tokenOf(getToken);
+  const res = await httpPOST(`${shadowBase(orgName)}/connections/test`, body, { token });
+  return res.json();
+}
+
 /** One page of scans, newest first; without a limit, the server's default page. */
 export async function listShadowScans(
   orgName: string | undefined,
@@ -227,9 +241,10 @@ export async function cancelShadowScan(
 }
 
 /**
- * Deletes one finished scan, with its call results and its list of agents; the
- * agents found and their evidence are kept. A scan waiting for results, queued
- * or running gives 409.
+ * Deletes one finished scan, with its call results and its list of agents.
+ * Agents still found are kept; agents no longer found or deleted that no
+ * remaining scan lists are removed. A scan waiting for results, queued or
+ * running gives 409.
  */
 export async function deleteShadowScan(
   orgName: string | undefined,
@@ -276,7 +291,10 @@ export async function getShadowFinding(
   return res.json();
 }
 
-/** Deletes an agent, on every connection that found it. */
+/**
+ * Deletes an agent, on every connection that found it. The scans that found it keep only
+ * its name and source.
+ */
 export async function deleteShadowFinding(
   orgName: string | undefined,
   findingId: string,
@@ -297,21 +315,6 @@ export async function deleteShadowFindings(
 }
 
 /** Links the agent to the external agent registered for it (on every connection). */
-export async function setShadowFindingHidden(
-  orgName: string | undefined,
-  findingId: string,
-  body: ShadowFindingHiddenRequest,
-  getToken?: () => Promise<string>,
-): Promise<ShadowFindingDetail> {
-  const token = await tokenOf(getToken);
-  const res = await httpPUT(
-    `${shadowBase(orgName)}/findings/${encodeURIComponent(findingId)}/hidden`,
-    body,
-    { token },
-  );
-  return res.json();
-}
-
 export async function onboardShadowFinding(
   orgName: string | undefined,
   findingId: string,
@@ -391,8 +394,8 @@ export async function downloadShadowInventoryTemplate(
 
 /**
  * Uploads an inventory file (JSON, CSV or Excel) to a Bring your own inventory
- * connection. Its agents replace the connection's; agents not in the file are
- * marked gone.
+ * connection. Agents with a new id are added and agents with a stored id are
+ * updated; agents not in the file are kept.
  */
 export async function uploadShadowInventory(
   orgName: string | undefined,

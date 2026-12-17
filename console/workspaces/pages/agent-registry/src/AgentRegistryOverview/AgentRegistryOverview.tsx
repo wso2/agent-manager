@@ -19,7 +19,10 @@
 import { Box, Button, MenuItem, Select, Skeleton, Stack, Typography } from "@wso2/oxygen-ui";
 import { Bot, ExternalLink } from "@wso2/oxygen-ui-icons-react";
 import { PageLayout, StateNotice, useReturnTo } from "@agent-management-platform/views";
-import { useGetAgentRegistryEntry } from "@agent-management-platform/api-client";
+import {
+  extractServerErrorMessage,
+  useGetAgentRegistryEntry,
+} from "@agent-management-platform/api-client";
 import { LabelChips } from "@agent-management-platform/shared-component";
 import {
   absoluteRouteMap,
@@ -34,6 +37,7 @@ import {
   SidebarHeading,
   TimeAgo,
 } from "../AgentPage/AgentPageParts";
+import { isDeployedByAgentManager, NOT_APPLICABLE } from "../AgentRegistry/agentRegistryFilters";
 import { agentTypeText } from "../AgentRegistry/subComponents/agentRow";
 import { DeploymentStatusChip } from "../AgentRegistry/subComponents/DeploymentStatusChip";
 import { UnknownOwnerLabel } from "../AgentRegistry/subComponents/UnknownOwnerLabel";
@@ -111,12 +115,12 @@ function Sidebar({
               <DeploymentStatusChip status={env.deploymentStatus} />
             </Property>
             <Property label="Last deployed">
-              {env.lastDeployedAt ? (
+              {/* External agents are never deployed by Agent Manager. */}
+              {isDeployedByAgentManager(agent) && env.lastDeployedAt ? (
                 <TimeAgo iso={env.lastDeployedAt} />
               ) : (
-                // External agents are never deployed by Agent Manager.
                 <Typography variant="body2" color="text.secondary" component="span">
-                  {agent.hosting === "external" ? "Not deployed by Agent Manager" : "Never"}
+                  {isDeployedByAgentManager(agent) ? "Never" : NOT_APPLICABLE}
                 </Typography>
               )}
             </Property>
@@ -185,6 +189,11 @@ export function AgentRegistryOverview() {
   }
 
   if (error || !agent) {
+    // Over the registry's request limit, the server's message says when to try again.
+    const limitText =
+      (error as { status?: number } | null)?.status === 429
+        ? extractServerErrorMessage(error)
+        : undefined;
     return (
       <PageLayout title="Agent not found" {...pageProps}>
         <StateNotice
@@ -193,7 +202,7 @@ export function AgentRegistryOverview() {
           title={error ? "Couldn't load the agent" : "Agent not found"}
           description={
             error
-              ? "The registry could not load this agent. Try again later."
+              ? (limitText ?? "The registry could not load this agent. Try again later.")
               : `There is no agent "${registryAgentId}" in project "${registryProjectId}".`
           }
           actions={

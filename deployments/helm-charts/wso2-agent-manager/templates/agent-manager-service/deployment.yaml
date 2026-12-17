@@ -299,6 +299,18 @@ spec:
                   key: gateway-manifest-cache-redis-password
                   {{- end }}
             {{- end }}
+            {{- if dig "limits" "memory" "" (.Values.agentManagerService.resources | default dict) }}
+            # The container's memory limit in bytes: the service sets the Go
+            # runtime's soft memory limit to 90% of it, unless GOMEMLIMIT is set.
+            # Without a memory limit the downward API gives the node's memory, so
+            # the variable is set only with one.
+            - name: AMP_MEMORY_LIMIT_BYTES
+              valueFrom:
+                resourceFieldRef:
+                  containerName: agent-manager-service
+                  resource: limits.memory
+                  divisor: "1"
+            {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ include "agent-management-platform.agentManagerService.fullname" . }}

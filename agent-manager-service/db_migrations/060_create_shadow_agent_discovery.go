@@ -54,7 +54,12 @@ var migration060 = migration{
 				// is not the org's active scan. options holds the choices made
 				// for it (AI review, LLM judge). publish_body_sha256 is the hash
 				// of the scan command's publish that finished it, so a repeat of
-				// that publish gets its saved outcome.
+				// that publish gets its saved outcome. A source code scan can
+				// take its results in parts (up to eight, each within one
+				// publish's limits): the first part received records how many
+				// parts there are, the run they come from and the SHA-256 of
+				// their coverage, and parts lists each part received (its
+				// number, the SHA-256 of its body and how many agents it saved).
 				`CREATE TABLE IF NOT EXISTS shadow_scans (
 				id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 				ou_id          TEXT NOT NULL,
@@ -72,6 +77,10 @@ var migration060 = migration{
 				options        JSONB NOT NULL DEFAULT '{}',
 				scan_token_sha256 BYTEA,
 				publish_body_sha256 BYTEA,
+				parts_total    INTEGER,
+				results_id     TEXT,
+				coverage_sha256 BYTEA,
+				parts          JSONB NOT NULL DEFAULT '[]',
 				CONSTRAINT shadow_scans_status_check
 					CHECK (status IN ('pending', 'queued', 'running', 'succeeded', 'partial', 'failed'))
 			)`,
@@ -92,8 +101,9 @@ var migration060 = migration{
 				ON shadow_scans (scan_token_sha256) WHERE scan_token_sha256 IS NOT NULL`,
 				// present is false once a complete listing of the connection no
 				// longer returns the agent. linked_* and onboarded_* record the
-				// external agent it was onboarded as; hidden_* removes an
-				// onboarded agent from the Unregistered Agents list.
+				// external agent it was onboarded as. deleted_at is set when an
+				// admin deletes an agent that a scan still lists; a deleted agent
+				// is never present, so a read of present agents leaves it out.
 				`CREATE TABLE IF NOT EXISTS shadow_findings (
 				id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 				ou_id               TEXT NOT NULL,
@@ -118,12 +128,16 @@ var migration060 = migration{
 				linked_agent        TEXT NOT NULL DEFAULT '',
 				onboarded_at        TIMESTAMPTZ,
 				onboarded_by        TEXT NOT NULL DEFAULT '',
-				hidden_at           TIMESTAMPTZ,
-				hidden_by           TEXT NOT NULL DEFAULT '',
-				UNIQUE (ou_id, connection_id, kind, external_id)
+				deleted_at          TIMESTAMPTZ,
+				UNIQUE (ou_id, connection_id, kind, external_id),
+				CONSTRAINT shadow_findings_deleted_not_present CHECK (deleted_at IS NULL OR NOT present)
 			)`,
 				`CREATE INDEX IF NOT EXISTS idx_shadow_findings_agent
 				ON shadow_findings (ou_id, provider, kind, external_id)`,
+				// Deleting a scan clears last_scan_id, and a signal's scan_id,
+				// where they point at it.
+				`CREATE INDEX IF NOT EXISTS idx_shadow_findings_last_scan
+				ON shadow_findings (last_scan_id) WHERE last_scan_id IS NOT NULL`,
 				`CREATE TABLE IF NOT EXISTS shadow_finding_signals (
 				id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 				ou_id       TEXT NOT NULL,
@@ -135,6 +149,8 @@ var migration060 = migration{
 				detected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 				UNIQUE (finding_id, code, source)
 			)`,
+				`CREATE INDEX IF NOT EXISTS idx_shadow_finding_signals_scan
+				ON shadow_finding_signals (scan_id) WHERE scan_id IS NOT NULL`,
 				// Which findings each scan saw: a finding is merged across scans
 				// and otherwise keeps only its latest scan.
 				`CREATE TABLE IF NOT EXISTS shadow_scan_findings (

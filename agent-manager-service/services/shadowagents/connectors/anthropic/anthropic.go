@@ -49,8 +49,12 @@ const (
 
 // Bounds.
 const (
-	// maxAgentPages bounds the agents list (100 a page).
-	maxAgentPages = 50
+	// agentsPageSize is the agents page. Each agent carries its tools' JSON
+	// schemas, so a page of 100 could hold more values than one reply may
+	// (sa.MaxReplyValues).
+	agentsPageSize = 20
+	// maxAgentPages bounds the agents list (5,000 agents).
+	maxAgentPages = 250
 )
 
 // Connector scans Anthropic.
@@ -97,6 +101,7 @@ type scan struct {
 func (c *Connector) Scan(ctx context.Context, conn sa.Connection) *sa.Result {
 	s := c.newScan(conn)
 	s.calls = sa.NewCallsFor(ctx)
+	s.findings = sa.NewFindingsFor(ctx)
 	s.firstParty(ctx)
 	res := s.result()
 	c.logger.Info("Anthropic shadow agent scan finished",

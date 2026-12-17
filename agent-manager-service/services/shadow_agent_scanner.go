@@ -190,6 +190,8 @@ func (s *shadowAgentScanner) runScan(ctx context.Context, scan *models.ShadowSca
 	}
 
 	results := make([]models.ShadowScanConnectionResult, len(scan.ConnectionIDs))
+	// One agent limit for the whole scan, shared by its connections.
+	agents := sa.NewAgentLimit(sa.MaxScanAgents)
 	sem := make(chan struct{}, shadowConnectionWorkers)
 	var wg sync.WaitGroup
 	for i, idStr := range scan.ConnectionIDs {
@@ -198,7 +200,7 @@ func (s *shadowAgentScanner) runScan(ctx context.Context, scan *models.ShadowSca
 		go func(i int, idStr string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			res := s.scanConnection(scanCtx, record, scan, i, idStr, startedAt, progress, log)
+			res := s.scanConnection(scanCtx, record, scan, i, idStr, startedAt, agents, progress, log)
 			if errors.Is(context.Cause(scanCtx), errShadowScanCancelled) {
 				return // the cancel recorded the scan's results
 			}
@@ -262,6 +264,7 @@ func (s *shadowAgentScanner) runScan(ctx context.Context, scan *models.ShadowSca
 		return
 	}
 	log.Info("Shadow agent scan finished", "status", scan.Status, "agents", total)
+	pruneShadowScans(record, s.repo, log, scan.OUID, scan.ConnectionIDs)
 }
 
 // giveUp fails a scan whose workers stopped too many times: each connection
@@ -290,6 +293,8 @@ func (s *shadowAgentScanner) giveUp(ctx context.Context, scan *models.ShadowScan
 		log.Error("Failed to record an abandoned scan", "error", err)
 	case !ok:
 		log.Info("Abandoned shadow agent scan was cancelled or taken over by another worker; it is not recorded")
+	default:
+		pruneShadowScans(ctx, s.repo, log, scan.OUID, scan.ConnectionIDs)
 	}
 }
 
@@ -458,7 +463,7 @@ func (p *shadowScanProgress) flush(ctx context.Context) {
 // errShadowScanCancelled and nothing the connection found is saved.
 func (s *shadowAgentScanner) scanConnection(
 	ctx, record context.Context, scan *models.ShadowScan, i int, idStr string, startedAt time.Time,
-	progress *shadowScanProgress, log *slog.Logger,
+	agents *sa.AgentLimit, progress *shadowScanProgress, log *slog.Logger,
 ) models.ShadowScanConnectionResult {
 	connStarted := s.now().UTC()
 	res := models.ShadowScanConnectionResult{
@@ -505,7 +510,14 @@ func (s *shadowAgentScanner) scanConnection(
 	cctx, cancel := context.WithTimeout(ctx, shadowConnectionTimeout)
 	defer cancel()
 	cctx = sa.WithCallObserver(cctx, func(calls []models.ShadowScanCallResult) { progress.calls(i, calls) })
+	share := agents.ForSource()
+	cctx = sa.WithAgentLimit(cctx, share)
 	out := runConnector(cctx, connector, conn, log)
+	if share.Reached() {
+		// Some agents were not kept: the results are partial, so the agents
+		// not kept are not marked as gone.
+		out.Calls = append(out.Calls, agentLimitCall())
+	}
 	res.Calls = sanitizeCalls(out.Calls)
 	if errors.Is(context.Cause(ctx), errShadowScanCancelled) {
 		// Cancelled while it ran: what it found is not saved.
@@ -577,6 +589,16 @@ func sanitizeCalls(calls []models.ShadowScanCallResult) []models.ShadowScanCallR
 	return out
 }
 
+// agentLimitCall is the failed call a connection gets when the scan kept its
+// maximum of agents before this connection's were all kept.
+func agentLimitCall() models.ShadowScanCallResult {
+	return models.ShadowScanCallResult{
+		Call:    "agent limit",
+		Outcome: models.ShadowCallFailed,
+		Message: fmt.Sprintf("this scan kept its maximum of %d agents, so later agents were not kept; the results are partial", sa.MaxScanAgents),
+	}
+}
+
 // connectionOutcome summarizes a connection's calls: skipped when every call
 // was skipped on purpose (nothing read), ok when every call
 // succeeded or was skipped on purpose, auth_failed when the credential was
@@ -641,7 +663,7 @@ func toShadowApply(
 				Provider:          c.Provider,
 				Kind:              f.Kind,
 				ExternalID:        sa.Truncate(f.ExternalID, 1024),
-				DisplayName:       sa.SanitizeName(firstNonBlank(f.DisplayName, f.ExternalID)),
+				DisplayName:       firstNonBlank(sa.SanitizeName(f.DisplayName), sa.SanitizeName(f.ExternalID)),
 				Scope:             sa.NormaliseScope(c.Provider, c.Config.Organization, f.Scope),
 				State:             sa.Truncate(f.State, 64),
 				OwnerHint:         sa.MinimiseOwnerHint(f.OwnerHint),

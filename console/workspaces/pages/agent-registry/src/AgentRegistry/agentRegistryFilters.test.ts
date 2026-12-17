@@ -16,18 +16,23 @@
  * under the License.
  */
 
-import type { AgentRegistryEntry, AgentRegistryEnvironment } from "@agent-management-platform/types";
+import type {
+  AgentRegistryEntry,
+  AgentRegistryEnvironment,
+  ShadowConnectionResponse,
+  ShadowProviderSpec,
+} from "@agent-management-platform/types";
 import {
   EMPTY_FILTERS,
   NONE,
+  type ShadowFilterSources,
   buildFilterOptions,
-  countByManagement,
-  filterAgents,
   filterChips,
+  filterManagedAgents,
   filtersFromSearchParams,
   filtersToSearchParams,
   isFiltered,
-  isListed,
+  isDeployedByAgentManager,
   lastDeployedAt,
   withManagement,
 } from "./agentRegistryFilters";
@@ -113,13 +118,31 @@ const shadow = agent({
 });
 
 const all = [devOnly, owned, shadow];
+
+const provider = (id: string, displayName: string) =>
+  ({ provider: id, displayName }) as ShadowProviderSpec;
+const connection = (id: string, name: string, platform: string) =>
+  ({ id, name, provider: platform }) as ShadowConnectionResponse;
+
+// Two OpenAI connectors and one Bring your own inventory source; no Bedrock connector.
+const sources: ShadowFilterSources = {
+  providers: [
+    provider("openai", "OpenAI"),
+    provider("bedrock", "Amazon Bedrock"),
+    provider("custom", "Bring your own inventory"),
+  ],
+  connections: [
+    connection("c2", "OpenAI staging", "openai"),
+    connection("c1", "OpenAI prod", "openai"),
+    connection("c3", "Inventory", "custom"),
+  ],
+};
+const noSources: ShadowFilterSources = { providers: [], connections: [] };
 const names = (agents: AgentRegistryEntry[]) => agents.map((a) => a.name);
 
 describe("management toggle", () => {
-  it("lists managed agents by default, and only unmanaged ones when switched", () => {
-    expect(names(filterAgents(all, EMPTY_FILTERS))).toEqual(["dev-only", "owned"]);
-    const unmanaged = withManagement(EMPTY_FILTERS, "unmanaged");
-    expect(names(filterAgents(all, unmanaged))).toEqual(["shadow"]);
+  it("lists only the managed agents: the server lists the unmanaged ones", () => {
+    expect(names(filterManagedAgents(all, EMPTY_FILTERS))).toEqual(["dev-only", "owned"]);
   });
 
   it("drops the other management's filters when switching", () => {
@@ -128,76 +151,82 @@ describe("management toggle", () => {
     expect(switched.mcpServer).toBe(EMPTY_FILTERS.mcpServer);
     expect(switched.search).toBe("x");
   });
-
-  it("counts both, for the toggle's labels", () => {
-    expect(countByManagement(all)).toEqual({ managed: 2, unmanaged: 1 });
-  });
 });
 
 describe("managed filters", () => {
   it("filters by hosting and by type", () => {
-    expect(names(filterAgents(all, { ...EMPTY_FILTERS, hosting: "external" }))).toEqual([
+    expect(names(filterManagedAgents(all, { ...EMPTY_FILTERS, hosting: "external" }))).toEqual([
       "owned",
     ]);
-    expect(names(filterAgents(all, { ...EMPTY_FILTERS, interface: "a2a-agent" }))).toEqual([
+    expect(names(filterManagedAgents(all, { ...EMPTY_FILTERS, interface: "a2a-agent" }))).toEqual([
       "dev-only",
     ]);
   });
 
   it("finds agents whose owner is unknown", () => {
-    expect(names(filterAgents(all, { ...EMPTY_FILTERS, owner: NONE }))).toEqual(["dev-only"]);
+    expect(names(filterManagedAgents(all, { ...EMPTY_FILTERS, owner: NONE }))).toEqual(["dev-only"]);
   });
 
   it("checks the status in the chosen environment, or in any", () => {
     const suspended = { ...EMPTY_FILTERS, status: "suspended" };
-    expect(names(filterAgents(all, suspended))).toEqual(["dev-only"]);
-    expect(filterAgents(all, { ...suspended, environment: "development" })).toEqual([]);
+    expect(names(filterManagedAgents(all, suspended))).toEqual(["dev-only"]);
+    expect(filterManagedAgents(all, { ...suspended, environment: "development" })).toEqual([]);
   });
 
   it("checks the MCP server only in the chosen environment", () => {
     const filters = { ...EMPTY_FILTERS, mcpServer: payments.id };
-    expect(names(filterAgents(all, filters))).toEqual(["dev-only"]);
-    expect(filterAgents(all, { ...filters, environment: "production" })).toEqual([]);
+    expect(names(filterManagedAgents(all, filters))).toEqual(["dev-only"]);
+    expect(filterManagedAgents(all, { ...filters, environment: "production" })).toEqual([]);
   });
 
   it("finds agents with no MCP server", () => {
-    expect(names(filterAgents(all, { ...EMPTY_FILTERS, mcpServer: NONE }))).toEqual(["owned"]);
+    expect(names(filterManagedAgents(all, { ...EMPTY_FILTERS, mcpServer: NONE }))).toEqual(["owned"]);
   });
 
   it("searches tags as key:value", () => {
-    expect(names(filterAgents(all, { ...EMPTY_FILTERS, search: "team:hr" }))).toEqual(["owned"]);
+    expect(names(filterManagedAgents(all, { ...EMPTY_FILTERS, search: "team:hr" }))).toEqual(["owned"]);
   });
 });
 
-describe("unmanaged filters", () => {
-  it("filters by the platform the agent was found on, and searches it", () => {
-    const base = withManagement(EMPTY_FILTERS, "unmanaged");
-    expect(names(filterAgents(all, { ...base, foundOn: "openai" }))).toEqual(["shadow"]);
-    expect(filterAgents(all, { ...base, foundOn: "bedrock" })).toEqual([]);
-    expect(names(filterAgents(all, { ...base, search: "proj_cs" }))).toEqual(["shadow"]);
+describe("unmanaged filter options", () => {
+  it("offers the platforms that have a connector, by name, not the agents' platforms", () => {
+    expect(buildFilterOptions(all, sources).foundOn).toEqual([
+      { value: "custom", label: "Bring your own inventory" },
+      { value: "openai", label: "OpenAI" },
+    ]);
+    expect(buildFilterOptions(all, noSources).foundOn).toEqual([]);
   });
 
-  it("filters by a connection that found the agent, by the connection's ID", () => {
-    const base = withManagement(EMPTY_FILTERS, "unmanaged");
-    expect(names(filterAgents(all, { ...base, connection: "c1" }))).toEqual(["shadow"]);
-    expect(filterAgents(all, { ...base, connection: "c-other" })).toEqual([]);
-    expect(buildFilterOptions(all).connection).toEqual([{ value: "c1", label: "OpenAI prod" }]);
+  it("offers every connector, by its ID, named and sorted", () => {
+    expect(buildFilterOptions(all, sources).connection).toEqual([
+      { value: "c3", label: "Inventory" },
+      { value: "c1", label: "OpenAI prod" },
+      { value: "c2", label: "OpenAI staging" },
+    ]);
+  });
+
+  it("names a connector's platform by its code when the catalog does not have it", () => {
+    const unknown = { providers: [], connections: [connection("c9", "Old", "legacy")] };
+    expect(buildFilterOptions([], unknown).foundOn).toEqual([{ value: "legacy", label: "legacy" }]);
   });
 });
 
 describe("options and chips", () => {
   it("offers Unknown first for owners, and None first for MCP servers", () => {
-    const options = buildFilterOptions(all);
+    const options = buildFilterOptions(all, sources);
     expect(options.owner.map((o) => o.label)).toEqual(["Unknown", "Owner One"]);
     expect(options.mcpServer[0]).toEqual({ value: NONE, label: "No MCP server" });
-    expect(options.foundOn).toEqual([{ value: "openai", label: "OpenAI" }]);
   });
 
   it("names only the current management's applied filters", () => {
-    const options = buildFilterOptions(all);
+    const options = buildFilterOptions(all, sources);
     const filters = { ...EMPTY_FILTERS, status: "suspended", foundOn: "openai" };
     expect(filterChips(filters, options)).toEqual([
       { key: "status", name: "Status", value: "Suspended" },
+    ]);
+    const unmanaged = { ...withManagement(EMPTY_FILTERS, "unmanaged"), connection: "c1" };
+    expect(filterChips(unmanaged, options)).toEqual([
+      { key: "connection", name: "Connector", value: "OpenAI prod" },
     ]);
   });
 
@@ -239,25 +268,11 @@ describe("lastDeployedAt", () => {
     expect(lastDeployedAt(devOnly)).toBe("2026-03-01T00:00:00Z");
     expect(lastDeployedAt(owned)).toBeNull();
   });
-});
 
-describe("which shadow agents are listed", () => {
-  const gone = agent({ ...shadow, name: "gone", discovery: { ...shadow.discovery!, present: false } });
-  const onboarded = agent({
-    ...shadow,
-    name: "onboarded",
-    discovery: { ...shadow.discovery!, onboarded: true },
-  });
-
-  it("leaves out the ones gone from their platform and the ones already onboarded", () => {
-    expect([shadow, gone, onboarded].map(isListed)).toEqual([true, false, false]);
-    const unmanaged = withManagement(EMPTY_FILTERS, "unmanaged");
-    expect(names(filterAgents([shadow, gone, onboarded], unmanaged))).toEqual(["shadow"]);
-    expect(countByManagement([shadow, gone, onboarded]).unmanaged).toBe(1);
-  });
-
-  it("searches the connections that found it (Source)", () => {
-    const filters = { ...withManagement(EMPTY_FILTERS, "unmanaged"), search: "openai prod" };
-    expect(names(filterAgents(all, filters))).toEqual(["shadow"]);
+  it("is null for an external agent, even with a time in an environment", () => {
+    const external = { ...devOnly, hosting: "external" as const };
+    expect(isDeployedByAgentManager(external)).toBe(false);
+    expect(isDeployedByAgentManager(devOnly)).toBe(true);
+    expect(lastDeployedAt(external)).toBeNull();
   });
 });

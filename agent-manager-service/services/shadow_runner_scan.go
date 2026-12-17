@@ -200,7 +200,8 @@ func NewShadowAgentServiceWithScanRunner(
 ) ShadowAgentService {
 	return &shadowAgentService{
 		repo: repo, connectors: connectors, agents: agents, encryptionKey: encryptionKey, logger: logger, now: time.Now,
-		runner: runner,
+		runner: runner, inventoryUploads: newShadowUploadCount(), resultUploads: newShadowUploadCount(),
+		scans: newShadowScanCount(), testSlots: shadowSourceTestSlots(),
 	}
 }
 
@@ -215,12 +216,23 @@ func (s *shadowAgentService) CreateRunnerScan(
 		return nil, fmt.Errorf("%w: only source code repository connections (GitHub) have a scan command",
 			utils.ErrInvalidInput)
 	}
+	if sa.SelfHostedGitHub(c.Config) {
+		// Saved with a self-hosted server's URL before they were removed: the
+		// command would scan another account on github.com, so none is issued.
+		return nil, fmt.Errorf("%w: self-hosted GitHub servers (GitHub Enterprise Server and GHE.com) are no longer "+
+			"supported. Edit and save the source to scan the organization on github.com, or delete it",
+			utils.ErrInvalidInput)
+	}
 	if !s.runner.Enabled || s.runner.Issuer == nil || s.runner.AMPURL == "" || s.runner.Image == "" {
 		err := utils.ErrShadowScanCommandUnavailable
 		if s.runner.unavailable != "" {
 			err = fmt.Errorf("%w: %s", utils.ErrShadowScanCommandUnavailable, s.runner.unavailable)
 		}
 		s.logger.Warn("Refused a source code scan command", "ouID", ouID, "reason", err.Error())
+		return nil, err
+	}
+	// Limit how often scan commands are generated, before any token is issued.
+	if err := s.commands.take(ouID, c.ID, s.now()); err != nil {
 		return nil, err
 	}
 
@@ -344,6 +356,7 @@ func (s *shadowAgentService) cancelPendingScan(ctx context.Context, ouID string,
 		}
 		return nil, fmt.Errorf("failed to cancel the scan %s: it is still pending", scanID)
 	}
+	s.pruneScansLater(ctx, ouID, scan.ConnectionIDs)
 	return scan, nil
 }
 
@@ -364,6 +377,7 @@ func (s *shadowAgentService) cancelActiveScan(ctx context.Context, ouID string, 
 		// It finished in the meantime.
 		return nil, shadowScanFinishedError(scan)
 	}
+	s.pruneScansLater(ctx, ouID, scan.ConnectionIDs)
 	return scan, nil
 }
 

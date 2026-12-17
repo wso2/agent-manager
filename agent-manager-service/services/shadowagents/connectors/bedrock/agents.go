@@ -42,7 +42,9 @@ func classicAgentExternalID(region, agentID string) string {
 func (s *scan) scanClassicAgents(ctx context.Context, rc *regionClients) {
 	p := ba.NewListAgentsPaginator(rc.agents, &ba.ListAgentsInput{MaxResults: aws.Int32(pageSize), NextToken: nil})
 	var ids []string
-	n, err := paginate(ctx, maxPages, p.HasMorePages, func(ctx context.Context) (int, error) {
+	// The listing stops once the scan keeps no more agents.
+	hasMore := func() bool { return p.HasMorePages() && !s.fs.LimitReached() }
+	n, err := paginate(ctx, maxPages, hasMore, func(ctx context.Context) (int, error) {
 		out, err := p.NextPage(ctx)
 		if err != nil {
 			return 0, err
@@ -59,7 +61,11 @@ func (s *scan) scanClassicAgents(ctx context.Context, rc *regionClients) {
 		if ctx.Err() != nil {
 			return
 		}
-		f, _ := s.fs.Lookup(models.ShadowKindPlatformAgent, classicAgentExternalID(rc.region, id))
+		f, kept := s.fs.Lookup(models.ShadowKindPlatformAgent, classicAgentExternalID(rc.region, id))
+		// An agent the scan did not keep is not read further.
+		if !kept {
+			continue
+		}
 		s.getClassicAgent(ctx, rc, id, f)
 		s.actionGroups(ctx, rc, id, f)
 	}

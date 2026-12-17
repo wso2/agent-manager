@@ -1,6 +1,6 @@
 # Shadow Agent Runner
 
-`amp-shadow-runner` is the source code scan of Shadow Agent Discovery in WSO2 Agent Manager. It finds AI agents in GitHub repositories (including GitHub Enterprise Server) and saves the confirmed agents in a results file for Agent Manager.
+`amp-shadow-runner` is the source code scan of Shadow Agent Discovery in WSO2 Agent Manager. It finds AI agents in GitHub repositories on github.com and saves the confirmed agents in a results file for Agent Manager.
 
 It runs on the customer's machine, as the `docker run` command that the Agent Manager console builds for a source code platform. The command asks for the Git token only for private repositories, and for the LLM key only with AI-enhanced detection. It then fetches the repositories, scans them, deletes the code and saves the results. You upload the results file in Agent Manager, or, when the console's **Upload results directly** switch was on, the command offers to upload it for you. Agent Manager never stores the Git token and never pulls the code.
 
@@ -17,10 +17,10 @@ The package has two parts:
 amp-shadow-runner --version
 amp-shadow-runner version --json
 amp-shadow-runner scan --scan-id <id> --github-org <org> --all-repos
-amp-shadow-runner upload --scan-id <id> [/out/results-<id>.json | /out/report.json]
+amp-shadow-runner upload --scan-id <id> [/out/results-<id>.json | /out/results-<id>-part-<n>-of-<N>.json ... | /out/report.json]
 ```
 
-Agent Manager builds the `scan` command, so its options match what the console shows. With **Upload results directly** on, the command also sets `AMP_URL` (the Agent Manager address) and carries the scan token (valid for 1 hour, and only for this scan) as `-e AMP_SCAN_TOKEN=<token>`. The console shows the token in the command as dots, and its copy button copies the command with the real token. A token in `AMP_SCAN_TOKEN` is used without asking, and the scan shows when it expires. The scan asks for the token, with hidden input, only when `AMP_SCAN_TOKEN` is empty, for example with a bare `-e AMP_SCAN_TOKEN` and no exported variable; without a terminal it then stops before listing anything. Without `AMP_URL` the scan only saves the results. The token must be the one Agent Manager issued, but it may expire during the scan (see [Results](#results)).
+Agent Manager builds the `scan` command, so its options match what the console shows. With **Upload results directly** on, the command also sets `AMP_URL` (the Agent Manager address) and passes a bare `-e AMP_SCAN_TOKEN`, never the token itself, so the token stays out of the shell history, the process list and `docker inspect`. The console shows the scan token (valid for 1 hour, and only for this scan) under the command, as dots, with its own copy button. The scan asks for the token, with hidden input, when `AMP_SCAN_TOKEN` is empty; without a terminal it then stops before listing anything. A token already exported in `AMP_SCAN_TOKEN` is used without asking, and the scan shows when it expires. Without `AMP_URL` the scan only saves the results. The token must be the one Agent Manager issued, but it may expire during the scan (see [Results](#results)).
 
 | Option | Meaning |
 |---|---|
@@ -28,15 +28,15 @@ Agent Manager builds the `scan` command, so its options match what the console s
 | `--github-org <org>` | Scan a GitHub organization or user account. Required. |
 | `--all-repos` or `--repos a,b` | GitHub: every repository, or the named ones. |
 | `--include-private` | GitHub: also scan private repositories. |
-| `--github-api-url <url>` | GitHub: the API address of GitHub Enterprise. The default is `https://api.github.com`. |
+| `--github-api-url <url>` | GitHub: the GitHub API address. It must be `https://`. The default is `https://api.github.com`. |
 | `--read-ci` | Also read CI pipeline definitions. |
 | `--ai-review` | Use AI-enhanced detection: an LLM checks the agents the rules are not sure of. The command asks for the LLM settings (see below). |
 | `--max-ai-checks <n>` | The most AI checks in the scan, from 1 to 10,000 (default 1,000; also `AMP_AI_MAX_CHECKS`, which the option wins over). Needs `--ai-review`. |
 | `--yes` | Scan without asking to confirm the repository list, and with a scan token upload without asking (also `AMP_SHADOW_YES=1`; the older `AMP_SCAN_YES=1` still works). Needed without a terminal. |
 
-`--repos` takes at most 5000 names, given as `name` or `<org>/name`. `AMP_URL` and `--github-api-url` accept `http://` or `https://` addresses.
+`--repos` takes at most 5000 names, given as `name` or `<org>/name`. `--github-api-url` accepts only `https://` addresses, so the GitHub token is never sent unencrypted. `AMP_URL` accepts `http://` or `https://` (local Docker Compose uses `http://host.docker.internal:9000`). When it is plain `http://`, `scan` and `upload` warn that the scan token will be sent to it unencrypted, before they use the token.
 
-The command asks in the terminal for the secrets Agent Manager never receives. In a terminal it shows one dot for each character typed or pasted (at most 24, then the count), never the characters, and then only how many it received; without key-by-key input it reads them like a password prompt. It asks for a GitHub token only with `--include-private` (a fine-grained token with read-only Contents access). `docker run -it` gives the command the terminal it needs. To skip the question, or to run without a terminal, export `GITHUB_TOKEN` in your shell and pass it to the container with `-e GITHUB_TOKEN`, which copies an exported variable into the container. A GitHub scan of public repositories also uses `GITHUB_TOKEN` when it is passed, for a higher API rate limit, but never asks for it. When the GitHub address is plain `http://`, the command warns that the token will be sent to it unencrypted.
+The command asks in the terminal for the secrets Agent Manager never receives. In a terminal it shows one dot for each character typed or pasted (at most 24, then the count), never the characters, and then only how many it received; without key-by-key input it reads them like a password prompt. It asks for a GitHub token only with `--include-private` (a fine-grained token with read-only Contents access). `docker run -it` gives the command the terminal it needs. To skip the question, or to run without a terminal, export `GITHUB_TOKEN` in your shell and pass it to the container with `-e GITHUB_TOKEN`, which copies an exported variable into the container. A GitHub scan of public repositories also uses `GITHUB_TOKEN` when it is passed, for a higher API rate limit, but never asks for it.
 
 With `--ai-review`, the command then asks for the LLM it reviews with. In a terminal the provider is chosen from a menu (arrow keys, or `j`/`k`, and Enter); the other settings are typed, and Enter takes the default shown. Agent Manager never receives these settings or the key, and nothing is saved.
 
@@ -60,11 +60,13 @@ Every scan saves two files in the folder the command runs in (`/out` in the cont
 - `report.json`: what the scan did, repository by repository, with every finding, proven or not sure, and the AI-enhanced detection outcomes. It stays on your machine.
 - `results-<scan id>.json`: what Agent Manager receives, and nothing else: the confirmed agents with their evidence, and the lists of scanned and failed repositories. It holds no Not sure findings, review reasons, code or secrets. Its `results` object is exactly the body a direct upload sends; its `summary` (organization and counts) is for display only.
 
-Both are written atomically, so a failed write never leaves half a file. Agent Manager takes at most 1000 agents in one scan. When the scanned repositories have more, whole repositories go into the results in scan order while they fit, and each one that does not is sent as failed: Agent Manager keeps the agents it already has of a failed repository, so none is marked gone. The command names those repositories and exits 5. After a scan of named repositories it also prints the `--repos=` to scan them again; after a scan of every repository it does not, since a `--repos` scan of such a platform would mark the agents of the repositories it leaves out as gone: list fewer repositories in each platform instead. A repository with more than 1000 agents on its own cannot be uploaded in any scan. Results over the other limits (5000 names in each repository list, 8 MiB) are not cut down, since a cut list would tell Agent Manager that agents were gone: the command says so, saves only `report.json`, and exits 1. Evidence past the 50th of an agent is left out.
+All files are written atomically, so a failed write never leaves half a file. One upload (one file) holds at most 5,000 agents and 8 MiB. When the results are larger, they are split into parts, up to 8, in scan order (one repository's agents may span two parts), and each part is a file of its own, `results-<scan id>-part-<n>-of-<N>.json` (version 2 of the format), instead of `results-<scan id>.json`. Every part repeats the repository lists, and holds `part`, `parts` and a `resultsId` shared by the parts of one scan and derived from their content, so building the parts again from the same `report.json` gives identical parts. The Done section then says how many agents went into how many files, for example `12,400 agents in 3 files: results-<id>-part-1-of-3.json … part-3-of-3.json`. Saving the results also removes earlier results files of the same scan ID from the folder.
 
-Without a scan token, the command ends by naming both files and the next step: in Agent Manager, open Shadow Agent Discovery, then Scans, choose **Upload results** on the scan and pick `results-<scan id>.json`. You upload it signed in as yourself, at any time: the scan waits for results until they arrive or you cancel it.
+Only when the agents do not fit in 8 parts of 5,000 agents and 8 MiB each do whole repositories go into the results in scan order while they fit, and each one that does not is sent as failed: Agent Manager keeps the agents it already has of a failed repository, so none is marked gone. The command names those repositories and exits 5. After a scan of named repositories it also prints the `--repos=` to scan them again; after a scan of every repository it does not, since a `--repos` scan of such a platform would mark the agents of the repositories it leaves out as gone: list fewer repositories in each platform instead. A repository with more than 40,000 agents, or more than 8 parts of 8 MiB of them, on its own cannot be uploaded in any scan. Results over the other limit (5000 names in each repository list) are not cut down, since a cut list would tell Agent Manager that agents were gone: the command says so, saves only `report.json`, and exits 1. Evidence past the 10th of an agent is left out.
 
-With a scan token, the command then asks `Upload the results to Agent Manager now? (Y/n)`; Enter uploads. Only what you type after the question answers it, so a key pressed during the scan cannot. `--yes` (or `AMP_SHADOW_YES=1`) uploads without asking. Without a terminal and without `--yes` nothing is uploaded and the command exits 0. If you decline, the token has expired (the scan does not stop for it, and an hour that runs out while the question waits counts too), or the upload fails, the files stay and the command says to upload the results file in Agent Manager instead, unless the console could not help either (the scan already has results, for example).
+Without a scan token, the command ends by naming the files and the next step: in Agent Manager, open Shadow Agent Discovery, then Scans, choose **Upload results** on the scan and pick `results-<scan id>.json`, or select all the part files at once. You upload them signed in as yourself, at any time: the scan waits for results until they arrive or you cancel it.
+
+With a scan token, the command then asks `Upload the results to Agent Manager now? (Y/n)`; Enter uploads. Only what you type after the question answers it, so a key pressed during the scan cannot. `--yes` (or `AMP_SHADOW_YES=1`) uploads without asking. Without a terminal and without `--yes` nothing is uploaded and the command exits 0. If you decline, the token has expired (the scan does not stop for it, and an hour that runs out while the question waits counts too), or the upload fails, the files stay and the command says to upload the results file in Agent Manager instead, unless the console could not help either (the scan already has results, for example). Parts are uploaded one by one, in order; Agent Manager completes the scan when the last arrives. If a part fails, the command stops, says which parts were uploaded, and names the part files still to upload. A 409 on a part shows Agent Manager's reason first: for example, the scan no longer waits for results, that part was already uploaded with different results, or the organization stores as many discovered agents as it may. An Agent Manager older than this scanner does not take results in parts (HTTP 404, exit 2): update Agent Manager, or scan fewer repositories in each platform so the results fit in one file.
 
 A scan in a terminal, with a scan token, looks like this:
 
@@ -118,10 +120,18 @@ Without a scan token, the Done section ends with the next step instead:
 
 Colour is used only in a terminal, and not when `NO_COLOR` is set; the symbols become ASCII (`*`, `v`, `!`, `x`, `?`) when the terminal is not UTF-8. Without a terminal (`docker run` without `-t`, or CI), the output has the same sections in plain lines, with no colour, cursor movement or times, and each step of a repository (downloading, scanning, AI check) on a line of its own.
 
-`upload` uploads a saved `results-<scan id>.json` (or a `report.json`, from which it builds the same body) with a scan token, such as after a network failure. It needs `AMP_URL` and `AMP_SCAN_TOKEN` (export it first, for example with `read -rs AMP_SCAN_TOKEN && export AMP_SCAN_TOKEN`, so it stays out of the shell history), with at least a minute left on the token, and the file must be for the scan ID given. Without a usable token, upload the results file in Agent Manager instead. In the folder that holds the file:
+`upload` uploads a saved `results-<scan id>.json`, one or more part files (sent in part order; they must be parts of the same results), or a `report.json` (from which it builds the same body, or byte-identical parts), with a scan token, such as after a network failure. After a direct upload stopped part-way, upload the part files it names, or `report.json` again: Agent Manager accepts a part it already has when it is identical. When the files given are only some of the parts, the command says how many parts Agent Manager has, and the scan stays pending until the rest are uploaded. It needs `AMP_URL`. After it checks the files, it asks for the scan token as `scan` does: with hidden input, shown as dots, so the token stays out of the shell history. A token already exported in `AMP_SCAN_TOKEN` and passed with `-e AMP_SCAN_TOKEN` is used without asking. Without a terminal, and on a terminal that would show the input, it stops and says to pass `-e AMP_SCAN_TOKEN`. The token needs at least a minute left, and the file must be for the scan ID given. Without a usable token, upload the results file in Agent Manager instead. In the folder that holds the file:
 
 ```bash
-docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/out" -e AMP_URL=… -e AMP_SCAN_TOKEN <image> upload --scan-id <id> /out/results-<id>.json
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/out" -e AMP_URL=… <image> upload --scan-id <id> /out/results-<id>.json
+```
+
+The question shows a dot for each character, and is then replaced by what it received:
+
+```text
+◆ Agent Manager
+  Scan token  ✓ received (846 characters)
+Uploaded to Agent Manager: scan succeeded, 6 agents saved.
 ```
 
 Only certain agents are in the results: those the rules prove, and, with AI-enhanced detection, those it confirms. Agents in test code never are. Each scan accepts results once.
@@ -129,8 +139,8 @@ Only certain agents are in the results: those the rules prove, and, with AI-enha
 | Exit code | Meaning |
 |---|---|
 | 0 | Success: the results were saved (and uploaded, when the command uploaded them), or you chose not to upload them, or the scan outlived its token (upload the results file in Agent Manager) |
-| 1 | Runtime error, including results over Agent Manager's limits, and an upload refused because the scan is no longer waiting for results (HTTP 409) |
-| 2 | Configuration or usage error, including a scan Agent Manager does not know for the token's organization (HTTP 404) |
+| 1 | Runtime error, including results over Agent Manager's limits, and an upload Agent Manager refused with HTTP 409, such as a scan no longer waiting for results |
+| 2 | Configuration or usage error, including a scan Agent Manager does not know for the token's organization, or an Agent Manager that does not take results in parts (HTTP 404) |
 | 3 | Authentication error: the scan token expired before `upload` ran, or Agent Manager refused it |
 | 4 | Agent Manager requires a newer runner |
 | 5 | Partial failure: the results were saved, but some repositories failed, the repository list was incomplete, or the scan stopped early (the Git host refused the token or its rate limit was used up) |

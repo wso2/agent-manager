@@ -171,9 +171,10 @@ type ShadowConnectionConfig struct {
 	IncludeClassicAgents bool `json:"includeClassicAgents,omitempty"`
 
 	// Bedrock: regions, the role to assume and the access key that assumes it.
+	// A connection stored with an external ID (no longer collected or sent)
+	// still loads: the stored value is ignored, and dropped on the next save.
 	Regions     []string `json:"regions,omitempty"`
 	RoleARN     string   `json:"roleArn,omitempty"`
-	ExternalID  string   `json:"externalId,omitempty"`
 	AccessKeyID string   `json:"accessKeyId,omitempty"`
 
 	// Google: projects and locations to scan.
@@ -268,9 +269,44 @@ type ShadowScan struct {
 	// publish gets its saved outcome. It is nil for every other scan,
 	// including one whose results file was uploaded from the console.
 	PublishBodySHA256 []byte `gorm:"column:publish_body_sha256" json:"-"`
+	// PartsTotal, ResultsID and CoverageSHA256 are set by the first part
+	// received of results split into parts: how many parts there are, the
+	// run they come from, and the SHA-256 of their coverage (the repository
+	// lists and complete), which every later part must repeat. Nil for
+	// every other scan.
+	PartsTotal     *int    `gorm:"column:parts_total"`
+	ResultsID      *string `gorm:"column:results_id"`
+	CoverageSHA256 []byte  `gorm:"column:coverage_sha256" json:"-"`
+	// Parts are the parts of results split into parts received so far, in
+	// the order they arrived. Empty for every other scan.
+	Parts []ShadowScanPart `gorm:"column:parts;type:jsonb;serializer:json;not null;default:'[]'" json:"-"`
 }
 
 func (ShadowScan) TableName() string { return "shadow_scans" }
+
+// PartsReceived is how many parts of the scan's results were received.
+func (s *ShadowScan) PartsReceived() int { return len(s.Parts) }
+
+// Part returns the part of the scan's results received with number n, or nil.
+func (s *ShadowScan) Part(n int) *ShadowScanPart {
+	for i := range s.Parts {
+		if s.Parts[i].Part == n {
+			return &s.Parts[i]
+		}
+	}
+	return nil
+}
+
+// ShadowScanPart is one received part of a scan's results split into parts,
+// kept in the scan's parts list.
+type ShadowScanPart struct {
+	Part int `json:"part"`
+	// BodySHA256 is the SHA-256 of the part's request body, so a repeat of
+	// the same part is told apart from a different one.
+	BodySHA256    []byte    `json:"bodySha256"`
+	FindingsCount int       `json:"findingsCount"`
+	ReceivedAt    time.Time `json:"receivedAt"`
+}
 
 // ShadowScanOptions are the choices made in Generate command for a source
 // code scan. Cloud scans have none.
@@ -368,7 +404,8 @@ type ShadowFinding struct {
 	LastScanID        *uuid.UUID              `gorm:"column:last_scan_id;type:uuid"`
 	// Present is false once a complete listing of its connection no longer
 	// returns the agent: it was deleted at the platform, or is out of the
-	// connection's scope now.
+	// connection's scope now. Such a finding keeps its name, scope, sightings,
+	// onboarding link and reviewedBy attribute only, and no evidence.
 	Present bool `gorm:"column:present;not null"`
 	// LinkedProject and LinkedAgent name the externally-hosted agent the
 	// agent was onboarded as (empty until it is onboarded); OnboardedAt and
@@ -378,11 +415,11 @@ type ShadowFinding struct {
 	LinkedAgent   string     `gorm:"column:linked_agent;not null"`
 	OnboardedAt   *time.Time `gorm:"column:onboarded_at"`
 	OnboardedBy   string     `gorm:"column:onboarded_by;not null"`
-	// HiddenAt is when the onboarded agent was removed from the unmanaged
-	// agents list (nil while it is listed), and HiddenBy who removed it.
-	// Every connection's finding of the agent carries it, and scans keep it.
-	HiddenAt  *time.Time `gorm:"column:hidden_at"`
-	HiddenBy  string     `gorm:"column:hidden_by;not null"`
+	// DeletedAt is when an admin deleted the agent while a scan still lists
+	// it (nil otherwise). A deleted finding stays on those scans' pages with
+	// its name, scope, sightings and reviewedBy attribute only; Present is
+	// false. A finding no scan lists is removed instead.
+	DeletedAt *time.Time `gorm:"column:deleted_at"`
 	CreatedAt time.Time  `gorm:"column:created_at;not null;default:NOW()"`
 	UpdatedAt time.Time  `gorm:"column:updated_at;not null;default:NOW()"`
 }

@@ -71,7 +71,8 @@ _BACKOFF_CAP = 30.0
 _CHUNK = 64 * 1024
 _MAX_ERROR_BODY = 64 * 1024
 _MAX_SERVER_MESSAGE = 200
-_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504, 529})  # 529: Anthropic is overloaded.
+# 408: the server stopped waiting for the request. 529: Anthropic is overloaded.
+_RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504, 529})
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 ProgressCallback = Callable[[int, int | None], None]
 """``on_progress(received, length)`` for a download: bytes so far, and the Content-Length or None."""
@@ -133,8 +134,8 @@ class HttpClient:
     """Sends requests with the runner's ``User-Agent``, verified TLS and the standard proxy variables.
 
     GET requests and downloads are retried on network errors (unless
-    ``retry_network_errors`` is False) and on HTTP 429, 500, 502, 503, 504 and
-    529, waiting with capped exponential backoff and jitter, or longer when
+    ``retry_network_errors`` is False) and on HTTP 408, 429, 500, 502, 503, 504
+    and 529, waiting with capped exponential backoff and jitter, or longer when
     ``Retry-After`` asks. A request whose ``Retry-After`` is longer
     than ``max_retry_after`` fails at once instead of waiting. A POST is
     retried only when the caller passes ``retry=True``. Only GET requests and

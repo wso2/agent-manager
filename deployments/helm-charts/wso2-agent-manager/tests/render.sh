@@ -596,8 +596,26 @@ if jq -e '.images[] | select(.name == "amp-agent-discovery-scanner")' "$RUNNER_C
 else
   printf 'ok   - the scanner is published on its own, not with the release images\n'
 fi
-assert_cm "the scan command uses the runner version release-config.json publishes" \
-  AMP_SHADOW_RUNNER_IMAGE "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}"
+# The command pins the image published for that version by its digest, so a
+# tag pushed again later is never run.
+RUNNER_DIGEST="$(awk '/^ *repository: ghcr.io\/wso2\/amp-agent-discovery-scanner$/ {
+  getline; getline; gsub(/[" ]|digest:/, ""); print; exit }' "$CHART_DIR/values.yaml")"
+if [[ "$RUNNER_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+  printf 'ok   - values.yaml pins the scanner digest\n'
+else
+  printf 'FAIL - could not read the scanner digest from values.yaml\n'
+  FAILURES=$((FAILURES + 1))
+fi
+SCHEMA_RUNNER_DIGEST="$(jq -r '.properties.agentManagerService.properties.config.properties.shadowRunner.properties.image.properties.digest.default' "$CHART_DIR/values.schema.json")"
+if [[ "$SCHEMA_RUNNER_DIGEST" == "$RUNNER_DIGEST" ]]; then
+  printf 'ok   - the schema default runner digest matches values.yaml\n'
+else
+  printf 'FAIL - the schema default runner digest is %q, values.yaml says %q\n' \
+    "$SCHEMA_RUNNER_DIGEST" "$RUNNER_DIGEST"
+  FAILURES=$((FAILURES + 1))
+fi
+assert_cm "the scan command uses the runner version release-config.json publishes, by digest" \
+  AMP_SHADOW_RUNNER_IMAGE "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}@${RUNNER_DIGEST}"
 SCHEMA_RUNNER_TAG="$(jq -r '.properties.agentManagerService.properties.config.properties.shadowRunner.properties.image.properties.tag.default' "$CHART_DIR/values.schema.json")"
 if [[ "$SCHEMA_RUNNER_TAG" == "$RUNNER_VERSION" ]]; then
   printf 'ok   - the schema default runner tag matches release-config.json\n'
@@ -609,14 +627,32 @@ fi
 # The customer's machine pulls it with no sign-in, so a private registry for the
 # chart's other images must not move it.
 assert_cm "the runner image stays public with global.ampImageRegistry" AMP_SHADOW_RUNNER_IMAGE \
-  "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}" \
+  "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}@${RUNNER_DIGEST}" \
   --set global.ampImageRegistry=registry.example.com/my-org
 assert_cm "the runner image can be mirrored" AMP_SHADOW_RUNNER_IMAGE \
-  "registry.example.com/my-org/amp-agent-discovery-scanner:${RUNNER_VERSION}" \
+  "registry.example.com/my-org/amp-agent-discovery-scanner:${RUNNER_VERSION}@${RUNNER_DIGEST}" \
   --set agentManagerService.config.shadowRunner.image.repository=registry.example.com/my-org/amp-agent-discovery-scanner
-assert_cm "the runner image tag can be set" AMP_SHADOW_RUNNER_IMAGE \
-  "ghcr.io/wso2/amp-agent-discovery-scanner:0.2.0" \
-  --set agentManagerService.config.shadowRunner.image.tag=0.2.0
+assert_cm "the runner image tag and digest can be set" AMP_SHADOW_RUNNER_IMAGE \
+  "ghcr.io/wso2/amp-agent-discovery-scanner:0.2.0@sha256:$(printf 'a%.0s' {1..64})" \
+  --set agentManagerService.config.shadowRunner.image.tag=0.2.0 \
+  --set agentManagerService.config.shadowRunner.image.digest=sha256:$(printf 'a%.0s' {1..64})
+# The digest is required, so a tag pushed again later can never change the
+# image the scan command runs. An empty digest fails the schema, and a removed
+# one fails the template.
+for digest_arg in --set-string=agentManagerService.config.shadowRunner.image.digest= \
+  --set=agentManagerService.config.shadowRunner.image.digest=null; do
+  if rendered="$(helm template test-release "$CHART_DIR" --show-only "$CM_TMPL" \
+    --set agentManagerService.config.shadowRunner.image.tag=0.2.0 "$digest_arg" 2>&1)"; then
+    printf 'FAIL - the chart renders without a runner digest (%s)\n' "$digest_arg"
+    FAILURES=$((FAILURES + 1))
+  elif grep -q 'shadowRunner.*digest' <<<"$rendered"; then
+    printf 'ok   - the chart refuses to render without a runner digest (%s)\n' "$digest_arg"
+  else
+    printf 'FAIL - the chart fails without a runner digest (%s), but not on the digest: %s\n' \
+      "$digest_arg" "$rendered"
+    FAILURES=$((FAILURES + 1))
+  fi
+done
 
 # Source code scans work on a fresh install, and an install can turn them off.
 assert_cm "source code scans are on by default" AMP_SHADOW_RUNNER_ENABLED "true"
@@ -672,6 +708,99 @@ assert_cm "platform connections reach only public addresses by default" \
 assert_cm "an install can let platform connections reach private addresses" \
   SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS "true" \
   --set agentManagerService.config.shadowAgents.allowPrivateEndpoints=true
+
+# --- shadow uploads at once ----------------------------------------------------
+# Publishes, results uploads and inventory uploads each pod saves at once.
+assert_cm "two shadow uploads are saved at once by default" \
+  SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS "2"
+assert_cm "an install can change how many shadow uploads are saved at once" \
+  SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS "4" \
+  --set agentManagerService.config.shadowAgents.maxConcurrentUploads=4
+
+# --- shadow uploads an hour ---------------------------------------------------
+# Inventory uploads, and scan results uploads and publishes, an organization
+# can make in an hour.
+assert_cm "an organization can upload 10 inventory files an hour by default" \
+  SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR "10"
+assert_cm "an install can change the inventory uploads an hour" \
+  SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR "20" \
+  --set agentManagerService.config.shadowAgents.inventoryUploadsPerHour=20
+assert_cm "an organization can upload 30 scan results an hour by default" \
+  SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR "30"
+assert_cm "an install can change the scan results uploads an hour" \
+  SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR "60" \
+  --set agentManagerService.config.shadowAgents.resultUploadsPerHour=60
+assert_cm "an organization can start 10 platform scans an hour by default" \
+  SHADOW_AGENTS_SCANS_PER_HOUR "10"
+assert_cm "an install can change the platform scans an hour" \
+  SHADOW_AGENTS_SCANS_PER_HOUR "20" \
+  --set agentManagerService.config.shadowAgents.scansPerHour=20
+assert_cm "50 finished scans of each source are kept by default" \
+  SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE "50"
+assert_cm "an install can change how many finished scans of each source are kept" \
+  SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE "200" \
+  --set agentManagerService.config.shadowAgents.scansKeptPerSource=200
+# A values file gives numbers as floats: a large one must still render as an
+# integer, which the service parses, not as 1e+06.
+SHADOW_LIMITS_VALUES="$(mktemp)"
+cat >"$SHADOW_LIMITS_VALUES" <<'EOF'
+agentManagerService:
+  config:
+    shadowAgents:
+      inventoryUploadsPerHour: 1000000
+      resultUploadsPerHour: 2000000
+      scansPerHour: 3000000
+      scansKeptPerSource: 4000000
+EOF
+assert_cm "a large inventory uploads an hour from a values file renders as an integer" \
+  SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR "1000000" -f "$SHADOW_LIMITS_VALUES"
+assert_cm "a large scan results uploads an hour from a values file renders as an integer" \
+  SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR "2000000" -f "$SHADOW_LIMITS_VALUES"
+assert_cm "a large scans an hour from a values file renders as an integer" \
+  SHADOW_AGENTS_SCANS_PER_HOUR "3000000" -f "$SHADOW_LIMITS_VALUES"
+assert_cm "a large count of kept scans from a values file renders as an integer" \
+  SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE "4000000" -f "$SHADOW_LIMITS_VALUES"
+rm -f "$SHADOW_LIMITS_VALUES"
+
+# --- shadow stored agents ------------------------------------------------------
+assert_cm "an organization can store 50000 discovered agents by default" \
+  SHADOW_AGENTS_MAX_STORED_AGENTS "50000"
+assert_cm "an install can change how many discovered agents an organization stores" \
+  SHADOW_AGENTS_MAX_STORED_AGENTS "100000" \
+  --set agentManagerService.config.shadowAgents.maxStoredAgents=100000
+SHADOW_STORED_VALUES="$(mktemp)"
+cat >"$SHADOW_STORED_VALUES" <<'EOF'
+agentManagerService:
+  config:
+    shadowAgents:
+      maxStoredAgents: 5000000
+EOF
+assert_cm "a large stored agents cap from a values file renders as an integer" \
+  SHADOW_AGENTS_MAX_STORED_AGENTS "5000000" -f "$SHADOW_STORED_VALUES"
+rm -f "$SHADOW_STORED_VALUES"
+
+# --- Go memory limit -----------------------------------------------------------
+# The API gets its container's memory limit, in bytes, to set the Go memory
+# limit from; without a limit the downward API would give the node's memory,
+# so nothing is set.
+assert_resource_ref() {
+  local label="$1" field="$2" expected="$3"
+  shift 3
+  local actual
+  actual="$(secret_ref "$API_TMPL" AMP_MEMORY_LIMIT_BYTES "$field" "$@")"
+  if [[ "$expected" == "$actual" ]]; then
+    printf 'ok   - %s\n' "$label"
+  else
+    printf 'FAIL - %s\n      expected resourceFieldRef.%s: %q\n      actual   resourceFieldRef.%s: %q\n' \
+      "$label" "$field" "$expected" "$field" "$actual"
+    FAILURES=$((FAILURES + 1))
+  fi
+}
+assert_resource_ref "the API gets its container's memory limit" resource "limits.memory"
+assert_resource_ref "the memory limit is in bytes" divisor "1"
+assert_resource_ref "the memory limit is the API container's" containerName "agent-manager-service"
+assert_resource_ref "no memory limit, no variable" resource "" \
+  --set agentManagerService.resources.limits.memory=null
 
 # --- Thunder sync Job ----------------------------------------------------------
 # The Thunder bootstrap runs only on a fresh install, so a hook Job adds what an

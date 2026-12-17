@@ -50,6 +50,8 @@ type inventoryService struct {
 	called bool
 }
 
+func (s *inventoryService) CountInventoryUpload(string) error { return nil }
+
 func (s *inventoryService) UploadInventory(
 	_ context.Context, ouID string, id uuid.UUID, fileName string, data []byte,
 ) (*services.ShadowInventoryUpload, error) {
@@ -109,6 +111,15 @@ func errorMessage(t *testing.T, w *httptest.ResponseRecorder) string {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	msg, _ := body["message"].(string)
 	return msg
+}
+
+// errorCode returns the code of an error response.
+func errorCode(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	code, _ := body["code"].(string)
+	return code
 }
 
 func TestShadowUploadInventory_ReadsTheFilePart(t *testing.T) {
@@ -183,11 +194,6 @@ func TestShadowUploadInventory_Errors(t *testing.T) {
 			http.StatusBadRequest, "The file has no id column.",
 		},
 		{utils.ErrShadowConnectionNotFound, http.StatusNotFound, "Connection not found"},
-		{
-			utils.ErrShadowScanSuperseded, http.StatusConflict,
-			"A newer file was uploaded to this source while this one was being saved. " +
-				"Upload it again if it is the one you want.",
-		},
 	} {
 		body, ct := multipartBody(t, map[string][]byte{"file": []byte("x")}, "a.csv")
 		w := postInventory(&inventoryService{err: tc.err}, body, ct)

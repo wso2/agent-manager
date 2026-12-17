@@ -37,9 +37,11 @@ type ShadowFindingDetail struct {
 	ProviderCreatedAt *time.Time      `json:"providerCreatedAt,omitempty"`
 	FirstSeenAt       time.Time       `json:"firstSeenAt"`
 	LastSeenAt        time.Time       `json:"lastSeenAt"`
-	// False once a complete listing of its connection no longer returns the agent.
+	// False once a complete listing of its connection no longer returns the agent. Such an agent keeps only its name, scope, sightings, onboarding link and, for a code agent, reviewedBy; its other data and its evidence are removed.
 	Present bool `json:"present"`
-	// Every connection that found this agent.
+	// When an admin deleted the agent; null otherwise. Only a scan's agent list (scanId) returns a deleted agent, with present false and only its name, scope, sightings and, for a code agent, reviewedBy.
+	DeletedAt NullableTime `json:"deletedAt,omitempty"`
+	// Every connection that found this agent, other than those where it was deleted.
 	FoundBy []ShadowFindingSource `json:"foundBy"`
 	// Whether the agent is onboarded as an external agent.
 	Onboarded bool `json:"onboarded"`
@@ -50,8 +52,6 @@ type ShadowFindingDetail struct {
 	OnboardedAt *time.Time `json:"onboardedAt,omitempty"`
 	// For code agents, who confirmed the agent: rules (the scan's rules) or ai_review (the customer's LLM). Absent for other kinds.
 	ReviewedBy *string `json:"reviewedBy,omitempty"`
-	// The onboarded agent was removed from the unmanaged agents list. The list leaves it out; it can still be opened by its ID.
-	Hidden bool `json:"hidden"`
 	// What the platform's agent listing reports about the agent (allow-listed fields only).
 	Attributes map[string]interface{} `json:"attributes"`
 	// Agents on other platforms that may be the same agent.
@@ -66,7 +66,7 @@ type ShadowFindingDetail struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewShadowFindingDetail(id string, connectionId string, connectionName string, provider string, kind string, externalId string, displayName string, scope string, state string, ownerHint ShadowOwnerHint, firstSeenAt time.Time, lastSeenAt time.Time, present bool, foundBy []ShadowFindingSource, onboarded bool, hidden bool, attributes map[string]interface{}, related []ShadowFindingRelation, signals []ShadowFindingSignal) *ShadowFindingDetail {
+func NewShadowFindingDetail(id string, connectionId string, connectionName string, provider string, kind string, externalId string, displayName string, scope string, state string, ownerHint ShadowOwnerHint, firstSeenAt time.Time, lastSeenAt time.Time, present bool, foundBy []ShadowFindingSource, onboarded bool, attributes map[string]interface{}, related []ShadowFindingRelation, signals []ShadowFindingSignal) *ShadowFindingDetail {
 	this := ShadowFindingDetail{}
 	this.Id = id
 	this.ConnectionId = connectionId
@@ -83,7 +83,6 @@ func NewShadowFindingDetail(id string, connectionId string, connectionName strin
 	this.Present = present
 	this.FoundBy = foundBy
 	this.Onboarded = onboarded
-	this.Hidden = hidden
 	this.Attributes = attributes
 	this.Related = related
 	this.Signals = signals
@@ -442,6 +441,49 @@ func (o *ShadowFindingDetail) SetPresent(v bool) {
 	o.Present = v
 }
 
+// GetDeletedAt returns the DeletedAt field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ShadowFindingDetail) GetDeletedAt() time.Time {
+	if o == nil || IsNil(o.DeletedAt.Get()) {
+		var ret time.Time
+		return ret
+	}
+	return *o.DeletedAt.Get()
+}
+
+// GetDeletedAtOk returns a tuple with the DeletedAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ShadowFindingDetail) GetDeletedAtOk() (*time.Time, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.DeletedAt.Get(), o.DeletedAt.IsSet()
+}
+
+// HasDeletedAt returns a boolean if a field has been set.
+func (o *ShadowFindingDetail) HasDeletedAt() bool {
+	if o != nil && o.DeletedAt.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetDeletedAt gets a reference to the given NullableTime and assigns it to the DeletedAt field.
+func (o *ShadowFindingDetail) SetDeletedAt(v time.Time) {
+	o.DeletedAt.Set(&v)
+}
+
+// SetDeletedAtNil sets the value for DeletedAt to be an explicit nil
+func (o *ShadowFindingDetail) SetDeletedAtNil() {
+	o.DeletedAt.Set(nil)
+}
+
+// UnsetDeletedAt ensures that no value is present for DeletedAt, not even an explicit nil
+func (o *ShadowFindingDetail) UnsetDeletedAt() {
+	o.DeletedAt.Unset()
+}
+
 // GetFoundBy returns the FoundBy field value
 func (o *ShadowFindingDetail) GetFoundBy() []ShadowFindingSource {
 	if o == nil {
@@ -618,30 +660,6 @@ func (o *ShadowFindingDetail) SetReviewedBy(v string) {
 	o.ReviewedBy = &v
 }
 
-// GetHidden returns the Hidden field value
-func (o *ShadowFindingDetail) GetHidden() bool {
-	if o == nil {
-		var ret bool
-		return ret
-	}
-
-	return o.Hidden
-}
-
-// GetHiddenOk returns a tuple with the Hidden field value
-// and a boolean to check if the value has been set.
-func (o *ShadowFindingDetail) GetHiddenOk() (*bool, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return &o.Hidden, true
-}
-
-// SetHidden sets field value
-func (o *ShadowFindingDetail) SetHidden(v bool) {
-	o.Hidden = v
-}
-
 // GetAttributes returns the Attributes field value
 func (o *ShadowFindingDetail) GetAttributes() map[string]interface{} {
 	if o == nil {
@@ -772,6 +790,9 @@ func (o ShadowFindingDetail) ToMap() (map[string]interface{}, error) {
 	toSerialize["firstSeenAt"] = o.FirstSeenAt
 	toSerialize["lastSeenAt"] = o.LastSeenAt
 	toSerialize["present"] = o.Present
+	if o.DeletedAt.IsSet() {
+		toSerialize["deletedAt"] = o.DeletedAt.Get()
+	}
 	toSerialize["foundBy"] = o.FoundBy
 	toSerialize["onboarded"] = o.Onboarded
 	if !IsNil(o.LinkedProject) {
@@ -786,7 +807,6 @@ func (o ShadowFindingDetail) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.ReviewedBy) {
 		toSerialize["reviewedBy"] = o.ReviewedBy
 	}
-	toSerialize["hidden"] = o.Hidden
 	toSerialize["attributes"] = o.Attributes
 	toSerialize["related"] = o.Related
 	toSerialize["signals"] = o.Signals

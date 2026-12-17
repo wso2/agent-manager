@@ -52,7 +52,6 @@ func newRegionClients(conn sa.Connection, httpClient *http.Client, region string
 		SecretAccessKey: conn.Secret.SecretAccessKey,
 		SessionToken:    conn.Secret.SessionToken,
 		RoleARN:         conn.Config.RoleARN,
-		ExternalID:      conn.Config.ExternalID,
 	})
 	if err != nil {
 		return nil, err

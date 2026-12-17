@@ -52,7 +52,7 @@ func TestScanRequests(t *testing.T) {
 		for _, r := range rs {
 			assert.Equal(t, "agents=v1", r.Header.Get("OpenAI-Beta"))
 			assert.Equal(t, "desc", r.URL.Query().Get("order"))
-			assert.Equal(t, "100", r.URL.Query().Get("limit"))
+			assert.Equal(t, "20", r.URL.Query().Get("limit"))
 			byKey[r.Header.Get("Authorization")]++
 		}
 		assert.Equal(t, map[string]int{"Bearer " + alphaKey: 1, "Bearer " + betaKey: 2}, byKey)
@@ -181,7 +181,7 @@ func TestAgentsPageLimit(t *testing.T) {
 	assert.Len(t, m.requestsTo("/v1/agents"), maxListPages)
 	r := callResult(t, res, callAgents+suffixPageLimit)
 	assert.Equal(t, models.ShadowCallFailed, r.Outcome, "a cut listing is incomplete, so the call fails")
-	assert.Contains(t, r.Message, "stopped after 100 pages")
+	assert.Contains(t, r.Message, fmt.Sprintf("stopped after %d pages", maxListPages))
 	assert.Equal(t, models.ShadowCallOK, callResult(t, res, callAgents).Outcome)
 	assert.Len(t, res.Findings, maxListPages, "what was read is kept")
 }
@@ -332,4 +332,24 @@ func TestConnectionTest(t *testing.T) {
 		require.Len(t, info.Checks, 1)
 		assert.Equal(t, models.ShadowCallFailed, info.Checks[0].Outcome)
 	})
+}
+
+// Agents are kept as each page arrives, and the listing stops once the
+// scan keeps no more agents: later pages and projects are not read.
+func TestScanStopsAtTheAgentLimit(t *testing.T) {
+	m, srv := newMock(t)
+	page := 0
+	m.override = func(w http.ResponseWriter, r *http.Request) bool {
+		page++
+		// Every page holds three agents and says more follow.
+		_, _ = fmt.Fprintf(w, `{"object":"list","data":[{"id":"a%[1]d_1"},{"id":"a%[1]d_2"},{"id":"a%[1]d_3"}],"has_more":true,"last_id":"a%[1]d_3"}`, page)
+		return true
+	}
+	c, _ := newTestConnector(srv)
+	limit := sa.NewAgentLimit(5).ForSource()
+	res := c.Scan(sa.WithAgentLimit(context.Background(), limit), testConn(srv.URL))
+
+	assert.Len(t, res.Findings, 5)
+	assert.True(t, limit.Reached())
+	assert.Len(t, m.requestsTo("/v1/agents"), 2, "the second page reached the limit, so no third page and no second project")
 }

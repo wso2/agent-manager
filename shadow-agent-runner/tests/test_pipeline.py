@@ -22,7 +22,7 @@ import json
 import re
 import tarfile
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, SupportsIndex
@@ -46,9 +46,9 @@ from amp_shadow_runner.pipeline import (
     run_scan,
 )
 from amp_shadow_runner.prompts import scan_token
-from amp_shadow_runner.publish import PublishError, PublishResult, build_body
+from amp_shadow_runner.publish import PublishError, PublishResult, build_parts, is_part
 from amp_shadow_runner.report import EXPORT_IGNORE_NOTE, Report, ReportError, read_report
-from amp_shadow_runner.results import RESULTS_FORMAT, parse_results, results_path
+from amp_shadow_runner.results import RESULTS_FORMAT, parse_results, results_path, results_paths
 from amp_shadow_runner.terminal import Ui
 from tests.test_config import _token
 
@@ -137,8 +137,14 @@ class FakeSource:
         return dest
 
 
+def build_body(report: Report) -> dict[str, Any]:
+    """The one body of ``report``'s results, which must fit in one."""
+    [body] = build_parts(report)
+    return body
+
+
 class FakePublisher:
-    """Records each upload and checks the report and the results file were already written, with this body."""
+    """Records each upload and checks the report and the results files were already written, with these bodies."""
 
     def __init__(self, report_path: Path, *, error: BaseException | None = None) -> None:
         self.report_path = report_path
@@ -147,19 +153,20 @@ class FakePublisher:
         self.files_on_disk: list[bool] = []
         self.status = "partial"
 
-    def publish_body(self, scan_id: str, body: Mapping[str, Any]) -> PublishResult:
+    def publish_parts(self, scan_id: str, bodies: Sequence[Mapping[str, Any]]) -> PublishResult:
         assert scan_id == SCAN_ID
-        self.bodies.append(dict(body))
-        results = results_path(self.report_path, scan_id)
+        self.bodies += [dict(body) for body in bodies]
+        paths = results_paths(self.report_path, scan_id, bodies)
         self.files_on_disk.append(
             self.report_path.exists()
-            and results.exists()
-            and build_body(read_report(self.report_path)) == body
-            and parse_results(json.loads(results.read_text()), results).body == body
+            and all(path.exists() for path in paths)
+            and build_parts(read_report(self.report_path)) == list(bodies)
+            and [parse_results(json.loads(path.read_text()), path).body for path in paths] == list(bodies)
         )
         if self.error is not None:
             raise self.error
-        return PublishResult(self.status, len(body["agents"]))
+        parts = len(bodies) if is_part(bodies[0]) else 1
+        return PublishResult(self.status, sum(len(body["agents"]) for body in bodies), parts=parts)
 
 
 class FakeLlm:
@@ -1067,6 +1074,7 @@ def test_the_results_file_is_saved_when_no_agent_was_found(tmp_path: Path) -> No
 
 def _left_out_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> "Run":
     monkeypatch.setattr("amp_shadow_runner.publish.MAX_AGENTS", 1)
+    monkeypatch.setattr("amp_shadow_runner.publish.MAX_PARTS", 1)
     repos = RepositoryList((_repo("a"), _repo("b"), _repo("c")))
     return Run(tmp_path, FakeSource(repos, {"a": {"agent.py": AGENT}, "b": {"agent.py": AGENT}}))
 
@@ -1092,6 +1100,18 @@ def test_a_scan_of_every_repository_does_not_suggest_repos(tmp_path: Path, monke
     assert [f["name"] for f in run.body["failedRepositories"]] == ["b"]
     assert "--repos=" not in run.text
     assert "list fewer repositories in each platform" in run.text
+
+
+def test_a_repository_too_large_for_any_scan_is_not_suggested_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("amp_shadow_runner.publish.MAX_BODY_BYTES", 300)  # Room for the lists, not the agent.
+    run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"), _repo("c"))), {"a": {"agent.py": AGENT}}))
+    assert run(_config(all_repositories=False, repositories=("a", "c"))) == ExitCode.PARTIAL_FAILURE
+    assert run.body["scannedRepositories"] == ["c"]
+    assert [f["name"] for f in run.body["failedRepositories"]] == ["a"]
+    assert "a has agents over 8 parts of 8 MiB in all: too large to upload in any scan." in run.text
+    assert "--repos=" not in run.text
 
 
 def test_all_results_fitting_print_no_left_out_warning(tmp_path: Path) -> None:
@@ -1153,3 +1173,82 @@ def test_the_results_name_the_default_folder_as_this_folder() -> None:
     assert shown_path(DEFAULT_REPORT_PATH) == "report.json"
     assert shown_path(results_path(DEFAULT_REPORT_PATH, SCAN_ID.upper())) == f"results-{SCAN_ID}.json"
     assert shown_path(Path("/elsewhere/report.json")) == "/elsewhere/report.json"
+
+
+PARTS = (f"results-{SCAN_ID}-part-1-of-3.json", f"results-{SCAN_ID}-part-2-of-3.json")
+
+
+def _parts_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, error: BaseException | None = None) -> Run:
+    """Three agents in three repositories, one agent in each part, with the report in the command's folder."""
+    monkeypatch.setattr("amp_shadow_runner.publish.MAX_AGENTS", 1)
+    monkeypatch.setattr("amp_shadow_runner.pipeline.DEFAULT_REPORT_PATH", tmp_path / "report.json")
+    files = {name: {"agent.py": AGENT} for name in ("a", "b", "c")}
+    run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"), _repo("b"), _repo("c"))), files), error=error)
+    run.publisher.status = "succeeded"
+    return run
+
+
+def test_results_in_parts_are_saved_as_part_files_and_named_in_short(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _parts_run(tmp_path, monkeypatch)
+    assert run(_config(amp_url=None, token=None, token_expires_at=None)) == ExitCode.OK
+    assert f"  Results    3 agents in 3 files: {PARTS[0]} … part-3-of-3.json in this folder\n" in run.text
+    assert run.text.endswith(
+        f"  Next       Upload {PARTS[0]} … part-3-of-3.json\n"
+        "             in Agent Manager: Shadow Agent Discovery, Scans, Upload results (select the 3 files at once).\n"
+        f"  {EXPORT_IGNORE_HINT}\n"
+    )
+    assert not run.results_path.exists()  # No whole results file next to the parts.
+    data = [json.loads((tmp_path / f"results-{SCAN_ID}-part-{n}-of-3.json").read_text()) for n in (1, 2, 3)]
+    assert [(d["version"], d["results"]["part"], d["results"]["parts"]) for d in data] == [(2, n, 3) for n in (1, 2, 3)]
+    assert [d["results"]["agents"][0]["repository"] for d in data] == ["a", "b", "c"]
+    assert "not in the results" not in run.text
+
+
+def test_results_in_parts_are_uploaded_part_by_part(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _parts_run(tmp_path, monkeypatch)
+    assert run() == ExitCode.OK
+    assert run.publisher.files_on_disk == [True]  # All three parts, in one upload, after the files were saved.
+    assert [body["part"] for body in run.publisher.bodies] == [1, 2, 3]
+    assert run.text.endswith(f"✓ Uploaded to Agent Manager in 3 parts: 3 agents saved.\n  {EXPORT_IGNORE_HINT}\n")
+
+
+def test_a_failed_middle_part_names_the_part_files_left_to_upload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    message = "Part 2 of 3 was not uploaded. Could not upload the results (HTTP 503). Part 1 of 3 was uploaded."
+    run = _parts_run(tmp_path, monkeypatch, error=PublishError(message, console_can_upload=True, sent=1))
+    assert run() == ExitCode.RUNTIME_ERROR
+    assert run.text.endswith(
+        f"✗ Not uploaded: {message}\n"
+        f"  Upload {PARTS[1]} and part-3-of-3.json\n"
+        "  in Agent Manager: Shadow Agent Discovery, Scans, Upload results (select the 2 files at once).\n"
+        f"  {EXPORT_IGNORE_HINT}\n"
+    )
+
+
+def test_ctrl_c_while_uploading_parts_names_the_part_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _parts_run(tmp_path, monkeypatch, error=KeyboardInterrupt())
+    with pytest.raises(PublishInterrupted) as raised:
+        run()
+    assert raised.value.results_file == f"{PARTS[0]} ... part-3-of-3.json"
+
+
+def test_ctrl_c_right_after_part_files_are_saved_names_only_this_runs_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import amp_shadow_runner.pipeline as pipeline
+
+    real = pipeline._save_results
+
+    def save_then_interrupt(*args: Any, **kwargs: Any) -> Any:
+        real(*args, **kwargs)
+        raise KeyboardInterrupt  # After the files are written, before _save_results returns.
+
+    monkeypatch.setattr(pipeline, "_save_results", save_then_interrupt)
+    run = _parts_run(tmp_path, monkeypatch)
+    (tmp_path / f"results-{SCAN_ID}-part-1-of-9.json").write_text("{}")  # Not of this run: not named.
+    with pytest.raises(UploadCancelled) as raised:
+        run()
+    assert raised.value.results_file == f"{PARTS[0]} ... part-3-of-3.json"

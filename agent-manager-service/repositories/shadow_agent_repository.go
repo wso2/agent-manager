@@ -18,15 +18,18 @@ package repositories
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -92,6 +95,25 @@ type ShadowScanPublish struct {
 	// request body, stored with the scan so a repeat of the same publish can
 	// be told apart from a different one. Nil (a console upload) stores none.
 	BodySHA256 []byte
+	// Part, when set, makes this one part of results split into parts: its
+	// agents are saved and the scan stays pending until every part is in.
+	// The last part to arrive finishes the scan with Status and Result, and
+	// only then are agents marked as gone (when Apply.Complete).
+	Part *ShadowScanPartPublish
+}
+
+// ShadowScanPartPublish is one part of a scan's results split into parts.
+type ShadowScanPartPublish struct {
+	// Part is this part's number, from 1 to Parts.
+	Part  int
+	Parts int
+	// ResultsID names the scan command's run the parts come from.
+	ResultsID string
+	// CoverageSHA256 is the SHA-256 of the part's coverage (its normalised
+	// repository lists and complete), which every part of a run repeats.
+	CoverageSHA256 []byte
+	// BodySHA256 is the SHA-256 of the part's request body.
+	BodySHA256 []byte
 }
 
 // ShadowFindingFilter selects agents.
@@ -101,12 +123,17 @@ type ShadowFindingFilter struct {
 	// (false); nil keeps both.
 	Onboarded    *bool
 	ConnectionID *uuid.UUID
-	// ScanID keeps the agents that scan found, present or not. Without it,
-	// only the agents present now are listed.
+	// ScanID keeps the agents that scan found: present, gone or deleted.
+	// Without it, only the agents present now are listed.
 	ScanID *uuid.UUID
+	// Search matches the agent's name, platform ID and scope, and the name
+	// of the connection that found it.
 	Search string
-	Limit  int
-	Offset int
+	// SearchProviders are the platforms whose name matches Search: their
+	// agents match it too.
+	SearchProviders []string
+	Limit           int
+	Offset          int
 }
 
 // ShadowFindingSource is one connection that found an agent: the agent's
@@ -149,18 +176,33 @@ type ShadowAgentRepository interface {
 	// CreateConnection fails with utils.ErrShadowConnectionNameTaken on a
 	// duplicate name.
 	CreateConnection(ctx context.Context, c *models.ShadowConnection) error
-	UpdateConnection(ctx context.Context, c *models.ShadowConnection) error
+	// UpdateConnection locks and reads the org's connection id, lets change
+	// apply an update to it, and saves the result, in one transaction, so the
+	// update starts from the connection as stored, never from a copy another
+	// update has changed since. change reports whether the update changes the
+	// credential or an endpoint: then it fails with
+	// utils.ErrShadowConnectionCredentialScanActive while a queued or running
+	// scan includes the connection, since the worker may hold its old
+	// credential and endpoints. It fails with gorm.ErrRecordNotFound when the
+	// org has no such connection, and with change's error as it is. It
+	// returns the saved connection.
+	UpdateConnection(ctx context.Context, ouID string, id uuid.UUID,
+		change func(c *models.ShadowConnection) (credentialChanged bool, err error)) (*models.ShadowConnection, error)
 	// DeleteConnection deletes the org's connection id with its agents and
 	// evidence, and fails its pending scans with
 	// models.ShadowScanPlatformDeletedMessage in the same transaction. A
 	// publish to one of them waiting on the connection then fails with
-	// utils.ErrShadowScanNotPending. It returns false when the org has no
+	// utils.ErrShadowScanNotPending. It fails with
+	// utils.ErrShadowConnectionScanActive while a queued or running scan
+	// includes the connection. It returns false when the org has no
 	// connection id.
 	DeleteConnection(ctx context.Context, ouID string, id uuid.UUID) (bool, error)
 	SaveConnectionTest(ctx context.Context, ouID string, id uuid.UUID, at time.Time, result models.ShadowConnectionTestInfo) error
 
 	// CreateScan fails with utils.ErrShadowScanInProgress while another scan
-	// of the org is queued or running.
+	// of the org is queued or running, and with utils.ErrInvalidInput when one
+	// of its connections no longer exists. It share-locks the connections, so
+	// it is serialized with their deletes and credential changes.
 	CreateScan(ctx context.Context, s *models.ShadowScan) error
 	// CreatePendingScan records s, a pending source code scan of one
 	// connection, while it holds a share lock on that connection, so a delete
@@ -172,14 +214,31 @@ type ShadowAgentRepository interface {
 	// count of all its scans.
 	ListScans(ctx context.Context, ouID string, limit, offset int) ([]models.ShadowScan, int64, error)
 	GetScan(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error)
+	// GetScanTokenSHA256 returns the SHA-256 of the scan token issued for the
+	// org's scan id (nil when the scan has none), or gorm.ErrRecordNotFound
+	// when the org has no scan id. It reads that one column only.
+	GetScanTokenSHA256(ctx context.Context, ouID string, id uuid.UUID) ([]byte, error)
 	// DeleteFinishedScans deletes the org's scans that are not pending, queued
-	// or running, and returns how many it deleted. Agents and their evidence
-	// are kept; only the scan records and their per-scan lists go.
+	// or running, and returns how many it deleted. In the same transaction it
+	// removes the agents that are no longer live (gone or deleted), not
+	// onboarded, and listed by no scan left. Live agents and their evidence are
+	// kept.
 	DeleteFinishedScans(ctx context.Context, ouID string) (int64, error)
 	// DeleteScan deletes the org's scan id like DeleteFinishedScans does. It
 	// fails with gorm.ErrRecordNotFound when the org has no scan id, and with
 	// utils.ErrShadowScanActive when the scan is pending, queued or running.
 	DeleteScan(ctx context.Context, ouID string, id uuid.UUID) error
+	// PruneScans deletes old finished scans of the org's connections
+	// connectionIDs, with their per-scan agent lists and parts, and returns
+	// how many it deleted. A finished scan is deleted only when, for every
+	// connection it lists, at least keep finished scans of that connection
+	// finished after it and it is not the connection's newest complete scan
+	// (outcome ok). Pending, queued and running scans are never deleted. Like
+	// DeleteScan, it clears the agents' and evidence's links to the deleted
+	// scans and removes the agents that are no longer live (gone or deleted),
+	// not onboarded, and listed by no scan left. Live agents and their
+	// evidence are kept. One call deletes at most shadowPruneBatch scans.
+	PruneScans(ctx context.Context, ouID string, connectionIDs []uuid.UUID, keep int) (int64, error)
 	// CancelPendingScan fails the org's pending scan id: no results were
 	// published or uploaded for it. Each connection of the scan gets a failed
 	// result saying so. It returns false when the org has no pending scan id.
@@ -235,16 +294,21 @@ type ShadowAgentRepository interface {
 	// scan of the connection has published its results. In the same
 	// transaction it fails every older pending scan of the connection with
 	// models.ShadowScanSupersededMessage: their publish would be refused.
+	//
+	// With in.Part, the publish is one part of results split into parts (see
+	// ShadowScanPartCheck): it is checked against the parts received before,
+	// a repeat of a part received before writes nothing and returns 0, and
+	// the scan stays pending until its last part arrives.
 	PublishScanResults(ctx context.Context, in ShadowScanPublish) (int, error)
 	// SaveUploadedScan records scan, a finished scan of one connection whose
 	// agents came from an uploaded inventory file, and applies in (its
 	// agents) in one transaction. It returns how many agents it wrote, and
 	// sets scan's findings counts to it, and the connection's last upload
-	// time to scan's finish. It locks the connection, so uploads of one
-	// connection run one at a time. It fails with gorm.ErrRecordNotFound
-	// when the org has no such connection, and utils.ErrShadowScanSuperseded
-	// when a scan of the connection created after this one has finished
-	// meanwhile (one that expired or was cancelled does not count).
+	// time to scan's finish. The agents it lists lose their older evidence
+	// (other than correlation), so an agent keeps only its latest file's. It
+	// locks the connection, so uploads of one connection run one at a time.
+	// It fails with gorm.ErrRecordNotFound when the org has no such
+	// connection.
 	SaveUploadedScan(ctx context.Context, scan *models.ShadowScan, in ShadowConnectionApply) (int, error)
 	// ListOrgFindings returns the org's present agents (for correlation).
 	ListOrgFindings(ctx context.Context, ouID string) ([]models.ShadowFinding, error)
@@ -263,25 +327,23 @@ type ShadowAgentRepository interface {
 	// with utils.ErrShadowAlreadyOnboarded when the agent is already linked,
 	// and gorm.ErrRecordNotFound when the org has no such finding.
 	OnboardFinding(ctx context.Context, ouID string, id uuid.UUID, project, agent, by string, at time.Time) error
-	// SetFindingHidden removes an onboarded agent from the unmanaged agents
-	// list (hidden true) or puts it back (false), on every connection's
-	// finding of it. Hiding fails with utils.ErrShadowNotOnboarded when the
-	// agent is not onboarded, and both fail with gorm.ErrRecordNotFound when
-	// the org has no such finding.
-	SetFindingHidden(ctx context.Context, ouID string, id uuid.UUID, hidden bool, by string, at time.Time) error
 	// UnlinkAgent removes the onboarding link to the agent named, after the
 	// agent is deleted: every finding of the org linked to it, on every
-	// connection, is unmanaged again and back in the unmanaged agents list
-	// (only an onboarded agent can be hidden, so its hidden flag goes too).
+	// connection, is unmanaged again and back in the unmanaged agents list.
 	// It returns how many rows it changed.
 	UnlinkAgent(ctx context.Context, ouID, project, agent string) (int64, error)
 	// DeleteFinding deletes an agent: every row of it (one per connection
-	// that found it) with its evidence and its per-scan links. It returns
-	// false when the org has no finding with that ID.
+	// that found it) and its evidence. A row a scan lists stays on that scan's
+	// page as deleted (name, scope and sightings only, no onboarding link); a
+	// row no scan lists is removed. It returns false when the org has no
+	// finding with that ID that is not deleted already.
 	DeleteFinding(ctx context.Context, ouID string, id uuid.UUID) (bool, error)
-	// DeleteFindings deletes every agent of the org with its evidence, and
-	// returns how many agents it deleted. Connections and scans are kept.
+	// DeleteFindings deletes every agent of the org like DeleteFinding does,
+	// and returns how many agents it deleted. Connections and scans are kept.
 	DeleteFindings(ctx context.Context, ouID string) (int64, error)
+	// CountStoredFindings returns how many finding rows the org stores, one
+	// for each connection that found an agent, present or not.
+	CountStoredFindings(ctx context.Context, ouID string) (int64, error)
 	Summary(ctx context.Context, ouID string) (ShadowSummary, error)
 }
 
@@ -320,35 +382,95 @@ func (r *shadowAgentRepository) CreateConnection(ctx context.Context, c *models.
 	return err
 }
 
-func (r *shadowAgentRepository) UpdateConnection(ctx context.Context, c *models.ShadowConnection) error {
-	c.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
-	cfg, err := toJSON(c.Config)
+func (r *shadowAgentRepository) UpdateConnection(
+	ctx context.Context, ouID string, id uuid.UUID,
+	change func(c *models.ShadowConnection) (credentialChanged bool, err error),
+) (*models.ShadowConnection, error) {
+	var c models.ShadowConnection
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The connection is locked as a delete locks it, so the read, the
+		// scan check and the write are serialized with a delete or another
+		// update of the connection on any replica.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("ou_id = ? AND id = ?", ouID, id).Take(&c).Error; err != nil {
+			return err
+		}
+		credentialChanged, err := change(&c)
+		if err != nil {
+			return err
+		}
+		if credentialChanged {
+			active, err := shadowConnectionScanActive(tx, ouID, id)
+			if err != nil {
+				return err
+			}
+			if active {
+				return utils.ErrShadowConnectionCredentialScanActive
+			}
+		}
+		c.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
+		cfg, err := toJSON(c.Config)
+		if err != nil {
+			return err
+		}
+		hints, err := toJSON(c.SecretHints)
+		if err != nil {
+			return err
+		}
+		res := tx.Model(&models.ShadowConnection{}).
+			Where("ou_id = ? AND id = ?", ouID, id).
+			Updates(map[string]any{
+				"name":             c.Name,
+				"config":           gorm.Expr("?::jsonb", cfg),
+				"secret_encrypted": c.SecretEncrypted,
+				"secret_hints":     gorm.Expr("?::jsonb", hints),
+				"updated_at":       c.UpdatedAt,
+			})
+		if pgErrorCode(res.Error) == pgUniqueViolation {
+			return utils.ErrShadowConnectionNameTaken
+		}
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	hints, err := toJSON(c.SecretHints)
+	return &c, nil
+}
+
+// lockShadowConnection locks the org's connection id for update, and reports
+// whether it exists.
+func lockShadowConnection(tx *gorm.DB, ouID string, id uuid.UUID) (bool, error) {
+	var found []int
+	if err := tx.Raw(`SELECT 1 FROM shadow_connections WHERE ou_id = ? AND id = ? FOR UPDATE`,
+		ouID, id).Scan(&found).Error; err != nil {
+		return false, fmt.Errorf("locking the connection: %w", err)
+	}
+	return len(found) > 0, nil
+}
+
+// shadowConnectionScanActive reports whether a queued or running scan of the
+// org includes the connection id. The scan worker loads a connection's
+// credential when it reaches it and keeps it for that connection's run, so
+// the credential must not be deleted or replaced under such a scan. A pending
+// (source code) scan uses no stored credential and does not count.
+func shadowConnectionScanActive(tx *gorm.DB, ouID string, id uuid.UUID) (bool, error) {
+	connIDs, err := toJSON([]string{id.String()})
 	if err != nil {
-		return err
+		return false, err
 	}
-	res := r.db.WithContext(ctx).Model(&models.ShadowConnection{}).
-		Where("ou_id = ? AND id = ?", c.OUID, c.ID).
-		Updates(map[string]any{
-			"name":             c.Name,
-			"config":           gorm.Expr("?::jsonb", cfg),
-			"secret_encrypted": c.SecretEncrypted,
-			"secret_hints":     gorm.Expr("?::jsonb", hints),
-			"updated_at":       c.UpdatedAt,
-		})
-	if pgErrorCode(res.Error) == pgUniqueViolation {
-		return utils.ErrShadowConnectionNameTaken
+	var active bool
+	if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM shadow_scans
+			WHERE ou_id = ? AND status IN (?, ?) AND connection_ids @> ?::jsonb)`,
+		ouID, models.ShadowScanQueued, models.ShadowScanRunning, connIDs).Scan(&active).Error; err != nil {
+		return false, fmt.Errorf("checking the scans of the connection: %w", err)
 	}
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
+	return active, nil
 }
 
 func (r *shadowAgentRepository) DeleteConnection(ctx context.Context, ouID string, id uuid.UUID) (bool, error) {
@@ -365,6 +487,15 @@ func (r *shadowAgentRepository) DeleteConnection(ctx context.Context, ouID strin
 		if conn.ID == uuid.Nil {
 			return nil
 		}
+		// A queued or running scan may hold the connection's credential: it
+		// must be cancelled first.
+		active, err := shadowConnectionScanActive(tx, ouID, id)
+		if err != nil {
+			return err
+		}
+		if active {
+			return utils.ErrShadowConnectionScanActive
+		}
 		// Scans have no foreign key to their connection, so a pending scan
 		// would wait for results forever. It fails while the connection
 		// still exists, so its result keeps the connection's name.
@@ -375,6 +506,11 @@ func (r *shadowAgentRepository) DeleteConnection(ctx context.Context, ouID strin
 		if err := failPendingScans(tx, time.Now().UTC(), models.ShadowScanPlatformDeletedMessage,
 			`s.ou_id = ? AND s.connection_ids @> ?::jsonb`, ouID, connIDs).Error; err != nil {
 			return fmt.Errorf("failing the pending scans: %w", err)
+		}
+		// The scans are kept, but the parts of results they received go.
+		if err := tx.Exec(`UPDATE shadow_scans SET parts = '[]'::jsonb
+			WHERE ou_id = ? AND connection_ids @> ?::jsonb AND parts <> '[]'::jsonb`, ouID, connIDs).Error; err != nil {
+			return fmt.Errorf("deleting the scans' parts: %w", err)
 		}
 		res := tx.Where("ou_id = ? AND id = ?", ouID, id).Delete(&models.ShadowConnection{})
 		deleted = res.RowsAffected > 0
@@ -403,7 +539,26 @@ func (r *shadowAgentRepository) CreateScan(ctx context.Context, s *models.Shadow
 	if s.Results == nil {
 		s.Results = []models.ShadowScanConnectionResult{}
 	}
-	err := r.db.WithContext(ctx).Create(s).Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The connections are share-locked, in ID order, until the scan is
+		// saved: a delete or credential change of one waits for the scan and
+		// then sees it, or the scan waits for that change and then scans what
+		// it left.
+		ids := append([]string(nil), s.ConnectionIDs...)
+		sort.Strings(ids)
+		if len(ids) == 0 {
+			return tx.Create(s).Error
+		}
+		var found []string
+		if err := tx.Raw(`SELECT id FROM shadow_connections WHERE ou_id = ? AND id IN ? ORDER BY id FOR SHARE`,
+			s.OUID, ids).Scan(&found).Error; err != nil {
+			return fmt.Errorf("locking the connections: %w", err)
+		}
+		if len(found) != len(ids) {
+			return fmt.Errorf("%w: a connection of the scan no longer exists", utils.ErrInvalidInput)
+		}
+		return tx.Create(s).Error
+	})
 	if pgErrorCode(err) == pgUniqueViolation {
 		return utils.ErrShadowScanInProgress
 	}
@@ -453,10 +608,20 @@ func (r *shadowAgentRepository) ListScans(
 
 func (r *shadowAgentRepository) GetScan(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error) {
 	var s models.ShadowScan
-	if err := r.db.WithContext(ctx).Where("ou_id = ? AND id = ?", ouID, id).First(&s).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("ou_id = ? AND id = ?", ouID, id).
+		First(&s).Error; err != nil {
 		return nil, err
 	}
 	return &s, nil
+}
+
+func (r *shadowAgentRepository) GetScanTokenSHA256(ctx context.Context, ouID string, id uuid.UUID) ([]byte, error) {
+	var s models.ShadowScan
+	if err := r.db.WithContext(ctx).Select("scan_token_sha256").Where("ou_id = ? AND id = ?", ouID, id).
+		Take(&s).Error; err != nil {
+		return nil, err
+	}
+	return s.ScanTokenSHA256, nil
 }
 
 func (r *shadowAgentRepository) DeleteFinishedScans(ctx context.Context, ouID string) (int64, error) {
@@ -496,7 +661,7 @@ func (r *shadowAgentRepository) DeleteFinishedScans(ctx context.Context, ouID st
 			return fmt.Errorf("deleting scans: %w", res.Error)
 		}
 		deleted = res.RowsAffected
-		return nil
+		return removeUnlistedFindings(tx, ouID)
 	})
 	return deleted, err
 }
@@ -531,8 +696,116 @@ func (r *shadowAgentRepository) DeleteScan(ctx context.Context, ouID string, id 
 		if err := tx.Exec(`DELETE FROM shadow_scans WHERE ou_id = ? AND id = ?`, ouID, id).Error; err != nil {
 			return fmt.Errorf("deleting the scan: %w", err)
 		}
-		return nil
+		return removeUnlistedFindings(tx, ouID)
 	})
+}
+
+// shadowPruneBatch is the most scans one PruneScans call deletes, so one
+// call stays short: each scan can take up to 5000 per-scan agent rows with
+// it. A later scan's call deletes more.
+const shadowPruneBatch = 20
+
+func (r *shadowAgentRepository) PruneScans(
+	ctx context.Context, ouID string, connectionIDs []uuid.UUID, keep int,
+) (int64, error) {
+	if len(connectionIDs) == 0 || keep < 1 {
+		return 0, nil
+	}
+	conns := make([]string, len(connectionIDs))
+	for i, id := range connectionIDs {
+		conns[i] = id.String()
+	}
+	var deleted int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Each finished scan is ranked per connection it lists, newest
+		// finished first. finished_at is set by every path that finishes a
+		// scan; created_at stands in for an older row without it.
+		var ids []string
+		if err := tx.Raw(`
+			WITH finished AS (
+				SELECT s.id, c.conn, COALESCE(s.finished_at, s.created_at) AS done, s.created_at,
+					s.results @> jsonb_build_array(jsonb_build_object('connectionId', c.conn, 'outcome', ?::text))
+						AS complete
+				FROM shadow_scans s CROSS JOIN LATERAL jsonb_array_elements_text(s.connection_ids) AS c(conn)
+				WHERE s.ou_id = ? AND s.status NOT IN (?, ?, ?)
+			), ranked AS (
+				SELECT id, conn,
+					ROW_NUMBER() OVER (PARTITION BY conn ORDER BY done DESC, created_at DESC, id DESC) AS rn,
+					complete AND ROW_NUMBER() OVER (PARTITION BY conn, complete
+						ORDER BY done DESC, created_at DESC, id DESC) = 1 AS newest_complete
+				FROM finished
+			)
+			SELECT id::text FROM ranked
+			GROUP BY id
+			HAVING bool_or(conn IN ?) AND bool_and(rn > ? AND NOT newest_complete)
+			ORDER BY id
+			LIMIT ?`,
+			models.ShadowCallOK, ouID, models.ShadowScanPending, models.ShadowScanQueued, models.ShadowScanRunning,
+			conns, keep, shadowPruneBatch,
+		).Scan(&ids).Error; err != nil {
+			return fmt.Errorf("finding the scans past those kept: %w", err)
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		idList := strings.Join(ids, ",")
+		// Locked in ID order, as the scan deletes do, so they never wait on
+		// each other. A finished scan never becomes active again.
+		var locked []uuid.UUID
+		if err := tx.Raw(`SELECT id FROM shadow_scans
+			WHERE ou_id = ? AND id = ANY(string_to_array(?, ',')::uuid[]) AND status NOT IN (?, ?, ?)
+			ORDER BY id FOR UPDATE`,
+			ouID, idList, models.ShadowScanPending, models.ShadowScanQueued, models.ShadowScanRunning,
+		).Scan(&locked).Error; err != nil {
+			return fmt.Errorf("locking the scans past those kept: %w", err)
+		}
+		if len(locked) == 0 {
+			return nil
+		}
+		lockedIDs := make([]string, len(locked))
+		for i, id := range locked {
+			lockedIDs[i] = id.String()
+		}
+		lockedList := strings.Join(lockedIDs, ",")
+		// last_scan_id and a signal's scan_id have no foreign key: clear them
+		// so nothing points at a deleted scan, as the scan deletes do.
+		if err := tx.Exec(`UPDATE shadow_findings SET last_scan_id = NULL
+			WHERE ou_id = ? AND last_scan_id = ANY(string_to_array(?, ',')::uuid[])`, ouID, lockedList).Error; err != nil {
+			return fmt.Errorf("clearing last scan of findings: %w", err)
+		}
+		if err := tx.Exec(`UPDATE shadow_finding_signals SET scan_id = NULL
+			WHERE ou_id = ? AND scan_id = ANY(string_to_array(?, ',')::uuid[])`, ouID, lockedList).Error; err != nil {
+			return fmt.Errorf("clearing scan of signals: %w", err)
+		}
+		// Their shadow_scan_findings rows go with them (ON DELETE CASCADE).
+		res := tx.Exec(`DELETE FROM shadow_scans WHERE ou_id = ? AND id = ANY(string_to_array(?, ',')::uuid[])`,
+			ouID, lockedList)
+		if res.Error != nil {
+			return fmt.Errorf("deleting the scans past those kept: %w", res.Error)
+		}
+		deleted = res.RowsAffected
+		return removeUnlistedFindings(tx, ouID)
+	})
+	return deleted, err
+}
+
+// removeUnlistedFindings removes the org's findings that are no longer live
+// (gone or deleted), are not onboarded and no scan lists: no page shows them
+// any more. Live findings are never removed, and an onboarded finding that is
+// gone keeps its link. With connectionID, only that connection's findings
+// are removed.
+func removeUnlistedFindings(tx *gorm.DB, ouID string, connectionID ...uuid.UUID) error {
+	scope, args := "", []any{ouID}
+	if len(connectionID) > 0 {
+		scope, args = " AND f.connection_id = ?", append(args, connectionID[0])
+	}
+	if err := tx.Exec(`DELETE FROM shadow_findings f
+		WHERE f.ou_id = ?`+scope+` AND NOT f.present AND f.linked_agent = ''
+			AND NOT EXISTS (SELECT 1 FROM shadow_scan_findings sf WHERE sf.finding_id = f.id)`,
+		args...).Error; err != nil {
+		return fmt.Errorf("removing agents no scan lists: %w", err)
+	}
+	return nil
 }
 
 func (r *shadowAgentRepository) LatestScan(ctx context.Context, ouID string) (*models.ShadowScan, error) {
@@ -968,10 +1241,20 @@ func applyConnectionResult(tx *gorm.DB, in ShadowConnectionApply, rows shadowApp
 	if err := flush(); err != nil {
 		return 0, err
 	}
-	written := rows.count
 	if !in.Complete {
-		return written, nil
+		return rows.count, nil
 	}
+	if err := markShadowAgentsGone(tx, in); err != nil {
+		return 0, err
+	}
+	return rows.count, nil
+}
+
+// markShadowAgentsGone marks the agents of in's connection that in's scan
+// did not see (last seen before in.ScanStartedAt) as no longer present, and
+// removes their evidence it did not see, outside in.UnfinishedScopes. Call
+// it only when in.Complete.
+func markShadowAgentsGone(tx *gorm.DB, in ShadowConnectionApply) error {
 	// Every listing succeeded: an agent this scan did not return is no
 	// longer listed by the platform (or no longer in the connection's
 	// scope), and evidence this scan did not see again is gone. Agents
@@ -981,23 +1264,47 @@ func applyConnectionResult(tx *gorm.DB, in ShadowConnectionApply, rows shadowApp
 	if len(in.UnfinishedScopes) > 0 {
 		skipScopes, skipArgs = " AND f.scope NOT IN ?", []any{in.UnfinishedScopes}
 	}
-	if err := tx.Exec(`UPDATE shadow_findings f SET present = FALSE, updated_at = NOW()
+	// An agent no longer listed keeps only its name, scope, sightings and
+	// onboarding link, and loses its evidence.
+	if err := tx.Exec(`UPDATE shadow_findings f SET present = FALSE, `+shadowNotLiveFields+`, updated_at = NOW()
 		WHERE f.ou_id = ? AND f.connection_id = ? AND f.present AND f.last_seen_at < ?`+skipScopes,
 		append([]any{in.OUID, in.ConnectionID, in.ScanStartedAt}, skipArgs...)...).Error; err != nil {
-		return 0, fmt.Errorf("marking agents no longer listed: %w", err)
+		return fmt.Errorf("marking agents no longer listed: %w", err)
+	}
+	// A statement of its own, so it sees evidence that a transaction the
+	// update above waited for wrote and committed meanwhile.
+	if err := tx.Exec(`DELETE FROM shadow_finding_signals s USING shadow_findings f
+		WHERE s.finding_id = f.id AND f.ou_id = ? AND f.connection_id = ? AND NOT f.present`,
+		in.OUID, in.ConnectionID).Error; err != nil {
+		return fmt.Errorf("removing the evidence of agents no longer listed: %w", err)
 	}
 	if err := tx.Exec(`DELETE FROM shadow_finding_signals s USING shadow_findings f
 		WHERE s.finding_id = f.id AND f.ou_id = ? AND f.connection_id = ? AND f.present
 			AND s.source <> ? AND s.detected_at < ?`+skipScopes,
 		append([]any{in.OUID, in.ConnectionID, ShadowCorrelationSource, in.ScanStartedAt}, skipArgs...)...).Error; err != nil {
-		return 0, fmt.Errorf("removing evidence no longer seen: %w", err)
+		return fmt.Errorf("removing evidence no longer seen: %w", err)
 	}
-	return written, nil
+	// An agent whose scans were all deleted while it was live is listed by
+	// no scan once it is gone, so no page would show it: remove it now.
+	// Scoped to the connection, so parallel scans of the org's other
+	// connections never wait on each other's agents.
+	return removeUnlistedFindings(tx, in.OUID, in.ConnectionID)
 }
+
+// shadowNotLiveFields is the SET list that clears what a finding that is no
+// longer live (gone or deleted) does not keep: its state, owner, attributes,
+// relations and creation time at the platform. Its identity, name, scope,
+// sightings and scan links are kept, and so is a code agent's reviewedBy
+// attribute, so a scan's list still marks the agents AI review confirmed.
+const shadowNotLiveFields = `state = '', owner_hint = '{}'::jsonb,
+	attributes = jsonb_strip_nulls(jsonb_build_object('reviewedBy', attributes->'reviewedBy')),
+	related = '[]'::jsonb, provider_created_at = NULL`
 
 // writeShadowFindings writes chunk, at most shadowWriteBatch agents of one
 // connection's scan with distinct (kind, external ID), links them to the
-// scan, and adds their IDs to ids.
+// scan, and adds their IDs to ids. A deleted agent the scan lists comes back
+// as a new one: first seen now, with the onboarding link a new finding of it
+// starts with.
 func writeShadowFindings(
 	tx *gorm.DB, in ShadowConnectionApply, chunk []shadowFindingRow, ids map[shadowFindingKey]uuid.UUID,
 ) error {
@@ -1006,24 +1313,24 @@ func writeShadowFindings(
 		return fmt.Errorf("reading the agents' onboarding: %w", err)
 	}
 	now := in.ScanStartedAt
-	args := make([]any, 0, 20*len(chunk))
+	args := make([]any, 0, 18*len(chunk))
 	for _, r := range chunk {
 		f := r.f
 		link := links[shadowAgentKey{provider: f.Provider, kind: f.Kind, externalID: f.ExternalID}]
 		args = append(args, in.OUID, in.ConnectionID, f.Provider, f.Kind, f.ExternalID, f.DisplayName, f.Scope, f.State,
 			r.owner, r.attrs, f.ProviderCreatedAt, now, now, in.ScanID,
-			link.LinkedProject, link.LinkedAgent, link.OnboardedAt, link.OnboardedBy, link.HiddenAt, link.HiddenBy)
+			link.LinkedProject, link.LinkedAgent, link.OnboardedAt, link.OnboardedBy)
 	}
 	var written []struct {
 		ID         uuid.UUID `gorm:"column:id"`
 		Kind       string    `gorm:"column:kind"`
 		ExternalID string    `gorm:"column:external_id"`
 	}
-	const findingRow = `(?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, TRUE, '[]'::jsonb, ?, ?, ?, ?, ?, ?)`
+	const findingRow = `(?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, TRUE, '[]'::jsonb, ?, ?, ?, ?)`
 	err = tx.Raw(`
 		INSERT INTO shadow_findings (ou_id, connection_id, provider, kind, external_id, display_name, scope, state,
 			owner_hint, attributes, provider_created_at, first_seen_at, last_seen_at, last_scan_id, present, related,
-			linked_project, linked_agent, onboarded_at, onboarded_by, hidden_at, hidden_by)
+			linked_project, linked_agent, onboarded_at, onboarded_by)
 		VALUES `+sqlValues(findingRow, len(chunk))+`
 		ON CONFLICT (ou_id, connection_id, kind, external_id) DO UPDATE SET
 			display_name = EXCLUDED.display_name,
@@ -1032,9 +1339,20 @@ func writeShadowFindings(
 			owner_hint = EXCLUDED.owner_hint,
 			attributes = EXCLUDED.attributes,
 			provider_created_at = COALESCE(EXCLUDED.provider_created_at, shadow_findings.provider_created_at),
+			first_seen_at = CASE WHEN shadow_findings.deleted_at IS NULL
+				THEN shadow_findings.first_seen_at ELSE EXCLUDED.first_seen_at END,
 			last_seen_at = EXCLUDED.last_seen_at,
 			last_scan_id = EXCLUDED.last_scan_id,
 			present = TRUE,
+			linked_project = CASE WHEN shadow_findings.deleted_at IS NULL
+				THEN shadow_findings.linked_project ELSE EXCLUDED.linked_project END,
+			linked_agent = CASE WHEN shadow_findings.deleted_at IS NULL
+				THEN shadow_findings.linked_agent ELSE EXCLUDED.linked_agent END,
+			onboarded_at = CASE WHEN shadow_findings.deleted_at IS NULL
+				THEN shadow_findings.onboarded_at ELSE EXCLUDED.onboarded_at END,
+			onboarded_by = CASE WHEN shadow_findings.deleted_at IS NULL
+				THEN shadow_findings.onboarded_by ELSE EXCLUDED.onboarded_by END,
+			deleted_at = NULL,
 			updated_at = NOW()
 		RETURNING id, kind, external_id`, args...).Scan(&written).Error
 	if err != nil {
@@ -1058,9 +1376,9 @@ func writeShadowFindings(
 // shadowAgentOnboardings returns, for each agent of chunk that is onboarded,
 // the onboarding link a new finding of it starts with: the link the same
 // agent already has through another connection (the earliest onboarding), so
-// an onboarded agent stays onboarded (and out of the list, when it was
-// removed from it) when another connection finds it. A finding that exists
-// already keeps its own link: the upsert does not change it.
+// an onboarded agent stays onboarded when another connection finds it. A
+// finding that exists already keeps its own link: the upsert does not change
+// it, unless the finding was deleted. A deleted finding has no link to give.
 func shadowAgentOnboardings(
 	tx *gorm.DB, ouID string, chunk []shadowFindingRow,
 ) (map[shadowAgentKey]models.ShadowFinding, error) {
@@ -1071,9 +1389,9 @@ func shadowAgentOnboardings(
 	}
 	var found []models.ShadowFinding
 	if err := tx.Raw(`SELECT DISTINCT ON (provider, kind, external_id) provider, kind, external_id,
-			linked_project, linked_agent, onboarded_at, onboarded_by, hidden_at, hidden_by
+			linked_project, linked_agent, onboarded_at, onboarded_by
 		FROM shadow_findings
-		WHERE ou_id = ? AND linked_agent <> '' AND (provider, kind, external_id) IN (`+
+		WHERE ou_id = ? AND linked_agent <> '' AND deleted_at IS NULL AND (provider, kind, external_id) IN (`+
 		sqlValues(`(?, ?, ?)`, len(chunk))+`)
 		ORDER BY provider, kind, external_id, onboarded_at`, args...).Scan(&found).Error; err != nil {
 		return nil, err
@@ -1131,6 +1449,18 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 		if scan.ID == uuid.Nil {
 			return gorm.ErrRecordNotFound
 		}
+		if scan.Status == models.ShadowScanPending || (in.Part != nil && ShadowScanPublished(&scan)) {
+			var prevPart *models.ShadowScanPart
+			if in.Part != nil {
+				prevPart = scan.Part(in.Part.Part)
+			}
+			repeat, err := ShadowScanPartCheck(&scan, prevPart, in.Part)
+			if err != nil || repeat {
+				// A repeat of a part received before (sent again while the
+				// first one was being saved) writes nothing.
+				return err
+			}
+		}
 		if err := ShadowScanNotPendingError(&scan); err != nil {
 			return err
 		}
@@ -1165,6 +1495,11 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 		if prepErr != nil {
 			return prepErr
 		}
+		if in.Part != nil {
+			n, err := savePublishedPart(tx, &scan, in, rows)
+			written = n
+			return err
+		}
 		n, err := applyConnectionResult(tx, ap, rows)
 		if err != nil {
 			return err
@@ -1179,8 +1514,111 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 	return written, err
 }
 
-// shadowScanFilters are the JSON arguments of the newer-scan checks of a
-// publish and an upload of one connection.
+// savePublishedPart saves one part of a scan's results in tx, scan being
+// locked, and returns how many agents it wrote. Its agents are saved without
+// marking any agent as gone, and the part is recorded with what it shares
+// with the other parts. When it is the last part to arrive, the scan
+// finishes as a publish of the whole results would: the agents its scan did
+// not see are marked as gone (when in.Apply.Complete). Every part's agents
+// were seen at the scan's start (in.Apply.ScanStartedAt), so none of them
+// is marked.
+func savePublishedPart(tx *gorm.DB, scan *models.ShadowScan, in ShadowScanPublish, rows shadowApplyRows) (int, error) {
+	p := in.Part
+	partApply := in.Apply
+	partApply.Complete = false
+	n, err := applyConnectionResult(tx, partApply, rows)
+	if err != nil {
+		return 0, err
+	}
+	// The scan is locked, so its parts list is the one in the database, and
+	// ShadowScanPartCheck refused a part with this number received before.
+	parts := append(append([]models.ShadowScanPart{}, scan.Parts...), models.ShadowScanPart{
+		Part: p.Part, BodySHA256: p.BodySHA256, FindingsCount: n, ReceivedAt: in.FinishedAt,
+	})
+	partsJSON, err := toJSON(parts)
+	if err != nil {
+		return 0, err
+	}
+	total := scan.FindingsCount + n
+	if len(parts) < p.Parts {
+		if err := tx.Exec(`UPDATE shadow_scans SET findings_count = ?, parts_total = ?, results_id = ?,
+				coverage_sha256 = ?, parts = ?::jsonb, updated_at = NOW()
+			WHERE ou_id = ? AND id = ?`,
+			total, p.Parts, p.ResultsID, p.CoverageSHA256, partsJSON, in.Apply.OUID, in.Apply.ScanID).Error; err != nil {
+			return 0, fmt.Errorf("recording the part on the scan: %w", err)
+		}
+		return n, nil
+	}
+	// Every part is in.
+	if in.Apply.Complete {
+		if err := markShadowAgentsGone(tx, in.Apply); err != nil {
+			return 0, err
+		}
+	}
+	result := in.Result
+	result.FindingsCount = total
+	results, err := toJSON([]models.ShadowScanConnectionResult{result})
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Exec(`UPDATE shadow_scans SET status = ?, results = ?::jsonb, findings_count = ?,
+			started_at = COALESCE(started_at, created_at), finished_at = ?, claimed_until = NULL, updated_at = NOW(),
+			parts_total = ?, results_id = ?, coverage_sha256 = ?, parts = ?::jsonb
+		WHERE ou_id = ? AND id = ?`,
+		in.Status, results, total, in.FinishedAt, p.Parts, p.ResultsID, p.CoverageSHA256, partsJSON,
+		in.Apply.OUID, in.Apply.ScanID).Error; err != nil {
+		return 0, fmt.Errorf("finishing the scan: %w", err)
+	}
+	return n, nil
+}
+
+// ShadowScanPartCheck checks a publish to scan, pending or finished with its
+// results, against the parts of results scan received before. part is the
+// publish's part (nil for results in one body), and prev the part received
+// before with the same number, if any. Results in one body are refused once
+// scan has received parts. A part is refused unless it is from the same run,
+// with the same number of parts and coverage, as the first part received
+// (ErrShadowScanPartMismatch). A part received before with the same body is
+// a repeat (true), and with another body refused (ErrShadowScanPartConflict).
+func ShadowScanPartCheck(scan *models.ShadowScan, prev *models.ShadowScanPart, part *ShadowScanPartPublish) (bool, error) {
+	mismatch := func(msg string) error {
+		return &utils.ShadowScanPartError{Sentinel: utils.ErrShadowScanPartMismatch, Message: msg}
+	}
+	const onePart = " Upload the part files of one run of the scan command."
+	if part == nil {
+		if scan.PartsTotal != nil {
+			return false, mismatch("These results are from another run of this scan: it is receiving its " +
+				"results in parts." + onePart)
+		}
+		return false, nil
+	}
+	if scan.PartsTotal != nil {
+		switch {
+		case scan.ResultsID == nil || *scan.ResultsID != part.ResultsID:
+			return false, mismatch("These results are from another run of this scan than the parts " +
+				"received before." + onePart)
+		case *scan.PartsTotal != part.Parts:
+			return false, mismatch(fmt.Sprintf("These results say a different number of parts (%d) than "+
+				"the parts of this scan received before (%d).%s", part.Parts, *scan.PartsTotal, onePart))
+		case subtle.ConstantTimeCompare(scan.CoverageSHA256, part.CoverageSHA256) != 1:
+			return false, mismatch("These results list different repositories than the parts of this scan " +
+				"received before." + onePart)
+		}
+	}
+	if prev == nil {
+		return false, nil
+	}
+	if len(part.BodySHA256) > 0 && subtle.ConstantTimeCompare(prev.BodySHA256, part.BodySHA256) == 1 {
+		return true, nil
+	}
+	return false, &utils.ShadowScanPartError{
+		Sentinel: utils.ErrShadowScanPartConflict,
+		Message:  fmt.Sprintf("Part %d of this scan was already uploaded with different results.", part.Part),
+	}
+}
+
+// shadowScanFilters are the JSON arguments of the newer-scan check of a
+// publish to one connection.
 type shadowScanFilters struct {
 	// connIDs matches the scans of the connection.
 	connIDs string
@@ -1206,9 +1644,9 @@ func shadowNewerScanFilters(connectionID uuid.UUID) (shadowScanFilters, error) {
 }
 
 // afterLatestSighting moves an upload's times just after the latest time
-// an agent of its connection was seen. An upload marks as gone the agents
-// last seen before it started, so an upload saved in the same microsecond as
-// the one before it would leave that upload's agents present.
+// an agent of its connection was seen, so the agents an upload lists are
+// always seen after those of the uploads before it, even one saved in the
+// same microsecond.
 func afterLatestSighting(tx *gorm.DB, scan *models.ShadowScan, in *ShadowConnectionApply) error {
 	var latest sql.NullTime
 	if err := tx.Raw(`SELECT MAX(last_seen_at) FROM shadow_findings WHERE ou_id = ? AND connection_id = ?`,
@@ -1227,8 +1665,7 @@ func afterLatestSighting(tx *gorm.DB, scan *models.ShadowScan, in *ShadowConnect
 		return &m
 	}
 	in.ScanStartedAt = in.ScanStartedAt.Add(shift)
-	// Its evidence too, or the removal of evidence detected before the
-	// upload started would take it.
+	// Its evidence too, so it is detected when the upload started.
 	for i := range in.Findings {
 		for j := range in.Findings[i].Signals {
 			in.Findings[i].Signals[j].DetectedAt = in.Findings[i].Signals[j].DetectedAt.Add(shift)
@@ -1250,14 +1687,10 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 	// Everything that needs no database is done before the locks are taken.
 	// afterLatestSighting shifts times only, which rows reads when written.
 	rows, prepErr := prepareShadowApply(&in)
-	filters, err := shadowNewerScanFilters(in.ConnectionID)
-	if err != nil {
-		return 0, err
-	}
 	written := 0
-	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// The connection first: uploads of one connection queue here, so the
-		// newer-scan check below sees every upload committed before.
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The connection first: uploads of one connection queue here, so
+		// afterLatestSighting sees every upload committed before.
 		var conn models.ShadowConnection
 		if err := tx.Raw(`SELECT * FROM shadow_connections WHERE ou_id = ? AND id = ? FOR UPDATE`,
 			in.OUID, in.ConnectionID).Scan(&conn).Error; err != nil {
@@ -1265,19 +1698,6 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 		}
 		if conn.ID == uuid.Nil {
 			return gorm.ErrRecordNotFound
-		}
-		// As for a publish, a newer scan that expired, was cancelled or was
-		// superseded saved nothing, so it does not stop this one.
-		var newer bool
-		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM shadow_scans
-			WHERE ou_id = ? AND connection_ids @> ?::jsonb AND created_at > ? AND finished_at IS NOT NULL
-				AND NOT (results @> ?::jsonb) AND NOT (results @> ?::jsonb) AND NOT (results @> ?::jsonb))`,
-			in.OUID, filters.connIDs, scan.CreatedAt, filters.expired, filters.cancelled, filters.superseded,
-		).Scan(&newer).Error; err != nil {
-			return fmt.Errorf("checking for a newer scan: %w", err)
-		}
-		if newer {
-			return utils.ErrShadowScanSuperseded
 		}
 		if err := afterLatestSighting(tx, scan, &in); err != nil {
 			return err
@@ -1297,6 +1717,15 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 		n, err := applyConnectionResult(tx, in, rows)
 		if err != nil {
 			return err
+		}
+		// The agents this file lists keep only its evidence (and correlation):
+		// an agent an earlier file listed in another format loses that file's.
+		// Their evidence from this upload was detected at in.ScanStartedAt.
+		if err := tx.Exec(`DELETE FROM shadow_finding_signals s USING shadow_scan_findings sf
+			WHERE sf.ou_id = ? AND sf.scan_id = ? AND s.ou_id = sf.ou_id AND s.finding_id = sf.finding_id
+				AND s.source <> ? AND s.detected_at < ?`,
+			in.OUID, in.ScanID, ShadowCorrelationSource, in.ScanStartedAt).Error; err != nil {
+			return fmt.Errorf("removing the listed agents' older evidence: %w", err)
 		}
 		written = n
 		for i := range scan.Results {
@@ -1394,11 +1823,18 @@ func (r *shadowAgentRepository) ApplyCorrelation(
 	signals map[uuid.UUID][]models.ShadowFindingSignal,
 ) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		live, err := lockLiveFindings(tx, ouID, relations, signals)
+		if err != nil {
+			return err
+		}
 		if err := tx.Exec(`DELETE FROM shadow_finding_signals WHERE ou_id = ? AND source = ?`,
 			ouID, ShadowCorrelationSource).Error; err != nil {
 			return fmt.Errorf("clearing correlation evidence: %w", err)
 		}
 		for id, list := range signals {
+			if !live[id] {
+				continue
+			}
 			for i := range list {
 				list[i].Source = ShadowCorrelationSource
 				if err := upsertShadowSignal(tx, ouID, id, uuid.Nil, &list[i]); err != nil {
@@ -1411,6 +1847,9 @@ func (r *shadowAgentRepository) ApplyCorrelation(
 			return fmt.Errorf("clearing relations: %w", err)
 		}
 		for id, rels := range relations {
+			if !live[id] {
+				continue
+			}
 			for i := range rels {
 				rels[i].Source = ShadowCorrelationSource
 			}
@@ -1427,10 +1866,48 @@ func (r *shadowAgentRepository) ApplyCorrelation(
 	})
 }
 
+// lockLiveFindings locks the findings of relations and signals that are
+// still live, in ID order, and returns them. The lock is the one the UPDATE
+// of related takes, so two correlations of an org wait for each other
+// instead of deadlocking. Correlation writes only to those: an
+// agent that stopped being live after it was read for correlation gets no
+// evidence or relations, and one that a scan or delete is changing now waits
+// for this transaction, whose evidence it then removes.
+func lockLiveFindings(
+	tx *gorm.DB, ouID string, relations map[uuid.UUID][]models.ShadowFindingRelation,
+	signals map[uuid.UUID][]models.ShadowFindingSignal,
+) (map[uuid.UUID]bool, error) {
+	ids := make([]string, 0, len(relations)+len(signals))
+	for id := range relations {
+		ids = append(ids, id.String())
+	}
+	for id := range signals {
+		if _, ok := relations[id]; !ok {
+			ids = append(ids, id.String())
+		}
+	}
+	live := make(map[uuid.UUID]bool, len(ids))
+	if len(ids) == 0 {
+		return live, nil
+	}
+	var locked []uuid.UUID
+	// One parameter for every id, however many agents correlation found.
+	if err := tx.Raw(`SELECT id FROM shadow_findings
+		WHERE ou_id = ? AND id = ANY(string_to_array(?, ',')::uuid[]) AND present AND deleted_at IS NULL
+		ORDER BY id FOR NO KEY UPDATE`, ouID, strings.Join(ids, ",")).Scan(&locked).Error; err != nil {
+		return nil, fmt.Errorf("locking the correlated agents: %w", err)
+	}
+	for _, id := range locked {
+		live[id] = true
+	}
+	return live, nil
+}
+
 // ---- agents ----
 
 // shadowFoundBy aggregates every connection whose finding is the same agent
-// (same provider, kind and external ID), present or not.
+// (same provider, kind and external ID), present or not. A deleted finding
+// is left out.
 const shadowFoundBy = `jsonb_agg(jsonb_build_object('findingId', id, 'connectionId', connection_id,
 	'connectionName', connection_name, 'present', present) ORDER BY lower(connection_name), id)`
 
@@ -1438,7 +1915,8 @@ const shadowFoundBy = `jsonb_agg(jsonb_build_object('findingId', id, 'connection
 // connection that found it, whatever the list's filters.
 const shadowFoundByAll = `SELECT provider, kind, external_id, ` + shadowFoundBy + ` AS found_by
 	FROM (SELECT a.id, a.provider, a.kind, a.external_id, a.connection_id, a.present, ac.name AS connection_name
-		FROM shadow_findings a JOIN shadow_connections ac ON ac.id = a.connection_id WHERE a.ou_id = ?) same
+		FROM shadow_findings a JOIN shadow_connections ac ON ac.id = a.connection_id
+		WHERE a.ou_id = ? AND a.deleted_at IS NULL) same
 	GROUP BY provider, kind, external_id`
 
 func (r *shadowAgentRepository) ListFindings(
@@ -1450,9 +1928,9 @@ func (r *shadowAgentRepository) ListFindings(
 		where = append(where, "EXISTS (SELECT 1 FROM shadow_scan_findings sf WHERE sf.finding_id = f.id AND sf.scan_id = ?)")
 		args = append(args, *flt.ScanID)
 	} else {
-		// The agents their platforms still list, less the onboarded agents
-		// removed from the list.
-		where = append(where, "f.present", "f.hidden_at IS NULL")
+		// The agents their platforms still list. A deleted agent is never
+		// present.
+		where = append(where, "f.present")
 	}
 	if flt.Provider != "" {
 		where = append(where, "f.provider = ?")
@@ -1471,9 +1949,14 @@ func (r *shadowAgentRepository) ListFindings(
 	}
 	if s := strings.TrimSpace(flt.Search); s != "" {
 		like := "%" + escapeLike(strings.ToLower(s)) + "%"
-		where = append(where, `(lower(f.display_name) LIKE ? ESCAPE '\' OR lower(f.external_id) LIKE ? ESCAPE '\'
-			OR lower(f.scope) LIKE ? ESCAPE '\')`)
-		args = append(args, like, like, like)
+		match := `lower(f.display_name) LIKE ? ESCAPE '\' OR lower(f.external_id) LIKE ? ESCAPE '\'
+			OR lower(f.scope) LIKE ? ESCAPE '\' OR lower(c.name) LIKE ? ESCAPE '\'`
+		args = append(args, like, like, like, like)
+		if len(flt.SearchProviders) > 0 {
+			match += " OR f.provider IN ?"
+			args = append(args, flt.SearchProviders)
+		}
+		where = append(where, "("+match+")")
 	}
 	base := `SELECT f.*, c.name AS connection_name FROM shadow_findings f
 		JOIN shadow_connections c ON c.id = f.connection_id WHERE ` + strings.Join(where, " AND ")
@@ -1488,15 +1971,17 @@ func (r *shadowAgentRepository) ListFindings(
 	// g.last_seen_at is the agent's latest sighting. Most recently seen
 	// first; the name, provider and ID make the order total for paging.
 	// found_by lists every connection that found the agent, whatever the
-	// filters, so a row always says where else the agent was found.
+	// filters, so a row always says where else the agent was found. A scan's
+	// list also has its deleted agents, which no connection lists any more.
 	q := `WITH b AS (` + base + `),
 		g AS (
 			SELECT b.*,
 				ROW_NUMBER() OVER (PARTITION BY provider, kind, external_id
-					ORDER BY present DESC, last_seen_at DESC, lower(connection_name), id) AS rn
+					ORDER BY present DESC, deleted_at IS NULL DESC, last_seen_at DESC, lower(connection_name), id) AS rn
 			FROM b),
 		fb AS (` + shadowFoundByAll + `)
-		SELECT g.*, fb.found_by FROM g JOIN fb USING (provider, kind, external_id)
+		SELECT g.*, COALESCE(fb.found_by, '[]'::jsonb) AS found_by
+		FROM g LEFT JOIN fb USING (provider, kind, external_id)
 		WHERE g.rn = 1
 		ORDER BY g.last_seen_at DESC, lower(g.display_name), g.provider, g.external_id
 		LIMIT ? OFFSET ?`
@@ -1520,9 +2005,10 @@ func (r *shadowAgentRepository) GetFinding(ctx context.Context, ouID string, id 
 				SELECT g.id, g.connection_id, gc.name AS connection_name, g.present
 				FROM shadow_findings g JOIN shadow_connections gc ON gc.id = g.connection_id
 				WHERE g.ou_id = f.ou_id AND g.provider = f.provider AND g.kind = f.kind AND g.external_id = f.external_id
+					AND g.deleted_at IS NULL
 			) same) AS found_by
 		FROM shadow_findings f JOIN shadow_connections c ON c.id = f.connection_id
-		WHERE f.ou_id = ? AND f.id = ?
+		WHERE f.ou_id = ? AND f.id = ? AND f.deleted_at IS NULL
 		LIMIT 1`, ouID, id).Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -1558,7 +2044,7 @@ func (r *shadowAgentRepository) ListSignals(ctx context.Context, ouID string, fi
 			JOIN shadow_findings g ON g.id = s.finding_id
 			JOIN shadow_findings f ON f.ou_id = g.ou_id AND f.provider = g.provider AND f.kind = g.kind
 				AND f.external_id = g.external_id
-			WHERE f.ou_id = ? AND f.id = ? AND s.ou_id = ?
+			WHERE f.ou_id = ? AND f.id = ? AND f.deleted_at IS NULL AND s.ou_id = ?
 			ORDER BY s.code, s.source, s.detected_at DESC
 		) evidence ORDER BY code ASC, source ASC`, ouID, findingID, ouID).Scan(&out).Error
 	return out, err
@@ -1569,16 +2055,18 @@ func (r *shadowAgentRepository) OnboardFinding(
 ) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var f models.ShadowFinding
-		if err := tx.Select("id").Where("ou_id = ? AND id = ?", ouID, id).First(&f).Error; err != nil {
+		if err := tx.Select("id").Where("ou_id = ? AND id = ? AND deleted_at IS NULL", ouID, id).First(&f).Error; err != nil {
 			return err
 		}
-		// Every connection's finding of the agent gets the link, and only an
-		// agent that is not onboarded yet is onboarded (atomic).
+		// Every connection's finding of the agent that is not deleted gets the
+		// link, and only an agent that is not onboarded yet is onboarded
+		// (atomic).
 		res := tx.Exec(`
 			UPDATE shadow_findings f SET linked_project = ?, linked_agent = ?, onboarded_at = ?, onboarded_by = ?, updated_at = NOW()
 			FROM shadow_findings o
-			WHERE o.ou_id = ? AND o.id = ?
+			WHERE o.ou_id = ? AND o.id = ? AND o.deleted_at IS NULL
 				AND f.ou_id = o.ou_id AND f.provider = o.provider AND f.kind = o.kind AND f.external_id = o.external_id
+				AND f.deleted_at IS NULL
 				AND NOT EXISTS (SELECT 1 FROM shadow_findings l
 					WHERE l.ou_id = o.ou_id AND l.provider = o.provider AND l.kind = o.kind
 						AND l.external_id = o.external_id AND l.linked_agent <> '')`,
@@ -1593,46 +2081,6 @@ func (r *shadowAgentRepository) OnboardFinding(
 	})
 }
 
-func (r *shadowAgentRepository) SetFindingHidden(
-	ctx context.Context, ouID string, id uuid.UUID, hidden bool, by string, at time.Time,
-) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var f models.ShadowFinding
-		if err := tx.Select("id", "linked_agent").Where("ou_id = ? AND id = ?", ouID, id).First(&f).Error; err != nil {
-			return err
-		}
-		if hidden && f.LinkedAgent == "" {
-			return utils.ErrShadowNotOnboarded
-		}
-		var hiddenAt *time.Time
-		if hidden {
-			hiddenAt = &at
-		} else {
-			by = ""
-		}
-		// Every connection's finding of the agent (one link per agent, see
-		// OnboardFinding).
-		query := `
-			UPDATE shadow_findings f SET hidden_at = ?, hidden_by = ?, updated_at = NOW()
-			FROM shadow_findings o
-			WHERE o.ou_id = ? AND o.id = ?
-				AND f.ou_id = o.ou_id AND f.provider = o.provider AND f.kind = o.kind AND f.external_id = o.external_id`
-		if hidden {
-			// Check the link again on each row: UnlinkAgent can commit after
-			// the read above, and a row it cleared must stay listed.
-			query += ` AND f.linked_agent <> ''`
-		}
-		res := tx.Exec(query, hiddenAt, by, ouID, id)
-		if res.Error != nil {
-			return res.Error
-		}
-		if hidden && res.RowsAffected == 0 {
-			return utils.ErrShadowNotOnboarded
-		}
-		return nil
-	})
-}
-
 func (r *shadowAgentRepository) UnlinkAgent(ctx context.Context, ouID, project, agent string) (int64, error) {
 	if project == "" || agent == "" {
 		return 0, nil
@@ -1640,41 +2088,109 @@ func (r *shadowAgentRepository) UnlinkAgent(ctx context.Context, ouID, project, 
 	// GORM's own log is silenced for this one statement: the caller logs a failure,
 	// and skips it quietly on a database without the shadow tables.
 	quiet := r.db.WithContext(ctx).Session(&gorm.Session{Logger: r.db.Logger.LogMode(logger.Silent)})
-	res := quiet.Exec(`
-		UPDATE shadow_findings SET linked_project = '', linked_agent = '', onboarded_at = NULL, onboarded_by = '',
-			hidden_at = NULL, hidden_by = '', updated_at = NOW()
-		WHERE ou_id = ? AND linked_project = ? AND linked_agent = ?`,
-		ouID, project, agent)
-	return res.RowsAffected, res.Error
+	var unlinked int64
+	err := quiet.Transaction(func(tx *gorm.DB) error {
+		var ids []uuid.UUID
+		res := tx.Raw(`
+			UPDATE shadow_findings SET linked_project = '', linked_agent = '', onboarded_at = NULL, onboarded_by = '',
+				updated_at = NOW()
+			WHERE ou_id = ? AND linked_project = ? AND linked_agent = ?
+			RETURNING id`,
+			ouID, project, agent).Scan(&ids)
+		if res.Error != nil {
+			return res.Error
+		}
+		unlinked = int64(len(ids))
+		if len(ids) == 0 {
+			return nil
+		}
+		// An agent the link kept that is no longer live and that no scan
+		// lists is shown nowhere once unlinked, so it is removed.
+		return tx.Exec(`DELETE FROM shadow_findings f
+			WHERE f.ou_id = ? AND f.id IN ? AND NOT f.present AND f.linked_agent = ''
+				AND NOT EXISTS (SELECT 1 FROM shadow_scan_findings sf WHERE sf.finding_id = f.id)`,
+			ouID, ids).Error
+	})
+	if err != nil {
+		return 0, err
+	}
+	return unlinked, nil
 }
 
 func (r *shadowAgentRepository) DeleteFinding(ctx context.Context, ouID string, id uuid.UUID) (bool, error) {
-	// Evidence and per-scan links go with their rows (ON DELETE CASCADE).
-	res := r.db.WithContext(ctx).Exec(`
-		DELETE FROM shadow_findings f
-		USING shadow_findings o
-		WHERE o.ou_id = ? AND o.id = ?
-			AND f.ou_id = o.ou_id AND f.provider = o.provider AND f.kind = o.kind AND f.external_id = o.external_id`,
-		ouID, id)
-	if res.Error != nil {
-		return false, res.Error
-	}
-	return res.RowsAffected > 0, nil
+	found := false
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var agent []struct {
+			Provider   string `gorm:"column:provider"`
+			Kind       string `gorm:"column:kind"`
+			ExternalID string `gorm:"column:external_id"`
+		}
+		if err := tx.Raw(`SELECT provider, kind, external_id FROM shadow_findings
+			WHERE ou_id = ? AND id = ? AND deleted_at IS NULL`, ouID, id).Scan(&agent).Error; err != nil {
+			return fmt.Errorf("reading the agent: %w", err)
+		}
+		if len(agent) == 0 {
+			return nil
+		}
+		n, err := deleteShadowFindings(tx, `f.ou_id = ? AND f.provider = ? AND f.kind = ? AND f.external_id = ?`,
+			ouID, agent[0].Provider, agent[0].Kind, agent[0].ExternalID)
+		found = n > 0
+		return err
+	})
+	return found, err
 }
 
 func (r *shadowAgentRepository) DeleteFindings(ctx context.Context, ouID string) (int64, error) {
 	var agents int64
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Raw(`SELECT COUNT(DISTINCT (provider, kind, external_id)) FROM shadow_findings WHERE ou_id = ?`,
-			ouID).Scan(&agents).Error; err != nil {
+		if err := tx.Raw(`SELECT COUNT(DISTINCT (provider, kind, external_id)) FROM shadow_findings
+			WHERE ou_id = ? AND deleted_at IS NULL`, ouID).Scan(&agents).Error; err != nil {
 			return fmt.Errorf("counting agents: %w", err)
 		}
-		if err := tx.Exec(`DELETE FROM shadow_findings WHERE ou_id = ?`, ouID).Error; err != nil {
-			return fmt.Errorf("deleting agents: %w", err)
-		}
-		return nil
+		_, err := deleteShadowFindings(tx, `f.ou_id = ?`, ouID)
+		return err
 	})
 	return agents, err
+}
+
+// CountStoredFindings counts on the indexes that start with ou_id (the
+// unique key and idx_shadow_findings_agent).
+func (r *shadowAgentRepository) CountStoredFindings(ctx context.Context, ouID string) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Raw(`SELECT COUNT(*) FROM shadow_findings WHERE ou_id = ?`, ouID).Scan(&n).Error
+	return n, err
+}
+
+// deleteShadowFindings deletes the findings that match where (conditions on
+// the finding f, joined with AND, no top-level OR) and are not deleted
+// already, and returns how many. A finding a scan lists stays on that scan's
+// page as deleted: not present, with its name, scope and sightings only, no
+// evidence, and no onboarding link. A finding no scan lists is removed, with
+// its links (ON DELETE CASCADE).
+//
+// Each step is a statement of its own. The update holds the findings' row
+// locks once a scan, publish or correlation writing to them has committed;
+// the later statements then see what that transaction wrote, so no evidence
+// or scan link it added is missed.
+func deleteShadowFindings(tx *gorm.DB, where string, args ...any) (int64, error) {
+	marked := tx.Exec(`UPDATE shadow_findings f SET deleted_at = NOW(), present = FALSE, `+shadowNotLiveFields+`,
+			linked_project = '', linked_agent = '', onboarded_at = NULL, onboarded_by = '', updated_at = NOW()
+		WHERE `+where+` AND f.deleted_at IS NULL`, args...)
+	if marked.Error != nil {
+		return 0, fmt.Errorf("marking agents deleted: %w", marked.Error)
+	}
+	if marked.RowsAffected == 0 {
+		return 0, nil
+	}
+	if err := tx.Exec(`DELETE FROM shadow_finding_signals s USING shadow_findings f
+		WHERE s.finding_id = f.id AND f.deleted_at IS NOT NULL AND `+where, args...).Error; err != nil {
+		return 0, fmt.Errorf("removing the deleted agents' evidence: %w", err)
+	}
+	if err := tx.Exec(`DELETE FROM shadow_findings f WHERE `+where+` AND f.deleted_at IS NOT NULL
+		AND NOT EXISTS (SELECT 1 FROM shadow_scan_findings sf WHERE sf.finding_id = f.id)`, args...).Error; err != nil {
+		return 0, fmt.Errorf("removing deleted agents no scan lists: %w", err)
+	}
+	return marked.RowsAffected, nil
 }
 
 func (r *shadowAgentRepository) Summary(ctx context.Context, ouID string) (ShadowSummary, error) {

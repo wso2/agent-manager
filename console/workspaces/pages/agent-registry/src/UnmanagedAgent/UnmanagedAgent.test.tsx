@@ -45,7 +45,6 @@ const finding = (over: Partial<ShadowFindingSummary> = {}): ShadowFindingSummary
   present: true,
   foundBy: [{ findingId: "f1", connectionId: "c1", connectionName: "OpenAI prod", present: true }],
   onboarded: false,
-  hidden: false,
   ...over,
 });
 
@@ -99,7 +98,6 @@ const hoisted = vi.hoisted(() => ({
   scanError: null as unknown,
   createAgent: vi.fn(),
   onboard: vi.fn(),
-  setHidden: vi.fn(),
   start: vi.fn(),
   clear: vi.fn(),
   cancel: vi.fn(),
@@ -128,7 +126,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
   },
   useShadowFinding: () => ({ data: hoisted.detail, isLoading: false, error: null }),
   useOnboardShadowFinding: () => ({ mutate: hoisted.onboard, isPending: false }),
-  useSetShadowFindingHidden: () => ({ mutate: hoisted.setHidden, isPending: false }),
   useCreateAgent: () => ({ mutate: hoisted.createAgent, isPending: false }),
   useListProjects: () => ({
     data: hoisted.projectsError
@@ -524,6 +521,33 @@ describe("FindingDetail", () => {
     expect(within(sidebar()).getByText("Not in latest scan")).toBeInTheDocument();
   });
 
+  it("shows an agent no longer found, which keeps only its name and source", () => {
+    hoisted.detail = codeAgent("rules", {
+      present: false,
+      attributes: {},
+      signals: [],
+      state: "",
+      ownerHint: {},
+      reviewedBy: undefined,
+      foundBy: [
+        { findingId: "f1", connectionId: "c1", connectionName: "WSO2 GitHub", present: false },
+      ],
+    });
+    renderDetail();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Only its name, source and dates are kept.",
+    );
+    expect(
+      screen.getByText("Its evidence was removed when the latest scans stopped finding it."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No evidence recorded.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Confirmed by detection rules")).not.toBeInTheDocument();
+    expect(screen.queryByText(/can make mistakes/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Created by")).not.toBeInTheDocument();
+    expect(screen.queryByText("What it uses")).not.toBeInTheDocument();
+    expect(screen.getByText("Repository")).toBeInTheDocument();
+  });
+
   it("shows no notice while one connection still finds the agent, and says they merged", () => {
     hoisted.detail = codeAgent("rules", {
       present: false,
@@ -652,8 +676,13 @@ describe("FindingDetail", () => {
     expect(confirmation.description).toContain(
       "The agent and its evidence are deleted from Agent Manager.",
     );
+    expect(confirmation.description).toContain(
+      "The scans that found it keep only its name and source.",
+    );
     expect(confirmation.description).toContain("Nothing changes on the platform or repository");
-    expect(confirmation.description).toContain("a later scan lists the agent again");
+    expect(confirmation.description).toContain(
+      "a later scan or inventory file lists it again as a new agent",
+    );
 
     act(() => confirmation.onConfirm());
     expect(hoisted.deleteAgentAsync).toHaveBeenCalledWith("f1");
@@ -954,7 +983,6 @@ describe("OnboardFinding", () => {
     // Once linked, it asks nothing more: the registry lists it as managed now.
     act(() => hoisted.onboard.mock.calls[0][1].onSuccess());
     expect(hoisted.addConfirmation).not.toHaveBeenCalled();
-    expect(hoisted.setHidden).not.toHaveBeenCalled();
   });
 
   it("refuses an invalid agent name before calling anything", () => {
@@ -983,11 +1011,11 @@ describe("FindingDetail (listing and identifiers)", () => {
       </Routes>,
       "/organizations/acme/agent-registry/unmanaged/f1",
     );
-  const onboarded = (hidden: boolean) =>
-    detail({ onboarded: true, linkedProject: "default", linkedAgent: "support-bot", hidden });
+  const onboarded = () =>
+    detail({ onboarded: true, linkedProject: "default", linkedAgent: "support-bot" });
 
   it("has no list controls for an onboarded agent, which the registry lists as registered", () => {
-    hoisted.detail = onboarded(true);
+    hoisted.detail = onboarded();
     renderDetail();
     expect(screen.queryByRole("button", { name: "Remove from list" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Show in list" })).not.toBeInTheDocument();

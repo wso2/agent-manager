@@ -871,6 +871,54 @@
                   "required": [],
                   "title": "allowPrivateEndpoints",
                   "type": "boolean"
+                },
+                "maxConcurrentUploads": {
+                  "default": 2,
+                  "description": "How many source code scan publishes, results uploads and inventory uploads each agent-manager-service pod reads and saves at once (SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS). Each holds its agents in memory until they are saved; one more is answered 503 with Retry-After, and the scan command tries again. Raise it only with the pod's memory limit.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "maxConcurrentUploads",
+                  "type": "integer"
+                },
+                "inventoryUploadsPerHour": {
+                  "default": 10,
+                  "description": "How many inventory file uploads an organization can make in an hour (SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR). One more is answered 429 and its file is discarded unread. An upload answered 503 as busy does not count. Each pod keeps its own count.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "inventoryUploadsPerHour",
+                  "type": "integer"
+                },
+                "resultUploadsPerHour": {
+                  "default": 30,
+                  "description": "How many source code scan results an organization can upload from the console or publish with a scan token in an hour, counted together (SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR). Each part of results split into parts counts. One more is answered 429 and its body is discarded unread. An upload answered 503 as busy does not count. Each pod keeps its own count.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "resultUploadsPerHour",
+                  "type": "integer"
+                },
+                "scansPerHour": {
+                  "default": 10,
+                  "description": "How many platform scans (Scan now) an organization can start in an hour (SHADOW_AGENTS_SCANS_PER_HOUR). One more is answered 429 with Retry-After. Each pod keeps its own count.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "scansPerHour",
+                  "type": "integer"
+                },
+                "scansKeptPerSource": {
+                  "default": 50,
+                  "description": "How many finished scans of each source are kept (SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE). When a scan of a source finishes, its older finished scans past this many are deleted, except the newest complete one and those an agent was last seen in.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "scansKeptPerSource",
+                  "type": "integer"
+                },
+                "maxStoredAgents": {
+                  "default": 50000,
+                  "description": "How many discovered agents an organization can store, once for each source that found an agent, present or not (SHADOW_AGENTS_MAX_STORED_AGENTS). At or above it, inventory uploads and scan results uploads and publishes are answered 409; platform scans are never refused.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "maxStoredAgents",
+                  "type": "integer"
                 }
               },
               "required": [],
@@ -908,6 +956,13 @@
                       "description": "The runner's own version (\"agent-discovery-scanner\" in .github/release-config.json), not the release's. Required.",
                       "minLength": 1,
                       "title": "tag",
+                      "type": "string"
+                    },
+                    "digest": {
+                      "default": "sha256:c72f6734ac5d23d76b1d950f57f93f8e7c5251009e9e95e276c38e2b0edeb7ae",
+                      "description": "The digest of the image published for the tag, which the scan command pins. Required. A mirror that rebuilds the image sets the digest it pushed.",
+                      "pattern": "^sha256:[a-f0-9]{64}$",
+                      "title": "digest",
                       "type": "string"
                     }
                   },

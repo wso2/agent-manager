@@ -453,7 +453,6 @@ func TestScanAssumeRole(t *testing.T) {
 	h := newHarness(t)
 	conn := h.conn()
 	conn.Config.RoleARN = "arn:aws:iam::123456789012:role/AmpShadowDiscovery"
-	conn.Config.ExternalID = "ext-123"
 	res := h.scan(t, conn)
 	assert.Equal(t, models.ShadowCallOK, call(res, callListRuntimes).Outcome)
 	ar := h.fake.requests("AssumeRole")
@@ -463,7 +462,8 @@ func TestScanAssumeRole(t *testing.T) {
 	assert.Equal(t, "AssumeRole", form.Get("Action"))
 	assert.Equal(t, "2011-06-15", form.Get("Version"))
 	assert.Equal(t, conn.Config.RoleARN, form.Get("RoleArn"))
-	assert.Equal(t, "ext-123", form.Get("ExternalId"))
+	// No external ID is sent: the form no longer collects one.
+	assert.False(t, form.Has("ExternalId"))
 	assert.Equal(t, "wso2-agent-manager-shadow-discovery", form.Get("RoleSessionName"))
 	assert.Contains(t, ar[0].header.Get("Content-Type"), "application/x-www-form-urlencoded")
 	assert.Contains(t, ar[0].header.Get("Authorization"), "Credential="+testKeyID+"/")
@@ -606,4 +606,46 @@ func TestArnHelpers(t *testing.T) {
 	assert.Equal(t, "", arnResourceID("arn:aws:iam::1:role/x", "runtime/"))
 	assert.Equal(t, "eu-west-1", arnRegion(rtEU, "us-east-1"))
 	assert.Equal(t, "us-east-1", arnRegion("not-an-arn", "us-east-1"))
+}
+
+// The AWS SDK reads a whole reply with no limit of its own. A reply larger
+// than sa.MaxJSONBody is stopped by the shared HTTP client, so the call fails
+// instead of filling the service's memory.
+func TestScanStopsAReplyLargerThanMaxJSONBody(t *testing.T) {
+	h := newHarness(t)
+	big := `{"agentRuntimes":[` + strings.Repeat(" ", sa.MaxJSONBody+1<<20) + `]}`
+	h.fake.failWith("ListAgentRuntimes", fakeErr{raw: big})
+	res := h.scan(t, h.conn())
+
+	got := call(res, callListRuntimes)
+	assert.Equal(t, models.ShadowCallFailed, got.Outcome)
+	assert.Equal(t, "failed: response larger than the allowed size", got.Message)
+	assert.Len(t, h.fake.requests("ListAgentRuntimes"), 1, "a reply too large is not asked for again")
+}
+
+// A reply holding more than sa.MaxReplyValues values is stopped by the
+// shared HTTP client before the AWS SDK decodes it.
+func TestScanStopsAReplyOfTooManyValues(t *testing.T) {
+	h := newHarness(t)
+	many := `{"agentRuntimes":[` + strings.TrimSuffix(strings.Repeat("0,", sa.MaxReplyValues+1), ",") + `]}`
+	h.fake.failWith("ListAgentRuntimes", fakeErr{raw: many})
+	res := h.scan(t, h.conn())
+
+	got := call(res, callListRuntimes)
+	assert.Equal(t, models.ShadowCallFailed, got.Outcome)
+	assert.Equal(t, "failed: the response holds more than 100000 items, so it was not read", got.Message)
+	assert.Len(t, h.fake.requests("ListAgentRuntimes"), 1, "the reply is not asked for again")
+}
+
+// The listing stops once the scan keeps no more agents, and an agent that
+// was not kept is not read further.
+func TestScanKeepsNoMoreAgentsThanTheLimit(t *testing.T) {
+	h := newHarness(t)
+	limit := sa.NewAgentLimit(1).ForSource()
+	res := h.c.Scan(sa.WithAgentLimit(context.Background(), limit), h.conn())
+
+	assert.Len(t, res.Findings, 1)
+	assert.True(t, limit.Reached())
+	reads := len(h.fake.requests("GetAgentRuntime")) + len(h.fake.requests("GetAgent"))
+	assert.LessOrEqual(t, reads, 1, "only the kept agent is read further")
 }

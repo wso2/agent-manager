@@ -42,6 +42,8 @@ func registerShadowAgentRoutes(rr *middleware.RouteRegistrar, controller control
 	rr.HandleFuncWithValidationAndAuthz(route("GET", base+"/connections/{connectionId}"), rbac.ShadowAgentRead, controller.GetConnection)
 	rr.HandleFuncWithValidationAndAuthz(route("PUT", base+"/connections/{connectionId}"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-source", actionDims("updated-shadow-source"), controller.UpdateConnection))
 	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/connections/{connectionId}"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-source", actionDims("deleted-shadow-source"), controller.DeleteConnection))
+	// Tests a connection form before it is saved; nothing is stored.
+	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections/test"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-source", actionDims("tested-unsaved-shadow-source"), controller.TestConnectionDraft))
 	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections/{connectionId}/test"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-source", actionDims("tested-shadow-source"), controller.TestConnection))
 	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections/{connectionId}/runner-scans"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.run-shadow-scan", actionDims("generated-shadow-scan-command"), controller.CreateRunnerScan))
 	// A Bring your own inventory file, uploaded by a signed-in user: the same
@@ -62,7 +64,6 @@ func registerShadowAgentRoutes(rr *middleware.RouteRegistrar, controller control
 	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/findings"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-agent", actionDims("deleted-all-shadow-agents"), controller.DeleteFindings))
 	rr.HandleFuncWithValidationAndAuthz(route("GET", base+"/findings/{findingId}"), rbac.ShadowAgentRead, controller.GetFinding)
 	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/findings/{findingId}/onboarding"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-agent", actionDims("onboarded-shadow-agent"), controller.OnboardFinding))
-	rr.HandleFuncWithValidationAndAuthz(route("PUT", base+"/findings/{findingId}/hidden"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-agent", actionDims("changed-shadow-agent-visibility"), controller.SetFindingHidden))
 	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/findings/{findingId}"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-agent", actionDims("deleted-shadow-agent"), controller.DeleteFinding))
 
 	// POST /shadow-agent-publisher/scans/{scanId}/results - a source code scan
@@ -76,4 +77,11 @@ func registerShadowAgentRoutes(rr *middleware.RouteRegistrar, controller control
 	publish := jwtassertion.ShadowPublisherAuthMiddleware()(http.HandlerFunc(controller.PublishScanResults))
 	rr.HandleFuncWithValidationAndAuthz(route("POST", "/shadow-agent-publisher/scans/{scanId}/results"),
 		rbac.ShadowAgentPublish, publish.ServeHTTP)
+	// POST /shadow-agent-publisher/scans/{scanId}/result-parts - the same
+	// publish, for one part of results split into parts, with the same token
+	// rules. It requires the part fields: a server without this route
+	// answers 404 instead of finishing the scan from its first part.
+	publishPart := jwtassertion.ShadowPublisherAuthMiddleware()(http.HandlerFunc(controller.PublishScanResultParts))
+	rr.HandleFuncWithValidationAndAuthz(route("POST", "/shadow-agent-publisher/scans/{scanId}/result-parts"),
+		rbac.ShadowAgentPublish, publishPart.ServeHTTP)
 }

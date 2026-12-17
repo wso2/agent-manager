@@ -38,9 +38,13 @@ func TestMigration060CreatesShadowAgentDiscovery(t *testing.T) {
 		return n
 	}
 	assert.EqualValues(t, 5, count(`SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'
-		AND table_name IN ('shadow_connections', 'shadow_scans', 'shadow_findings', 'shadow_finding_signals', 'shadow_scan_findings')`))
+		AND table_name IN ('shadow_connections', 'shadow_scans', 'shadow_findings',
+			'shadow_finding_signals', 'shadow_scan_findings')`))
+	// Deleting a scan clears the references to it through these indexes.
+	assert.EqualValues(t, 2, count(`SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public'
+		AND indexname IN ('idx_shadow_findings_last_scan', 'idx_shadow_finding_signals_scan')`))
 
-	// Every column of the five tables, as name|data type|nullable|default, so
+	// Every column of each table, as name|data type|nullable|default, so
 	// the schema cannot drift from what the repositories expect unnoticed.
 	const ts, now, empty, obj = "timestamp with time zone", "now()", "''::text", "'{}'::jsonb"
 	col := func(name, typ, nullable, def string) string { return name + "|" + typ + "|" + nullable + "|" + def }
@@ -61,7 +65,9 @@ func TestMigration060CreatesShadowAgentDiscovery(t *testing.T) {
 			col("claimed_until", ts, "YES", ""), col("attempts", "integer", "NO", "0"),
 			col("started_at", ts, "YES", ""), col("finished_at", ts, "YES", ""), created, updated,
 			col("options", "jsonb", "NO", obj), col("scan_token_sha256", "bytea", "YES", ""),
-			col("publish_body_sha256", "bytea", "YES", ""),
+			col("publish_body_sha256", "bytea", "YES", ""), col("parts_total", "integer", "YES", ""),
+			col("results_id", "text", "YES", ""), col("coverage_sha256", "bytea", "YES", ""),
+			col("parts", "jsonb", "NO", "'[]'::jsonb"),
 		},
 		"shadow_findings": {
 			id, col("ou_id", "text", "NO", ""), col("connection_id", "uuid", "NO", ""),
@@ -73,8 +79,7 @@ func TestMigration060CreatesShadowAgentDiscovery(t *testing.T) {
 			col("last_seen_at", ts, "NO", now), col("last_scan_id", "uuid", "YES", ""), created, updated,
 			col("present", "boolean", "NO", "true"), col("linked_project", "text", "NO", empty),
 			col("linked_agent", "text", "NO", empty), col("onboarded_at", ts, "YES", ""),
-			col("onboarded_by", "text", "NO", empty), col("hidden_at", ts, "YES", ""),
-			col("hidden_by", "text", "NO", empty),
+			col("onboarded_by", "text", "NO", empty), col("deleted_at", ts, "YES", ""),
 		},
 		"shadow_finding_signals": {
 			id, col("ou_id", "text", "NO", ""), col("finding_id", "uuid", "NO", ""),
@@ -129,6 +134,13 @@ func TestMigration060CreatesShadowAgentDiscovery(t *testing.T) {
 	exec(t, g, `INSERT INTO shadow_finding_signals (ou_id, finding_id, code, source)
 		VALUES ('org-060', ?, 'github.d1_agent_dependency', 'agent.py')`, finding)
 	exec(t, g, `INSERT INTO shadow_scan_findings (ou_id, scan_id, finding_id) VALUES ('org-060', ?, ?)`, pending, finding)
+
+	// A deleted agent is never present.
+	require.Error(t, g.Exec(`UPDATE shadow_findings SET deleted_at = NOW() WHERE id = ?`, finding).Error)
+	exec(t, g, `UPDATE shadow_findings SET present = FALSE, deleted_at = NOW() WHERE id = ?`, finding)
+
+	// A scan starts with no parts received.
+	assert.EqualValues(t, 0, count(`SELECT jsonb_array_length(parts) FROM shadow_scans WHERE id = ?`, pending))
 
 	exec(t, g, `DELETE FROM shadow_connections WHERE id = ?`, conn)
 	assert.Zero(t, count(`SELECT COUNT(*) FROM shadow_findings WHERE id = ?`, finding), "a connection's agents go with it")

@@ -55,7 +55,6 @@ type AWSCredentials struct {
 	SecretAccessKey string
 	SessionToken    string
 	RoleARN         string
-	ExternalID      string
 }
 
 // AWSConfig builds the SDK configuration for one region. Credentials come
@@ -84,9 +83,6 @@ func AWSConfig(httpClient *http.Client, region, stsEndpoint string, c AWSCredent
 	})
 	provider := stscreds.NewAssumeRoleProvider(stsClient, c.RoleARN, func(o *stscreds.AssumeRoleOptions) {
 		o.RoleSessionName = awsRoleSessionName
-		if c.ExternalID != "" {
-			o.ExternalID = aws.String(c.ExternalID)
-		}
 	})
 	cfg.Credentials = aws.NewCredentialsCache(provider)
 	return cfg, nil
@@ -170,11 +166,14 @@ func (c *AzureClient) GetJSON(ctx context.Context, u string, out any) error {
 		return errorFromResponse(resp)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxJSONBody+1))
+	if ce := TooLargeCallError(err); ce != nil {
+		return ce
+	}
 	if err != nil {
 		return &CallError{Outcome: models.ShadowCallFailed, Message: ScrubText("reading the response: " + err.Error())}
 	}
 	if len(body) > MaxJSONBody {
-		return &CallError{Outcome: models.ShadowCallFailed, Message: "response larger than the allowed size"}
+		return &CallError{Outcome: models.ShadowCallFailed, Message: ErrResponseTooLarge.Error()}
 	}
 	if err := jsonUnmarshal(body, out); err != nil {
 		return Unsupported("the response did not match the documented shape: %s", jsonErrorKind(err))
@@ -210,6 +209,9 @@ func entraSignInMessage(text string) string {
 
 func azureError(err error) error {
 	if ce := NotPublicCallError(err); ce != nil {
+		return ce
+	}
+	if ce := TooLargeCallError(err); ce != nil {
 		return ce
 	}
 	var authErr *azidentity.AuthenticationFailedError
@@ -251,6 +253,9 @@ func BearerAuthorizer(ts oauth2.TokenSource) func(ctx context.Context, req *http
 	return func(_ context.Context, req *http.Request, _ []byte) error {
 		tok, err := ts.Token()
 		if ce := NotPublicCallError(err); ce != nil {
+			return ce
+		}
+		if ce := TooLargeCallError(err); ce != nil {
 			return ce
 		}
 		if err != nil {

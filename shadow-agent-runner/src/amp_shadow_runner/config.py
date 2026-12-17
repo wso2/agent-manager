@@ -85,7 +85,7 @@ class ScanConfig:
     include_private: bool
     read_ci: bool
     api_url: str
-    """The GitHub API address, with no trailing slash."""
+    """The GitHub API address (always https), with no trailing slash."""
     ai_review: bool
     max_ai_checks: int = DEFAULT_AI_CHECKS
     """The most AI checks the scan makes, from ``--max-ai-checks`` or else ``AMP_AI_MAX_CHECKS``."""
@@ -95,11 +95,11 @@ class ScanConfig:
             raise ConfigError(f"{self.provider!r} is not a supported provider. This runner scans GitHub only.")
 
 
-def _url(raw: str, label: str) -> str:
+def _url(raw: str, label: str, *, https_only: bool = False) -> str:
     """Return the http(s) URL without trailing slashes, or raise ConfigError. The value is never echoed.
 
-    Plain http is accepted, as Agent Manager accepts it; callers can tell by the ``http://`` prefix
-    (the scheme is returned in lowercase).
+    Plain http is accepted unless ``https_only``; callers can tell by the ``http://`` prefix (the scheme is
+    returned in lowercase), and warn before they send a secret over it.
     """
     value = raw.strip()
     if any(c.isspace() or c == "\\" or not c.isprintable() for c in value):
@@ -109,6 +109,8 @@ def _url(raw: str, label: str) -> str:
         _ = parts.port  # Raises ValueError for a port that is not a number in range.
     except ValueError:
         raise ConfigError(f"{label} is not a valid URL.") from None
+    if https_only and parts.scheme != "https":
+        raise ConfigError(f"{label} must start with https://.")
     if parts.scheme not in ("http", "https"):
         raise ConfigError(f"{label} must start with http:// or https://.")
     if not parts.hostname:
@@ -172,7 +174,7 @@ def _github(args: argparse.Namespace) -> tuple[str, bool, tuple[str, ...], str]:
         raise ConfigError("Choose what to scan: --all-repos, or --repos with a comma-separated list of names.")
     api_url = DEFAULT_GITHUB_API_URL
     if args.github_api_url is not None:
-        api_url = _url(args.github_api_url, "--github-api-url")
+        api_url = _url(args.github_api_url, "--github-api-url", https_only=True)  # The GitHub token needs TLS.
     return org, all_repos, repos, api_url
 
 
@@ -197,11 +199,13 @@ def agent_manager_env(
     *,
     min_seconds: int = DEFAULT_MIN_SECONDS,
     now: Callable[[], float] = time.time,
+    ask_token: Callable[[str], str] | None = None,
 ) -> tuple[str, str, datetime]:
     """Return ``AMP_URL`` (checked, no trailing slash), ``AMP_SCAN_TOKEN`` and the token's expiry.
 
-    ``env`` defaults to ``os.environ``. Raises ConfigError for an unset or unusable variable, and
-    ScanTokenError when the token has under ``min_seconds`` left or cannot be read.
+    ``env`` defaults to ``os.environ``. When ``AMP_SCAN_TOKEN`` is not set, ``ask_token`` (given ``AMP_URL``)
+    asks for the token. Raises ConfigError for an unset or unusable variable, and ScanTokenError when the
+    token has under ``min_seconds`` left or cannot be read.
     """
     env = os.environ if env is None else env
     amp_url = env.get("AMP_URL", "")
@@ -210,7 +214,9 @@ def agent_manager_env(
     amp_url = _url(amp_url, "AMP_URL")
     token = env.get("AMP_SCAN_TOKEN", "").strip()
     if not token:
-        raise ConfigError(f"AMP_SCAN_TOKEN is not set. {_COPY_AGAIN}")
+        if ask_token is None:
+            raise ConfigError(f"AMP_SCAN_TOKEN is not set. {_COPY_AGAIN}")
+        token = ask_token(amp_url)
     return amp_url, token, require_lifetime(token, min_seconds, now=now)
 
 

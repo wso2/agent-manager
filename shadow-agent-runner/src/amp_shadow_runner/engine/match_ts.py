@@ -44,7 +44,8 @@ like a model name (no ``://``, ``@`` or whitespace), and tool names: the plain i
 Prompts, instructions, tool schemas and every other property are never read. ``Condition.TOOL_LOOP``
 reads only whether ``tools`` is present (not ``undefined``, ``null``, ``{}`` or ``[]``) and whether
 ``maxSteps`` is an integer literal of 2 or more or ``stopWhen`` is present (not ``undefined``, ``null`` or
-``stepCountIs(n)`` with a literal ``n`` below 2). A ``maxSteps`` that is not a literal does not count.
+``stepCountIs(n)`` or ``isStepCount(n)``, its AI SDK 7 name, with a literal ``n`` below 2). A ``maxSteps``
+that is not a literal does not count.
 
 An agent passed into another as its ``absorbs`` property (``new AgentExecutor({ agent, tools })``) is the
 same agent, so only the outer one is reported: a matched call written in place, or the nearest earlier
@@ -104,6 +105,8 @@ _EMPTY = frozenset({"undefined", "null"})
 _EXPORTS = frozenset({"exports", "module.exports", "exports.default", "module.exports.default"})
 """CommonJS export targets: what a module exports, not a name."""
 _INTEGER = re.compile(r"[0-9][0-9_]*")
+_STEP_COUNTS = frozenset({"stepCountIs", "isStepCount"})
+"""The AI SDK's step-count stop condition: ``stepCountIs``, renamed ``isStepCount`` in AI SDK 7."""
 _BRANCHES = branch_table(
     {
         "if_statement": frozenset({"consequence", "alternative"}),
@@ -466,7 +469,7 @@ class _Reader:
 
     def loops(self, options: tree_sitter.Node | None) -> bool:
         """Whether a model call takes more than one step: ``maxSteps`` an integer literal of 2 or more, or a
-        ``stopWhen`` other than ``undefined``, ``null`` or ``stepCountIs(n)`` with a literal ``n`` below 2."""
+        ``stopWhen`` other than ``undefined``, ``null`` or a ``one_step`` condition."""
         stop = self.property(options, "stopWhen")
         if stop is not None and stop.type not in _EMPTY and not self.one_step(stop):
             return True
@@ -474,10 +477,11 @@ class _Reader:
         return steps is not None and (count := self.integer(steps)) is not None and count >= 2
 
     def one_step(self, stop: tree_sitter.Node) -> bool:
-        """Whether a ``stopWhen`` is ``stepCountIs(n)`` with an integer literal ``n`` below 2."""
+        """Whether a ``stopWhen`` is ``stepCountIs(n)``, or ``isStepCount(n)`` (its name since AI SDK 7), with an
+        integer literal ``n`` below 2."""
         function = stop.child_by_field_name("function") if stop.type == "call_expression" else None
         reference = self.reference(function)
-        if reference is None or reference.rsplit(".", 1)[-1] != "stepCountIs":
+        if reference is None or reference.rsplit(".", 1)[-1] not in _STEP_COUNTS:
             return False
         arguments = stop.child_by_field_name("arguments")
         args = [a for a in arguments.named_children if a.type != "comment"] if arguments is not None else []

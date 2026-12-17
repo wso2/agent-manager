@@ -46,10 +46,12 @@ const (
 
 // Bounds.
 const (
-	// listPageSize is the largest page the list endpoints accept (1-100).
-	listPageSize = 100
+	// listPageSize is the agents page (the endpoints accept 1-100). Each agent
+	// carries its tools' JSON schemas, so a page of 100 could hold more values
+	// than one reply may (sa.MaxReplyValues).
+	listPageSize = 20
 	// maxListPages bounds one cursor listing (10,000 items).
-	maxListPages = 100
+	maxListPages = 500
 )
 
 // Connector scans one OpenAI organization.

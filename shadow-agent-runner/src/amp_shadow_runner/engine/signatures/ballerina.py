@@ -19,10 +19,13 @@
 Ballerina has no grammar, so its files are matched as text (``match_bal``) and every match is Not sure
 (``Condition.TEXT``): published only when AI review confirms it. A signature's symbol is the module
 (``ballerina/ai``) and the agent class constructed from it.
+
+Every signature is from rule pack 1 (``Signature.since``) except the ``FunctionCallAgent`` and ``ReActAgent``
+of ``ballerinax/ai`` (1.0 to 1.2), from pack 5.
 """
 
 from amp_shadow_runner.engine.imports import Symbol
-from amp_shadow_runner.engine.signatures import Condition, Framework, RuleSet, Shape, Signature
+from amp_shadow_runner.engine.signatures import Condition, Framework, RuleSet, Shape, Signature, added_in
 
 _MODULES = ("ballerina/ai", "ballerinax/ai", "ballerinax/ai.agent")
 
@@ -34,6 +37,14 @@ BALLERINA = RuleSet(
         *(
             Signature("ballerina-ai", Symbol("ballerinax/ai.agent", name), Shape.CALL, condition=Condition.TEXT)
             for name in ("FunctionCallAgent", "ReActAgent")
+        ),
+        # The same classes in ballerinax/ai, the module's name from 1.0 to 1.2.
+        *added_in(
+            5,
+            *(
+                Signature("ballerina-ai", Symbol("ballerinax/ai", name), Shape.CALL, condition=Condition.TEXT)
+                for name in ("FunctionCallAgent", "ReActAgent")
+            ),
         ),
     ),
 )

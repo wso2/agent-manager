@@ -121,7 +121,7 @@ type InventoryField struct {
 var inventoryFields = []InventoryField{
 	{
 		Name: InventoryFieldID, Required: true, Example: "support-bot-prod",
-		Description: "A unique ID for the agent in your inventory. The next upload matches agents by this ID.",
+		Description: "A unique ID for the agent in your inventory. An upload with the same ID updates that agent.",
 	},
 	{Name: InventoryFieldName, Required: true, Example: "Customer support bot", Description: "The agent's name."},
 	{
@@ -281,6 +281,9 @@ func ParseInventoryFile(name string, data []byte) (*InventoryFile, error) {
 		return nil, err
 	}
 	out := p.out
+	if out.AgentsRead > MaxInventoryAgents {
+		return nil, tooManyAgentsErr(out.AgentsRead)
+	}
 	if out.AgentsRead > 0 && len(out.Findings) == 0 {
 		first := ""
 		if len(out.Problems) > 0 {
@@ -305,7 +308,11 @@ var (
 	oleHeader = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
 )
 
-const msgTooManyAgents = "The file has more than 5000 agents. At most 5000 agents can be uploaded in one file."
+// tooManyAgentsErr refuses a file of n agents, more than MaxInventoryAgents.
+func tooManyAgentsErr(n int) error {
+	return inventoryFileErr("This file lists %d agents. One file can list at most %d. Remove agents until %d are "+
+		"left, then upload it again.", n, MaxInventoryAgents, MaxInventoryAgents)
+}
 
 const msgLegacyXLS = "Excel 97-2003 workbooks (.xls) are not supported. Open the file in Excel and save it as an " +
 	"Excel workbook (.xlsx), or as CSV UTF-8."
@@ -393,13 +400,12 @@ func (p *inventoryParser) ignore(column string) {
 	}
 }
 
-// countAgent counts one more agent row, failing once the file has too many.
-func (p *inventoryParser) countAgent() error {
+// countAgent counts one more agent row and says whether to read it: the
+// rows past MaxInventoryAgents are only counted, so the refusal of the file
+// says how many it has.
+func (p *inventoryParser) countAgent() bool {
 	p.out.AgentsRead++
-	if p.out.AgentsRead > MaxInventoryAgents {
-		return inventoryFileErr(msgTooManyAgents)
-	}
-	return nil
+	return p.out.AgentsRead <= MaxInventoryAgents
 }
 
 // quote quotes a value from the file in a problem, shortened.
@@ -435,10 +441,10 @@ func (p *inventoryParser) add(row int, r inventoryRow, dates excelDates) {
 		p.leaveOut(row, "No id; the agent was left out.")
 		return
 	case name == "":
-		// The file is the whole inventory, so an agent an earlier file listed
-		// is marked as gone; the message says which one.
+		// An agent an earlier file listed with this id is kept as it was; the
+		// message says which one.
 		p.leaveOut(row, "The agent %s has no name, so it was left out. If an earlier file listed it, "+
-			"it is now marked as gone; add its name and upload the file again.", quote(id))
+			"it is kept as it was; add its name and upload the file again to update it.", quote(id))
 		return
 	case utf8.RuneCountInString(id) > maxInventoryID:
 		p.leaveOut(row, "The id is longer than %d characters; the agent was left out.", maxInventoryID)
@@ -563,45 +569,84 @@ func parseInventoryDate(s string, dates excelDates) (time.Time, bool) {
 func (p *inventoryParser) parseJSON(data []byte) error {
 	data = bytes.TrimPrefix(data, utf8BOM)
 	dec := json.NewDecoder(bytes.NewReader(data))
-	var top json.RawMessage
-	if err := dec.Decode(&top); err != nil {
+	if err := p.jsonAgents(dec); err != nil {
+		var bad *InventoryFileError
+		if errors.As(err, &bad) {
+			return err
+		}
 		return inventoryFileErr("The file is not valid JSON%s. Fix it, or start from the JSON template.",
 			jsonErrorPlace(err))
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return inventoryFileErr("The file is not valid JSON: there is more data after the agents.")
 	}
-	var items []json.RawMessage
-	switch bytes.TrimLeft(top, " \t\r\n")[0] {
-	case '[':
-		if err := json.Unmarshal(top, &items); err != nil {
-			return inventoryFileErr("The file is not valid JSON.")
-		}
-	case '{':
-		var obj map[string]json.RawMessage
-		if err := json.Unmarshal(top, &obj); err != nil {
-			return inventoryFileErr("The file is not valid JSON.")
-		}
-		raw, ok := obj["agents"]
-		if !ok {
-			return inventoryFileErr(`The JSON file has no "agents" list. Use {"agents": [...]}, or a list of agents.`)
-		}
-		if err := json.Unmarshal(raw, &items); err != nil || items == nil {
-			return inventoryFileErr(`"agents" must be a list of agents.`)
-		}
+	return nil
+}
+
+// jsonAgents reads the agents of a list, or of the "agents" list of an
+// object, one at a time. Other keys of the object are skipped.
+func (p *inventoryParser) jsonAgents(dec *json.Decoder) error {
+	t, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	switch t {
+	case json.Delim('['):
+		return p.jsonList(dec)
+	case json.Delim('{'):
 	default:
 		return inventoryFileErr(`The JSON file must be an object with an "agents" list, or a list of agents.`)
 	}
-	if len(items) > MaxInventoryAgents {
-		return inventoryFileErr(msgTooManyAgents)
-	}
-	for i, item := range items {
-		if err := p.countAgent(); err != nil {
+	found := false
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
 			return err
 		}
-		p.jsonAgent(i+1, item)
+		if key, _ := t.(string); key != "agents" {
+			var skip json.RawMessage
+			if err := dec.Decode(&skip); err != nil {
+				return err
+			}
+			continue
+		}
+		if found {
+			return inventoryFileErr(`The JSON file has more than one "agents" list. Keep one.`)
+		}
+		found = true
+		if t, err = dec.Token(); err != nil {
+			return err
+		}
+		if t != json.Delim('[') {
+			return inventoryFileErr(`"agents" must be a list of agents.`)
+		}
+		if err := p.jsonList(dec); err != nil {
+			return err
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return err
+	}
+	if !found {
+		return inventoryFileErr(`The JSON file has no "agents" list. Use {"agents": [...]}, or a list of agents.`)
 	}
 	return nil
+}
+
+// jsonList reads the agents of a list whose "[" was read, one at a time.
+// Past MaxInventoryAgents they are only counted.
+func (p *inventoryParser) jsonList(dec *json.Decoder) error {
+	var item json.RawMessage
+	for row := 1; dec.More(); row++ {
+		if err := dec.Decode(&item); err != nil {
+			return err
+		}
+		if p.countAgent() {
+			p.jsonAgent(row, item)
+		}
+	}
+	_, err := dec.Token()
+	return err
 }
 
 // jsonErrorPlace says where a JSON syntax error is, when the decoder knows.
@@ -772,11 +817,8 @@ func (p *inventoryParser) row(rowNum int, cols, cells []string, dates excelDates
 		}
 		r.values[cols[i]] = c
 	}
-	if empty {
+	if empty || !p.countAgent() {
 		return nil
-	}
-	if err := p.countAgent(); err != nil {
-		return err
 	}
 	p.add(rowNum, r, dates)
 	return nil
@@ -818,8 +860,8 @@ func (p *inventoryParser) parseCSV(data []byte) error {
 	r.Comma = csvDelimiter(data)
 	r.FieldsPerRecord = -1
 	// Quotes are strict: with lazy quotes a quote that is never closed takes
-	// in every row after it, and since the file is the whole inventory, the
-	// agents on those rows would be marked as gone without a word.
+	// in every row after it, and the agents on those rows would be left out
+	// without a word.
 	header, err := r.Read()
 	if errors.Is(err, io.EOF) {
 		return inventoryFileErr("The file is empty. Download a template, fill in your agents and upload it.")

@@ -85,6 +85,12 @@ export interface ShadowFieldSpec {
   required: boolean;
   placeholder?: string;
   help?: string;
+  /**
+   * Docs site path of the guide section that says where to find the value and
+   * the permissions it needs, such as "/guides/shadow-agent-discovery/#openai";
+   * append it to docsUrl.
+   */
+  docsPath?: string;
   defaultBool?: boolean;
   option?: string;
   /** Optional but recommended. */
@@ -213,6 +219,21 @@ export interface ShadowConnectionRequest {
   removeSecrets?: string[];
 }
 
+/**
+ * A connection form to test before it is saved: a new connection, or the
+ * unsaved changes to a saved one (connectionId), whose stored secrets fill the
+ * empty secret fields. Nothing is stored.
+ */
+export interface ShadowConnectionTestRequest {
+  connectionId?: string;
+  name?: string;
+  provider: ShadowProvider;
+  endpoints?: Record<string, string>;
+  settings: Record<string, ShadowSettingValue>;
+  /** With connectionId: optional secret fields whose stored value is not used. */
+  removeSecrets?: string[];
+}
+
 export interface ShadowConnectionCheck {
   name: string;
   outcome: ShadowCallOutcome | string;
@@ -331,6 +352,10 @@ export interface ShadowScanResponse {
   createdAt: string;
   /** Recorded by an inventory file upload, not a scan; summary.latestScan excludes these. */
   inventoryUpload?: boolean;
+  /** Set only when the scan's results come in parts: how many parts are in so far. */
+  partsReceived?: number;
+  /** Set only when the scan's results come in parts: how many parts there are. */
+  partsTotal?: number;
 }
 
 /** GET .../scans: one page of scans, newest first. */
@@ -407,8 +432,17 @@ export interface ShadowFindingSummary {
   providerCreatedAt?: string;
   firstSeenAt: string;
   lastSeenAt: string;
-  /** False once a complete listing of its connection no longer returns the agent. */
+  /**
+   * False once a complete listing of its connection no longer returns the agent. It then
+   * keeps only its name, scope, sightings, onboarding link and reviewedBy.
+   */
   present: boolean;
+  /**
+   * When an admin deleted the agent; null otherwise. Only a scan's agent list (scanId)
+   * returns a deleted agent, with its name, scope, sightings and reviewedBy only.
+   */
+  deletedAt?: string | null;
+  /** Every connection that found the agent, other than those where it was deleted. */
   foundBy: ShadowFindingSource[];
   /** Whether the agent is onboarded as an external agent. */
   onboarded: boolean;
@@ -418,8 +452,6 @@ export interface ShadowFindingSummary {
   onboardedAt?: string;
   /** For code agents, who confirmed the agent; absent for other kinds. */
   reviewedBy?: ShadowReviewedBy;
-  /** The onboarded agent was removed from the Unregistered Agents list. */
-  hidden: boolean;
 }
 
 /** Who confirmed a code agent: the scan's rules or AI review. */
@@ -438,7 +470,10 @@ export interface ShadowFindingListQuery {
   /** "true": only onboarded agents; "false": only the others. */
   onboarded?: "true" | "false";
   connectionId?: string;
-  /** Keep the agents this scan found; without it, only the agents still listed. */
+  /**
+   * Keep the agents this scan found, also those no longer found or deleted; without it,
+   * only the agents still listed.
+   */
   scanId?: string;
   search?: string;
   limit?: number;
@@ -471,11 +506,6 @@ export interface ShadowFindingDetail extends ShadowFindingSummary {
   signals: ShadowFindingSignal[];
   /** Who onboarded the agent. */
   onboardedBy?: string;
-}
-
-/** PUT .../findings/{findingId}/hidden: remove an onboarded agent from the list, or put it back. */
-export interface ShadowFindingHiddenRequest {
-  hidden: boolean;
 }
 
 /** POST .../findings/{findingId}/onboarding: the registered external agent. */
@@ -531,12 +561,23 @@ export interface ShadowScanResultsAgent {
   evidence: ShadowScanResultsSignal[];
 }
 
-/** The results of a source code scan: the body the scan command uploads. */
+/**
+ * The results of a source code scan: the body the scan command uploads. Results
+ * too large for one body come in parts: each part repeats the repositories and
+ * `complete`, and holds some of the agents. part, parts and resultsId are
+ * either all set or none.
+ */
 export interface ShadowScanResults {
   complete: boolean;
   scannedRepositories: string[];
   failedRepositories: ShadowScanResultsFailedRepository[];
   agents: ShadowScanResultsAgent[];
+  /** This part's number, 1 to parts. */
+  part?: number;
+  /** How many parts the results come in, 1 to 8. */
+  parts?: number;
+  /** The same in every part of one run of the scan command. */
+  resultsId?: string;
 }
 
 /** What the results file says about itself; for display only. */
@@ -547,10 +588,14 @@ export interface ShadowScanResultsSummary {
   agents?: number;
 }
 
-/** The results file the scan command saves (results-<scanId>.json). */
+/**
+ * The results file the scan command saves (results-<scanId>.json). Version 1
+ * holds all the results; version 2 holds one part of them, with part, parts
+ * and resultsId set.
+ */
 export interface ShadowScanResultsFile {
   format: typeof SHADOW_SCAN_RESULTS_FORMAT;
-  version: 1;
+  version: 1 | 2;
   scanId: string;
   createdAt?: string;
   summary?: ShadowScanResultsSummary;
@@ -560,6 +605,12 @@ export interface ShadowScanResultsFile {
 /** The answer to uploaded scan results. */
 export interface ShadowScanResultsUploadResponse {
   scanId: string;
+  /** The scan's status: pending while some parts are still missing. */
   status: ShadowScanStatus;
+  /** The scan's agents saved so far. */
   findingsCount: number;
+  /** Set when the results come in parts: how many parts are in so far. */
+  partsReceived?: number;
+  /** Set when the results come in parts: how many parts there are. */
+  partsTotal?: number;
 }
