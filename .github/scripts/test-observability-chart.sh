@@ -74,7 +74,8 @@ ext="$(helm template obs "$chart" -n observability -f "$external")"
 for n in "Deployment amp-observability-query" "Deployment amp-observability-collector" \
 	"StatefulSet amp-observability-clickhouse" "Service amp-observability-clickhouse" \
 	"Service amp-observability-query" "Service amp-observability-collector" \
-	"Job amp-observability-init" "Job amp-observability-migrate-1"; do
+	"Job amp-observability-init" "Job amp-observability-migrate-1" \
+	"PersistentVolumeClaim amp-observability-query-data"; do
 	check "names: $n" grep -qx "$n" <<<"$(names "$def")"
 done
 check "names: another release" grep -qx 'Deployment obs-amp-observability-query' <<<"$(names "$ext")"
@@ -98,6 +99,7 @@ for d in query migrate collector; do
 	check "init: keeps the $d passwords" grep -q "restore $d amp-observability-$d-files\$" <<<"$init"
 done
 check "init: makes the signing key once" grep -q 'kept Secret amp-observability-signing-key' <<<"$init"
+check "init: the encryption key in the same Secret" grep -q -- '--from-file=encryption-key=/tmp/encryption-key' <<<"$init"
 none "init: never reads the signing key" "$init" 'kubectl get secret amp-observability-signing-key'
 check "init: runs amp-observability init" grep -q 'exec amp-observability init /work/out --config /work/observability.yaml' <<<"$init"
 role="$(doc "$def" Role amp-observability-init)"
@@ -125,6 +127,8 @@ sh -c '. "$1"; umask 077; signing_key "$2"' _ "$chart/files/signing-key.sh" "$wo
 check "signing key: PKCS #8 PEM" test "$(head -1 "$work/key.pem")" = '-----BEGIN PRIVATE KEY-----'
 check "signing key: P-256" grep -q 'ASN1 OID: prime256v1' <<<"$(openssl pkey -in "$work/key.pem" -noout -text 2>&1)"
 check "signing key: no file left beside it" test "$(ls "$work")" = key.pem
+sh -c '. "$1"; umask 077; encryption_key "$2"' _ "$chart/files/signing-key.sh" "$work/encryption-key"
+check "encryption key: 32 bytes in base64" test "$(base64 -d <"$work/encryption-key" | wc -c | tr -d ' ')" = 32
 
 # --- the schema Job ------------------------------------------------------------
 mig="$(doc "$def" Job amp-observability-migrate-1)"
@@ -144,7 +148,21 @@ check "query: read-only root" grep -q 'readOnlyRootFilesystem: true' <<<"$q"
 none "query: no other reader's Secret" "$q" -E 'secretName: amp-observability-(migrate|store|collector)-files'
 q2="$(doc "$skip" Deployment amp-observability-query)"
 none "query: no CA unless named" "$q2" -e SSL_CERT_DIR -e core-ca
-check "query: replicas" grep -q 'replicas: 3' <<<"$(doc "$(helm template amp-observability "$chart" -f "$defaults" --set query.replicas=3)" Deployment amp-observability-query)"
+check "query: SQLite on its volume" grep -q 'claimName: amp-observability-query-data' <<<"$q"
+check "query: the volume at the database's folder" grep -q 'mountPath: /amp/data$' <<<"$q"
+check "query: one copy holds the volume at a time" grep -q 'type: Recreate' <<<"$q"
+check "query: the volume outlives the release" grep -q 'helm.sh/resource-policy: keep' <<<"$(doc "$def" PersistentVolumeClaim amp-observability-query-data)"
+pg=(--set 'query.database.url=postgres://pg.db.svc:5432/obs?sslmode=verify-full' --set query.database.user=obs --set query.database.existingSecret=obs-db)
+pgdef="$(helm template amp-observability "$chart" -f "$defaults" "${pg[@]}" --set query.replicas=3)"
+pgq="$(doc "$pgdef" Deployment amp-observability-query)"
+check "query: replicas" grep -q 'replicas: 3' <<<"$pgq"
+check "query: PostgreSQL's password from its Secret" grep -q 'secretName: obs-db' <<<"$pgq"
+check "query: PostgreSQL's password file" grep -q 'value: /amp/database/password' <<<"$(grep -A1 'name: MODULE_OBSERVABILITY_QUERY_DATABASE_PASSWORD_FILE' <<<"$pgq")"
+none "query: no volume with PostgreSQL" "$pgq" -e 'mountPath: /amp/data$' -e Recreate
+none "query: no claim with PostgreSQL" "$(names "$pgdef")" '^PersistentVolumeClaim '
+check "settings: PostgreSQL's URL" grep -qx 'query.database-url: postgres://pg.db.svc:5432/obs?sslmode=verify-full' <<<"$(settings "$pgdef")"
+check "settings: PostgreSQL's login" grep -qx 'query.database-user: obs' <<<"$(settings "$pgdef")"
+none "settings: no database without its URL" "$s" query.database
 check "query: the credential's key" grep -q 'key: token' \
 	<<<"$(doc "$(helm template amp-observability "$chart" -f "$defaults" --set agentManager.credential.key=token)" Deployment amp-observability-query)"
 
@@ -204,6 +222,10 @@ refuses "logins beside the bundled ClickHouse" clickhouse.existingSecret -f "$de
 refuses "your own ClickHouse without its URL" config.clickhouse.url -f "$defaults" --set clickhouse.bundled=false --set clickhouse.existingSecret=x
 refuses "your own ClickHouse without its logins" clickhouse.existingSecret -f "$external" --set clickhouse.existingSecret=
 refuses "an Ingress without a host" query.ingress.host -f "$defaults" --set query.ingress.enabled=true
+refuses "two copies on SQLite" query.database.url -f "$defaults" --set query.replicas=2
+refuses "PostgreSQL without its login" query.database.existingSecret -f "$defaults" --set 'query.database.url=postgres://pg/obs'
+refuses "the chart's database file" "PersistentVolumeClaim" -f "$defaults" --set 'config.query\.database-file=/x'
+refuses "the chart's encryption key" "encryption key" -f "$defaults" --set 'config.query\.encryption-key-file=/x'
 check "an identity provider needs no keys URL" helm template amp-observability "$chart" -f "$defaults" \
 	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=https://idp.example.com' >/dev/null
 check "an issuer with its keys address needs no keys URL" helm template amp-observability "$chart" -f "$defaults" \

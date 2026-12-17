@@ -268,6 +268,7 @@ var Operations = []Operation{
 	{Method: "DELETE", Path: "/observability/agents/{agentName}/monitors/{monitorName}", OperationID: "deleteMonitor", Module: "observability"},
 	{Method: "GET", Path: "/observability/agents/{agentName}/monitors/{monitorName}", OperationID: "getMonitor", Module: "observability"},
 	{Method: "PATCH", Path: "/observability/agents/{agentName}/monitors/{monitorName}", OperationID: "updateMonitor", Module: "observability"},
+	{Method: "POST", Path: "/observability/agents/{agentName}/monitors/{monitorName}/runs/{runId}/rerun", OperationID: "rerunMonitorRun", Module: "observability"},
 	{Method: "POST", Path: "/observability/agents/{agentName}/monitors/{monitorName}/start", OperationID: "startMonitor", Module: "observability"},
 	{Method: "POST", Path: "/observability/agents/{agentName}/monitors/{monitorName}/stop", OperationID: "stopMonitor", Module: "observability"},
 	{Method: "POST", Path: "/observability/agents/{agentName}/span-key", OperationID: "createSpanKey", Module: "observability"},

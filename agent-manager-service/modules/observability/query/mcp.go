@@ -113,9 +113,9 @@ func (s *Server) mcpSignIn(next http.Handler) http.Handler {
 		challenge = `, resource_metadata="` + s.mcp.metadataURL + `"`
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		orgID, err := s.signIn(r)
+		orgID, err := s.signIn(r, readTraces.scope)
 		if err != nil {
-			refuse(w, err, challenge)
+			refuse(w, err, readTraces, challenge)
 			return
 		}
 		if e, ok := r.Context().Value(logEntryKey{}).(*logEntry); ok {

@@ -16,7 +16,8 @@
 
 // Command schemagen renders db_migrations/schema/001_baseline.yaml into the per-database migrations (the baseline and each
 // numbered migration after it), and each module's schema files (modules/<dir>/schema/*.yaml) into that module's
-// per-database migrations. Run it from the
+// per-database migrations, and the same for the database a module's data plane keeps for itself
+// (modules/<dir>/planedb/schema/*.yaml). Run it from the
 // module root (`make schema`).
 package main
 
@@ -55,7 +56,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	for _, m := range modules {
+	planes, err := schema.PlaneSchemas(".")
+	if err != nil {
+		return err
+	}
+	for _, m := range append(modules, planes...) {
 		if err := renderModule(m); err != nil {
 			return err
 		}
@@ -72,7 +77,7 @@ func renderModule(m schema.ModuleSchema) error {
 	if err != nil {
 		return err
 	}
-	for _, dialect := range schema.Dialects {
+	for _, dialect := range m.Dialects {
 		keep := map[string]bool{}
 		for _, mig := range migrations {
 			path := schema.ModuleMigrationPath(m.Dir, dialect, mig.Version)
