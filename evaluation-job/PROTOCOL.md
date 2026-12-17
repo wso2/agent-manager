@@ -70,7 +70,8 @@ scored and until its result is taken. If the lease is shorter than 60 seconds, e
 
 `answer` is [The answer](#the-answer). `error` is why the whole batch could not be scored: the
 batch is not a batch (for example `evaluators must be a list of 1 to 50`), it ran past
-`EVALUATION_RUNNER_BATCH_SECONDS`, or the scorer failed.
+`EVALUATION_RUNNER_BATCH_SECONDS`, or the scorer failed. The server hands such a batch out again,
+to the next runner that asks, 3 tries in all.
 
 | Answer | What the runner does |
 |---|---|

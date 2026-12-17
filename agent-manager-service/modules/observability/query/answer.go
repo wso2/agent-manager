@@ -167,7 +167,8 @@ func (r runnerRow) result() (float64, int, bool) {
 // check keeps the answer's rows that are the batch's own: an evaluator of the run at its level, a trace of the batch,
 // a span of that trace for a span score, and exactly one of a score from 0 to 1, a skip reason or an error. Text is
 // cut and holds no judge key. Each kept row becomes a score of the run, kept at now. It also counts, for each
-// evaluator, the traces that got nothing back.
+// evaluator, the traces that got nothing back as failed; a trace evaluator's such trace gets an error row, so it
+// replaces an older run's score.
 func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log *slog.Logger) ([]store.Score, batchTally) {
 	evals := map[string]runEvaluator{}
 	for _, e := range rw.evaluators {
@@ -208,10 +209,11 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 			continue
 		case ev.Level != levelTrace && r.SpanID == "":
 			// A span evaluator's error for the whole trace has no span to keep it under.
-			if kind != resultError {
+			if kind != resultError || seen[rowKey{ev.Name, tr.id, ""}] {
 				b.dropped++
 				continue
 			}
+			seen[rowKey{ev.Name, tr.id, ""}] = true
 			b.count(ev.Name, "", tr).failed++
 			answered[traceKey{ev.Name, tr.id}] = true
 			continue
@@ -226,7 +228,8 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 		answered[traceKey{ev.Name, tr.id}] = true
 		sc := row(ev, tr, r.SpanID)
 		if ev.Level != levelTrace {
-			sc.SpanLabel = cleanText(r.SpanLabel, rw.key, maxSpanLabel)
+			// The label and its note fit the totals' column.
+			sc.SpanLabel = cleanText(r.SpanLabel, rw.key, maxSpanLabel-40)
 		}
 		c := b.count(ev.Name, sc.SpanLabel, tr)
 		switch kind {
@@ -269,9 +272,9 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 				continue
 			}
 			b.count(ev.Name, "", tr).failed++
-			if whole && ev.Level == levelTrace {
+			if ev.Level == levelTrace {
 				sc := row(ev, tr, "")
-				sc.SkipReason = "error: " + text
+				sc.SkipReason = "error: " + cmpText(text, "the runner sent no answer")
 				rows = append(rows, sc)
 			}
 		}

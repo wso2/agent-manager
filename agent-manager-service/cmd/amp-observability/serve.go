@@ -210,6 +210,8 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		WriteTimeout:      90 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    maxHeaderBytes,
+		// A runner's request for work waits up to 50 seconds; it ends when the stop starts.
+		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 	if runnerSrv.Addr == srv.Addr {
 		return fmt.Errorf("observability: %s and %s must differ: the runner routes have a port of their own", backends.EnvName("query.runner-listen"), backends.EnvName("query.listen"))

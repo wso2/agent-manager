@@ -371,16 +371,16 @@ func (w *RunWorker) work(ctx context.Context, run runRow) {
 		log.WarnContext(ctx, "observability-query: amp-api refused this plane during a run; the run is left to the queue")
 		return
 	case errors.Is(err, errRunDeadline):
-		// Part of a window: it fails, so it never replaces a run that scored the whole window.
+		// Its saved scores stay and replace older ones of their traces; as it fails, its totals never count.
 		tally.stopped, tally.failed = fmt.Sprintf("the run reached its deadline after %d traces", tally.traces), true
 	case errors.Is(err, errScoreSave):
-		// Its scores were made: scoring them again would only ask the judge again.
+		// Its saved scores stay and replace older ones of their traces; as it fails, its totals never count.
 		tally.stopped, tally.failed = err.Error(), true
 	case run.Attempts < maxRunAttempts:
 		log.WarnContext(ctx, "observability-query: a run stopped; it runs again when its lease ends", "error", err)
 		return
 	default:
-		tally.stopped = err.Error()
+		tally.stopped, tally.failed = err.Error(), true
 	}
 	state, message, totals := tally.end()
 	log.InfoContext(ctx, "observability-query: a run was scored", "state", state, "traces", tally.traces, "batches", tally.batches,
@@ -608,7 +608,10 @@ func (s *batchSource) build(ctx context.Context, chunk []store.Trace, log *slog.
 	for _, tr := range chunk {
 		sent := sentTrace{id: tr.TraceID, start: tr.StartTime, spans: map[string]bool{}}
 		full := FullTrace{TraceOverview: overview(tr), Spans: []Span{}}
+		// A trace with more spans than one read returns would be scored cut short.
+		cut := false
 		if p := pages[tr.TraceID]; p != nil {
+			cut = p.Total > len(p.Spans)
 			for _, sp := range p.Spans {
 				// A span stored twice, as by a retried export, is sent and scored once.
 				if sent.spans[sp.SpanID] {
@@ -619,7 +622,7 @@ func (s *batchSource) build(ctx context.Context, chunk []store.Trace, log *slog.
 			}
 		}
 		b, err := json.Marshal(full)
-		if err != nil || len(sent.spans) == 0 || s.baseSize+len(b)+1 > s.w.cfg.BatchBytes {
+		if err != nil || cut || len(sent.spans) == 0 || s.baseSize+len(b)+1 > s.w.cfg.BatchBytes {
 			s.t.tooLarge++
 			s.t.traces++
 			s.t.failAll([]sentTrace{sent})
