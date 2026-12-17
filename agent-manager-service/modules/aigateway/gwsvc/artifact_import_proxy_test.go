@@ -719,7 +719,7 @@ func TestProviderKeySyncLeavesImportedProxiesAlone(t *testing.T) {
 	guard := NewImportGuard(gdb, f.imports, gwrepo.NewDeploymentRepo(gdb), f.managed)
 	providers := f.svc.providers
 	proxySvc := NewLLMProxyService(f.llm, providers).WithImportGuard(guard)
-	providerSvc := NewLLMProviderService(gdb, providers, f.llm, nil, nil, nil, nil, nil)
+	providerSvc := NewLLMProviderService(gdb, providers, f.llm, nil, nil, nil, nil, nil, nil)
 
 	err := providerSvc.SyncDependentProxyAuthHeaders(context.Background(), &gwmodels.LLMProvider{UUID: f.providerID},
 		f.ouID, proxySvc, &LLMProxyDeploymentService{})

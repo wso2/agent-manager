@@ -46,6 +46,8 @@ const (
 	testGatewayID     = "00000000-0000-0000-0000-0000000000a1"
 	testProxyID       = "test-proxy"
 	testGuardrailName = "pii-masking"
+	// testNotInstalledGuardrail is in the catalog but installed on no gateway.
+	testNotInstalledGuardrail = "sql-injection-guard"
 	// testSecret is an upstream credential: no tool output may contain it.
 	testSecret = "Bearer sk-must-never-be-returned"
 )
@@ -117,24 +119,15 @@ func (m *MockToolsetHandler) GatewayEnvironmentIDs(
 
 func (m *MockToolsetHandler) ListLLMGuardrails(
 	ctx context.Context, ouID string, providerID string,
-) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
+) (*gwmodels.PolicyCatalogResponse, error) {
 	m.recordCall("ListLLMGuardrails", ouID, providerID)
 	schema := map[string]interface{}{"type": "object", "properties": map[string]interface{}{"mask": map[string]interface{}{"type": "boolean"}}}
-	return &gwmodels.LLMPolicyAvailabilityResponse{Count: 3, List: []gwmodels.LLMPolicyDefinition{
-		{Name: testGuardrailName, Version: "v1", Parameters: schema},
-		{Name: "word-count", Version: "v1", Parameters: schema},
-		{Name: "cors", Version: "v1", Parameters: schema},
-	}}, nil
-}
-
-func (m *MockToolsetHandler) ListDeployableLLMGuardrails(
-	ctx context.Context, ouID string, providerID string,
-) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
-	m.recordCall("ListDeployableLLMGuardrails", ouID, providerID)
-	schema := map[string]interface{}{"type": "object", "properties": map[string]interface{}{"mask": map[string]interface{}{"type": "boolean"}}}
-	return &gwmodels.LLMPolicyAvailabilityResponse{Count: 2, List: []gwmodels.LLMPolicyDefinition{
-		{Name: testGuardrailName, Version: "v1", Parameters: schema},
-		{Name: "word-count", Version: "v1", Parameters: schema},
+	installed := gwmodels.PolicyCatalogStatusInstalled
+	return &gwmodels.PolicyCatalogResponse{Count: 4, AvailabilityKnown: true, List: []gwmodels.PolicyCatalogItem{
+		{Name: testGuardrailName, Version: "v1", Status: installed, Parameters: schema},
+		{Name: "word-count", Version: "v1", Status: installed, Parameters: schema},
+		{Name: "cors", Version: "v1", Status: installed, Parameters: schema},
+		{Name: testNotInstalledGuardrail, Version: "v1", Status: gwmodels.PolicyCatalogStatusNotInstalled, Parameters: schema},
 	}}, nil
 }
 

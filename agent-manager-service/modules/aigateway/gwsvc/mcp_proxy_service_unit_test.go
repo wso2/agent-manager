@@ -209,12 +209,14 @@ func TestListAvailableMCPPolicies_SkipsGatewayThatHasNotReported(t *testing.T) {
 		policyManifest("mcp-auth", "v1")))
 	silent := newGateway(t, gwmodels.GatewayRoleEgress, true)
 	gwRepo := &gwrepomocks.GatewayRepositoryMock{
-		ListWithFiltersFunc: func(_ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+		ListWithFiltersCtxFunc: func(_ context.Context, _ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
 			return []*gwmodels.Gateway{silent, reported}, nil
 		},
 	}
 
-	resp, err := (&MCPProxyService{gatewayRepo: gwRepo}).ListAvailableMCPPolicies(context.Background(), "org1")
+	// The hub lists mcp-auth as an MCP policy: the MCP catalog shows only hub policies the gateways carry.
+	hub := fakePolicyHubClient{ok: true, policies: []HubPolicy{{Name: "mcp-auth", Version: "v1", Categories: []string{"MCP"}}}}
+	resp, err := (&MCPProxyService{gatewayRepo: gwRepo, policyHub: hub}).ListAvailableMCPPolicies(context.Background(), "org1", "", "", "")
 
 	assert.NoError(t, err)
 	if assert.Len(t, resp.List, 1) {
@@ -222,8 +224,8 @@ func TestListAvailableMCPPolicies_SkipsGatewayThatHasNotReported(t *testing.T) {
 	}
 }
 
-// Gateways part way through an upgrade run different minor versions of a policy; it stays available, at the
-// lowest minor version every gateway runs. A policy only some gateways run is still left out.
+// Gateways part way through an upgrade run different minor versions of a policy; it stays installed, at the
+// lowest minor version every gateway runs. A policy only some gateways run is not installed.
 func TestListAvailableMCPPolicies_IntersectsByMajorVersion(t *testing.T) {
 	clearGatewayManifestCache(t)
 	older := newGateway(t, gwmodels.GatewayRoleEgress, true)
@@ -233,38 +235,37 @@ func TestListAvailableMCPPolicies_IntersectsByMajorVersion(t *testing.T) {
 	assert.NoError(t, gatewayManifestCache.Set(context.Background(), newer.UUID.String(),
 		policyManifest("subscription-tool-ratelimit", "v1.4.0", "subscription-validation", "v2.0.0")))
 	gwRepo := &gwrepomocks.GatewayRepositoryMock{
-		ListWithFiltersFunc: func(_ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+		ListWithFiltersCtxFunc: func(_ context.Context, _ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
 			return []*gwmodels.Gateway{newer, older}, nil
 		},
 	}
 
-	resp, err := (&MCPProxyService{gatewayRepo: gwRepo}).ListAvailableMCPPolicies(context.Background(), "org1")
+	resp, err := (&MCPProxyService{gatewayRepo: gwRepo}).ListAvailableMCPPolicies(context.Background(), "org1", "", "", "")
 
-	assert.NoError(t, err)
-	if assert.Len(t, resp.List, 1) {
-		assert.Equal(t, "subscription-tool-ratelimit", resp.List[0].Name)
-		assert.Equal(t, "v1.2.0", resp.List[0].Version)
+	require.NoError(t, err)
+	var installed []gwmodels.PolicyCatalogItem
+	for _, item := range resp.List {
+		if item.Status == gwmodels.PolicyCatalogStatusInstalled {
+			installed = append(installed, item)
+		}
 	}
-}
-
-func TestComparePolicyVersions(t *testing.T) {
-	assert.Equal(t, -1, comparePolicyVersions("v1.2.0", "v1.10.0"))
-	assert.Equal(t, 1, comparePolicyVersions("1.4", "v1.2.9"))
-	assert.Equal(t, 0, comparePolicyVersions("v1.2", "1.2.0"))
-	assert.Equal(t, 0, comparePolicyVersions("v2.0.0-rc1", "v2.0.0"))
+	if assert.Len(t, installed, 1) {
+		assert.Equal(t, "subscription-tool-ratelimit", installed[0].Name)
+		assert.Equal(t, "v1.2.0", installed[0].Version)
+	}
 }
 
 // A self-hosted gateway runs its operator's bundle; it must not narrow the org's MCP policy list.
 func TestListAvailableMCPPolicies_ListsOnlyManagedGateways(t *testing.T) {
 	var captured gwrepo.GatewayFilterOptions
 	gwRepo := &gwrepomocks.GatewayRepositoryMock{
-		ListWithFiltersFunc: func(filters gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+		ListWithFiltersCtxFunc: func(_ context.Context, filters gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
 			captured = filters
 			return nil, nil
 		},
 	}
 
-	_, err := (&MCPProxyService{gatewayRepo: gwRepo}).ListAvailableMCPPolicies(context.Background(), "org1")
+	_, err := (&MCPProxyService{gatewayRepo: gwRepo}).ListAvailableMCPPolicies(context.Background(), "org1", "", "", "")
 
 	assert.NoError(t, err)
 	assert.Equal(t, gwmodels.GatewayHostingManaged, captured.Hosting)
@@ -925,7 +926,7 @@ func TestMCPPrivateUpstream_UnresolvedTargetsFailClosed(t *testing.T) {
 
 	t.Run("gateway listing fails", func(t *testing.T) {
 		repo := &gwrepomocks.GatewayRepositoryMock{
-			ListWithFiltersFunc: func(gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+			ListWithFiltersFunc: func(_ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
 				return nil, errors.New("db down")
 			},
 		}
@@ -1162,4 +1163,241 @@ func TestValidateMCPEndpointPlacement_RefusesIdentityOnSelfHosted(t *testing.T) 
 			assert.ErrorContains(t, err, selfHosted.Name)
 		})
 	}
+}
+
+func TestListAvailableMCPPolicies_ProxyScopedToDeployedGateways(t *testing.T) {
+	artifactUUID := uuid.New()
+	proxy := &gwmodels.MCPProxy{
+		UUID: uuid.New(),
+		Endpoints: []gwmodels.MCPProxyEndpoint{{
+			Environments: []gwmodels.MCPProxyEndpointEnvironment{{ArtifactUUID: artifactUUID}},
+		}},
+	}
+	selfHosted := catalogGateway("self-hosted",
+		map[string]interface{}{"name": "my-custom-policy", "version": "v1.0.0", "managedBy": "organization"})
+	selfHosted.OUID = "org1"
+	selfHosted.Hosting = gwmodels.GatewayHostingSelfHosted
+
+	svc := &MCPProxyService{
+		repo: &gwrepomocks.MCPProxyRepositoryMock{
+			GetByHandleFunc: func(_ context.Context, handle, orgUUID string) (*gwmodels.MCPProxy, error) {
+				assert.Equal(t, "my-proxy", handle)
+				assert.Equal(t, "org1", orgUUID)
+				return proxy, nil
+			},
+		},
+		deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{
+			PlacedGatewaysFunc: func(_ context.Context, _ string, id uuid.UUID) ([]string, error) {
+				assert.Equal(t, artifactUUID, id)
+				return []string{selfHosted.UUID.String()}, nil
+			},
+		},
+		gatewayRepo: &gwrepomocks.GatewayRepositoryMock{
+			GetByOrganizationIDFunc: func(context.Context, string) ([]*gwmodels.Gateway, error) {
+				return []*gwmodels.Gateway{selfHosted}, nil
+			},
+		},
+		policyHub: fakePolicyHubClient{ok: true},
+	}
+
+	resp, err := svc.ListAvailableMCPPolicies(context.Background(), "org1", "my-proxy", "", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, gwmodels.PolicyAvailabilityScopeDeployed, resp.AvailabilityScope)
+	assert.True(t, resp.HubAvailable)
+	require.Len(t, resp.List, 1)
+	assert.Equal(t, "my-custom-policy", resp.List[0].Name)
+	assert.Equal(t, gwmodels.PolicyCatalogStatusInstalled, resp.List[0].Status)
+	assert.Equal(t, gwmodels.PolicyCatalogSourceCustom, resp.List[0].Source)
+}
+
+func TestListAvailableMCPPolicies_UnknownProxyNotFound(t *testing.T) {
+	svc := &MCPProxyService{
+		repo: &gwrepomocks.MCPProxyRepositoryMock{
+			GetByHandleFunc: func(_ context.Context, _, _ string) (*gwmodels.MCPProxy, error) {
+				return nil, gorm.ErrRecordNotFound
+			},
+		},
+	}
+
+	_, err := svc.ListAvailableMCPPolicies(context.Background(), "org1", "missing", "", "")
+
+	assert.ErrorIs(t, err, gwerr.ErrMCPProxyNotFound)
+}
+
+// With an environment, only the proxy's binding in that environment decides which gateways availability is checked
+// against.
+func TestListAvailableMCPPolicies_EnvironmentScopesToThatBinding(t *testing.T) {
+	devEnv, prodEnv := uuid.New(), uuid.New()
+	devArtifact, prodArtifact := uuid.New(), uuid.New()
+	proxy := &gwmodels.MCPProxy{
+		UUID: uuid.New(),
+		Endpoints: []gwmodels.MCPProxyEndpoint{{
+			Environments: []gwmodels.MCPProxyEndpointEnvironment{
+				{EnvironmentUUID: devEnv, ArtifactUUID: devArtifact},
+				{EnvironmentUUID: prodEnv, ArtifactUUID: prodArtifact},
+			},
+		}},
+	}
+	prodGateway := catalogGateway("prod-gw", map[string]interface{}{"name": "prod-only", "version": "v1.0.0", "managedBy": "organization"})
+	prodGateway.OUID = "org1"
+	prodGateway.Hosting = gwmodels.GatewayHostingSelfHosted
+
+	var placedFor []uuid.UUID
+	svc := &MCPProxyService{
+		repo: &gwrepomocks.MCPProxyRepositoryMock{
+			GetByHandleFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) { return proxy, nil },
+		},
+		deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{
+			PlacedGatewaysFunc: func(_ context.Context, _ string, id uuid.UUID) ([]string, error) {
+				placedFor = append(placedFor, id)
+				return []string{prodGateway.UUID.String()}, nil
+			},
+		},
+		gatewayRepo: &gwrepomocks.GatewayRepositoryMock{
+			GetByOrganizationIDFunc: func(context.Context, string) ([]*gwmodels.Gateway, error) {
+				return []*gwmodels.Gateway{prodGateway}, nil
+			},
+		},
+		policyHub: fakePolicyHubClient{ok: true},
+	}
+
+	resp, err := svc.ListAvailableMCPPolicies(context.Background(), "org1", "my-proxy", "", prodEnv.String())
+
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{prodArtifact}, placedFor, "only the production binding is consulted")
+	assert.Equal(t, gwmodels.PolicyAvailabilityScopeDeployed, resp.AvailabilityScope)
+	require.Len(t, resp.List, 1)
+	assert.Equal(t, "prod-only", resp.List[0].Name)
+
+	placedFor = nil
+	_, err = svc.ListAvailableMCPPolicies(context.Background(), "org1", "my-proxy", "", "")
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uuid.UUID{devArtifact, prodArtifact}, placedFor, "no environment keeps every binding")
+}
+
+// Policies are saved per endpoint, so with an endpoint only that endpoint's bindings decide which gateways
+// availability is checked against: a policy another endpoint's gateway lacks is not reported missing for this one.
+func TestListAvailableMCPPolicies_EndpointScopesToItsBindings(t *testing.T) {
+	artifactA, artifactB := uuid.New(), uuid.New()
+	proxy := &gwmodels.MCPProxy{
+		UUID: uuid.New(),
+		Endpoints: []gwmodels.MCPProxyEndpoint{
+			{Handle: "a", Environments: []gwmodels.MCPProxyEndpointEnvironment{{EnvironmentUUID: uuid.New(), ArtifactUUID: artifactA}}},
+			{Handle: "b", Environments: []gwmodels.MCPProxyEndpointEnvironment{{EnvironmentUUID: uuid.New(), ArtifactUUID: artifactB}}},
+		},
+	}
+	var placedFor []uuid.UUID
+	svc := &MCPProxyService{
+		repo: &gwrepomocks.MCPProxyRepositoryMock{
+			GetByHandleFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) { return proxy, nil },
+		},
+		deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{
+			PlacedGatewaysFunc: func(_ context.Context, _ string, id uuid.UUID) ([]string, error) {
+				placedFor = append(placedFor, id)
+				return []string{}, nil
+			},
+		},
+		gatewayRepo: &gwrepomocks.GatewayRepositoryMock{
+			ListWithFiltersCtxFunc: func(_ context.Context, _ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+				return []*gwmodels.Gateway{}, nil
+			},
+		},
+		policyHub: fakePolicyHubClient{ok: true},
+	}
+
+	_, err := svc.ListAvailableMCPPolicies(context.Background(), "org1", "my-proxy", "a", "")
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{artifactA}, placedFor, "only endpoint a's binding is consulted")
+
+	_, err = svc.ListAvailableMCPPolicies(context.Background(), "org1", "my-proxy", "missing", "")
+	require.ErrorIs(t, err, httpx.ErrInvalidInput, "an endpoint the proxy does not have is refused")
+}
+
+// A proxy with no binding in the requested environment has nothing deployed there, so the catalog falls back to
+// the org's gateways.
+func TestListAvailableMCPPolicies_EnvironmentWithoutBindingFallsBackToOrg(t *testing.T) {
+	proxy := &gwmodels.MCPProxy{
+		UUID: uuid.New(),
+		Endpoints: []gwmodels.MCPProxyEndpoint{{
+			Environments: []gwmodels.MCPProxyEndpointEnvironment{{EnvironmentUUID: uuid.New(), ArtifactUUID: uuid.New()}},
+		}},
+	}
+	orgGateways := 0
+	svc := &MCPProxyService{
+		repo: &gwrepomocks.MCPProxyRepositoryMock{
+			GetByHandleFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) { return proxy, nil },
+		},
+		// PlacedGatewaysFunc is left nil: consulting a deployment for another environment's binding would panic.
+		deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{},
+		gatewayRepo: &gwrepomocks.GatewayRepositoryMock{
+			ListWithFiltersCtxFunc: func(_ context.Context, _ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+				orgGateways++
+				return []*gwmodels.Gateway{}, nil
+			},
+		},
+		policyHub: fakePolicyHubClient{ok: true},
+	}
+
+	resp, err := svc.ListAvailableMCPPolicies(context.Background(), "org1", "my-proxy", "", uuid.NewString())
+
+	require.NoError(t, err)
+	assert.Equal(t, gwmodels.PolicyAvailabilityScopeOrgManaged, resp.AvailabilityScope)
+	assert.Equal(t, 1, orgGateways)
+}
+
+// The all-zero UUID is a valid filter value, not "no filter": it matches no binding, so the org's gateways are used.
+func TestListAvailableMCPPolicies_NilEnvironmentUUIDStillFilters(t *testing.T) {
+	proxy := &gwmodels.MCPProxy{
+		UUID: uuid.New(),
+		Endpoints: []gwmodels.MCPProxyEndpoint{{
+			Environments: []gwmodels.MCPProxyEndpointEnvironment{{EnvironmentUUID: uuid.New(), ArtifactUUID: uuid.New()}},
+		}},
+	}
+	svc := &MCPProxyService{
+		repo: &gwrepomocks.MCPProxyRepositoryMock{
+			GetByHandleFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) { return proxy, nil },
+		},
+		// PlacedGatewaysFunc is left nil: consulting the other environment's binding would panic.
+		deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{},
+		gatewayRepo: &gwrepomocks.GatewayRepositoryMock{
+			ListWithFiltersCtxFunc: func(_ context.Context, _ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+				return []*gwmodels.Gateway{}, nil
+			},
+		},
+		policyHub: fakePolicyHubClient{ok: true},
+	}
+
+	resp, err := svc.ListAvailableMCPPolicies(context.Background(), "org1", "my-proxy", "", uuid.Nil.String())
+
+	require.NoError(t, err)
+	assert.Equal(t, gwmodels.PolicyAvailabilityScopeOrgManaged, resp.AvailabilityScope)
+}
+
+func TestListAvailableMCPPolicies_InvalidEnvironmentUUID(t *testing.T) {
+	// The repository is left unconfigured: a malformed environment must be refused before any lookup.
+	svc := &MCPProxyService{repo: &gwrepomocks.MCPProxyRepositoryMock{}}
+
+	_, err := svc.ListAvailableMCPPolicies(context.Background(), "org1", "my-proxy", "", "not-a-uuid")
+
+	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
+}
+
+// environmentUuid only narrows a proxy's catalog: without a proxy a valid one is ignored, and a malformed one is refused.
+func TestListAvailableMCPPolicies_EnvironmentWithoutProxyIsIgnored(t *testing.T) {
+	svc := &MCPProxyService{
+		gatewayRepo: &gwrepomocks.GatewayRepositoryMock{
+			ListWithFiltersCtxFunc: func(_ context.Context, _ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+				return []*gwmodels.Gateway{}, nil
+			},
+		},
+	}
+
+	_, err := svc.ListAvailableMCPPolicies(context.Background(), "org1", "", "", "not-a-uuid")
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+
+	resp, err := svc.ListAvailableMCPPolicies(context.Background(), "org1", "", "", uuid.NewString())
+
+	require.NoError(t, err)
+	assert.Equal(t, gwmodels.PolicyAvailabilityScopeOrgManaged, resp.AvailabilityScope)
 }

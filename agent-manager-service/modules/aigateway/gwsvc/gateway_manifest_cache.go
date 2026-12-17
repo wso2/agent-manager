@@ -18,6 +18,7 @@ package gwsvc
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 
@@ -128,19 +129,33 @@ func SetAgentCORSDefaults(c gwconfig.CORS) { agentCORSDefaults.Store(&c) }
 // gateway's policies are known at all: its own cached push, otherwise the manifest still
 // on its row (rows written before manifests moved out of the database). A cache read
 // failure (e.g. Redis unreachable) degrades to the same row fallback rather than erroring
-// the whole policy listing — manifests are advisory, so a stale read beats a hard failure.
+// — manifests are advisory, so a stale read beats a hard failure. Policy catalogs, which
+// must tell a failed read from a gateway that has not reported, use gatewayManifestCtx.
 //
 // known is false when there is neither a cached push nor a non-empty row: the gateway
 // has not reported since it registered (or since the cache lost its entry). Callers treat
 // that as "not reported yet", not as "supports no policies", and leave the gateway out of
 // policy checks until it reports.
 func gatewayManifest(gateway *gwmodels.Gateway) (manifest map[string]interface{}, known bool) {
+	manifest, known, err := gatewayManifestCtx(context.Background(), gateway)
+	if err != nil {
+		return gateway.Manifest, len(gateway.Manifest) > 0
+	}
+	return manifest, known
+}
+
+// gatewayManifestCtx is gatewayManifest that returns a cache read failure instead of
+// falling back to the row. A cache miss still falls back to the row.
+func gatewayManifestCtx(ctx context.Context, gateway *gwmodels.Gateway) (manifest map[string]interface{}, known bool, err error) {
 	if gateway == nil {
-		return nil, false
+		return nil, false, nil
 	}
-	cached, ok, err := gatewayManifestCache.Get(context.Background(), gateway.UUID.String())
-	if err == nil && ok {
-		return cached, true
+	cached, ok, err := gatewayManifestCache.Get(ctx, gateway.UUID.String())
+	if err != nil {
+		return nil, false, fmt.Errorf("read the cached manifest of gateway %s: %w", gateway.UUID, err)
 	}
-	return gateway.Manifest, len(gateway.Manifest) > 0
+	if ok {
+		return cached, true, nil
+	}
+	return gateway.Manifest, len(gateway.Manifest) > 0, nil
 }

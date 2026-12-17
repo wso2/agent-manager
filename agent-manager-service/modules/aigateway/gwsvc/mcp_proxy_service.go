@@ -24,8 +24,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -94,6 +92,8 @@ type MCPProxyService struct {
 	// prober reads a URL proxy's upstream (mcp.probe/v1, from the core); nil reads nothing.
 	prober *MCPProbe
 	guard  *ImportGuard
+	// policyHub supplies the public policy catalog merged into the MCP policy listing; nil disables it.
+	policyHub PolicyHubClient
 }
 
 // WithImportGuard makes the service keep a proxy that a gateway created to its description.
@@ -142,10 +142,12 @@ func NewMCPProxyService(
 	kind *MCPProxyKind,
 	ocClient modkit.CoreAPI,
 	plans *SubscriptionPlans,
+	policyHub PolicyHubClient,
 ) *MCPProxyService {
 	return &MCPProxyService{
 		coreAPI:              ocClient,
 		isExternalAgent:      externalAgentLookupFrom(ocClient),
+		policyHub:            policyHub,
 		core:                 core,
 		kind:                 kind,
 		db:                   db,
@@ -433,107 +435,59 @@ func (s *MCPProxyService) List(ctx context.Context, orgUUID string, projectUUID 
 	return resp, nil
 }
 
-// ListAvailableMCPPolicies returns the policies every catalog gateway in the organization
-// (listCatalogGateways) reports at the same major version, one entry per policy and major version.
-// Gateways part way through an upgrade can run different minor versions of a policy; the entry is
-// the lowest of them, the version every gateway runs at least. Gateways that have not reported a
-// manifest yet are left out (see gatewayManifest).
-func (s *MCPProxyService) ListAvailableMCPPolicies(ctx context.Context, orgUUID string) (*gwmodels.MCPPolicyAvailabilityResponse, error) {
-	_ = ctx
-	if s.gatewayRepo == nil {
-		return &gwmodels.MCPPolicyAvailabilityResponse{List: []gwmodels.MCPPolicyAvailableItem{}}, nil
-	}
-
-	gateways, err := listCatalogGateways(s.gatewayRepo, orgUUID)
-	if err != nil {
-		return nil, err
-	}
-
-	var available map[string]gwmodels.MCPPolicyAvailableItem
-	seenGateway := false
-	for _, gateway := range gateways {
-		manifest, known := gatewayManifest(gateway)
-		if !known {
-			continue
+// ListAvailableMCPPolicies returns the MCP policy catalog: policies installed on the gateways the proxy is checked
+// against, merged with the public policy hub. When proxyID (a handle) is set and the proxy is placed on gateways,
+// those gateways are used (deployed scope); otherwise the org's active managed gateways (org_managed scope).
+// Policies are saved per endpoint, so endpointID (an endpoint handle) narrows that to the one endpoint's bindings.
+// When environmentUUID is also set, only the binding in that environment counts; a proxy with no binding
+// there falls back to the org's gateways. endpointID and environmentUUID without a proxyID are ignored.
+// An unknown proxy fails with gwerr.ErrMCPProxyNotFound; a malformed environmentUUID, or an endpointID that names
+// no endpoint of the proxy, with httpx.ErrInvalidInput.
+func (s *MCPProxyService) ListAvailableMCPPolicies(
+	ctx context.Context, orgUUID, proxyID, endpointID, environmentUUID string,
+) (*gwmodels.PolicyCatalogResponse, error) {
+	// A malformed environmentUuid is refused even without a proxyId, where a valid one goes unused.
+	// filterByEnv is tracked separately: the all-zero UUID is a valid value, not "no filter".
+	var envFilter uuid.UUID
+	filterByEnv := false
+	if env := strings.TrimSpace(environmentUUID); env != "" {
+		parsed, err := uuid.Parse(env)
+		if err != nil {
+			return nil, fmt.Errorf("%w: environmentUuid must be a UUID", httpx.ErrInvalidInput)
 		}
-		gatewayPolicies := map[string]gwmodels.MCPPolicyAvailableItem{}
-		for _, policy := range extractGatewayPolicyManifestItems(manifest) {
-			if policy.Name == "" || policy.Version == "" {
+		envFilter, filterByEnv = parsed, true
+	}
+	var artifactUUIDs []uuid.UUID
+	if handle := strings.TrimSpace(proxyID); handle != "" {
+		proxy, err := s.repo.GetByHandle(ctx, handle, orgUUID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, gwerr.ErrMCPProxyNotFound
+			}
+			return nil, fmt.Errorf("failed to get MCP proxy: %w", err)
+		}
+		endpointHandle := strings.TrimSpace(endpointID)
+		if endpointHandle != "" && !slices.ContainsFunc(proxy.Endpoints, func(e gwmodels.MCPProxyEndpoint) bool {
+			return e.Handle == endpointHandle
+		}) {
+			return nil, fmt.Errorf("%w: endpointId names no endpoint of the MCP proxy", httpx.ErrInvalidInput)
+		}
+		// Deployments are keyed by each (endpoint, environment) artifact UUID, never by the proxy's own.
+		for _, endpoint := range proxy.Endpoints {
+			if endpointHandle != "" && endpoint.Handle != endpointHandle {
 				continue
 			}
-			key := policy.Name + "\x00" + normalizePolicyVersionToMajor(policy.Version)
-			// A gateway reporting several minor versions of one major runs the highest of them.
-			if known, ok := gatewayPolicies[key]; !ok || comparePolicyVersions(policy.Version, known.Version) > 0 {
-				gatewayPolicies[key] = policy
-			}
-		}
-		if !seenGateway {
-			available = gatewayPolicies
-			seenGateway = true
-			continue
-		}
-		for key, item := range available {
-			policy, ok := gatewayPolicies[key]
-			if !ok {
-				delete(available, key)
-				continue
-			}
-			if comparePolicyVersions(policy.Version, item.Version) < 0 {
-				available[key] = policy
+			for _, binding := range endpoint.Environments {
+				if filterByEnv && binding.EnvironmentUUID != envFilter {
+					continue
+				}
+				if binding.ArtifactUUID != uuid.Nil {
+					artifactUUIDs = append(artifactUUIDs, binding.ArtifactUUID)
+				}
 			}
 		}
 	}
-
-	if available == nil {
-		available = map[string]gwmodels.MCPPolicyAvailableItem{}
-	}
-	items := make([]gwmodels.MCPPolicyAvailableItem, 0, len(available))
-	for _, item := range available {
-		items = append(items, item)
-	}
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].Name == items[j].Name {
-			return items[i].Version < items[j].Version
-		}
-		return items[i].Name < items[j].Name
-	})
-
-	return &gwmodels.MCPPolicyAvailabilityResponse{
-		Count: int32(len(items)),
-		List:  items,
-	}, nil
-}
-
-// comparePolicyVersions orders two policy versions such as "v1.2.0" and "1.10", comparing each dot-separated
-// number in turn; a missing or non-numeric part counts as 0. It returns -1, 0 or 1.
-func comparePolicyVersions(a, b string) int {
-	parts := func(v string) []string {
-		v = strings.TrimSpace(v)
-		if strings.HasPrefix(strings.ToLower(v), "v") {
-			v = v[1:]
-		}
-		if i := strings.IndexAny(v, "-+"); i >= 0 {
-			v = v[:i]
-		}
-		return strings.Split(v, ".")
-	}
-	pa, pb := parts(a), parts(b)
-	for i := 0; i < len(pa) || i < len(pb); i++ {
-		var na, nb int
-		if i < len(pa) {
-			na, _ = strconv.Atoi(pa[i])
-		}
-		if i < len(pb) {
-			nb, _ = strconv.Atoi(pb[i])
-		}
-		if na != nb {
-			if na < nb {
-				return -1
-			}
-			return 1
-		}
-	}
-	return 0
+	return buildCatalogResponse(ctx, gwmodels.PolicyCatalogKindMCP, s.gatewayRepo, s.deploymentRepo, s.policyHub, orgUUID, artifactUUIDs)
 }
 
 // Get retrieves an MCP proxy by handle.
@@ -1266,9 +1220,15 @@ func (s *MCPProxyService) RemoveEnvironmentFromEndpoints(ctx context.Context, pr
 	return errors.Join(errs...)
 }
 
-func extractGatewayPolicyManifestItems(value interface{}) []gwmodels.MCPPolicyAvailableItem {
+// mcpPolicyAvailableItem identifies one gateway-installed policy version.
+type mcpPolicyAvailableItem struct {
+	Name    string
+	Version string
+}
+
+func extractGatewayPolicyManifestItems(value interface{}) []mcpPolicyAvailableItem {
 	seen := map[string]struct{}{}
-	items := make([]gwmodels.MCPPolicyAvailableItem, 0)
+	items := make([]mcpPolicyAvailableItem, 0)
 	var walk func(interface{})
 
 	add := func(name, version string) {
@@ -1282,7 +1242,7 @@ func extractGatewayPolicyManifestItems(value interface{}) []gwmodels.MCPPolicyAv
 			return
 		}
 		seen[key] = struct{}{}
-		items = append(items, gwmodels.MCPPolicyAvailableItem{Name: name, Version: version})
+		items = append(items, mcpPolicyAvailableItem{Name: name, Version: version})
 	}
 
 	stringValue := func(v interface{}) string {

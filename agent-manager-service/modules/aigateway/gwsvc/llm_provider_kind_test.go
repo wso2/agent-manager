@@ -55,7 +55,7 @@ func newProviderFixture(t *testing.T) *providerFixture {
 	gateways := gwrepo.NewGatewayRepo(gormDB)
 	providerRepo := gwrepo.NewLLMProviderRepo(gormDB, f.core)
 	f.deployment = NewLLMProviderDeploymentService(NewTxRunner(gormDB), f.sync.repo, providerRepo, gateways, nil, core)
-	f.providers = NewLLMProviderService(gormDB, providerRepo, nil, nil, gateways, f.sync.repo, nil, nil)
+	f.providers = NewLLMProviderService(gormDB, providerRepo, nil, nil, gateways, f.sync.repo, nil, nil, nil)
 	return f
 }
 

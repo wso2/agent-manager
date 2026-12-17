@@ -20,6 +20,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"os"
 	"slices"
 	"testing"
 
@@ -35,6 +36,16 @@ import (
 )
 
 // MakeAppClientWithDeps creates an HTTP handler with the provided dependencies for testing
+// The AI Gateway reads the public policy hub for its policy catalogs. Tests
+// must not depend on the network or on what the hub lists today, so the hub
+// is off unless a test run sets its URL.
+func init() {
+	key := config.ModuleConfigKey("ai-gateway", "POLICY_HUB_BASE_URL")
+	if _, set := os.LookupEnv(key); !set {
+		_ = os.Setenv(key, "none")
+	}
+}
+
 func MakeAppClientWithDeps(t *testing.T, testClients wiring.TestClients, authMiddleware jwtassertion.Middleware) http.Handler {
 	h, _ := MakeAppClientWithHost(t, testClients, authMiddleware)
 	return h

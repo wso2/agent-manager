@@ -205,3 +205,13 @@ gateway:
     # The host agents call the gateway at. Mode full: the host of
     # aiGateway.defaultGateway.vhost.
     host: '{{ include "gateway.runtimeName" . }}'
+  # Where the controller reads policy definitions, and so the policies it
+  # reports to Agent Manager's pickers: the gateway chart's default is the
+  # stock image's ./default-policies. A custom-built controller image
+  # (ap gateway image build) writes its policies, custom ones included, to
+  # ./policies; uncomment for such an image only, as the stock image has no
+  # ./policies.
+  # config:
+  #   controller:
+  #     policies:
+  #       definitions_path: ./policies
