@@ -229,13 +229,118 @@ func TestIssuerDeletingLastCannotEnableThunderFallback(t *testing.T) {
 	}
 }
 
-// An artifact whose record is already gone (an undeploy raced the redeploy) is skipped, not a failure.
+// rereadAs answers the redeploy's reread of the proxy with proxy, as if a save had just stored it.
+type rereadAs struct {
+	gwrepo.MCPProxyRepository
+	proxy *gwmodels.MCPProxy
+}
+
+func (r rereadAs) GetByUUID(context.Context, string, string) (*gwmodels.MCPProxy, error) {
+	return r.proxy, nil
+}
+
+// An artifact whose record is already gone (an undeploy raced the redeploy) is skipped, not a failure, and the
+// proxy's other bindings are still redeployed.
 func TestRedeployMCPProxySkipsArtifactAlreadyGone(t *testing.T) {
-	f := newMCPFixture(t)
+	f, gateway, _ := newIssuerRenderFixture(t)
 	require.NoError(t, f.deploy(t))
+	gone := uuid.New()
 	proxy := *f.proxy
 	proxy.Endpoints = append([]gwmodels.MCPProxyEndpoint(nil), f.proxy.Endpoints...)
 	proxy.Endpoints[0].Environments = append(append([]gwmodels.MCPProxyEndpointEnvironment(nil), proxy.Endpoints[0].Environments...),
-		gwmodels.MCPProxyEndpointEnvironment{EnvironmentUUID: f.env, ArtifactUUID: uuid.New()})
-	require.NoError(t, f.svc.RedeployMCPProxy(context.Background(), &proxy, f.sync.ouID))
+		gwmodels.MCPProxyEndpointEnvironment{EnvironmentUUID: f.env, ArtifactUUID: gone})
+	f.svc.repo = rereadAs{MCPProxyRepository: f.svc.repo, proxy: &proxy}
+	var loaded []uuid.UUID
+	load := f.svc.kind.load
+	f.svc.kind.load = func(ctx context.Context, ref gwmodels.ArtifactRef) (*mcpArtifact, error) {
+		loaded = append(loaded, ref.ArtifactUUID)
+		return load(ctx, ref)
+	}
+	before := *f.mcpRow(t, gateway)
+
+	require.NoError(t, f.svc.RedeployMCPProxy(context.Background(), f.proxy, f.sync.ouID))
+
+	require.Contains(t, loaded, gone, "the binding the reread found reaches the redeploy")
+	assert.True(t, f.mcpRow(t, gateway).UpdatedAt.After(before.UpdatedAt), "the healthy binding is still queued for a render")
+}
+
+// connectAgent records agentID as connected to the fixture's proxy in its environment, as an MCP configuration does.
+func connectAgent(t *testing.T, f *mcpFixture, agentID string) {
+	t.Helper()
+	config, now := uuid.New(), time.Now().UTC()
+	require.NoError(t, db.GetDB().Exec(
+		"INSERT INTO mod_ai_gateway_agent_model_configs (id, org_id, agent_id, name, type, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		config.String(), f.sync.ouID, agentID, "tools-"+agentID, gwmodels.AgentConfigTypeMCP, now, now).Error)
+	require.NoError(t, db.GetDB().Exec(
+		"INSERT INTO mod_ai_gateway_agent_model_config_mcp_envs (config_id, environment_id, org_id, mcp_proxy_id, excluded, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+		config.String(), f.env.String(), f.sync.ouID, f.proxy.UUID.String(), false, now).Error)
+}
+
+// External issuers render beside connected agents with a trusted identity, or agents since deleted; an agent's
+// identity change redeploys the proxies it is connected to; a connected Thunder-provisioned agent fails the render
+// rather than mixing its tokens with external issuers.
+func TestIssuerRenderChecksConnectedAgents(t *testing.T) {
+	ctx := context.Background()
+	f, gateway, _ := newIssuerRenderFixture(t)
+	require.NoError(t, f.deploy(t))
+	core := f.svc.coreAPI.(*gwtest.Core)
+	core.ListEnvironmentsFunc = func(context.Context, string) ([]*modkit.Environment, error) {
+		return []*modkit.Environment{{ID: f.env.String(), Name: "default"}}, nil
+	}
+	agents := map[string]modkit.Agent{
+		"thunder-agent": {Name: "thunder", ProjectName: "finance"},
+		"trusted-agent": {Name: "trusted", ProjectName: "finance", Identity: &modkit.AgentIdentity{Source: agentIdentityTrustedID}},
+	}
+	core.GetAgentByIDFunc = func(_ context.Context, _, id string) (modkit.Agent, error) {
+		if a, ok := agents[id]; ok {
+			return a, nil
+		}
+		return modkit.Agent{}, modkit.ErrNotFound
+	}
+	t.Cleanup(func() { core.ListEnvironmentsFunc, core.GetAgentByIDFunc = nil, nil })
+	f.svc.kind.directory = &identitymocks.DirectoryMock{
+		ListProvisionedAgentsFunc: func(context.Context, string, string) ([]identityv1.ProvisionedAgent, error) {
+			return []identityv1.ProvisionedAgent{{ProjectName: "finance", AgentName: "thunder", Status: "completed", AgentID: "dir-1"}}, nil
+		},
+	}
+	ref := gwmodels.ArtifactRef{OUID: f.sync.ouID, ArtifactUUID: f.artifact, Kind: gwmodels.KindMCPMapping}
+
+	connectAgent(t, f, "trusted-agent")
+	connectAgent(t, f, "deleted-agent")
+	rendered, err := f.svc.kind.RenderOn(ctx, ref, gateway)
+	require.NoError(t, err)
+	assert.Contains(t, string(rendered.Content), mcpSystemIssuerAuthz)
+
+	before := *f.mcpRow(t, gateway)
+	require.NoError(t, f.svc.RedeployAgentMCPProxies(ctx, f.sync.ouID, "trusted-agent"))
+	assert.True(t, f.mcpRow(t, gateway).UpdatedAt.After(before.UpdatedAt), "the agent's proxy is queued for a render")
+	require.NoError(t, f.svc.RedeployAgentMCPProxies(ctx, f.sync.ouID, "unconnected-agent"), "an agent connected nowhere redeploys nothing")
+
+	connectAgent(t, f, "thunder-agent")
+	_, err = f.svc.kind.RenderOn(ctx, ref, gateway)
+	require.ErrorContains(t, err, "Thunder")
+}
+
+// The drift check queues a render for a per-issuer placement whose inputs changed, and leaves an unchanged one, or
+// a proxy that never used external issuers, alone.
+func TestIssuerDriftQueuesOnlyChangedAuthorization(t *testing.T) {
+	ctx := context.Background()
+	f, gateway, issuer := newIssuerRenderFixture(t)
+	require.NoError(t, f.deploy(t))
+	placement := gwmodels.Placement{ArtifactRef: gwmodels.ArtifactRef{OUID: f.sync.ouID, ArtifactUUID: f.artifact, Kind: gwmodels.KindMCPMapping}, GatewayUUID: gateway}
+
+	_, drifted, err := f.svc.kind.Drifted(ctx, placement)
+	require.NoError(t, err)
+	assert.False(t, drifted, "nothing changed since the deploy")
+
+	setTrustedIssuers(f, "https://idp.example", "https://second.example")
+	second := gwmodels.MCPProxyIssuer{OrgID: f.sync.ouID, MCPProxyUUID: f.proxy.UUID, Issuer: "https://second.example", Audience: issuer.Audience}
+	require.NoError(t, gwrepo.NewMCPProxyIssuerRepository(db.GetDB()).Create(ctx, &second))
+	reason, drifted, err := f.svc.kind.Drifted(ctx, placement)
+	require.NoError(t, err)
+	assert.True(t, drifted, "an added issuer changes the authorization")
+	assert.NotEmpty(t, reason)
+
+	// A revision that is not the current render cannot be restored over it.
+	require.ErrorContains(t, f.svc.kind.ValidateRestore(ctx, placement.ArtifactRef, gateway, []byte("stale revision")), "cannot restore stale")
 }

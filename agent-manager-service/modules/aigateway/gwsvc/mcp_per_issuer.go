@@ -20,11 +20,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"gopkg.in/yaml.v3"
 )
 
 const mcpVerifiedIssuerHeader = "x-amp-token-issuer"
@@ -34,6 +36,22 @@ const (
 	mcpSystemIssuerAuthz = "AMP issuer authorization"
 	mcpSystemBackendAuth = "AMP backend authentication"
 )
+
+// isSystemIssuerAuthz reports whether p is an issuer authorization policy this renderer generated: the mcp-authz
+// policy with the reserved label, which users may not take, and the issuer condition it always carries.
+func isSystemIssuerAuthz(p gwmodels.MCPPolicy) bool {
+	return p.Name == mcpAuthzPolicyName && p.DisplayName == mcpSystemIssuerAuthz && p.ExecutionCondition != nil
+}
+
+// carriesSystemIssuerAuthz reports whether stored deployment content holds a generated issuer policy. Content that
+// does not parse counts as holding one, so it is compared with the current render rather than trusted.
+func carriesSystemIssuerAuthz(content []byte) bool {
+	var stored MCPProxyDeploymentYAML
+	if err := yaml.Unmarshal(content, &stored); err != nil {
+		return true
+	}
+	return slices.ContainsFunc(stored.Spec.Policies, isSystemIssuerAuthz)
+}
 
 type mcpRenderIssuer struct {
 	gatewayURL string // Public serving base for metadata; independent of a custom token audience.

@@ -94,13 +94,8 @@ func (k *MCPProxyKind) renderIssuers(ctx context.Context, ref gwmodels.ArtifactR
 	publicGatewayURL := mcpProxyServingBase(gateway, cfg.Vhost)
 	issuers := make([]mcpRenderIssuer, 0, len(a.issuers)+1)
 	for _, configured := range a.issuers {
-		if _, ok := trusted[configured.Issuer]; !ok {
-			continue // its identity provider was deleted: never rendered, so its tokens get 401
-		}
-		if _, err := issuerCondition(configured.Issuer); err != nil {
-			// An issuer the gateway cannot match on is left out like an untrusted one, so it never takes the
-			// proxy's other issuers down with it.
-			continue
+		if !renderableIssuer(trusted, configured.Issuer) {
+			continue // deleted identity provider, or one the gateway cannot match on: never rendered, so its tokens get 401
 		}
 		audience := defaultAudience
 		if configured.Audience != nil {
@@ -237,6 +232,17 @@ func (k *MCPProxyKind) hasConnectedThunderAgent(ctx context.Context, ref gwmodel
 	return false, nil
 }
 
+// renderableIssuer is the one test of whether an issuer is rendered, shared by the renderer and placement: it is
+// still one of the organization's identity providers, and the gateway can match on it. Any other issuer is left
+// out, so it never takes the proxy's other issuers down with it.
+func renderableIssuer(trusted map[string]struct{}, issuer string) bool {
+	if _, ok := trusted[issuer]; !ok {
+		return false
+	}
+	_, err := issuerCondition(issuer)
+	return err == nil
+}
+
 // configuredIssuersTrustedOn reports whether at least one configured issuer is still one of the organization's
 // identity providers, as the renderer serves those and skips the rest, and the gateway reports the policies that
 // enforce them; used by self-hosted placement and connect checks.
@@ -259,7 +265,7 @@ func configuredIssuersTrustedOn(ctx context.Context, repo gwrepo.MCPProxyIssuerR
 		}
 	}
 	for _, issuer := range issuers {
-		if _, ok := trusted[issuer.Issuer]; ok {
+		if renderableIssuer(trusted, issuer.Issuer) {
 			return gatewayHasPerIssuerPolicies(ctx, gateway)
 		}
 	}

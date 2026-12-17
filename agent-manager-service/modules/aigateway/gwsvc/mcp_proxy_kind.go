@@ -213,7 +213,7 @@ func (k *MCPProxyKind) Drifted(ctx context.Context, p gwmodels.Placement) (strin
 	if stored == nil {
 		return "", false, nil
 	}
-	if !a.externalAuth && len(a.issuers) == 0 && !bytes.Contains(stored.Content, []byte(mcpSystemIssuerAuthz)) {
+	if !a.externalAuth && len(a.issuers) == 0 && !carriesSystemIssuerAuthz(stored.Content) {
 		return "", false, nil
 	}
 	rendered, err := k.RenderOn(ctx, p.ArtifactRef, p.GatewayUUID)

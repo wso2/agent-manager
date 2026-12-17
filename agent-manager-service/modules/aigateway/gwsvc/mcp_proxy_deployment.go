@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -559,11 +560,8 @@ func appendMCPBackendAuthPolicy(policies []gwmodels.MCPPolicy, auth *gwmodels.Up
 	out := make([]gwmodels.MCPPolicy, 0, len(policies)+1)
 	out = append(out, policies...)
 	displayName := mcpBackendAuthPolicyDisplayName
-	for _, policy := range policies {
-		if policy.DisplayName == mcpSystemIssuerAuthz {
-			displayName = mcpSystemBackendAuth
-			break
-		}
+	if slices.ContainsFunc(policies, isSystemIssuerAuthz) {
+		displayName = mcpSystemBackendAuth
 	}
 	out = append(out, gwmodels.MCPPolicy{
 		Name:        mcpBackendAuthPolicyName,
@@ -732,7 +730,7 @@ func mcpPolicyIdentityKey(policy gwmodels.MCPPolicy) string {
 	if policy.Name == mcpSetHeadersPolicyName && policy.DisplayName == mcpSystemBackendAuth {
 		return key + "\x00system-backend"
 	}
-	if policy.Name == mcpAuthzPolicyName && policy.DisplayName == mcpSystemIssuerAuthz && policy.ExecutionCondition != nil {
+	if isSystemIssuerAuthz(policy) {
 		key += "\x00" + *policy.ExecutionCondition
 	}
 	return key

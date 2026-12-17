@@ -352,6 +352,29 @@ func TestMCPServerUpdatedEventFromImportRedeploysNothing(t *testing.T) {
 	assert.Equal(t, []string{"p1"}, rec.calls)
 }
 
+// agentRedeployRecorder records the agents whose MCP proxies were redeployed.
+type agentRedeployRecorder struct{ agents []string }
+
+func (r *agentRedeployRecorder) RedeployAgentMCPProxies(_ context.Context, _, agentID string) error {
+	r.agents = append(r.agents, agentID)
+	return nil
+}
+
+// Only an agent update that changed its identity redeploys the MCP proxies the agent is connected to.
+func TestAgentIdentityChangeRedeploysItsMCPProxies(t *testing.T) {
+	rec := &agentRedeployRecorder{}
+	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
+	subscribeAgentIdentity(rt, rec)
+	h := rt.handlers[modkit.EventAgentUpdated]
+	require.NotNil(t, h)
+
+	deliver(t, modkit.EventAgentUpdated, h, `{"id":"a1"}`)
+	assert.Empty(t, rec.agents, "an update that kept the identity")
+	deliver(t, modkit.EventAgentUpdated, h, `{"id":"a2","identityChanged":true}`)
+	assert.Equal(t, []string{"a2"}, rec.agents)
+	require.Error(t, h(context.Background(), modkit.Event{Type: modkit.EventAgentUpdated, OrgID: "org", Data: json.RawMessage(`not json`)}))
+}
+
 func TestFromThisModuleIgnoresMalformedData(t *testing.T) {
 	assert.False(t, fromThisModule(modkit.Event{Data: json.RawMessage(`not json`)}))
 	assert.False(t, fromThisModule(modkit.Event{}))

@@ -26,7 +26,6 @@ package aigateway
 import (
 	"context"
 	"embed"
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -172,19 +171,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	}
 	// The AI Hub lists A2A agents on API portals as the gateway serves them: it reads them from this module.
 	modkit.Provide(rt, agentcatalogv1.ID, agentcatalogv1.Catalog(gw.AgentCatalog))
-	rt.Subscribe(modkit.EventAgentUpdated, func(ctx context.Context, e modkit.Event) error {
-		var d struct {
-			ID              string `json:"id"`
-			IdentityChanged bool   `json:"identityChanged"`
-		}
-		if err := json.Unmarshal(e.Data, &d); err != nil {
-			return err
-		}
-		if !d.IdentityChanged {
-			return nil
-		}
-		return gw.MCPProxyService.RedeployAgentMCPProxies(ctx, e.OrgID, d.ID)
-	})
+	subscribeAgentIdentity(rt, gw.MCPProxyService)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
 	(&gwmcp.Tools{

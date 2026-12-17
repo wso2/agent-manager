@@ -53,7 +53,7 @@ func (k *MCPProxyKind) WithdrawOnRenderFailure(ctx context.Context, tx *gorm.DB,
 	if err := tx.WithContext(ctx).Where("org_id=? AND artifact_id=? AND id=?", claim.OUID, claim.ArtifactUUID, *status.DeploymentID).Take(&deployment).Error; err != nil {
 		return false, fmt.Errorf("read the MCP deployment to withdraw: %w", err)
 	}
-	if !bytes.Contains(deployment.Content, []byte(mcpSystemIssuerAuthz)) {
+	if !carriesSystemIssuerAuthz(deployment.Content) {
 		a, err := loadMCPArtifact(ctx, tx, claim.ArtifactRef)
 		if err != nil {
 			return false, fmt.Errorf("load the MCP artifact to withdraw: %w", err)
@@ -80,7 +80,7 @@ func (k *MCPProxyKind) ValidateRestore(ctx context.Context, ref gwmodels.Artifac
 	if err != nil {
 		return fmt.Errorf("load the MCP artifact to restore: %w", err)
 	}
-	if !a.externalAuth && len(a.issuers) == 0 && !bytes.Contains(content, []byte(mcpSystemIssuerAuthz)) {
+	if !a.externalAuth && len(a.issuers) == 0 && !carriesSystemIssuerAuthz(content) {
 		return nil
 	}
 	current, err := k.RenderOn(ctx, ref, gateway)

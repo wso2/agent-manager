@@ -222,8 +222,10 @@ func (r *mcpProxyIssuerRepository) Delete(ctx context.Context, orgID string, pro
 			return gorm.ErrRecordNotFound
 		}
 		// Also marks proxies configured before this migration, in the same deletion transaction.
-		_, err := dbx.InsertIfAbsent(tx, &gwmodels.MCPProxyExternalAuth{OrgID: orgID, MCPProxyUUID: proxyUUID})
-		return err
+		if _, err := dbx.InsertIfAbsent(tx, &gwmodels.MCPProxyExternalAuth{OrgID: orgID, MCPProxyUUID: proxyUUID}); err != nil {
+			return fmt.Errorf("record explicit MCP issuer authorization: %w", err)
+		}
+		return nil
 	})
 }
 
