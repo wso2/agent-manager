@@ -32,8 +32,8 @@ export class ConfigureAgentPage {
     this.tab = page
       .getByRole('tablist', { name: 'Agent pages' })
       .getByRole('tab', { name: 'Configure', selected: true });
-    this.addConfig = page.getByRole('button', { name: 'Add LLM configuration' })
-      .or(page.getByRole('link', { name: 'Add LLM configuration' })).first();
+    this.addConfig = page.getByRole('button', { name: 'Add model configuration' })
+      .or(page.getByRole('link', { name: 'Add model configuration' })).first();
   }
 
   async goto(project: string, agent: string): Promise<void> {
@@ -45,7 +45,7 @@ export class ConfigureAgentPage {
   }
 }
 
-/** The Configure page's "Add LLM Configuration" drawer. */
+/** The Configure page's "Add model configuration" drawer. */
 export class AddLlmConfigPage {
   readonly heading: Locator;
   readonly providerSearch: Locator;
@@ -54,7 +54,7 @@ export class AddLlmConfigPage {
   readonly save: Locator;
 
   constructor(readonly page: Page) {
-    this.heading = page.getByText('Add LLM Configuration', { exact: true });
+    this.heading = page.getByText('Add model configuration', { exact: true });
     this.providerSearch = page.getByRole('textbox', { name: 'Search providers' });
     this.name = page.getByLabel(/^Configuration name/);
     this.editName = page.getByRole('button', { name: 'Edit configuration name' });

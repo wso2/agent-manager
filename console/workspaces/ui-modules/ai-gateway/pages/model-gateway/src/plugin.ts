@@ -40,7 +40,11 @@ type Export =
   | "EndpointGatewaySummary";
 
 const useGatewayRead = () => useFeatureManagement().hasAccess("model_gateway_read");
-const useKeysManage = () => useFeatureManagement().hasAccess("model_api_key_manage");
+// The keys tabs load the gateway config first, so they need gateway read as well.
+const useKeysManage = () => {
+  const { hasAccess } = useFeatureManagement();
+  return hasAccess("model_api_key_manage") && hasAccess("model_gateway_read");
+};
 
 const load = (component: Export) => () =>
   import("./index").then((m) => ({ default: m[component] as ComponentType }));

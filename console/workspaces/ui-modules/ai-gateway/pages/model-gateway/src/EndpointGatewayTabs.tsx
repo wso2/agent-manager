@@ -18,7 +18,7 @@
 
 // The AI Gateway's tabs and Overview panel on a model endpoint's page. Each reads the endpoint
 // with its gateway config; the page passes only which endpoint (ModelEndpointTabProps).
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, AlertTitle, Grid, MenuItem, Stack, Typography } from "@wso2/oxygen-ui";
 import { TextInput } from "@agent-management-platform/views";
 import { useListAllModels } from "@agent-management-platform/api-client";
@@ -60,6 +60,9 @@ export function EndpointDeploymentTab({ orgName, endpointId }: ModelEndpointTabP
   );
   const [refusal, setRefusal] = useState<{ title: string; refusal: Refusal }>();
   const { endpoint, config } = tab;
+  // What apply reads when it runs, which may be after a confirmation was open for a while.
+  const latest = useRef({ gateways: placement.gateways, onUpdate: tab.onUpdate });
+  latest.current = { gateways: placement.gateways, onUpdate: tab.onUpdate };
 
   if (!endpoint) return <GatewayTabFrame tab={tab}>{null}</GatewayTabFrame>;
 
@@ -73,14 +76,24 @@ export function EndpointDeploymentTab({ orgName, endpointId }: ModelEndpointTabP
     (modelsQuery.data?.list ?? []).map((m) => [m.metadata.name, m.spec.displayName]),
   );
 
-  const apply = async (action: EndpointGatewayAction, gatewayId: string, gatewayName: string) => {
-    const gateways =
-      action === "undeploy"
-        ? current.filter((id) => id !== gatewayId)
-        : [...new Set([...current, gatewayId])];
+  const apply = async (
+    action: EndpointGatewayAction,
+    gatewayId: string,
+    gatewayName: string,
+    reread = false,
+  ) => {
     setRefusal(undefined);
     try {
-      await tab.onUpdate({ gateways: gatewayHandles(gateways, placement.gateways, where) });
+      // A confirmed change reads the stored config again, so it doesn't undo one made meanwhile.
+      const stored = reread ? await tab.refresh() : config;
+      const known = latest.current.gateways;
+      const at = placementOf(stored);
+      const now = currentGatewayIds(stored?.gateways, at, known);
+      const gateways =
+        action === "undeploy"
+          ? now.filter((id) => id !== gatewayId)
+          : [...new Set([...now, gatewayId])];
+      await latest.current.onUpdate({ gateways: gatewayHandles(gateways, known, at) });
     } catch (err) {
       const r = refusalFromError(err);
       const fallback =
@@ -107,7 +120,7 @@ export function EndpointDeploymentTab({ orgName, endpointId }: ModelEndpointTabP
         "while models that use it are deployed there.",
       confirmButtonText: "Undeploy",
       confirmButtonColor: "error",
-      onConfirm: () => void apply(action, gatewayId, gatewayName),
+      onConfirm: () => void apply(action, gatewayId, gatewayName, true),
     });
   };
 
@@ -228,6 +241,15 @@ export function EndpointAPIKeysTab({ orgName, endpointId }: ModelEndpointTabProp
 export function EndpointGatewaySummary({ orgName, endpointId }: ModelEndpointTabProps) {
   const tab = useEndpointWithGatewayConfig(orgName, endpointId);
   if (tab.isLoading || !tab.endpoint) return null;
+  // Without the gateway config, nothing here is known: say so rather than guess.
+  if (tab.error || !tab.config) {
+    return (
+      <Alert severity="error">
+        The endpoint&apos;s gateway settings could not be loaded, so whether it checks API keys
+        and where it is served are unknown. Reload the page to try again.
+      </Alert>
+    );
+  }
   const builtIn = isReservedEndpoint(tab.endpoint);
   const servedOn = defaultEndpointGateways(tab.config);
   const keysOn = tab.config?.security?.enabled !== false;

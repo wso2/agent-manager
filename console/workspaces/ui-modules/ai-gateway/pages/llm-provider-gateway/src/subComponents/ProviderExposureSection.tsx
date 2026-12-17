@@ -27,6 +27,8 @@ import {
   isReservedModelContext,
   PROVIDER_ROUTE_IN_USE,
   RESERVED_CONTEXT_MESSAGE,
+  templateRequiresApiVersion,
+  useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { TextInput } from "@agent-management-platform/views";
 import type {
@@ -82,12 +84,27 @@ export function ProviderExposureSection({
   const saved: LLMProviderExposure = providerData.exposure ?? "route";
   const [exposure, setExposure] = useState<LLMProviderExposure>(saved);
   const needsContext = exposure === "route" && !hasRouteContext(providerData.context);
-  const [context, setContext] = useState(() => toContextPath(providerData.name ?? ""));
+  const initialContext = toContextPath(providerData.name ?? "");
+  const [context, setContext] = useState(initialContext);
   const [contextError, setContextError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const dirty = exposure !== saved;
+  // A saved change re-seeds this section (it is keyed by the saved exposure), clearing the guard.
+  useUnsavedChangesGuard(!locked && dirty);
+  // Azure OpenAI needs an api-version on every request a Model makes, as on create.
+  const missingApiVersion =
+    isModelsOnly(exposure) &&
+    templateRequiresApiVersion(providerData.template) &&
+    !providerData.upstream?.main?.apiVersion?.trim();
 
   const save = async () => {
+    if (missingApiVersion) {
+      setError(
+        "Models call this provider with an API version, and it has none. Add one on the " +
+          "Connection tab, then make it Models only.",
+      );
+      return;
+    }
     if (needsContext) {
       const err = validateRouteContext(context);
       setContextError(err);
@@ -141,6 +158,7 @@ export function ProviderExposureSection({
                 disabled={isUpdating}
                 onClick={() => {
                   setExposure(saved);
+                  setContext(initialContext);
                   setContextError(null);
                   setError(null);
                 }}

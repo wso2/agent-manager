@@ -274,21 +274,44 @@ describe("Endpoint · API keys tab", () => {
     expect(screen.getByRole("button", { name: "Rotate key-7" })).toBeInTheDocument();
   });
 
-  it("drops the shown key once a key is revoked", async () => {
+  it("keeps the shown key until that key's revoke succeeds", async () => {
     provisioned();
     api.keys = query({
-      keys: [{ name: "billing", maskedApiKey: "****3f9a", status: "active", createdAt: "" }],
+      keys: [
+        { name: "billing", maskedApiKey: "****3f9a", status: "active", createdAt: "" },
+        { name: "other", maskedApiKey: "****0000", status: "active", createdAt: "" },
+      ],
     }) as never;
     api.createKey.mutateAsync.mockResolvedValue({ status: "ok", message: "", apiKey: "sk-new" });
+    // A revoke succeeds unless the test says otherwise.
+    const succeed = { value: true };
+    api.revokeKey.mutate.mockImplementation(
+      (_vars: unknown, options?: { onSuccess?: () => void }) => {
+        if (succeed.value) options?.onSuccess?.();
+      },
+    );
     render("openai", <EndpointAPIKeysTab {...at("openai")} />, { model_api_key_manage: true });
     fireEvent.click(screen.getByRole("button", { name: "Generate API key" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "other" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Generate" }));
     expect(await screen.findByDisplayValue("sk-new")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Revoke billing" }));
-    const confirm = await screen.findByRole("dialog");
-    fireEvent.click(within(confirm).getByRole("button", { name: "Revoke" }));
+
+    const revoke = async (name: string) => {
+      fireEvent.click(screen.getByRole("button", { name: `Revoke ${name}` }));
+      const confirm = await screen.findByRole("dialog");
+      fireEvent.click(within(confirm).getByRole("button", { name: "Revoke" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    };
+    // Another key: the new one stays on show.
+    await revoke("billing");
+    expect(screen.getByDisplayValue("sk-new")).toBeInTheDocument();
+    // Its own revoke failing keeps it too.
+    succeed.value = false;
+    await revoke("other");
+    expect(screen.getByDisplayValue("sk-new")).toBeInTheDocument();
+    succeed.value = true;
+    await revoke("other");
     await waitFor(() => expect(screen.queryByDisplayValue("sk-new")).not.toBeInTheDocument());
   });
 
@@ -324,6 +347,15 @@ describe("Endpoint · Overview panel", () => {
     render("openai", <EndpointGatewaySummary {...at("openai")} />);
     expect(screen.getByText("Not in effect yet")).toBeInTheDocument();
     expect(screen.getByText("No gateway yet")).toBeInTheDocument();
+  });
+
+  it("says the facts are unknown when the gateway config can't be read", () => {
+    partners();
+    api.endpointGateways.delete("partners");
+    render("partners", <EndpointGatewaySummary {...at("partners")} />);
+    expect(screen.getByText(/gateway settings could not be loaded/)).toBeInTheDocument();
+    expect(screen.queryByText(/Required · Authorization: Bearer/)).not.toBeInTheDocument();
+    expect(screen.queryByText("No gateway yet")).not.toBeInTheDocument();
   });
 
   it("says where the endpoint is served and whether it checks keys", () => {

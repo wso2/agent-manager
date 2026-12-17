@@ -166,6 +166,86 @@ describe("Model · Deployments tab", () => {
     expect(api.updateModelGateway.mutateAsync.mock.calls[0][0].body.gateways).toEqual([]);
   });
 
+  it("undeploys from the config as stored when confirmed, not as it was when asked", async () => {
+    // While the dialog is open another session deploys it to edge-eu and adds a policy; the
+    // confirmed undeploy reads the config again.
+    const policy = { name: "pii-masking", version: "v1", params: {} };
+    const now = {
+      ...placed(),
+      policies: [policy],
+      gateways: ["default", "edge-eu"],
+      deployments: [
+        { gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" },
+        { gatewayId: "gw-2", gatewayName: "edge-eu", status: "DEPLOYED" },
+      ],
+    };
+    api.modelGateway = { ...query(placed()), refetch: async () => ({ data: now }) } as never;
+    render(<ModelDeploymentsTab {...props} />, { model_deploy: true });
+    fireEvent.click(screen.getByRole("button", { name: "Undeploy" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Undeploy" }));
+    await waitFor(() => expect(api.updateModelGateway.mutateAsync).toHaveBeenCalledTimes(1));
+    const { body } = api.updateModelGateway.mutateAsync.mock.calls[0][0];
+    expect(body.gateways).toEqual(["edge-eu"]);
+    expect(body.policies).toEqual([policy]);
+  });
+
+  it("offers each gateway the model runs on in Call this model", () => {
+    api.gateways = query({
+      gateways: [
+        makeGateway(),
+        {
+          ...makeGateway("gw-2", "edge-eu"),
+          environments: [{ id: "env-2", name: "prod", displayName: "Production" }],
+        },
+      ],
+    }) as never;
+    api.modelGateway = query({
+      ...placed(),
+      gateways: ["default", "edge-eu"],
+      deployments: [
+        { gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" },
+        { gatewayId: "gw-2", gatewayName: "edge-eu", status: "DEPLOYED" },
+      ],
+    }) as never;
+    api.endpointGateways.set("openai", {
+      security: { enabled: true },
+      baseUrls: [
+        { gatewayId: "gw-1", gatewayName: "default", url: "http://gw/openai/v1" },
+        { gatewayId: "gw-2", gatewayName: "edge-eu", url: "http://edge/openai/v1" },
+      ],
+    });
+    render(<ModelDeploymentsTab {...props} />, { model_deploy: true });
+    expect(screen.getByText(/curl http:\/\/gw\/openai\/v1/)).toBeInTheDocument();
+    const picker = screen.getByRole("group", { name: "Gateway" });
+    fireEvent.click(within(picker).getByRole("button", { name: "edge-eu" }));
+    expect(screen.getByText(/curl http:\/\/edge\/openai\/v1/)).toBeInTheDocument();
+  });
+
+  it("waits for the endpoint's base URL before saying it isn't deployed", () => {
+    api.endpointGatewayQueries.set("openai", {
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      error: null,
+    });
+    render(<ModelDeploymentsTab {...props} />, { model_deploy: true });
+    expect(screen.getByRole("progressbar", { name: "Loading the endpoint's base URL" })).toBeInTheDocument();
+    expect(screen.queryByText(/isn't deployed on/)).not.toBeInTheDocument();
+  });
+
+  it("says the base URL is unknown when the endpoint's settings can't be read", () => {
+    api.endpointGatewayQueries.set("openai", {
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new Error("boom"),
+    });
+    render(<ModelDeploymentsTab {...props} />, { model_deploy: true });
+    expect(screen.getByText(/gateway settings could not be loaded/)).toBeInTheDocument();
+    expect(screen.queryByText(/isn't deployed on/)).not.toBeInTheDocument();
+  });
+
   it("shows a refused deploy and why", async () => {
     api.updateModelGateway.mutateAsync.mockRejectedValue({
       code: "PROVIDER_ROUTE_CLOSED",
@@ -286,6 +366,20 @@ describe("Model · API keys tab", () => {
       orgName: "acme",
       endpointId: "partners",
     });
+  });
+
+  it("drops a key shown for one endpoint when another is picked", async () => {
+    twoEndpoints();
+    api.createKey.mutateAsync.mockResolvedValue({ status: "ok", message: "", apiKey: "sk-a" });
+    render(<ModelAPIKeysTab {...props} />, { model_api_key_manage: true });
+    fireEvent.click(screen.getByRole("button", { name: "Generate API key" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "billing" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Generate" }));
+    expect(await screen.findByDisplayValue("sk-a")).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByLabelText("Model endpoint"));
+    fireEvent.click(await screen.findByRole("option", { name: "Partners" }));
+    expect(screen.queryByDisplayValue("sk-a")).not.toBeInTheDocument();
   });
 
   it("lists only the model's endpoints, and stays enabled with just one", async () => {

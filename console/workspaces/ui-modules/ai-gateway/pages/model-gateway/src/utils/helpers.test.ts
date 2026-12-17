@@ -18,7 +18,7 @@
 
 import { describe, expect, it } from "vitest";
 import { buildCallSnippet } from "./callSnippet";
-import { checkKeyName } from "./apiKeys";
+import { checkExpiry, checkKeyName } from "./apiKeys";
 
 describe("buildCallSnippet", () => {
   it("calls chat completions with a bearer key", () => {
@@ -61,5 +61,18 @@ describe("API key helpers", () => {
     expect(checkKeyName("agent-a-c-default", keys).error).toMatch(/agent/);
     expect(checkKeyName("billing", keys)).toEqual({ replaces: "billing" });
     expect(checkKeyName("new-key", keys)).toEqual({});
+  });
+});
+
+describe("checkExpiry", () => {
+  const now = new Date(2026, 11, 18, 9, 0);
+  it("accepts no expiry, today and later days", () => {
+    expect(checkExpiry(null, now)).toBeUndefined();
+    expect(checkExpiry(new Date(2026, 11, 18), now)).toBeUndefined();
+    expect(checkExpiry(new Date(2026, 11, 19), now)).toBeUndefined();
+  });
+  it("refuses a day that ended while the dialog was open, and an invalid date", () => {
+    expect(checkExpiry(new Date(2026, 11, 17), now)).toBe("Choose today or a later day.");
+    expect(checkExpiry(new Date(Number.NaN), now)).toBe("Enter a valid date.");
   });
 });

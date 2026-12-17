@@ -98,8 +98,12 @@ describe("modelGatewayPlugin", () => {
     const [policies, , keys] = tabs(PLUGIN_PAGE_TABS.model);
     expect(isActive(policies, {})).toBe(true);
     expect(isActive(policies, { model_gateway_read: false })).toBe(false);
-    expect(isActive(keys, { model_gateway_read: false })).toBe(true);
+    expect(isActive(keys, {})).toBe(true);
+    // The keys tab reads the gateway config first, so it needs both.
+    expect(isActive(keys, { model_gateway_read: false })).toBe(false);
     expect(isActive(keys, { model_api_key_manage: false })).toBe(false);
+    const endpointKeys = tabs(PLUGIN_PAGE_TABS.modelEndpoint)[3];
+    expect(isActive(endpointKeys, { model_gateway_read: false })).toBe(false);
     expect(isActive(panel(PLUGIN_MOUNT_POINTS.modelOverview)!, { model_gateway_read: false })).toBe(
       false,
     );

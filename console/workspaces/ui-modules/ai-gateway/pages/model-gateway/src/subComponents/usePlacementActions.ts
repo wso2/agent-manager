@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   currentGatewayIds,
   gatewayHandles,
@@ -40,7 +40,8 @@ export interface PlacementRefusal {
  * Deploy and undeploy a Model by saving its gateway config with a new `gateways`: a deploy adds
  * a gateway and keeps the others, as it may run in several environments, on one gateway in each.
  * A refusal (a prerequisite missing on the gateway, a closed provider route) is kept for the tab
- * to show; it is never forced.
+ * to show; it is never forced. A confirmed undeploy reads the config again (`refresh`) when it
+ * runs, so a change made while the dialog was open isn't overwritten.
  */
 export function usePlacementActions(
   orgId: string,
@@ -48,6 +49,7 @@ export function usePlacementActions(
   config: ModelGatewayConfig | undefined,
   save: (fields: Pick<ModelGatewayConfig, "gateways">) => Promise<unknown>,
   isPending: boolean,
+  refresh?: () => Promise<ModelGatewayConfig | undefined>,
 ) {
   const { addConfirmation } = useConfirmationDialog();
   const [refusal, setRefusal] = useState<PlacementRefusal>();
@@ -56,6 +58,9 @@ export function usePlacementActions(
   const { gateways: orgGateways } = usePlacementGateways(orgId);
   const placement = placementOf(config);
   const current = config ? currentGatewayIds(config.gateways, placement, orgGateways) : [];
+  // What apply reads when it runs, which may be after a dialog was open for a while.
+  const latest = useRef({ config, orgGateways, save });
+  latest.current = { config, orgGateways, save };
 
   const titleFor = (action: PlacementAction, gatewayName: string, r: Refusal) => {
     if (r.kind === "bindings") {
@@ -74,15 +79,24 @@ export function usePlacementActions(
     );
   };
 
-  const apply = async (action: PlacementAction, gatewayId: string, gatewayName: string) => {
+  const apply = async (
+    action: PlacementAction,
+    gatewayId: string,
+    gatewayName: string,
+    reread = false,
+  ) => {
     if (!model) return;
-    const gateways =
-      action === "undeploy"
-        ? current.filter((id) => id !== gatewayId)
-        : [...new Set([...current, gatewayId])];
     setRefusal(undefined);
     try {
-      await save({ gateways: gatewayHandles(gateways, orgGateways, placement) });
+      const stored = reread && refresh ? await refresh() : latest.current.config;
+      const { orgGateways: known, save: saveNow } = latest.current;
+      const where = placementOf(stored);
+      const now = stored ? currentGatewayIds(stored.gateways, where, known) : [];
+      const gateways =
+        action === "undeploy"
+          ? now.filter((id) => id !== gatewayId)
+          : [...new Set([...now, gatewayId])];
+      await saveNow({ gateways: gatewayHandles(gateways, known, where) });
     } catch (err) {
       const r = refusalFromError(err);
       setRefusal({ title: titleFor(action, gatewayName, r), refusal: r });
@@ -97,7 +111,7 @@ export function usePlacementActions(
         description: `Clients that call ${model?.spec.modelName ?? "it"} on ${gatewayName} get "model not found".`,
         confirmButtonText: "Undeploy",
         confirmButtonColor: "error",
-        onConfirm: () => void apply(action, gatewayId, gatewayName),
+        onConfirm: () => void apply(action, gatewayId, gatewayName, true),
       });
       return;
     }

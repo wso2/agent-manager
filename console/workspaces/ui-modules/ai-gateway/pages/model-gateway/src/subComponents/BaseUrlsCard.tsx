@@ -17,7 +17,7 @@
  */
 
 import type { ReactNode } from "react";
-import { Button, ListingTable, Stack, Typography } from "@wso2/oxygen-ui";
+import { ListingTable, Stack, Typography } from "@wso2/oxygen-ui";
 import type { GatewayResponse, ModelEndpointGatewayConfig } from "@agent-management-platform/types";
 import {
   environmentHolders,
@@ -32,6 +32,7 @@ import {
   SectionCard,
   StatusChip,
 } from "@agent-management-platform/shared-component";
+import { PlacementActionButton } from "./PlacementActionButton";
 
 export type EndpointGatewayAction = "deploy" | "undeploy";
 
@@ -148,22 +149,20 @@ export function BaseUrlsCard({
                 {onAction && (
                   <ListingTable.Cell align="right">
                     {view?.status !== "UNDEPLOYING" && !heldBy && (
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        color={placed && !view?.failed ? "error" : "primary"}
+                      <PlacementActionButton
+                        action={
+                          placed && !view?.failed
+                            ? "undeploy"
+                            : view?.failed
+                              ? "redeploy"
+                              : "deploy"
+                        }
+                        gatewayName={name}
                         disabled={isPending}
                         onClick={() =>
                           onAction(placed && !view?.failed ? "undeploy" : "deploy", id, name)
                         }
-                        sx={{ whiteSpace: "nowrap" }}
-                      >
-                        {placed && !view?.failed
-                          ? "Undeploy"
-                          : view?.failed
-                            ? "Deploy again"
-                            : "Deploy"}
-                      </Button>
+                      />
                     )}
                   </ListingTable.Cell>
                 )}

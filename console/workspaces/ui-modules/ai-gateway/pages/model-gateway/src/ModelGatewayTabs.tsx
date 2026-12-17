@@ -19,7 +19,16 @@
 // The AI Gateway's tabs and Overview panel on a Model's page. Each reads the Model with its
 // gateway config; the page passes only which Model (ModelTabProps).
 import type { ReactNode } from "react";
-import { Alert, Card, CardContent, Grid, Skeleton, Stack, Typography } from "@wso2/oxygen-ui";
+import {
+  Alert,
+  Box,
+  Card,
+  CardContent,
+  CircularProgress,
+  Grid,
+  Stack,
+  Typography,
+} from "@wso2/oxygen-ui";
 import {
   gatewayLabel,
   getErrorMessage,
@@ -46,7 +55,13 @@ export function GatewayTabFrame({
   tab: Pick<ModelTab, "isLoading" | "error" | "warnings">;
   children: ReactNode;
 }) {
-  if (tab.isLoading) return <Skeleton variant="rounded" height={160} />;
+  if (tab.isLoading) {
+    return (
+      <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: 160 }}>
+        <CircularProgress aria-label="Loading gateway settings" />
+      </Box>
+    );
+  }
   if (tab.error) {
     return <Alert severity="error">{getErrorMessage(tab.error)}</Alert>;
   }
@@ -90,6 +105,7 @@ export function ModelDeploymentsTab({ orgName, modelId }: ModelTabProps) {
           model={tab.model}
           config={tab.config}
           onUpdate={tab.onUpdate}
+          refresh={tab.refresh}
           isUpdating={tab.isUpdating}
         />
       )}

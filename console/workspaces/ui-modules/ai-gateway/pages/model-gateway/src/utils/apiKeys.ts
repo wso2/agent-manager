@@ -57,3 +57,16 @@ export function endOfDayIso(date: Date): string {
   d.setHours(23, 59, 59, 999);
   return d.toISOString();
 }
+
+/**
+ * Why an expiry can't be used, or undefined when it can: no expiry, or a valid day whose end is
+ * still ahead of `now` (checked when the key is generated, as the day may have passed since).
+ */
+export function checkExpiry(date: Date | null, now: Date = new Date()): string | undefined {
+  if (!date) return undefined;
+  if (Number.isNaN(date.getTime())) return "Enter a valid date.";
+  if (new Date(endOfDayIso(date)).getTime() <= now.getTime()) {
+    return "Choose today or a later day.";
+  }
+  return undefined;
+}

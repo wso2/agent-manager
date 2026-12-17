@@ -17,7 +17,7 @@
  */
 
 import type { ReactNode } from "react";
-import { Button, ListingTable, Stack, Typography } from "@wso2/oxygen-ui";
+import { ListingTable, Stack, Typography } from "@wso2/oxygen-ui";
 import {
   environmentHolders,
   EnvironmentTables,
@@ -30,12 +30,12 @@ import {
   type PlacementView,
   placementViews,
   ReasonBox,
-  ROW_ACTION_LABELS,
   type RowAction,
   SectionCard,
   StatusChip,
 } from "@agent-management-platform/shared-component";
 import type { GatewayResponse, ModelPlacement } from "@agent-management-platform/types";
+import { PlacementActionButton } from "./PlacementActionButton";
 
 export interface DeploymentsCardProps {
   /** Every gateway the resource could be placed on. */
@@ -157,16 +157,12 @@ export function DeploymentsCard({
                 {canDeploy && (
                   <ListingTable.Cell align="right">
                     {action && (
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        color={action === "undeploy" ? "error" : "primary"}
+                      <PlacementActionButton
+                        action={action}
+                        gatewayName={name}
                         disabled={isPending}
                         onClick={() => onAction(action, gatewayId, name)}
-                        sx={{ whiteSpace: "nowrap" }}
-                      >
-                        {ROW_ACTION_LABELS[action]}
-                      </Button>
+                      />
                     )}
                   </ListingTable.Cell>
                 )}

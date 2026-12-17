@@ -50,47 +50,26 @@ const configureRoutes =
     .configure.children;
 
 // [agent-model-binding] A model configuration may also bind a Model (ModelConfig/,
-// BindingStateNotice): held for the next cut. Uncomment those files to restore.
-// While a configuration can only bind an LLM provider, the labels stay "LLM configuration".
-const llmLabels: AgentConfigTableLabels = {
-  title: "LLM Configurations",
-  searchPlaceholder: "Search LLM configurations",
-  addButtonLabel: "Add LLM configuration",
-  emptyTitle: "No LLM configurations added yet",
+// BindingStateNotice): held for the next cut. Uncomment those files to restore. The
+// labels already say "model configuration", the name a configuration keeps once it can.
+const modelLabels: AgentConfigTableLabels = {
+  title: "Model configurations",
+  searchPlaceholder: "Search model configurations",
+  addButtonLabel: "Add model configuration",
+  emptyTitle: "No model configurations added yet",
   emptyDescription:
-    "Click Add LLM Configuration to connect a service provider.",
-  errorTitle: "Failed to load LLM configurations",
-  errorFallback: "Failed to load LLM configurations. Please try again.",
-  searchEmptyTitle: "No LLM configurations match your search",
+    "Click Add model configuration to connect a service provider.",
+  errorTitle: "Failed to load model configurations",
+  errorFallback: "Failed to load model configurations. Please try again.",
+  searchEmptyTitle: "No model configurations match your search",
   searchEmptyDescription: "Try adjusting your search keywords.",
-  removeTitle: "Remove LLM Configuration",
-  removeTooltip: "Remove LLM configuration",
+  removeTitle: "Remove model configuration",
+  removeTooltip: "Remove model configuration",
   removeConfirmation: () =>
-    "This will remove the LLM configuration and its environment variable mappings from the agent. The catalog service itself will not be affected.",
+    "This will remove the model configuration and its environment variable mappings from the agent. The catalog service itself will not be affected.",
   removeAriaLabel: (config) =>
     `Remove configuration ${config.name || config.uuid}`,
 };
-
-// [agent-model-binding] Once a configuration can bind a Model too, it is a "model configuration":
-// uncomment to restore, and use modelLabels where llmLabels is used.
-// const modelLabels: AgentConfigTableLabels = {
-//   title: "Model configurations",
-//   searchPlaceholder: "Search model configurations",
-//   addButtonLabel: "Add model configuration",
-//   emptyTitle: "No model configurations added yet",
-//   emptyDescription:
-//     "Click Add model configuration to connect a service provider.",
-//   errorTitle: "Failed to load model configurations",
-//   errorFallback: "Failed to load model configurations. Please try again.",
-//   searchEmptyTitle: "No model configurations match your search",
-//   searchEmptyDescription: "Try adjusting your search keywords.",
-//   removeTitle: "Remove model configuration",
-//   removeTooltip: "Remove model configuration",
-//   removeConfirmation: () =>
-//     "This will remove the model configuration and its environment variable mappings from the agent. The catalog service itself will not be affected.",
-//   removeAriaLabel: (config) =>
-//     `Remove configuration ${config.name || config.uuid}`,
-// };
 
 const mcpLabels: AgentConfigTableLabels = {
   title: "Tool Configurations",
@@ -235,7 +214,7 @@ export const ConfigureComponent: React.FC = () => {
           variant="scrollable"
           allowScrollButtonsMobile
         >
-          <Tab value="llm" label={llmLabels.title} />
+          <Tab value="llm" label={modelLabels.title} />
           <Tab value="tools" label={mcpLabels.title} />
           {isA2AAgent && <Tab value="a2a" label="A2A" />}
         </Tabs>
@@ -246,7 +225,7 @@ export const ConfigureComponent: React.FC = () => {
             configs={llmConfigs}
             isLoading={isLoadingLLM}
             error={llmError}
-            labels={llmLabels}
+            labels={modelLabels}
             onAdd={() => setAdding("llm")}
             getViewPath={getLlmViewPath}
             isRemoving={isRemovingLLM}

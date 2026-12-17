@@ -41,6 +41,8 @@ export interface DeploymentsTabProps {
   model: ModelDocument;
   config: ModelGatewayConfig | undefined;
   onUpdate: (fields: Pick<ModelGatewayConfig, "gateways">) => Promise<unknown>;
+  /** Reads the stored config again before a confirmed change. */
+  refresh?: () => Promise<ModelGatewayConfig | undefined>;
   isUpdating: boolean;
 }
 
@@ -50,6 +52,7 @@ export function DeploymentsTab({
   model,
   config,
   onUpdate,
+  refresh,
   isUpdating,
 }: DeploymentsTabProps) {
   const { canDeploy: canDeployModels } = useModelsAccess();
@@ -61,9 +64,12 @@ export function DeploymentsTab({
     : [RESERVED_MODEL_ENDPOINT];
   const placement = usePlacementGateways(orgId);
   const { byName: endpointsByName } = useEndpoints(orgId);
-  const actions = usePlacementActions(orgId, model, config, onUpdate, isUpdating);
-  const runsOn = actions.current[0];
-  const runsOnName = runsOn ? gatewayLabel(placement.byId.get(runsOn), runsOn) : undefined;
+  const actions = usePlacementActions(orgId, model, config, onUpdate, isUpdating, refresh);
+  // One gateway per environment it is deployed in; Call this model picks among them.
+  const runsOn = actions.current.map((id) => ({
+    id,
+    name: gatewayLabel(placement.byId.get(id), id),
+  }));
 
   return (
     <Stack spacing={3}>
@@ -90,8 +96,7 @@ export function DeploymentsTab({
         orgId={orgId}
         model={model}
         endpointsByName={endpointsByName}
-        gatewayId={runsOn}
-        gatewayName={runsOnName}
+        gateways={runsOn}
       />
     </Stack>
   );
