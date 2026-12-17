@@ -364,4 +364,52 @@ describe("OIDC auth hooks", () => {
     latest!.login("/");
     expect(oidc.manager.signinRedirect).toHaveBeenLastCalledWith({ state: { returnTo: "/" }, prompt: "login" });
   });
+
+  it("puts the sign-in-again hint before a sign-out URL's fragment", async () => {
+    oidc.manager.getUser.mockResolvedValue(signedIn());
+    oidc.manager.metadataService.getEndSessionEndpoint.mockResolvedValue(undefined);
+    const assign = vi.fn();
+    await mount();
+    type Runtime = { __RUNTIME_CONFIG__: { authConfig: Record<string, string> } };
+    const runtime = window as unknown as Runtime;
+    runtime.__RUNTIME_CONFIG__.authConfig.afterSignOutUrl = "/login#signed-out";
+    const location = vi
+      .spyOn(window, "location", "get")
+      .mockReturnValue({ ...window.location, assign } as Location);
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+
+    await latest!.logout();
+    location.mockRestore();
+    setItem.mockRestore();
+
+    expect(assign).toHaveBeenCalledWith("/login?reauthenticate=1#signed-out");
+  });
+
+  it("decides to sign out inside the tabs' shared lock", async () => {
+    let locked = false;
+    const locks = {
+      request: vi.fn(async (_name: string, run: () => Promise<unknown>) => {
+        locked = true;
+        try {
+          return await run();
+        } finally {
+          locked = false;
+        }
+      }),
+    };
+    Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
+    oidc.manager.getUser.mockResolvedValue(signedIn({ expired: true }));
+    oidc.manager.signinSilent.mockRejectedValue(new ErrorResponse({ error: "invalid_grant" }));
+    let removedWhileLocked: boolean | undefined;
+    oidc.manager.removeUser.mockImplementation(async () => {
+      removedWhileLocked = locked;
+    });
+    await mount();
+
+    await latest!.getToken();
+    expect(removedWhileLocked).toBe(true);
+    Reflect.deleteProperty(navigator, "locks");
+  });
 });

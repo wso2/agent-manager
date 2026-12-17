@@ -92,7 +92,11 @@ const REFUSALS = new Set(["invalid_grant", "invalid_client", "unauthorized_clien
 const isRefusal = (error: unknown): boolean =>
   error instanceof ErrorResponse && REFUSALS.has(error.error ?? "");
 
-/** Runs fn while holding the tabs' shared renewal lock, where the browser has one. */
+/**
+ * Runs fn while holding the tabs' shared renewal lock. Every browser the
+ * console supports has Web Locks; without them fn runs unlocked, and renew
+ * only guards against signing out a session another tab renewed.
+ */
 function acrossTabs<T>(fn: () => Promise<T>): Promise<T> {
   const locks = (navigator as Navigator & { locks?: LockManager }).locks;
   return locks ? (locks.request("amp-oidc-renew", fn) as Promise<T>) : fn();
@@ -120,20 +124,24 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     (staleToken?: string): Promise<User | null> => {
       // The access token this renewal set out to replace.
       let replacing = staleToken;
+      // The renewal and the decision to sign out after a refusal happen
+      // under one lock, so no tab stores new tokens in between.
       renewing.current ??= acrossTabs(async () => {
         const stored = await manager.getUser();
         if (stored && !stored.expired && stored.access_token !== staleToken) return stored;
         replacing = stored?.access_token ?? staleToken;
-        return manager.signinSilent();
-      })
-        .catch(async (error: unknown) => {
+        try {
+          return await manager.signinSilent();
+        } catch (error: unknown) {
           if (!isRefusal(error)) return null;
-          // Without a shared lock another tab may have renewed meanwhile; a
-          // refusal of the old refresh token mustn't sign out its new tokens.
-          const stored = await manager.getUser();
-          if (!stored || stored.access_token === replacing) await manager.removeUser();
+          // A refusal of the old refresh token mustn't sign out tokens another
+          // tab has stored meanwhile (possible only without the shared lock).
+          const current = await manager.getUser();
+          if (!current || current.access_token === replacing) await manager.removeUser();
           return null;
-        })
+        }
+      })
+        .catch(() => null)
         .finally(() => {
           renewing.current = null;
         });

@@ -54,7 +54,10 @@ const writeMarker = (): boolean => {
 const signOutURL = (stored: boolean): string => {
   const url = globalConfig.authConfig.afterSignOutUrl ?? withBasePath("/login");
   if (stored) return url;
-  return `${url}${url.includes("?") ? "&" : "?"}${REAUTHENTICATE_PARAM}=1`;
+  // In the query, before any fragment, where readMarker looks for it.
+  const hashAt = url.indexOf("#");
+  const [base, hash] = hashAt < 0 ? [url, ""] : [url.slice(0, hashAt), url.slice(hashAt)];
+  return `${base}${base.includes("?") ? "&" : "?"}${REAUTHENTICATE_PARAM}=1${hash}`;
 };
 
 export const useAuthHooks = (): AuthHooks => {
