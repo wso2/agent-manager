@@ -1045,8 +1045,8 @@ func (s *identityProviderService) keepAgentIDWhileInUse(ctx context.Context, ouI
 
 // requireSoleAgentIDProvider refuses to enable agent identity on an identity provider while another of the
 // organization's identity providers has it: agents are identified through one provider. The check reads the
-// others before the write, so two providers enabled at the same moment could both pass; the agent identity
-// check still holds each agent to a provider that is enabled.
+// others before provisioning so a conflict can be refused without provisioning side effects. The repository
+// repeats this check under its write lock, which is authoritative when two updates race.
 func (s *identityProviderService) requireSoleAgentIDProvider(ctx context.Context, ouID string, idp *models.IdentityProvider) error {
 	if _, enabled := idp.Config.AgentIDClaims(); !enabled {
 		return nil

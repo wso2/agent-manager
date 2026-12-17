@@ -36,6 +36,7 @@ export interface MCPProxyIssuerDocument {
   metadata: DocumentMetadata;
   spec: MCPProxyIssuerSpec;
   status?: {
+    revision?: string;
     trusted?: boolean;
     connectedAgents?: { name: string; project?: string }[];
     effectiveAudiences?: { environment: string; audience: string }[];
@@ -44,6 +45,7 @@ export interface MCPProxyIssuerDocument {
 }
 export interface MCPProxyIssuerListResponse {
   count?: number;
+  externalAuthConfigured?: boolean;
   list: MCPProxyIssuerDocument[];
 }
 export type MCPProxyIssuersPathParams = OrgPathParams & {

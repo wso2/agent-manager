@@ -6742,8 +6742,11 @@ type MCPProxyDefinition struct {
 // MCPProxyIssuerListResponse defines model for MCPProxyIssuerListResponse.
 type MCPProxyIssuerListResponse struct {
 	// Count Number of items in this page.
-	Count *int32                   `json:"count,omitempty"`
-	List  []McpProxyIssuerDocument `json:"list"`
+	Count *int32 `json:"count,omitempty"`
+
+	// ExternalAuthConfigured True once external issuer authorization was configured, even if the last issuer was deleted.
+	ExternalAuthConfigured *bool                    `json:"externalAuthConfigured,omitempty"`
+	List                   []McpProxyIssuerDocument `json:"list"`
 }
 
 // MCPProxyListResponse defines model for MCPProxyListResponse.
@@ -7072,9 +7075,12 @@ type McpProxyIssuerSpec struct {
 
 // McpProxyIssuerStatus Derived state of an issuer. Server-populated and ignored on input.
 type McpProxyIssuerStatus struct {
-	ConnectedAgents    *[]McpProxyIssuerAgent      `json:"connectedAgents,omitempty"`
-	EffectiveAudiences *[]McpProxyIssuerAudience   `json:"effectiveAudiences,omitempty"`
-	Tools              *[]McpProxyIssuerToolAccess `json:"tools,omitempty"`
+	ConnectedAgents    *[]McpProxyIssuerAgent    `json:"connectedAgents,omitempty"`
+	EffectiveAudiences *[]McpProxyIssuerAudience `json:"effectiveAudiences,omitempty"`
+
+	// Revision Opaque version to send as If-Match when replacing or deleting this issuer.
+	Revision *string                     `json:"revision,omitempty"`
+	Tools    *[]McpProxyIssuerToolAccess `json:"tools,omitempty"`
 
 	// Trusted False when no identity provider of the organization has the issuer any more; it is then not rendered, and its rules cannot be changed.
 	Trusted *bool `json:"trusted,omitempty"`
@@ -10297,6 +10303,18 @@ type ListAvailableMCPPoliciesParams struct {
 
 	// EnvironmentUuid Environment UUID; with proxyId, availability is checked only against the gateways of the proxy's binding in this environment.
 	EnvironmentUuid *openapi_types.UUID `form:"environmentUuid,omitempty" json:"environmentUuid,omitempty"`
+}
+
+// DeleteMCPProxyIssuerParams defines parameters for DeleteMCPProxyIssuer.
+type DeleteMCPProxyIssuerParams struct {
+	// IfMatch Revision returned in status.revision; a changed issuer returns 409.
+	IfMatch *string `json:"If-Match,omitempty"`
+}
+
+// UpdateMCPProxyIssuerParams defines parameters for UpdateMCPProxyIssuer.
+type UpdateMCPProxyIssuerParams struct {
+	// IfMatch Revision returned in status.revision; a changed issuer returns 409.
+	IfMatch *string `json:"If-Match,omitempty"`
 }
 
 // ListMCPServersParams defines parameters for ListMCPServers.

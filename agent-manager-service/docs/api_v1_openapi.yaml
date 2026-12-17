@@ -7313,6 +7313,13 @@ paths:
       description: >-
         Replaces the audience and every tool rule of the issuer in one step; spec.issuer is fixed and metadata.name must be the issuer id of the path. Tools not listed become open. Needs ai_gateway:mcp_proxy:update.
       operationId: updateMCPProxyIssuer
+      parameters:
+        - name: If-Match
+          in: header
+          description: Revision returned in status.revision; a changed issuer returns 409.
+          required: false
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -7367,6 +7374,13 @@ paths:
       description: >-
         Removes the issuer and its rules. Refused (409) while connected agents use the issuer. Needs ai_gateway:mcp_proxy:update.
       operationId: deleteMCPProxyIssuer
+      parameters:
+        - name: If-Match
+          in: header
+          description: Revision returned in status.revision; a changed issuer returns 409.
+          required: false
+          schema:
+            type: string
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -18973,6 +18987,9 @@ components:
       readOnly: true
       description: Derived state of an issuer. Server-populated and ignored on input.
       properties:
+        revision:
+          type: string
+          description: Opaque version to send as If-Match when replacing or deleting this issuer.
         trusted:
           type: boolean
           description: False when no identity provider of the organization has the issuer any more; it is then not rendered, and its rules cannot be changed.
@@ -19041,6 +19058,9 @@ components:
       required:
         - list
       properties:
+        externalAuthConfigured:
+          type: boolean
+          description: True once external issuer authorization was configured, even if the last issuer was deleted.
         count:
           type: integer
           format: int32
