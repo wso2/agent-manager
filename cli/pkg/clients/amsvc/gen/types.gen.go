@@ -18,27 +18,72 @@ const (
 	BearerAuthScopes = "bearerAuth.Scopes"
 )
 
-// Defines values for A2AProxyResponseStatus.
+// Defines values for A2aProxyDocumentApiVersion.
 const (
-	A2AProxyResponseStatusDEPLOYED    A2AProxyResponseStatus = "DEPLOYED"
-	A2AProxyResponseStatusDEPLOYING   A2AProxyResponseStatus = "DEPLOYING"
-	A2AProxyResponseStatusFAILED      A2AProxyResponseStatus = "FAILED"
-	A2AProxyResponseStatusUNDEPLOYED  A2AProxyResponseStatus = "UNDEPLOYED"
-	A2AProxyResponseStatusUNDEPLOYING A2AProxyResponseStatus = "UNDEPLOYING"
+	A2aProxyDocumentApiVersionAiControlPlaneChoreolabsComv1 A2aProxyDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
-// Valid indicates whether the value is a known member of the A2AProxyResponseStatus enum.
-func (e A2AProxyResponseStatus) Valid() bool {
+// Valid indicates whether the value is a known member of the A2aProxyDocumentApiVersion enum.
+func (e A2aProxyDocumentApiVersion) Valid() bool {
 	switch e {
-	case A2AProxyResponseStatusDEPLOYED:
+	case A2aProxyDocumentApiVersionAiControlPlaneChoreolabsComv1:
 		return true
-	case A2AProxyResponseStatusDEPLOYING:
+	default:
+		return false
+	}
+}
+
+// Defines values for A2aProxyDocumentKind.
+const (
+	A2aProxy A2aProxyDocumentKind = "A2aProxy"
+)
+
+// Valid indicates whether the value is a known member of the A2aProxyDocumentKind enum.
+func (e A2aProxyDocumentKind) Valid() bool {
+	switch e {
+	case A2aProxy:
 		return true
-	case A2AProxyResponseStatusFAILED:
+	default:
+		return false
+	}
+}
+
+// Defines values for A2aProxySpecProtocol.
+const (
+	A2a A2aProxySpecProtocol = "a2a"
+)
+
+// Valid indicates whether the value is a known member of the A2aProxySpecProtocol enum.
+func (e A2aProxySpecProtocol) Valid() bool {
+	switch e {
+	case A2a:
 		return true
-	case A2AProxyResponseStatusUNDEPLOYED:
+	default:
+		return false
+	}
+}
+
+// Defines values for A2aProxyStatusState.
+const (
+	A2aProxyStatusStateDEPLOYED    A2aProxyStatusState = "DEPLOYED"
+	A2aProxyStatusStateDEPLOYING   A2aProxyStatusState = "DEPLOYING"
+	A2aProxyStatusStateFAILED      A2aProxyStatusState = "FAILED"
+	A2aProxyStatusStateUNDEPLOYED  A2aProxyStatusState = "UNDEPLOYED"
+	A2aProxyStatusStateUNDEPLOYING A2aProxyStatusState = "UNDEPLOYING"
+)
+
+// Valid indicates whether the value is a known member of the A2aProxyStatusState enum.
+func (e A2aProxyStatusState) Valid() bool {
+	switch e {
+	case A2aProxyStatusStateDEPLOYED:
 		return true
-	case A2AProxyResponseStatusUNDEPLOYING:
+	case A2aProxyStatusStateDEPLOYING:
+		return true
+	case A2aProxyStatusStateFAILED:
+		return true
+	case A2aProxyStatusStateUNDEPLOYED:
+		return true
+	case A2aProxyStatusStateUNDEPLOYING:
 		return true
 	default:
 		return false
@@ -945,6 +990,27 @@ func (e EvaluatorResponseType) Valid() bool {
 	case EvaluatorResponseTypeCode:
 		return true
 	case EvaluatorResponseTypeLlmJudge:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EvaluatorScoreSummaryLevel.
+const (
+	EvaluatorScoreSummaryLevelAgent EvaluatorScoreSummaryLevel = "agent"
+	EvaluatorScoreSummaryLevelLlm   EvaluatorScoreSummaryLevel = "llm"
+	EvaluatorScoreSummaryLevelTrace EvaluatorScoreSummaryLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the EvaluatorScoreSummaryLevel enum.
+func (e EvaluatorScoreSummaryLevel) Valid() bool {
+	switch e {
+	case EvaluatorScoreSummaryLevelAgent:
+		return true
+	case EvaluatorScoreSummaryLevelLlm:
+		return true
+	case EvaluatorScoreSummaryLevelTrace:
 		return true
 	default:
 		return false
@@ -1911,6 +1977,24 @@ func (e ModuleDisabledResponseCode) Valid() bool {
 	}
 }
 
+// Defines values for MonitorLatestRunStatus.
+const (
+	MonitorLatestRunStatusFailed  MonitorLatestRunStatus = "failed"
+	MonitorLatestRunStatusSuccess MonitorLatestRunStatus = "success"
+)
+
+// Valid indicates whether the value is a known member of the MonitorLatestRunStatus enum.
+func (e MonitorLatestRunStatus) Valid() bool {
+	switch e {
+	case MonitorLatestRunStatusFailed:
+		return true
+	case MonitorLatestRunStatusSuccess:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MonitorResponseStatus.
 const (
 	MonitorResponseStatusActive    MonitorResponseStatus = "Active"
@@ -2102,13 +2186,13 @@ func (e SubscriptionPlanConditionType) Valid() bool {
 
 // Defines values for SubscriptionPlanDocumentApiVersion.
 const (
-	SubscriptionPlanDocumentApiVersionAiControlPlaneChoreolabsComv1 SubscriptionPlanDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	AiControlPlaneChoreolabsComv1 SubscriptionPlanDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
 // Valid indicates whether the value is a known member of the SubscriptionPlanDocumentApiVersion enum.
 func (e SubscriptionPlanDocumentApiVersion) Valid() bool {
 	switch e {
-	case SubscriptionPlanDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case AiControlPlaneChoreolabsComv1:
 		return true
 	default:
 		return false
@@ -2511,23 +2595,15 @@ func (e ListProjectEventDeliveriesParamsStatus) Valid() bool {
 	}
 }
 
-// A2AProxyResponse How an external agent is published through the environment's ingress gateway.
-type A2AProxyResponse struct {
-	// GatewayUrl The agent's base URL on the environment's ingress gateway, where its card is served at /.well-known/agent-card.json once DEPLOYED. Empty while no ingress gateway is mapped to the environment.
-	GatewayUrl string `json:"gatewayUrl"`
+// A2AProxyListResponse defines model for A2AProxyListResponse.
+type A2AProxyListResponse struct {
+	// Count Number of items in this page.
+	Count int32              `json:"count"`
+	List  []A2aProxyDocument `json:"list"`
 
-	// Status The agent's deployment status on the environment's ingress gateway. DEPLOYING until the gateway acknowledges the deployment, including while it waits for an input (see statusReason). An environment with no ingress gateway is UNDEPLOYED with statusReason "no gateway in this environment".
-	Status A2AProxyResponseStatus `json:"status"`
-
-	// StatusReason Why the status is what it is: the gateway's error code, DEPLOYMENT_TIMEOUT, what a deploy is waiting for, or "no gateway in this environment". Empty when there is nothing to say.
-	StatusReason string `json:"statusReason"`
-
-	// UpstreamAuthHeader The header the gateway adds upstream; empty when none. A non-empty header means a secret is stored. The secret itself is never returned.
-	UpstreamAuthHeader string `json:"upstreamAuthHeader"`
+	// Pagination Where this page sits in the collection.
+	Pagination Pagination `json:"pagination"`
 }
-
-// A2AProxyResponseStatus The agent's deployment status on the environment's ingress gateway. DEPLOYING until the gateway acknowledges the deployment, including while it waits for an input (see statusReason). An environment with no ingress gateway is UNDEPLOYED with statusReason "no gateway in this environment".
-type A2AProxyResponseStatus string
 
 // A2AProxyUpstreamAuth A static header the gateway adds to every call to the agent, card fetch included.
 type A2AProxyUpstreamAuth struct {
@@ -2536,6 +2612,67 @@ type A2AProxyUpstreamAuth struct {
 
 	// Value Header value: at most 8192 bytes, with no quote, "%", control character (including line breaks and tabs) or "{{". Omit it to keep the stored secret.
 	Value *string `json:"value,omitempty"`
+}
+
+// A2aProxyDocument An A2A proxy in a project, as a document: an external agent routed through the ingress gateway. metadata.name is the proxy's handle; today it is always the name of the agent in spec.agent.
+type A2aProxyDocument struct {
+	ApiVersion A2aProxyDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     A2aProxyDocumentKind    `json:"kind"`
+	Metadata GatewayDocumentMetadata `json:"metadata"`
+	Spec     A2aProxySpec            `json:"spec"`
+
+	// Status Observed state of the proxy's publication. Server-populated and ignored on input.
+	Status *A2aProxyStatus `json:"status,omitempty"`
+}
+
+// A2aProxyDocumentApiVersion defines model for A2aProxyDocument.ApiVersion.
+type A2aProxyDocumentApiVersion string
+
+// A2aProxyDocumentKind Must match the route; never ignored.
+type A2aProxyDocumentKind string
+
+// A2aProxySpec defines model for A2aProxySpec.
+type A2aProxySpec struct {
+	// Agent Handle of the external agent the proxy fronts. Required, must equal metadata.name, and cannot change. The gateway routes are derived from the agent's registered card URL.
+	Agent string `json:"agent"`
+
+	// DisplayName The agent's display name; ignored on input.
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// Protocol The protocol the proxy speaks. Only a2a is supported.
+	Protocol *A2aProxySpecProtocol `json:"protocol,omitempty"`
+
+	// Upstream How the gateway calls the agent.
+	Upstream *A2aProxyUpstream `json:"upstream,omitempty"`
+}
+
+// A2aProxySpecProtocol The protocol the proxy speaks. Only a2a is supported.
+type A2aProxySpecProtocol string
+
+// A2aProxyStatus Observed state of the proxy's publication. Server-populated and ignored on input.
+type A2aProxyStatus struct {
+	// GatewayUrl The agent's base URL on the ingress gateway, where its card is served at /.well-known/agent-card.json once DEPLOYED. Absent while no ingress gateway is mapped.
+	GatewayUrl *string `json:"gatewayUrl,omitempty"`
+
+	// Reason Why the state is what it is: the gateway's error code, DEPLOYMENT_TIMEOUT, what a deploy is waiting for, or "no gateway in this environment". Absent when there is nothing to say.
+	Reason *string `json:"reason,omitempty"`
+
+	// State The agent's deployment status on the ingress gateway. DEPLOYING until the gateway acknowledges the deployment, including while it waits for an input (see reason). With no ingress gateway it is UNDEPLOYED with reason "no gateway in this environment".
+	State *A2aProxyStatusState `json:"state,omitempty"`
+
+	// UpdateTimestamp When the proxy last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+}
+
+// A2aProxyStatusState The agent's deployment status on the ingress gateway. DEPLOYING until the gateway acknowledges the deployment, including while it waits for an input (see reason). With no ingress gateway it is UNDEPLOYED with reason "no gateway in this environment".
+type A2aProxyStatusState string
+
+// A2aProxyUpstream How the gateway calls the agent.
+type A2aProxyUpstream struct {
+	// Auth A static header the gateway adds to every call to the agent, card fetch included.
+	Auth *A2AProxyUpstreamAuth `json:"auth,omitempty"`
 }
 
 // AIHubDocumentMetadata defines model for AIHubDocumentMetadata.
@@ -4375,6 +4512,24 @@ type EvaluatorResponseLevel string
 
 // EvaluatorResponseType Python code, or a prompt an LLM judge answers.
 type EvaluatorResponseType string
+
+// EvaluatorScoreSummary defines model for EvaluatorScoreSummary.
+type EvaluatorScoreSummary struct {
+	// Aggregations "mean" is always present: a number from 0 to 1, or null when nothing was scored.
+	Aggregations map[string]interface{} `json:"aggregations"`
+
+	// Count Every trace or span the evaluator was given, skipped and failed ones included.
+	Count int `json:"count"`
+
+	// EvaluatorName The evaluator's display name in the monitor.
+	EvaluatorName string                     `json:"evaluatorName"`
+	FailedCount   int                        `json:"failedCount"`
+	Level         EvaluatorScoreSummaryLevel `json:"level"`
+	SkippedCount  int                        `json:"skippedCount"`
+}
+
+// EvaluatorScoreSummaryLevel defines model for EvaluatorScoreSummary.Level.
+type EvaluatorScoreSummaryLevel string
 
 // EventDeliveryCounts defines model for EventDeliveryCounts.
 type EventDeliveryCounts struct {
@@ -6438,6 +6593,24 @@ type MonitorEvaluator struct {
 	Identifier string `json:"identifier"`
 }
 
+// MonitorLatestRun The last run of the monitor that observability-query reported, with its totals. It is
+// absent until a run has ended. The monitor's other runs are read from observability-query.
+type MonitorLatestRun struct {
+	CompletedAt  time.Time `json:"completedAt"`
+	ErrorMessage *string   `json:"errorMessage,omitempty"`
+	Id           string    `json:"id"`
+
+	// Scores The run's totals for each evaluator.
+	Scores     []EvaluatorScoreSummary `json:"scores"`
+	StartedAt  *time.Time              `json:"startedAt,omitempty"`
+	Status     MonitorLatestRunStatus  `json:"status"`
+	TraceEnd   time.Time               `json:"traceEnd"`
+	TraceStart time.Time               `json:"traceStart"`
+}
+
+// MonitorLatestRunStatus defines model for MonitorLatestRun.Status.
+type MonitorLatestRunStatus string
+
 // MonitorListResponse defines model for MonitorListResponse.
 type MonitorListResponse struct {
 	Monitors []MonitorResponse `json:"monitors"`
@@ -6455,13 +6628,21 @@ type MonitorResponse struct {
 	Id          string             `json:"id"`
 
 	// IntervalMinutes A future monitor's interval.
-	IntervalMinutes *int    `json:"intervalMinutes,omitempty"`
-	Name            string  `json:"name"`
-	ProjectName     string  `json:"projectName"`
-	SamplingRate    float64 `json:"samplingRate"`
+	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
+
+	// LatestRun The last run of the monitor that observability-query reported, with its totals. It is
+	// absent until a run has ended. The monitor's other runs are read from observability-query.
+	LatestRun *MonitorLatestRun `json:"latestRun,omitempty"`
+	Name      string            `json:"name"`
+
+	// NextRunTime When a started future monitor runs next, as its plane last reported; left out
+	// while it is stopped, before its first run ends, and once that time has passed.
+	NextRunTime  *time.Time `json:"nextRunTime,omitempty"`
+	ProjectName  string     `json:"projectName"`
+	SamplingRate float64    `json:"samplingRate"`
 
 	// Status A future monitor is Active while started and Suspended while stopped. A past monitor
-	// is Active.
+	// is Failed once the run over its window failed, and Active otherwise.
 	Status     MonitorResponseStatus `json:"status"`
 	TraceEnd   *time.Time            `json:"traceEnd,omitempty"`
 	TraceStart *time.Time            `json:"traceStart,omitempty"`
@@ -6469,7 +6650,7 @@ type MonitorResponse struct {
 }
 
 // MonitorResponseStatus A future monitor is Active while started and Suspended while stopped. A past monitor
-// is Active.
+// is Failed once the run over its window failed, and Active otherwise.
 type MonitorResponseStatus string
 
 // MonitorResponseType defines model for MonitorResponse.Type.
@@ -7000,12 +7181,6 @@ type SecuritySummary struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
-// SetA2AProxyRequest defines model for SetA2AProxyRequest.
-type SetA2AProxyRequest struct {
-	// UpstreamAuth A static header the gateway adds to every call to the agent, card fetch included.
-	UpstreamAuth *A2AProxyUpstreamAuth `json:"upstreamAuth,omitempty"`
-}
-
 // SetAgentCardSourceRequest defines model for SetAgentCardSourceRequest.
 type SetAgentCardSourceRequest struct {
 	// Url Public http(s) URL of the agent card, normally ending in /.well-known/agent-card.json.
@@ -7468,6 +7643,9 @@ type ObservabilityOffset = int
 // ObservabilityProject defines model for ObservabilityProject.
 type ObservabilityProject = string
 
+// ObservabilityRunId defines model for ObservabilityRunId.
+type ObservabilityRunId = openapi_types.UUID
+
 // AIHubError defines model for AIHubError.
 type AIHubError = AIHubErrorResponse
 
@@ -7500,6 +7678,42 @@ type ObservabilityUnauthorized = ObservabilityErrorResponse
 
 // SubscriptionPlanError defines model for SubscriptionPlanError.
 type SubscriptionPlanError = SubscriptionPlanErrorResponse
+
+// ListA2AProxiesParams defines parameters for ListA2AProxies.
+type ListA2AProxiesParams struct {
+	// Project Handle of the project the proxies belong to.
+	Project string `form:"project" json:"project"`
+
+	// Limit Maximum number of results to return
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of results to skip
+	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// DeleteA2AProxyParams defines parameters for DeleteA2AProxy.
+type DeleteA2AProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// GetA2AProxyParams defines parameters for GetA2AProxy.
+type GetA2AProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// UpdateA2AProxyParams defines parameters for UpdateA2AProxy.
+type UpdateA2AProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// RefreshA2AProxyParams defines parameters for RefreshA2AProxy.
+type RefreshA2AProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
 
 // ListAgentIdentityGroupsParams defines parameters for ListAgentIdentityGroups.
 type ListAgentIdentityGroupsParams struct {
@@ -7558,30 +7772,6 @@ type GetAgentParams struct {
 // UpdateAgentParams defines parameters for UpdateAgent.
 type UpdateAgentParams struct {
 	// Project Project handle.
-	Project string `form:"project" json:"project"`
-}
-
-// DeleteA2AProxyParams defines parameters for DeleteA2AProxy.
-type DeleteA2AProxyParams struct {
-	// Project Handle of the project the agent belongs to.
-	Project string `form:"project" json:"project"`
-}
-
-// GetA2AProxyParams defines parameters for GetA2AProxy.
-type GetA2AProxyParams struct {
-	// Project Handle of the project the agent belongs to.
-	Project string `form:"project" json:"project"`
-}
-
-// SetA2AProxyParams defines parameters for SetA2AProxy.
-type SetA2AProxyParams struct {
-	// Project Handle of the project the agent belongs to.
-	Project string `form:"project" json:"project"`
-}
-
-// RefreshA2AProxyParams defines parameters for RefreshA2AProxy.
-type RefreshA2AProxyParams struct {
-	// Project Handle of the project the agent belongs to.
 	Project string `form:"project" json:"project"`
 }
 
@@ -8446,6 +8636,12 @@ type UpdateMonitorParams struct {
 	Project ObservabilityProject `form:"project" json:"project"`
 }
 
+// RerunMonitorRunParams defines parameters for RerunMonitorRun.
+type RerunMonitorRunParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
 // StartMonitorParams defines parameters for StartMonitor.
 type StartMonitorParams struct {
 	// Project The name of the agent's project.
@@ -8581,6 +8777,12 @@ type ListWebhookSecretsParams struct {
 	ReferenceId *string `form:"referenceId,omitempty" json:"referenceId,omitempty"`
 }
 
+// CreateA2AProxyJSONRequestBody defines body for CreateA2AProxy for application/json ContentType.
+type CreateA2AProxyJSONRequestBody = A2aProxyDocument
+
+// UpdateA2AProxyJSONRequestBody defines body for UpdateA2AProxy for application/json ContentType.
+type UpdateA2AProxyJSONRequestBody = A2aProxyDocument
+
 // CreateAgentIdentityGroupJSONRequestBody defines body for CreateAgentIdentityGroup for application/json ContentType.
 type CreateAgentIdentityGroupJSONRequestBody = AgentIdentityGroupRequest
 
@@ -8610,9 +8812,6 @@ type CreateAgentJSONRequestBody = AgentDocument
 
 // UpdateAgentJSONRequestBody defines body for UpdateAgent for application/json ContentType.
 type UpdateAgentJSONRequestBody = AgentDocument
-
-// SetA2AProxyJSONRequestBody defines body for SetA2AProxy for application/json ContentType.
-type SetA2AProxyJSONRequestBody = SetA2AProxyRequest
 
 // SetAgentCardSourceJSONRequestBody defines body for SetAgentCardSource for application/json ContentType.
 type SetAgentCardSourceJSONRequestBody = SetAgentCardSourceRequest

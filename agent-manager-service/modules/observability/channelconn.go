@@ -36,7 +36,7 @@ const (
 	// writeWait bounds one write to a plane.
 	writeWait = 10 * time.Second
 	// maxInbound caps a message a plane sends.
-	maxInbound = 64 << 10
+	maxInbound = obsproto.MaxPlaneMessageBytes
 	// connectsPerMinute caps how often one plane may open the channel.
 	connectsPerMinute = 30
 	// WebSocket close codes the hub uses.
@@ -150,6 +150,13 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 		c.pong.Store(time.Now().UnixNano())
 		return nil
 	})
+	if err := h.sendFullCopy(ctx, c); err != nil {
+		h.log.ErrorContext(ctx, "observability: sending a plane its full copy failed", "plane", plane, "instance", c.instance, "error", err)
+		c.close(websocket.CloseInternalServerErr, "the full copy could not be sent")
+		return
+	}
+	// Nothing reads pongs while the copy is sent, so the wait for one starts after it.
+	c.pong.Store(time.Now().UnixNano())
 	h.register(c)
 	h.seen(ctx, plane)
 	h.log.InfoContext(ctx, "observability: a plane connected", "plane", plane, "instance", c.instance)

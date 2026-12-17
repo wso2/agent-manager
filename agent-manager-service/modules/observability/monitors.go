@@ -31,6 +31,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
@@ -52,6 +53,8 @@ const (
 	minIntervalMinutes     = 5
 	maxIntervalMinutes     = 30 * 24 * 60
 	maxPastWindow          = 30 * 24 * time.Hour
+	// maxMonitorCopyBytes is the largest a monitor may be as JSON in observability-query's copy, each evaluator's settings filled in.
+	maxMonitorCopyBytes = 1 << 20
 )
 
 // monitorNamePattern is a monitor's name: a DNS label.
@@ -107,7 +110,11 @@ type MonitorResponse struct {
 	TraceEnd        *time.Time         `json:"traceEnd,omitempty"`
 	SamplingRate    float64            `json:"samplingRate"`
 	Status          string             `json:"status"`
-	CreatedAt       time.Time          `json:"createdAt"`
+	// LatestRun is the last run observability-query reported, if any.
+	LatestRun *LatestRun `json:"latestRun,omitempty"`
+	// NextRunTime is when a started future monitor runs next, as its last run report said.
+	NextRunTime *time.Time `json:"nextRunTime,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }
 
 // MonitorListResponse is an agent's monitors.
@@ -260,7 +267,13 @@ func (e evaluation) createMonitor(w http.ResponseWriter, r *http.Request) {
 		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}
-		return insertMonitorEvaluators(tx, row, req.Evaluators)
+		if err := insertMonitorEvaluators(tx, row, req.Evaluators); err != nil {
+			return err
+		}
+		if err := checkCopySize(tx, row.OrgID, row.ID); err != nil {
+			return err
+		}
+		return e.copy.changed(ctx, tx, row.OrgID, obsproto.SettingMonitor, row.ID)
 	})
 	if dberr.IsDuplicateKey(err) {
 		writeError(w, http.StatusConflict, "the agent already has a monitor "+row.Name)
@@ -273,6 +286,7 @@ func (e evaluation) createMonitor(w http.ResponseWriter, r *http.Request) {
 	if e.refused(w, r, "creating the monitor", err) {
 		return
 	}
+	e.copy.hub.nudge()
 	auditMonitor(r, t, row, req.Evaluators)
 	e.writeMonitor(w, r, http.StatusCreated, t, row)
 }
@@ -309,9 +323,12 @@ func (e evaluation) updateMonitor(w http.ResponseWriter, r *http.Request) {
 		if err := checkMonitorFields(row); err != nil {
 			return err
 		}
+		oldInterval := row.IntervalMinutes
 		if err := changeSchedule(&row, req, now, fields); err != nil {
 			return err
 		}
+		// The next run time amp-api shows is the last report's, made with the old interval.
+		intervalChanged := row.Kind == monitorFuture && !sameInt(oldInterval, row.IntervalMinutes)
 		evalsChanged := false
 		if req.Evaluators != nil {
 			if err := checkMonitorEvaluators(tx, row.OrgID, *req.Evaluators); err != nil {
@@ -343,7 +360,15 @@ func (e evaluation) updateMonitor(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		row = saved
-		return nil
+		if intervalChanged {
+			if err := clearNextRun(tx, row.OrgID, row.ID); err != nil {
+				return err
+			}
+		}
+		if err := checkCopySize(tx, row.OrgID, row.ID); err != nil {
+			return err
+		}
+		return e.copy.changed(ctx, tx, row.OrgID, obsproto.SettingMonitor, row.ID)
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		writeError(w, http.StatusNotFound, "monitor not found")
@@ -356,8 +381,30 @@ func (e evaluation) updateMonitor(w http.ResponseWriter, r *http.Request) {
 	if req.Evaluators != nil {
 		evals = *req.Evaluators
 	}
+	e.copy.hub.nudge()
 	auditMonitor(r, t, row, evals)
 	e.writeMonitor(w, r, http.StatusOK, t, row)
+}
+
+// sameInt reports whether a and b are both unset or the same number.
+func sameInt(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+
+// checkCopySize refuses, in tx, a monitor whose copy for observability-query is over maxMonitorCopyBytes.
+func checkCopySize(tx *gorm.DB, orgID, id string) error {
+	monitors, err := copyMonitors(tx, "org_id = ? AND id = ?", orgID, id)
+	if err != nil {
+		return err
+	}
+	for _, m := range monitors {
+		raw, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		if len(raw) > maxMonitorCopyBytes {
+			return badRequest("the monitor's settings are too large: at most 1 MiB with each evaluator's settings filled in")
+		}
+	}
+	return nil
 }
 
 // evaluatorsChanged reports whether evals differ from the monitor's saved evaluators.
@@ -386,11 +433,18 @@ func (e evaluation) deleteMonitor(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := e.db().WithContext(r.Context()).Where("org_id = ? AND id = ?", row.OrgID, row.ID).Delete(&monitorRow{}).Error
+	ctx := r.Context()
+	err := e.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("org_id = ? AND id = ?", row.OrgID, row.ID).Delete(&monitorRow{}).Error; err != nil {
+			return err
+		}
+		return e.copy.changed(ctx, tx, row.OrgID, obsproto.SettingMonitor, row.ID)
+	})
 	if err != nil {
 		e.fail(w, r, "deleting the monitor", err)
 		return
 	}
+	e.copy.hub.nudge()
 	auditMonitor(r, t, row, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -415,7 +469,7 @@ func (e evaluation) stopMonitor(w http.ResponseWriter, r *http.Request) {
 	e.setStarted(w, r, false)
 }
 
-// setStarted starts or stops a future monitor; 409 when it already is.
+// setStarted starts or stops a future monitor, forgetting when it runs next; 409 when it already is.
 func (e evaluation) setStarted(w http.ResponseWriter, r *http.Request, on bool) {
 	t, row, ok := e.monitor(w, r)
 	if !ok {
@@ -425,22 +479,57 @@ func (e evaluation) setStarted(w http.ResponseWriter, r *http.Request, on bool) 
 		writeError(w, http.StatusBadRequest, "only a future monitor can be started or stopped")
 		return
 	}
-	now := dbx.Now()
-	res := e.db().WithContext(r.Context()).Model(&monitorRow{}).
-		Where("org_id = ? AND id = ? AND started = ?", row.OrgID, row.ID, !on).
-		Updates(map[string]any{"started": on, "updated_at": now})
-	if res.Error != nil {
-		e.fail(w, r, "changing the monitor", res.Error)
+	ctx, now := r.Context(), dbx.Now()
+	changed := false
+	err := e.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&monitorRow{}).Where("org_id = ? AND id = ? AND started = ?", row.OrgID, row.ID, !on).
+			Updates(map[string]any{"started": on, "updated_at": now})
+		if changed = res.RowsAffected > 0; res.Error != nil || !changed {
+			return res.Error
+		}
+		if err := clearNextRun(tx, row.OrgID, row.ID); err != nil {
+			return err
+		}
+		return e.copy.changed(ctx, tx, row.OrgID, obsproto.SettingMonitor, row.ID)
+	})
+	if err != nil {
+		e.fail(w, r, "changing the monitor", err)
 		return
 	}
-	if res.RowsAffected == 0 {
+	if !changed {
 		state := map[bool]string{true: "started", false: "stopped"}[on]
 		writeError(w, http.StatusConflict, "the monitor is already "+state)
 		return
 	}
+	e.copy.hub.nudge()
 	row.Started, row.UpdatedAt = on, now
 	auditMonitor(r, t, row, nil)
 	e.writeMonitor(w, r, http.StatusOK, t, row)
+}
+
+// rerunRun serves POST .../{monitorName}/runs/{runId}/rerun: the plane is asked, as a run.rerun message, for a new
+// run over that run's window with its evaluators.
+func (e evaluation) rerunRun(w http.ResponseWriter, r *http.Request) {
+	t, row, ok := e.monitor(w, r)
+	if !ok {
+		return
+	}
+	runID := r.PathValue("runId")
+	if !isUUID(runID) {
+		writeError(w, http.StatusBadRequest, "runId must be a run's ID")
+		return
+	}
+	err := e.copy.hub.queue(r.Context(), planeFor(row.OrgID), outbound{
+		ID: uuid.NewString(), Kind: obsproto.KindRunRerun,
+		Body: obsproto.RunRerun{OrgID: row.OrgID, MonitorID: row.ID, RunID: runID},
+	})
+	if err != nil {
+		e.fail(w, r, "asking for the rerun", err)
+		return
+	}
+	auditMonitor(r, t, row, nil)
+	modkit.AuditDetail(r.Context(), "runId", runID)
+	w.WriteHeader(http.StatusAccepted)
 }
 
 // refused answers err: 400 with its message when the caller must fix it, else 500.
@@ -597,7 +686,8 @@ func (e evaluation) writeMonitor(w http.ResponseWriter, r *http.Request, status 
 	writeJSON(w, status, out[0])
 }
 
-// monitorResponses builds the responses of an agent's monitors, with their evaluators.
+// monitorResponses builds the responses of an agent's monitors, with their evaluators and last reported runs; a next
+// run time is shown only while it is ahead.
 func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []monitorRow) ([]MonitorResponse, error) {
 	out := make([]MonitorResponse, 0, len(rows))
 	if len(rows) == 0 {
@@ -616,25 +706,42 @@ func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []mo
 	for _, ev := range evals {
 		byMonitor[ev.MonitorID] = append(byMonitor[ev.MonitorID], MonitorEvaluator{Identifier: ev.Identifier, DisplayName: ev.DisplayName, Config: ev.Config})
 	}
+	latest, err := latestRuns(db, t.orgID, ids)
+	if err != nil {
+		return nil, err
+	}
+	now := dbx.Now()
 	for _, row := range rows {
 		m := MonitorResponse{
 			ID: row.ID, Name: row.Name, DisplayName: row.DisplayName, Description: row.Description, Type: row.Kind,
 			ProjectName: t.project.Name, AgentName: t.agent.Name, AgentID: row.AgentID,
 			Evaluators: nonNil(byMonitor[row.ID]), TraceStart: row.TraceStart, TraceEnd: row.TraceEnd,
-			SamplingRate: float64(row.SamplingPPM) / 1e6, Status: monitorStatus(row), CreatedAt: row.CreatedAt,
+			SamplingRate: float64(row.SamplingPPM) / 1e6, CreatedAt: row.CreatedAt,
 		}
 		if row.Kind == monitorFuture {
 			m.IntervalMinutes = row.IntervalMinutes
 		}
+		if run, ok := latest[row.ID]; ok {
+			m.LatestRun = run.response()
+			if row.Kind == monitorFuture && row.Started && run.NextRunAt != nil && run.NextRunAt.After(now) {
+				m.NextRunTime = run.NextRunAt
+			}
+		}
+		m.Status = monitorStatus(row, m.LatestRun)
 		out = append(out, m)
 	}
 	return out, nil
 }
 
-// monitorStatus is Suspended for a stopped future monitor, and Active for every other monitor.
-func monitorStatus(row monitorRow) string {
-	if row.Kind == monitorFuture && !row.Started {
+// monitorStatus is Suspended for a stopped future monitor, Failed for a past monitor whose run over its window
+// failed, and Active for every other monitor.
+func monitorStatus(row monitorRow, latest *LatestRun) string {
+	switch {
+	case row.Kind == monitorFuture && !row.Started:
 		return "Suspended"
+	case row.Kind == monitorPast && latest != nil && latest.Status == obsproto.RunFailed &&
+		row.TraceStart != nil && row.TraceEnd != nil && latest.TraceStart.Equal(*row.TraceStart) && latest.TraceEnd.Equal(*row.TraceEnd):
+		return "Failed"
 	}
 	return "Active"
 }

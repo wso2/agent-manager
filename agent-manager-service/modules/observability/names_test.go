@@ -55,6 +55,7 @@ func TestNamesLookupAnswersOnTheConnection(t *testing.T) {
 		h.on(obsproto.KindNamesLookup, newNames(keysCore{}, slog.New(slog.DiscardHandler)).lookup)
 	})
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-1", true)
+	p.fullCopy()
 
 	assert.Equal(t, obsproto.NamesFound{ProjectID: projectA, AgentID: agent1}, without(ask(t, p, orgA, "shop", "bot")))
 	assert.Equal(t, obsproto.NamesFound{ProjectID: projectA, AgentID: agent2}, without(ask(t, p, orgB, "shop", "other")))
@@ -74,6 +75,7 @@ func TestNamesLookupOnlyForTheOrganizationsThePlaneServes(t *testing.T) {
 		h.on(obsproto.KindNamesLookup, newNames(keysCore{}, slog.New(slog.DiscardHandler)).lookup)
 	})
 	p := h.connect(t, core.newCredential(QueryWorkload, orgB), "q-1", true)
+	p.fullCopy()
 
 	assert.Equal(t, obsproto.NamesFound{Error: obsproto.NamesNotFound}, without(ask(t, p, orgA, "shop", "bot")))
 }
@@ -98,6 +100,7 @@ func TestNamesLookupThatFailsIsUnavailable(t *testing.T) {
 		h.on(obsproto.KindNamesLookup, newNames(failing, slog.New(slog.DiscardHandler)).lookup)
 	})
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-1", true)
+	p.fullCopy()
 
 	assert.Equal(t, obsproto.NamesFound{Error: obsproto.NamesUnavailable}, without(ask(t, p, orgA, "shop", "bot")))
 	assert.Equal(t, orgA, <-failing.asked)
@@ -125,6 +128,7 @@ func TestNamesLookupsRunBesideTheReads(t *testing.T) {
 		h.on(obsproto.KindNamesLookup, newNames(blocked, slog.New(slog.DiscardHandler)).lookup)
 	})
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-1", true)
+	p.fullCopy()
 	for range maxLookups {
 		body, err := json.Marshal(obsproto.NamesLookup{ID: uuid.NewString(), OrgID: orgA, Project: "shop", Agent: "bot"})
 		require.NoError(t, err)

@@ -32,6 +32,8 @@ type route struct {
 	body   any
 	// capture, when non-nil, receives the decoded request body the handler saw.
 	capture *map[string]any
+	// then, when non-nil, answers the route's later calls.
+	then *route
 }
 
 // newClient serves routes keyed by "METHOD /path"; unrouted requests get a 500.
@@ -39,7 +41,8 @@ func newClient(t *testing.T, routes map[string]route) *amsvc.ClientWithResponses
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.Path
-		if got := r.URL.Query().Get("project"); got != "triage" {
+		// A document's create names its project in the body, not the query.
+		if got := r.URL.Query().Get("project"); got != "triage" && key != "POST /a2a-proxies" {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NO_PROJECT", "message": "project = " + got})
 			return
@@ -49,6 +52,9 @@ func newClient(t *testing.T, routes map[string]route) *amsvc.ClientWithResponses
 			w.WriteHeader(http.StatusInternalServerError)
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NOT_STUBBED", "message": key})
 			return
+		}
+		if rt.then != nil {
+			routes[key] = *rt.then
 		}
 		if rt.capture != nil {
 			raw, _ := io.ReadAll(r.Body)

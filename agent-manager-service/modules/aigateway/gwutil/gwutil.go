@@ -54,6 +54,7 @@ const (
 	PathParamProviderId   = "providerId"
 	PathParamTemplateId   = "templateId"
 	PathParamProxyId      = "proxyId"
+	PathParamProxyName    = "proxyName"
 	PathParamConfigId     = "configId"
 	PathParamGatewayId    = "gatewayId"
 	PathParamEnvID        = "envID"

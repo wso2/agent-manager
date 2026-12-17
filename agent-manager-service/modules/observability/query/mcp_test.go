@@ -33,6 +33,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
@@ -196,9 +197,12 @@ func TestMCPNeedsAUserToken(t *testing.T) {
 			t.Errorf("%s = %d %q, want 401 pointing at the metadata", name, w.Code, got)
 		}
 	}
-	w := postMCP(srv, "Authorization", "Bearer "+core.Sign(t, with(querytest.User("acme", testNow), "scope", "amp:agent:read")))
-	if got := w.Header().Get("WWW-Authenticate"); w.Code != http.StatusForbidden || !strings.Contains(got, "insufficient_scope") {
-		t.Errorf("no permission = %d %q, want 403", w.Code, got)
+	// A token that may read monitors but not traces is refused too.
+	for _, scope := range []string{"amp:agent:read", obsproto.UserMonitorReadScope} {
+		w := postMCP(srv, "Authorization", "Bearer "+core.Sign(t, with(querytest.User("acme", testNow), "scope", scope)))
+		if got := w.Header().Get("WWW-Authenticate"); w.Code != http.StatusForbidden || !strings.Contains(got, "insufficient_scope") {
+			t.Errorf("%s only = %d %q, want 403", scope, w.Code, got)
+		}
 	}
 	if amp.lookups() != 0 {
 		t.Errorf("%d names lookups for refused requests, want none", amp.lookups())

@@ -25,6 +25,9 @@ const PUBLIC_CHART_REGISTRY = "ghcr.io/wso2/agent-manager/helm-charts";
 /** The only product's name, for its Helm chart and Compose bundle; there is no setting for it. */
 const PRODUCT_DIST = "choreo-ai-gateway";
 
+/** The namespace the Helm steps install into; the commands show it, to change. */
+export const HELM_NAMESPACE = "gateways";
+
 /** The product's Helm chart, whose mode gateway runs a gateway of your own. */
 export function productChartRef(): string {
   return `oci://${getAmpChartRegistry() || PUBLIC_CHART_REGISTRY}/${PRODUCT_DIST}`;

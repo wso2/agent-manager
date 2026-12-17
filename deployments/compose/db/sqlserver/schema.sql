@@ -1583,8 +1583,6 @@ CREATE TABLE mod_observability_reports (
     CONSTRAINT ck_mod_observability_reports_2 CHECK (LEN(CONCAT(CAST(store AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
     CONSTRAINT ck_mod_observability_reports_3 CHECK (LEN(CONCAT(CAST(error AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 32)
 );
-
--- module observability 002_evaluation
 CREATE TABLE mod_observability_evaluators (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1670,6 +1668,26 @@ CREATE TABLE mod_observability_judge_connections (
     CONSTRAINT ck_mod_observability_judge_connections_2 CHECK (LEN(CONCAT(CAST(model AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
     CONSTRAINT ck_mod_observability_judge_connections_3 CHECK (LEN(CONCAT(CAST(updated_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
+CREATE TABLE mod_observability_last_runs (
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    monitor_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    run_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    state NVARCHAR(32) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    trace_start DATETIMEOFFSET(6) NOT NULL,
+    trace_end DATETIMEOFFSET(6) NOT NULL,
+    started_at DATETIMEOFFSET(6) NULL,
+    completed_at DATETIMEOFFSET(6) NOT NULL,
+    error NVARCHAR(2048) COLLATE Latin1_General_100_BIN2 NULL,
+    totals NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    received_at DATETIMEOFFSET(6) NOT NULL,
+    next_run_at DATETIMEOFFSET(6) NULL,
+    CONSTRAINT pk_mod_observability_last_runs PRIMARY KEY (monitor_id),
+    CONSTRAINT fk_mod_observability_last_runs_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_observability_last_runs_1 CHECK (LEN(CONCAT(CAST(state AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 16),
+    CONSTRAINT ck_mod_observability_last_runs_2 CHECK (error IS NULL OR LEN(CONCAT(CAST(error AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 1024),
+    CONSTRAINT ck_mod_observability_last_runs_3 CHECK (ISJSON(totals, VALUE) = 1),
+    CONSTRAINT ck_mod_observability_last_runs_4 CHECK (state IN ('success', 'failed'))
+);
 
 -- applied migrations
 CREATE TABLE schema_migrations (
@@ -1686,7 +1704,6 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'003_mcp_proxy_issuers', N'e9b914f42c3cd88a3db337f6fa818ea7dfa77f0b40bcc9a5c1483e248d1e9622', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'004_mcp_proxy_external_auth', N'7907e27855aa49eed01ac31e7b6f1ae01a678144fbef13be8853c73b6e4a6459', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'73d16c8d65a46f7c7a881da56ce47e0857b9fd2c01bfec82dbe6aece955e186b', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'31230a8d983af81375fa46da1bb95ce2ca24ef00fdef14b0ec9dd990d9883c55', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'002_evaluation', N'0d3aa5771602c3b3353691f9b02b8a6149d3e82e7beb640e483824d7b4917ba0', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'385e85efe89de2cae10c01dfbbed81206e57404c7f02b78f351bd758841410f4', SYSUTCDATETIME());
 
 COMMIT TRANSACTION;
