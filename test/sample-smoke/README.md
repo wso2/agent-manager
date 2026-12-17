@@ -21,14 +21,17 @@ The platform smoke uses `external_agent.py`:
    sample stops, at least one span export must have carried that key.
 
 The smoke signs in with client credentials against ThunderID, so the stack
-must run in idp mode with ThunderID. Set both lines in
-`deployments/compose/.env` before `make up THUNDER=1` or
-`make dev-up THUNDER=1`; `AUTH_MODE` alone leaves the API validating its
-own keys and refusing ThunderID's tokens:
+must run in idp mode with ThunderID. Set idp sign-in in
+`deployments/compose/amp.yaml` (`.env` doesn't reach `amp-api`) before
+`make up THUNDER=1` or `make dev-up THUNDER=1`, as
+[docs/testing.md](../../docs/testing.md#running-the-suites-that-need-a-stack)
+shows:
 
-```bash
-AUTH_MODE=idp
-KEY_MANAGER_JWKS_URL=http://thunder:${THUNDER_PORT}/oauth2/jwks
+```yaml
+auth:
+  mode: idp
+default:
+  org_ou_id: 01900000-0000-7000-8000-000000000001   # ThunderID's organization, so the bundled gateway registers there
 ```
 
 Then run it:

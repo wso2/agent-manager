@@ -158,7 +158,7 @@ claude mcp add --transport http agent-manager http://localhost:9000/mcp \
   --client-id am-mcp --callback-port 33418
 ```
 
-`--client-id` and `--callback-port` are not free choices: they match the `am-mcp` OAuth client and the redirect URI that `amp init thunder` registers in ThunderID; with another identity provider, register a client with that id and redirect URI there.
+`--client-id` and `--callback-port` are not free choices: they match the `am-mcp` OAuth client and the redirect URI in the ThunderID bootstrap files `amp init thunder` writes. Those files register nothing by themselves: apply them with ThunderID's setup (the overlay's `thunder-setup` does this) or register the client by hand before you sign in. With another identity provider, register a client with that id and redirect URI there.
 
 In **file** mode there is no authorization server to discover: the API issues the tokens it accepts, so its metadata endpoint answers `503` with a JSON error whose `code` is `IDENTITY_PROVIDER_REQUIRED`, rather than send the client to a sign-in whose token would then be refused. (A plain-text `503 protected resource metadata not configured` is a different case: an `idp` deployment with no authorization server set.) Sign in with `POST /auth/login` and give the client the token:
 

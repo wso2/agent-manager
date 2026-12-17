@@ -401,7 +401,7 @@ Find the names with Agent Manager's MCP tools (`list_project_agent_pairs`) or in
 
 ### With an identity provider
 
-With file login there is nothing to set, unless `amp.yaml` changes `file.auth_issuer` or `file.auth_audience`: then set `query.key-manager-issuer` or `query.key-manager-audience` to the same in `observability.yaml`, and restart as below. Keep that issuer a plain name, such as the default `amp-file-auth`: observability-query takes an http or https issuer as an identity provider's and looks for its discovery document. When users sign in with an identity provider (`auth.mode: idp` in `amp.yaml`), give observability-query its issuer and audiences too, in `observability.yaml`, then run `make down` and `make up` (`docker compose down` and `docker compose up -d --wait` from a release bundle). For the development ThunderID:
+With file login there is nothing to set, unless `amp.yaml` changes `file.auth_issuer` or `file.auth_audience`: then set `query.key-manager-issuer` or `query.key-manager-audience` to the same in `observability.yaml`, and restart as below. Keep that issuer a plain name, such as the default `amp-file-auth`: observability-query takes an http or https issuer as an identity provider's and looks for its discovery document. When users sign in with an identity provider (`auth.mode: idp` in `amp.yaml`), give observability-query its issuer and audiences too, in `observability.yaml`, then run `make down` and `make up` (`docker compose down` and `docker compose up -d --wait` from a release bundle), or `make up THUNDER=1` for the development ThunderID, which plain `make up` leaves out. For the development ThunderID:
 
 ```yaml
 query.key-manager-jwks-url: http://host.docker.internal:8080/oauth2/jwks

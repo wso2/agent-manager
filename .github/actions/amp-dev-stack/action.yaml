@@ -94,7 +94,12 @@ runs:
           amp-core) COMPOSE_FILE="$COMPOSE_FILE:docker-compose.core.yml" ;;
           *) echo "::error::unknown distribution: $DISTRIBUTION"; exit 1 ;;
         esac
-        # The stack runs no ThunderID; idp sign-in adds it.
+        # The stack runs no ThunderID; idp sign-in adds it. The overlay's
+        # amp-init writes the AI Gateway's token, which amp-core refuses.
+        if [ "$AUTH_MODE" = idp ] && [ "$DISTRIBUTION" = amp-core ]; then
+          echo "::error::amp-core runs only with auth_mode: file (the ThunderID overlay needs the AI Gateway)"
+          exit 1
+        fi
         if [ "$AUTH_MODE" = idp ]; then
           COMPOSE_FILE="$COMPOSE_FILE:../../.github/compose/thunder.yml"
         fi

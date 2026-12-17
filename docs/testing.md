@@ -106,7 +106,7 @@ Start from the row that matches the change. A change that spans rows needs each 
 
 ### Python
 
-- Each library has its own `AGENTS.md` with lint, type-check and test commands. Sample platform smokes need the stack in ThunderID sign-in mode (`make up THUNDER=1` with `AUTH_MODE=idp`).
+- Each library has its own `AGENTS.md` with lint, type-check and test commands. Sample platform smokes need the stack in ThunderID sign-in mode (`make up THUNDER=1` with `auth.mode: idp` in `amp.yaml`).
 
 ## Running the suites that need a stack
 
@@ -115,14 +115,16 @@ The suites need different sign-in modes, so they can't all run against one stack
 | Suites | Sign-in mode | Stack |
 |---|---|---|
 | `make smoke`, `make smoke-core`, `smoke.sh amp-off`, the console browser journeys | file (the default) | `make up` or `make up-core` as shipped |
-| `make e2e-test`, `make security-test-live`, sample platform smokes | ThunderID (`idp`): they sign in with client credentials against ThunderID | `make up THUNDER=1`, which adds ThunderID (`.github/compose/thunder.yml`), with these two lines in `deployments/compose/.env` |
+| `make e2e-test`, `make security-test-live`, sample platform smokes | ThunderID (`idp`): they sign in with client credentials against ThunderID | `make up THUNDER=1`, which adds ThunderID (`.github/compose/thunder.yml`), with idp sign-in set in `deployments/compose/amp.yaml` |
 
-```bash
-AUTH_MODE=idp
-KEY_MANAGER_JWKS_URL=http://thunder:${THUNDER_PORT}/oauth2/jwks
+```yaml
+auth:
+  mode: idp
+default:
+  org_ou_id: 01900000-0000-7000-8000-000000000001   # ThunderID's organization, so the bundled gateway registers there
 ```
 
-`AUTH_MODE` alone isn't enough: without `KEY_MANAGER_JWKS_URL` the API still validates against its own keys and refuses ThunderID's tokens. Run `make up THUNDER=1` again after changing `.env`. Remove both lines and run `make up` again to go back to file sign-in for the smoke test.
+Set them in `amp.yaml`, the file mounted into `amp-api`: `.env` only fills in the Compose files, which pass neither setting to `amp-api`. Don't set `KEY_MANAGER_JWKS_URL`: with no `idp.issuer`, the overlay's ThunderID is the provider and the API uses its key set. Set `org_ou_id` before the stack's first start, as [the Compose README explains](../deployments/compose/README.md#starting-with-an-identity-provider). Run `make down` and `make up THUNDER=1` after changing `amp.yaml`. To go back to file sign-in for the smoke test, set `auth.mode: file` and run `make down` and `make up`.
 
 For the e2e and live security suites:
 

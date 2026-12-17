@@ -437,10 +437,16 @@ jobs:
           # The e2e and security suites know the test stack's client secrets
           # and admin password, so they are fixed rather than generated.
           # They sign in through ThunderID, so the stack runs with idp sign-in
-          # and the ThunderID overlay.
+          # and the ThunderID overlay; a release cut before the overlay has
+          # ThunderID in docker-compose.yml instead.
           # PRIVATE_EVENTS lets the webhook spec deliver to its sink on the host.
           PRIVATE_EVENTS=true bash ../../.github/scripts/compose-ci-settings.sh idp > ci-settings.yml
-          export COMPOSE_FILE=docker-compose.yml:../../.github/compose/thunder.yml:ci-settings.yml
+          stack=docker-compose.yml
+          if [ -f ../../.github/compose/thunder.yml ]; then
+            stack="$stack:../../.github/compose/thunder.yml"
+          fi
+          echo "STACK_COMPOSE_FILE=$stack" >> "$GITHUB_ENV"
+          export COMPOSE_FILE="$stack:ci-settings.yml"
           # Every module on, so every suite runs: a suite whose module is off
           # skips itself. Observability also starts its data plane.
           export COMPOSE_PROFILES=observability,ai-hub
@@ -466,9 +472,8 @@ jobs:
         if: failure()
         working-directory: deployments/compose
         # The services the idp stack ran, ThunderID's included.
-        env:
-          COMPOSE_FILE: docker-compose.yml:../../.github/compose/thunder.yml
         run: |
+          export COMPOSE_FILE="${STACK_COMPOSE_FILE:-docker-compose.yml}"
           mkdir -p /tmp/service-logs
           docker compose ps -a > /tmp/service-logs/services.txt 2>&1 || true
           for service in $(docker compose config --services); do

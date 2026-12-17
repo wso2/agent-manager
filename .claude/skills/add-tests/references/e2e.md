@@ -23,8 +23,8 @@ Existing suites: `tests/agent` (external agent lifecycle), `tests/project`, `tes
 ## Run
 
 ```bash
-# once: AUTH_MODE=idp and KEY_MANAGER_JWKS_URL=http://thunder:${THUNDER_PORT}/oauth2/jwks
-# in deployments/compose/.env — the suites sign in through ThunderID
+# once: auth.mode: idp (and default.org_ou_id) in deployments/compose/amp.yaml,
+# not .env — the suites sign in through ThunderID (docs/testing.md)
 make up THUNDER=1                           # at the repo root; adds ThunderID
 cp test/e2e/.env.example test/e2e/.env      # once; OPENAI_API_KEY optional
 make e2e-test FOCUS="<your spec>"           # one spec, one process
