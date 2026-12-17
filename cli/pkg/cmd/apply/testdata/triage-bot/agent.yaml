@@ -14,6 +14,6 @@ spec:
     - metadata:
         name: primary-llm
       spec:
-        providerName: openai
+        provider: openai
   a2a:
     cardUrl: https://agent.example.com/card.json

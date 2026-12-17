@@ -68,7 +68,7 @@ func modelCfg(name, uid, provider string) map[string]any {
 		"apiVersion": v1, "kind": "AgentModelConfig",
 		"metadata": map[string]any{"name": name, "uid": uid, "creationTimestamp": ts,
 			"annotations": map[string]any{apply.AnnotationProject: "triage", apply.AnnotationAgent: "triage-bot"}},
-		"spec": map[string]any{"providerName": provider, "description": name + " model",
+		"spec": map[string]any{"provider": provider, "description": name + " model",
 			"environmentVariables": []any{map[string]any{"key": "url", "name": strings.ToUpper(name) + "_URL"}}},
 		"status": map[string]any{"url": "https://gw/" + name, "authInfo": map[string]any{"type": "api-key", "value": "gw-key"}},
 	}
@@ -143,9 +143,9 @@ func TestAgentExport(t *testing.T) {
 				"corsConfig":               map[string]any{"enabled": true, "allowOrigin": []any{"https://app.example"}},
 			},
 			"modelConfigs": []any{
-				map[string]any{"metadata": map[string]any{"name": "fast"}, "spec": map[string]any{"providerName": "openai-main", "description": "fast model",
+				map[string]any{"metadata": map[string]any{"name": "fast"}, "spec": map[string]any{"provider": "openai-main", "description": "fast model",
 					"environmentVariables": []any{map[string]any{"key": "url", "name": "FAST_URL"}}}},
-				map[string]any{"metadata": map[string]any{"name": "smart"}, "spec": map[string]any{"providerName": "openai-main", "description": "smart model",
+				map[string]any{"metadata": map[string]any{"name": "smart"}, "spec": map[string]any{"provider": "openai-main", "description": "smart model",
 					"environmentVariables": []any{map[string]any{"key": "url", "name": "SMART_URL"}}}},
 			},
 			"mcpConfigs": []any{
