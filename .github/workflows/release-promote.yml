@@ -542,9 +542,10 @@ jobs:
 
       - uses: ./.promotion-tools/.github/actions/setup-helm-k3d
 
-      # The promotion commit's chart: the source release's, with its images
-      # pinned to the retagged ones, at the promoted version. A source release
-      # from before the chart has none.
+      # The promotion commit's charts: the source release's, with their images
+      # pinned to the retagged ones, at the promoted version; the observability
+      # data plane's beside the product's where the source release has it. A
+      # source release from before the chart has none.
       - name: Package and push the Helm chart
         run: |
           if [ ! -d deployments/helm/amp ]; then
