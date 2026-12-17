@@ -95,6 +95,9 @@ import (
 //			LockStatusRowsFunc: func(ctx context.Context, tx *gorm.DB, ouID string, artifactUUIDs []uuid.UUID) error {
 //				panic("mock out the LockStatusRows method")
 //			},
+//			NewestImportRevisionFunc: func(ctx context.Context, tx *gorm.DB, ouID string, artifactIDs ...uuid.UUID) (int64, error) {
+//				panic("mock out the NewestImportRevision method")
+//			},
 //			PlacedGatewaysFunc: func(ctx context.Context, ouID string, artifactUUID uuid.UUID) ([]string, error) {
 //				panic("mock out the PlacedGateways method")
 //			},
@@ -209,6 +212,9 @@ type DeploymentRepositoryMock struct {
 
 	// LockStatusRowsFunc mocks the LockStatusRows method.
 	LockStatusRowsFunc func(ctx context.Context, tx *gorm.DB, ouID string, artifactUUIDs []uuid.UUID) error
+
+	// NewestImportRevisionFunc mocks the NewestImportRevision method.
+	NewestImportRevisionFunc func(ctx context.Context, tx *gorm.DB, ouID string, artifactIDs ...uuid.UUID) (int64, error)
 
 	// PlacedGatewaysFunc mocks the PlacedGateways method.
 	PlacedGatewaysFunc func(ctx context.Context, ouID string, artifactUUID uuid.UUID) ([]string, error)
@@ -498,6 +504,17 @@ type DeploymentRepositoryMock struct {
 			// ArtifactUUIDs is the artifactUUIDs argument value.
 			ArtifactUUIDs []uuid.UUID
 		}
+		// NewestImportRevision holds details about calls to the NewestImportRevision method.
+		NewestImportRevision []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OuID is the ouID argument value.
+			OuID string
+			// ArtifactIDs is the artifactIDs argument value.
+			ArtifactIDs []uuid.UUID
+		}
 		// PlacedGateways holds details about calls to the PlacedGateways method.
 		PlacedGateways []struct {
 			// Ctx is the ctx argument value.
@@ -639,6 +656,7 @@ type DeploymentRepositoryMock struct {
 	lockListForGatewaySync         sync.RWMutex
 	lockLockEnvironmentMapping     sync.RWMutex
 	lockLockStatusRows             sync.RWMutex
+	lockNewestImportRevision       sync.RWMutex
 	lockPlacedGateways             sync.RWMutex
 	lockQueueRender                sync.RWMutex
 	lockRecordImportRemoved        sync.RWMutex
@@ -1705,6 +1723,50 @@ func (mock *DeploymentRepositoryMock) LockStatusRowsCalls() []struct {
 	mock.lockLockStatusRows.RLock()
 	calls = mock.calls.LockStatusRows
 	mock.lockLockStatusRows.RUnlock()
+	return calls
+}
+
+// NewestImportRevision calls NewestImportRevisionFunc.
+func (mock *DeploymentRepositoryMock) NewestImportRevision(ctx context.Context, tx *gorm.DB, ouID string, artifactIDs ...uuid.UUID) (int64, error) {
+	if mock.NewestImportRevisionFunc == nil {
+		panic("DeploymentRepositoryMock.NewestImportRevisionFunc: method is nil but DeploymentRepository.NewestImportRevision was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		Tx          *gorm.DB
+		OuID        string
+		ArtifactIDs []uuid.UUID
+	}{
+		Ctx:         ctx,
+		Tx:          tx,
+		OuID:        ouID,
+		ArtifactIDs: artifactIDs,
+	}
+	mock.lockNewestImportRevision.Lock()
+	mock.calls.NewestImportRevision = append(mock.calls.NewestImportRevision, callInfo)
+	mock.lockNewestImportRevision.Unlock()
+	return mock.NewestImportRevisionFunc(ctx, tx, ouID, artifactIDs...)
+}
+
+// NewestImportRevisionCalls gets all the calls that were made to NewestImportRevision.
+// Check the length with:
+//
+//	len(mockedDeploymentRepository.NewestImportRevisionCalls())
+func (mock *DeploymentRepositoryMock) NewestImportRevisionCalls() []struct {
+	Ctx         context.Context
+	Tx          *gorm.DB
+	OuID        string
+	ArtifactIDs []uuid.UUID
+} {
+	var calls []struct {
+		Ctx         context.Context
+		Tx          *gorm.DB
+		OuID        string
+		ArtifactIDs []uuid.UUID
+	}
+	mock.lockNewestImportRevision.RLock()
+	calls = mock.calls.NewestImportRevision
+	mock.lockNewestImportRevision.RUnlock()
 	return calls
 }
 

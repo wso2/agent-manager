@@ -28,6 +28,7 @@
 // the page code is pulled into the shell's main chunk.
 
 import type { ComponentType } from "react";
+import type { LLMProviderTemplateResponse } from "../api/llm-providers";
 import type { MCPProxy } from "../api/mcp-proxies";
 import type { IconType } from "../page-metadata";
 
@@ -348,6 +349,8 @@ export const PLUGIN_PAGE_TABS = {
   model: "model",
   /** A model endpoint's page. Props: ModelEndpointTabProps. */
   modelEndpoint: "model-endpoint",
+  /** An LLM provider template's page in Settings. Props: LLMProviderTemplateTabProps. */
+  llmProviderTemplate: "llm-provider-template",
 } as const;
 
 /** What a Model's contributed tabs and Overview panels receive. */
@@ -362,6 +365,14 @@ export interface ModelEndpointTabProps {
   orgName: string;
   /** The endpoint's handle (metadata.name). */
   endpointId: string;
+}
+
+/** What an LLM provider template's contributed tabs receive. */
+export interface LLMProviderTemplateTabProps {
+  orgName: string;
+  template: LLMProviderTemplateResponse;
+  /** Why the template can't be changed (a built-in, or one a module manages); unset when it can. */
+  lockReason?: string;
 }
 
 /** What an organization MCP proxy's contributed tabs receive. */
@@ -385,6 +396,25 @@ export interface LLMProviderTabProps {
   providerId: string;
   /** Opens another of the page's tabs, by its contribution id or the page's own tab id. */
   onSelectTab?: (tabId: string) => void;
+}
+
+/** What a panel at mcpServerRegister reports to the Register an MCP Server page. */
+export interface MCPServerRegisterExtension {
+  /** The panel's fields are complete; Register stays disabled until they are. */
+  ready: boolean;
+  /** Runs once the server is registered, before the page leaves. */
+  afterRegister: (server: { id: string; name: string; version?: string }) => Promise<void>;
+}
+
+/** Props for panels at PLUGIN_MOUNT_POINTS.mcpServerRegister. */
+export interface MCPServerRegisterPanelProps {
+  orgId: string;
+  /** The server's name as entered on the page. */
+  serverName: string;
+  /** Called with the panel's step, or null when it has nothing to run. */
+  onChange: (extension: MCPServerRegisterExtension | null) => void;
+  /** Registering is in progress; the panel locks its fields so they match what is sent. */
+  busy?: boolean;
 }
 
 /**
@@ -415,6 +445,12 @@ export const PLUGIN_MOUNT_POINTS = {
   modelOverview: "model-overview",
   /** A model endpoint's Overview tab, below its own facts. Props: ModelEndpointTabProps. */
   modelEndpointOverview: "model-endpoint-overview",
+  /**
+   * The Register an MCP Server page's details step, below the server's fields: what a
+   * module sets up along with the server (e.g. serving it through the gateway).
+   * Props: MCPServerRegisterPanelProps.
+   */
+  mcpServerRegister: "mcp-server-register",
   /** The side column of a project's overview. Props: ProjectOverviewPanelProps. */
   projectOverviewSide: "project-overview-side",
   /**

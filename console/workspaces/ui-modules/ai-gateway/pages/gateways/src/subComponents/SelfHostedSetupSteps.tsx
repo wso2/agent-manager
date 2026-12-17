@@ -36,6 +36,7 @@ import {
   activeTokens,
   composeBundle,
   dockerCommands,
+  HELM_NAMESPACE,
   productChartRef,
   helmCommands,
   helmReleaseName,
@@ -52,8 +53,6 @@ import {
 
 const DEFAULT_CONTROL_PLANE_URL = "https://localhost:9243";
 const TOKEN_PLACEHOLDER = "<your-gateway-token>";
-/** The namespace the Helm steps install into; the commands show it, to change. */
-const HELM_NAMESPACE = "gateways";
 function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
   return (
     <Stack spacing={1}>

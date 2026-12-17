@@ -19,10 +19,11 @@ package modkit
 import "context"
 
 // EventScope is the event a route emits after a successful response. The core
-// puts it on the request's context; a module adds to it with EventEnvironment
-// and EventData, and raises more events with EmitAlso.
+// puts it on the request's context; a module adds to it with EventEnvironment,
+// EventProject and EventData, and raises more events with EmitAlso.
 type EventScope interface {
 	EventEnvironment(name string)
+	EventProject(name string)
 	EventData(key string, value any)
 	EventAlso(eventType string, data map[string]any)
 }
@@ -40,6 +41,15 @@ func WithEventScope(ctx context.Context, s EventScope) context.Context {
 func EventEnvironment(ctx context.Context, name string) {
 	if s, _ := ctx.Value(eventScopeKey{}).(EventScope); s != nil {
 		s.EventEnvironment(name)
+	}
+}
+
+// EventProject records the project the current request acted on, for the event
+// its route emits, over the one its path or query names. Outside an
+// event-emitting route it does nothing.
+func EventProject(ctx context.Context, name string) {
+	if s, _ := ctx.Value(eventScopeKey{}).(EventScope); s != nil {
+		s.EventProject(name)
 	}
 }
 

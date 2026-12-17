@@ -43,11 +43,9 @@ func TestSaveDraftURLs(t *testing.T) {
 		_, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", in)
 		return err
 	}
-	gateway := f.catalog.proxy.URL
 
-	// The gateway URL is offered (endpointUrl), not filled in.
+	// The gateway URL is offered on the page, not filled in.
 	require.NoError(t, save(DraftInput{}))
-	assert.Equal(t, gateway, saved.EndpointURL)
 	assert.Nil(t, saved.ProductionURL)
 	assert.Nil(t, saved.SandboxURL)
 

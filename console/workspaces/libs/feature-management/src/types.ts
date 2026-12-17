@@ -43,6 +43,11 @@ export interface FeatureAccessConfig {
   agent_create: boolean;
   /** Delete agents. */
   agent_delete: boolean;
+  /**
+   * Change what an agent deploys with: deploy settings and its agent card URL.
+   * Needs the agent update scope and the non-production deploy scope.
+   */
+  agent_deploy_settings_update: boolean;
   agent_identity_read: boolean;
   agent_identity_write: boolean;
   gateway_read: boolean;
@@ -98,6 +103,18 @@ export interface FeatureAccessConfig {
   mcp_server_update: boolean;
   /** Delete a registered MCP server; also needed to release one a module manages. */
   mcp_server_delete: boolean;
+  /**
+   * A2A proxies: an external A2A agent served through the AI Gateway.
+   * Writes also need the non-production deploy scope.
+   */
+  a2a_proxy_read: boolean;
+  a2a_proxy_write: boolean;
+  /** Route an agent through the gateway. */
+  a2a_proxy_create: boolean;
+  /** Change a proxy's upstream credential, or retry its deployment. */
+  a2a_proxy_update: boolean;
+  /** Stop routing an agent through the gateway. */
+  a2a_proxy_delete: boolean;
   /** MCP proxies: MCP servers served through the AI Gateway. */
   mcp_proxy_read: boolean;
   mcp_proxy_write: boolean;
@@ -113,7 +130,7 @@ export interface FeatureAccessConfig {
   api_portal_read: boolean;
   /** Register an API portal. */
   api_portal_create: boolean;
-  /** Change an API portal, including replacing its portal access key. */
+  /** Change an API portal, including replacing its access key. */
   api_portal_update: boolean;
   /** Remove an API portal. */
   api_portal_delete: boolean;
@@ -125,6 +142,8 @@ export interface FeatureAccessConfig {
   api_portal_draft_update: boolean;
   /** Publish MCP servers to API portals, deprecate and unpublish them. */
   api_portal_mcp_proxy_publish: boolean;
+  /** Publish A2A agents to API portals, deprecate and unpublish them. */
+  api_portal_agent_publish: boolean;
   /** See an API portal's webhook secret (masked). */
   webhook_secret_read: boolean;
   /** Issue an API portal's webhook secret. */

@@ -122,8 +122,8 @@ const renderAt = (path: string) =>
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/org/:orgId/api-portals/create" element={<APIPortalEditor />} />
-        <Route path="/org/:orgId/api-portals/:portalHandle/edit" element={<APIPortalEditor />} />
+        <Route path="/org/:orgId/ai-hubs/create" element={<APIPortalEditor />} />
+        <Route path="/org/:orgId/ai-hubs/:portalHandle/edit" element={<APIPortalEditor />} />
         <Route path="*" element={<Where />} />
       </Routes>
     </MemoryRouter>,
@@ -149,11 +149,11 @@ beforeEach(() => {
 describe("adding an API portal", () => {
   it("suggests the handle from the name, and sends the trimmed values", async () => {
     state.create.mockResolvedValue({ handle: "partners-eu" });
-    renderAt("/org/acme/api-portals/create");
+    renderAt("/org/acme/ai-hubs/create");
     type("Name", " Partners EU! ");
     expect(screen.getByLabelText("Handle")).toHaveValue("partners-eu");
     type("Portal URL", " https://p.example.com ");
-    type("Portal Access Key", KEY);
+    type("Access Key", KEY);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add AI Hub" })));
     expect(state.create).toHaveBeenCalledWith({
       params: { orgName: "acme" },
@@ -167,18 +167,18 @@ describe("adding an API portal", () => {
       },
     });
     // Replaced: the AI Hub exists now, so Back doesn't return to the filled-in form.
-    expect(screen.getByText("At /org/acme/api-portals/partners-eu (REPLACE)")).toBeInTheDocument();
+    expect(screen.getByText("At /org/acme/ai-hubs/partners-eu (REPLACE)")).toBeInTheDocument();
   });
 
   it("keeps a handle typed by hand when the name changes", () => {
-    renderAt("/org/acme/api-portals/create");
+    renderAt("/org/acme/ai-hubs/create");
     type("Handle", "mine");
     type("Name", "Something else");
     expect(screen.getByLabelText("Handle")).toHaveValue("mine");
   });
 
   it("shows every problem on a save attempt, and sends nothing", async () => {
-    renderAt("/org/acme/api-portals/create");
+    renderAt("/org/acme/ai-hubs/create");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add AI Hub" })));
     expect(screen.getByText("Enter a name")).toBeInTheDocument();
     expect(screen.getByText(/3 to 40 lowercase letters/)).toBeInTheDocument();
@@ -194,13 +194,13 @@ describe("adding an API portal", () => {
     ["https://p.example.com/api-portal", "Use the portal's root URL, without /api-portal"],
     [`https://${"a".repeat(500)}.com`, "Use at most 500 characters"],
   ])("refuses the portal URL %s", (url, message) => {
-    renderAt("/org/acme/api-portals/create");
+    renderAt("/org/acme/ai-hubs/create");
     type("Portal URL", url);
     expect(screen.getByText(message)).toBeInTheDocument();
   });
 
   it("takes an http public URL that names the organization, but checks the other fields", () => {
-    renderAt("/org/acme/api-portals/create");
+    renderAt("/org/acme/ai-hubs/create");
     expect(screen.queryByLabelText(/Portal organization/)).not.toBeInTheDocument();
     type("Public URL (optional)", "http://portal.example.com/api-portal/acme");
     expect(
@@ -218,7 +218,7 @@ describe("adding an API portal", () => {
     expect(screen.getByText("Use at most 1023 characters")).toBeInTheDocument();
     type("Name", "x".repeat(256));
     expect(screen.getByText("Use at most 255 characters")).toBeInTheDocument();
-    type("Portal Access Key", "short");
+    type("Access Key", "short");
     expect(screen.getByText("A key is 64 hexadecimal characters (0-9, a-f)")).toBeInTheDocument();
   });
 
@@ -228,10 +228,10 @@ describe("adding an API portal", () => {
         body: { code: "API_PORTAL_EXISTS" },
       }),
     );
-    renderAt("/org/acme/api-portals/create");
+    renderAt("/org/acme/ai-hubs/create");
     type("Name", "Partners");
     type("Portal URL", "https://p.example.com");
-    type("Portal Access Key", KEY);
+    type("Access Key", KEY);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add AI Hub" })));
     expect(screen.getByRole("alert")).toHaveTextContent("An AI Hub with this handle already exists.");
   });
@@ -240,10 +240,10 @@ describe("adding an API portal", () => {
     state.create.mockRejectedValue(
       new Error("This AI Hub is already registered in the organization"),
     );
-    renderAt("/org/acme/api-portals/create");
+    renderAt("/org/acme/ai-hubs/create");
     type("Name", "Partners");
     type("Portal URL", "https://p.example.com");
-    type("Portal Access Key", KEY);
+    type("Access Key", KEY);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add AI Hub" })));
     expect(screen.getByRole("alert")).toHaveTextContent("already registered");
     expect(screen.getByRole("heading", { name: "Add an AI Hub" })).toBeInTheDocument();
@@ -251,25 +251,25 @@ describe("adding an API portal", () => {
 
   it("shows an add in progress", () => {
     state.pending = true;
-    renderAt("/org/acme/api-portals/create");
+    renderAt("/org/acme/ai-hubs/create");
     expect(screen.getByRole("button", { name: "Adding…" })).toBeDisabled();
   });
 
   it("goes back to the list on Cancel", () => {
-    renderAt("/org/acme/api-portals/create");
+    renderAt("/org/acme/ai-hubs/create");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getByText(/^At \/org\/acme\/api-portals \(/)).toBeInTheDocument();
+    expect(screen.getByText(/^At \/org\/acme\/ai-hubs \(/)).toBeInTheDocument();
   });
 
   it("goes back to where it was opened from", () => {
     state.returnTo = "/org/acme/mcp-proxies";
-    renderAt("/org/acme/api-portals/create");
+    renderAt("/org/acme/ai-hubs/create");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByText(/^At \/org\/acme\/mcp-proxies \(/)).toBeInTheDocument();
   });
 
   it("counts characters as the service does: an emoji is one", () => {
-    renderAt("/org/acme/api-portals/create");
+    renderAt("/org/acme/ai-hubs/create");
     type("Name", "🚀".repeat(255));
     expect(screen.queryByText("Use at most 255 characters")).not.toBeInTheDocument();
     type("Name", "🚀".repeat(256));
@@ -278,14 +278,14 @@ describe("adding an API portal", () => {
 
   it("needs the create permission, not just any write permission", () => {
     state.denied = ["api_portal_create"];
-    renderAt("/org/acme/api-portals/create");
-    expect(screen.getByText(/^At \/org\/acme\/api-portals \(/)).toBeInTheDocument();
+    renderAt("/org/acme/ai-hubs/create");
+    expect(screen.getByText(/^At \/org\/acme\/ai-hubs \(/)).toBeInTheDocument();
   });
 
   it("sends a user without write access back", () => {
     state.canWrite = false;
-    renderAt("/org/acme/api-portals/create");
-    expect(screen.getByText(/^At \/org\/acme\/api-portals \(/)).toBeInTheDocument();
+    renderAt("/org/acme/ai-hubs/create");
+    expect(screen.getByText(/^At \/org\/acme\/ai-hubs \(/)).toBeInTheDocument();
   });
 });
 
@@ -295,7 +295,7 @@ describe("editing an API portal", () => {
   });
 
   it("starts from the saved values, with Save off until something changes", () => {
-    renderAt("/org/acme/api-portals/partners/edit");
+    renderAt("/org/acme/ai-hubs/partners/edit");
     expect(screen.getByRole("heading", { name: "Edit Partners" })).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveValue("Partners");
     expect(screen.getByLabelText("Handle")).toBeDisabled();
@@ -304,28 +304,28 @@ describe("editing an API portal", () => {
 
   it("sends only what changed, and a new key only when one is entered", async () => {
     state.update.mockResolvedValue(partners);
-    renderAt("/org/acme/api-portals/partners/edit");
+    renderAt("/org/acme/ai-hubs/partners/edit");
     type("Name", "Partners EU");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
     expect(state.update).toHaveBeenLastCalledWith({
       params: { orgName: "acme", portalHandle: "partners" },
       body: { name: "Partners EU" },
     });
-    expect(screen.getByText(/^At \/org\/acme\/api-portals\/partners \(/)).toBeInTheDocument();
+    expect(screen.getByText(/^At \/org\/acme\/ai-hubs\/partners \(/)).toBeInTheDocument();
   });
 
   it("sends a replacement key", async () => {
     state.update.mockResolvedValue(partners);
-    renderAt("/org/acme/api-portals/partners/edit");
-    type("New Portal Access Key (optional)", KEY);
+    renderAt("/org/acme/ai-hubs/partners/edit");
+    type("New Access Key (optional)", KEY);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
     expect(state.update.mock.calls[0][0].body).toEqual({ sharedKey: KEY });
   });
 
   it("needs the update permission to edit", () => {
     state.denied = ["api_portal_update"];
-    renderAt("/org/acme/api-portals/partners/edit");
-    expect(screen.getByText(/^At \/org\/acme\/api-portals\/partners \(/)).toBeInTheDocument();
+    renderAt("/org/acme/ai-hubs/partners/edit");
+    expect(screen.getByText(/^At \/org\/acme\/ai-hubs\/partners \(/)).toBeInTheDocument();
   });
 
   it("fills the form afresh when another portal is opened for editing", () => {
@@ -333,13 +333,13 @@ describe("editing an API portal", () => {
     state.byHandle = { partners, eu: { ...partners, id: "id-2", handle: "eu", name: "Europe" } };
     function Jump() {
       const navigate = useNavigate();
-      return <button onClick={() => navigate("/org/acme/api-portals/eu/edit")}>jump</button>;
+      return <button onClick={() => navigate("/org/acme/ai-hubs/eu/edit")}>jump</button>;
     }
     render(
-      <MemoryRouter initialEntries={["/org/acme/api-portals/partners/edit"]}>
+      <MemoryRouter initialEntries={["/org/acme/ai-hubs/partners/edit"]}>
         <Routes>
           <Route
-            path="/org/:orgId/api-portals/:portalHandle/edit"
+            path="/org/:orgId/ai-hubs/:portalHandle/edit"
             element={
               <>
                 <APIPortalEditor />
@@ -358,15 +358,15 @@ describe("editing an API portal", () => {
   it("shows a placeholder while loading, and says when the portal is gone or failed to load", () => {
     state.portal = undefined;
     state.isLoading = true;
-    const loading = renderAt("/org/acme/api-portals/partners/edit");
+    const loading = renderAt("/org/acme/ai-hubs/partners/edit");
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
     loading.unmount();
     state.isLoading = false;
-    const gone = renderAt("/org/acme/api-portals/partners/edit");
+    const gone = renderAt("/org/acme/ai-hubs/partners/edit");
     expect(screen.getByRole("status")).toHaveTextContent("AI Hub not found");
     gone.unmount();
     state.error = new Error("network down");
-    renderAt("/org/acme/api-portals/partners/edit");
+    renderAt("/org/acme/ai-hubs/partners/edit");
     expect(screen.getByRole("status")).toHaveTextContent(
       "Couldn't load the AI Hub: network down",
     );

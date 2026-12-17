@@ -33,7 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
-const agentRoutesBase = "/api-portals/partners/agents/triage"
+const agentRoutesBase = "/ai-hubs/partners/agents/triage"
 
 // agentRoutes mounts the agent routes over the fixture's service.
 func (f *agentFixture) agentRoutes() *http.ServeMux {
@@ -67,7 +67,7 @@ func TestAgentRoutesNeedTheProject(t *testing.T) {
 		"DELETE " + agentRoutesBase + "/draft/landing-page",
 		"GET " + agentRoutesBase + "/publication", "GET " + agentRoutesBase + "/publication/definition",
 		"GET " + agentRoutesBase + "/publication/thumbnail", "GET " + agentRoutesBase + "/publication/landing-page",
-		"POST " + agentRoutesBase + "/publish", "POST " + agentRoutesBase + "/deprecate", "POST " + agentRoutesBase + "/unpublish",
+		"POST " + agentRoutesBase + "/change-status",
 		"GET /agents/triage/publications",
 	} {
 		t.Run(route, func(t *testing.T) {
@@ -96,7 +96,7 @@ func TestAgentRoutesRefuseAProjectWithSpacesAroundIt(t *testing.T) {
 		w := serveAgent(t, mux, agentRequest(http.MethodGet, agentRoutesBase+"/draft?project="+q, ""))
 		assert.Equal(t, http.StatusBadRequest, w.Code, q)
 		assert.Contains(t, w.Body.String(), "spaces around it", q)
-		w = serveAgent(t, mux, agentRequest(http.MethodPost, agentRoutesBase+"/publish?project="+q, ""))
+		w = serveAgent(t, mux, agentRequest(http.MethodPost, agentRoutesBase+"/change-status?action=PUBLISH&project="+q, ""))
 		assert.Equal(t, http.StatusBadRequest, w.Code, q)
 	}
 	assert.Empty(t, f.agents.asked, "the catalog is not asked")
@@ -119,7 +119,7 @@ func TestAgentRoutesReportTheCatalogOff(t *testing.T) {
 		"DELETE " + agentRoutesBase + "/draft/landing-page",
 		"GET " + agentRoutesBase + "/publication", "GET " + agentRoutesBase + "/publication/definition",
 		"GET " + agentRoutesBase + "/publication/thumbnail", "GET " + agentRoutesBase + "/publication/landing-page",
-		"POST " + agentRoutesBase + "/publish", "POST " + agentRoutesBase + "/deprecate", "POST " + agentRoutesBase + "/unpublish",
+		"POST " + agentRoutesBase + "/change-status",
 		"GET /agents/triage/publications",
 	} {
 		t.Run(route, func(t *testing.T) {
@@ -128,7 +128,11 @@ func TestAgentRoutesReportTheCatalogOff(t *testing.T) {
 			if strings.HasSuffix(path, "/definition") {
 				body = triageCard
 			}
-			w := serveAgent(t, mux, agentRequest(method, path+"?project=finance", body))
+			query := "?project=finance"
+			if strings.HasSuffix(path, "/change-status") {
+				query += "&action=PUBLISH"
+			}
+			w := serveAgent(t, mux, agentRequest(method, path+query, body))
 			assert.Equal(t, http.StatusNotImplemented, w.Code, w.Body.String())
 			assert.JSONEq(t, `{"code":"module_disabled","module":"ai-gateway","message":"The ai-gateway module is not on in this deployment."}`, w.Body.String())
 		})
@@ -151,16 +155,12 @@ func TestAgentRoutesErrorMapping(t *testing.T) {
 			}
 		}, http.StatusConflict, CodeAgentsNotEnabled},
 		{"no card", func(f *agentFixture) { f.onlyDraft(f.agentDraft(nil)) }, http.StatusBadRequest, CodeDefinitionInvalid},
-		{"handle held by another agent's listing", func(f *agentFixture) {
-			f.onlyDraft(f.agentDraft(ptr(triageCard)))
-			f.pubs.LiveRefTakenByOtherFunc = func(context.Context, string, uuid.UUID, string, string, uuid.UUID) (bool, error) { return true, nil }
-		}, http.StatusConflict, CodeListingHandleTaken},
 		{"no draft", func(f *agentFixture) { f.pubs.GetFunc = notFound }, http.StatusNotFound, CodeDraftNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newAgentFixture(t)
 			tc.set(f)
-			w := serveAgent(t, f.agentRoutes(), agentRequest(http.MethodPost, agentRoutesBase+"/publish?project=finance", ""))
+			w := serveAgent(t, f.agentRoutes(), agentRequest(http.MethodPost, agentRoutesBase+"/change-status?action=PUBLISH&project=finance", ""))
 			assert.Equal(t, tc.status, w.Code, w.Body.String())
 			assert.Equal(t, tc.code, decodeBody(t, w)["code"])
 		})
@@ -169,7 +169,7 @@ func TestAgentRoutesErrorMapping(t *testing.T) {
 		f := newAgentFixture(t)
 		d := f.agentDraft(ptr(triageCard))
 		f.onlyDraft(d)
-		r := agentRequest(http.MethodPost, agentRoutesBase+"/publish?project=finance", "")
+		r := agentRequest(http.MethodPost, agentRoutesBase+"/change-status?action=PUBLISH&project=finance", "")
 		r.Header.Set("If-Match", `"`+d.UpdatedAt.Add(time.Second).Format(time.RFC3339Nano)+`"`)
 		w := serveAgent(t, f.agentRoutes(), r)
 		assert.Equal(t, http.StatusPreconditionFailed, w.Code)
@@ -177,7 +177,7 @@ func TestAgentRoutesErrorMapping(t *testing.T) {
 	})
 	t.Run("a revision header that can't be read", func(t *testing.T) {
 		f := newAgentFixture(t)
-		r := agentRequest(http.MethodPost, agentRoutesBase+"/publish?project=finance", "")
+		r := agentRequest(http.MethodPost, agentRoutesBase+"/change-status?action=PUBLISH&project=finance", "")
 		r.Header.Set("If-Match", "yesterday")
 		w := serveAgent(t, f.agentRoutes(), r)
 		assert.Equal(t, http.StatusBadRequest, w.Code)
@@ -191,7 +191,7 @@ func TestAgentRoutesPublishStatus(t *testing.T) {
 		f.onlyDraft(f.agentDraft(ptr(triageCard)))
 		f.pushes(!created)
 		f.promotes(created)
-		w := serveAgent(t, f.agentRoutes(), agentRequest(http.MethodPost, agentRoutesBase+"/publish?project=finance", ""))
+		w := serveAgent(t, f.agentRoutes(), agentRequest(http.MethodPost, agentRoutesBase+"/change-status?action=PUBLISH&project=finance", ""))
 		body := decodeBody(t, w)
 		assert.Equal(t, StatusPublished, body["status"])
 		assert.Equal(t, "triage", body["agentName"])
@@ -200,7 +200,7 @@ func TestAgentRoutesPublishStatus(t *testing.T) {
 		assert.Contains(t, body["viewUrl"], "/views/default/agent/triage")
 		if created {
 			require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-			assert.Equal(t, "/api/v1/api-portals/partners/agents/triage/publication?project=finance", w.Header().Get("Location"))
+			assert.Equal(t, "/api/v1/ai-hubs/partners/agents/triage/publication?project=finance", w.Header().Get("Location"))
 		} else {
 			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			assert.Empty(t, w.Header().Get("Location"))
@@ -264,7 +264,9 @@ func TestAgentRoutesUnpublishAndDeprecate(t *testing.T) {
 	live := f.liveListing(StatusPublished)
 	f.onlyLive(live)
 	f.client.UpdateAgentFunc = func(context.Context, portalclient.Target, portalclient.AgentListing) error { return nil }
-	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error { return nil }
+	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+		return true, nil
+	}
 	f.pubs.DeprecateFunc = func(context.Context, string, uuid.UUID, string) (*Publication, error) {
 		d := *live
 		d.Status = ptr(StatusDeprecated)
@@ -278,15 +280,15 @@ func TestAgentRoutesUnpublishAndDeprecate(t *testing.T) {
 	assert.NotEmpty(t, w.Header().Get("ETag"))
 	assert.Equal(t, "Partners", decodeBody(t, w)["portalName"])
 
-	w = serveAgent(t, mux, agentRequest(http.MethodPost, agentRoutesBase+"/deprecate?project=finance", ""))
+	w = serveAgent(t, mux, agentRequest(http.MethodPost, agentRoutesBase+"/change-status?action=DEPRECATE&project=finance", ""))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, StatusDeprecated, decodeBody(t, w)["status"])
 
-	w = serveAgent(t, mux, agentRequest(http.MethodPost, agentRoutesBase+"/unpublish?project=finance", ""))
+	w = serveAgent(t, mux, agentRequest(http.MethodPost, agentRoutesBase+"/change-status?action=UNPUBLISH&project=finance", ""))
 	assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 
 	f.pubs.GetFunc = notFound
-	w = serveAgent(t, mux, agentRequest(http.MethodPost, agentRoutesBase+"/unpublish?project=finance", ""))
+	w = serveAgent(t, mux, agentRequest(http.MethodPost, agentRoutesBase+"/change-status?action=UNPUBLISH&project=finance", ""))
 	assert.Equal(t, http.StatusConflict, w.Code)
 	assert.Equal(t, CodeStateConflict, decodeBody(t, w)["code"])
 }
@@ -299,7 +301,7 @@ func TestAgentRoutesContent(t *testing.T) {
 		return d.UpdatedAt.Add(time.Second), nil
 	}
 	f.pubs.GetContentFunc = func(_ context.Context, _ string, _ uuid.UUID, kind string) (*Content, error) {
-		return &Content{MediaType: "text/markdown", Content: []byte("# Triage")}, nil
+		return &Content{ContentType: "text/markdown", Content: []byte("# Triage")}, nil
 	}
 	mux := f.agentRoutes()
 	w := serveAgent(t, mux, agentRequest(http.MethodPut, agentRoutesBase+"/draft/landing-page?project=finance", "# Triage"))
@@ -398,8 +400,12 @@ func TestWriteAPIPortalErrorForAgents(t *testing.T) {
 func TestAgentRoutesUnpublishWithAgentsOff(t *testing.T) {
 	f := newAgentFixture(t)
 	f.onlyLive(f.liveListing(StatusPublished))
+	// Agents off: the delete's 404 alone reads as gone, and the portal then says it serves no agents.
+	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+		return false, nil
+	}
 	f.client.ServesFunc = func(context.Context, portalclient.Target, portalclient.ListingKind) (bool, error) { return false, nil }
-	w := serveAgent(t, f.agentRoutes(), agentRequest(http.MethodPost, agentRoutesBase+"/unpublish?project=finance", ""))
+	w := serveAgent(t, f.agentRoutes(), agentRequest(http.MethodPost, agentRoutesBase+"/change-status?action=UNPUBLISH&project=finance", ""))
 	assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	assert.Equal(t, CodeAgentsNotEnabled, decodeBody(t, w)["code"])
 }

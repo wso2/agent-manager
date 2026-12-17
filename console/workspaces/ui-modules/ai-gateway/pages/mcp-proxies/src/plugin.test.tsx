@@ -72,6 +72,21 @@ describe("mcpProxiesPlugin", () => {
     expect(screen.getByText("active=true")).toBeInTheDocument();
   });
 
+  it("offers gateway routing on Register only to users who can read and write proxies", () => {
+    const panel = mcpProxiesPlugin.contributions.find((c) => c.id === "route-through-gateway") as
+      unknown as { useActivation: () => boolean };
+    const PanelActivation = () => <div>{`panel=${panel.useActivation()}`}</div>;
+
+    hoisted.access = new Set(["mcp_proxy_write"]);
+    const { unmount } = renderAtOrg(<PanelActivation />);
+    expect(screen.getByText("panel=false")).toBeInTheDocument();
+    unmount();
+
+    hoisted.access = new Set(["mcp_proxy_read", "mcp_proxy_write"]);
+    renderAtOrg(<PanelActivation />);
+    expect(screen.getByText("panel=true")).toBeInTheDocument();
+  });
+
   it("loads the organization page lazily", async () => {
     const route = mcpProxiesPlugin.contributions.find((c) => c.type === "route") as unknown as {
       path: string;

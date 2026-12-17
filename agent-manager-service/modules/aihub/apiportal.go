@@ -22,7 +22,7 @@ package aihub
 // mcp.catalog/v1, and removes the records of a deleted MCP proxy on the AI
 // Gateway's mcpcatalogv1.ProxyDeleted event (as Platform API, the portal is not
 // called: its listings stay there). A portal
-// trusts this control plane by a portal access key made in the portal, kept in
+// trusts this control plane by an access key made in the portal, kept in
 // the module's secret store. aihub.go adds these pieces to the module.
 
 import (
@@ -41,12 +41,9 @@ import (
 
 // Audit actions of routes whose permission gates more than one operation.
 const (
-	ActionCheckPortal       = "api_portal:check_connection"
-	ActionPublish           = "publication:publish"
+	ActionChangeStatus      = "publication:change_status"
 	ActionSaveDraft         = "publication:save_draft"
 	ActionReplaceDefinition = "publication:replace_definition"
-	ActionUnpublish         = "publication:unpublish"
-	ActionDeprecate         = "publication:deprecate"
 	ActionSaveThumbnail     = "publication:save_thumbnail"
 	ActionDeleteThumbnail   = "publication:delete_thumbnail"
 	ActionSaveLandingPage   = "publication:save_landing_page"
@@ -93,16 +90,15 @@ func publishingManifest() (perms []modkit.Permission, audits []modkit.AuditActio
 	// A delete records the portal it removed; no key is set.
 	deleteDetails := map[string]string{"url": "url", "publicUrl": "url", "status": "enum"}
 	listingDetails := map[string]string{"portal": "name"}
+	// A status change also records which one it was (statusAction).
+	statusDetails := map[string]string{"portal": "name", "action": "enum"}
 	audits = []modkit.AuditAction{
 		{Name: portalperm.Short(portalperm.APIPortalCreate), Class: "credential", Description: "Add an AI Hub", Details: portalDetails},
 		{Name: portalperm.Short(portalperm.APIPortalUpdate), Class: "credential", Description: "Update an AI Hub or replace its key", Details: portalDetails},
 		{Name: portalperm.Short(portalperm.APIPortalDelete), Class: "credential", Description: "Remove an AI Hub", Details: deleteDetails},
-		{Name: ActionCheckPortal, Description: "Check that an AI Hub accepts this control plane's key"},
-		{Name: ActionPublish, Class: "deployment", Severity: "notice", Description: "Publish an MCP proxy or agent to an AI Hub", Details: listingDetails},
+		{Name: ActionChangeStatus, Class: "deployment", Severity: "notice", Description: "Publish an MCP proxy or agent to an AI Hub, take its listing off, or deprecate it", Details: statusDetails},
 		{Name: ActionSaveDraft, Description: "Save the draft listing of an MCP proxy or agent for an AI Hub", Details: listingDetails},
 		{Name: ActionReplaceDefinition, Description: "Replace the tools of an MCP proxy's draft listing or record what its MCP server offered, or replace the Agent Card of an agent's draft listing", Details: listingDetails},
-		{Name: ActionUnpublish, Class: "deployment", Severity: "notice", Description: "Take an MCP proxy's or agent's listing off an AI Hub", Details: listingDetails},
-		{Name: ActionDeprecate, Class: "deployment", Severity: "notice", Description: "Mark an MCP proxy's or agent's listing on an AI Hub as deprecated", Details: listingDetails},
 		{Name: ActionSaveThumbnail, Description: "Set the thumbnail of a draft listing", Details: listingDetails},
 		{Name: ActionDeleteThumbnail, Description: "Remove the thumbnail of a draft listing", Details: listingDetails},
 		{Name: ActionSaveLandingPage, Description: "Set the landing page of a draft listing", Details: listingDetails},
@@ -141,7 +137,7 @@ func activatePublishing(rt modkit.Runtime, webhooks *webhookSecretService) error
 		return publishing.RemoveProxyListings(ctx, d.OrgID, d.ProxyID)
 	})
 	router := NewModuleRouter(rt)
-	RegisterRoutes(router, NewController(registry, NewConnectionService(portals, registry, client, rt.Logger())))
+	RegisterRoutes(router, NewController(registry))
 	RegisterMCPRoutes(router, NewMCPController(publishing))
 	// A2A agents, read from the AI Gateway while it is on (agent.catalog/v1). A deleted agent's drafts and listing
 	// records go in the delete's transaction (DeleteHooks); the portal is not called, as Platform API.
@@ -182,7 +178,7 @@ func (w portalWebhookSecrets) deletePortalSecrets(ctx context.Context, orgID, po
 var publishingManifestSettings = []modkit.Setting{
 	{Key: SettingAllowPrivateAddresses, Default: "false", Description: "Let API portals resolve to private or loopback addresses (an on-premises portal on an internal network); link-local (cloud metadata), unspecified, multicast and broadcast addresses stay refused. Off, a portal URL must reach a public address."},
 	{Key: SettingCACertPath, Default: "", Description: "A PEM bundle trusted besides the system roots when calling API portals (a portal with a certificate from a private CA)."},
-	{Key: SettingRequestTimeoutSeconds, Default: strconv.Itoa(int(defaultRequestTimeout / time.Second)), Description: "How long each call to an API portal may take, in seconds (1 to 300), as on the API Control Plane; uploading a listing's content may take twice as long. A failed call that can be repeated is tried once more. A connection check, with its retries, stops after 60 seconds."},
+	{Key: SettingRequestTimeoutSeconds, Default: strconv.Itoa(int(defaultRequestTimeout / time.Second)), Description: "How long each call to an API portal may take, in seconds (1 to 300), as on the API Control Plane; uploading a listing's content may take twice as long. A failed call that can be repeated is tried once more."},
 }
 
 type publishingSettings struct {

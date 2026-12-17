@@ -26,7 +26,7 @@ type ApiPortalSpec struct {
 	Url *string `json:"url,omitempty"`
 	// The portal organization's URL as people's browsers reach it, e.g. https://portal.example.com/api-portal/acme; \"View in portal\" links are built on it. Any page of the organization may be given: it is cut back to the organization. Defaults to the default organization under url (<url>/api-portal/default). On update, an empty string clears it.
 	PublicUrl *string `json:"publicUrl,omitempty"`
-	// A portal access key created in the portal (Settings → Portal Access Keys), 64 hex characters; the portal files every call made with it under the portal organization the key belongs to. The portal's instance key from its config.toml is also accepted. Kept in the secret store, never returned. On update, a new key replaces the stored one: use a key of the same Portal Access Key (a rotation). As in Platform API, the URL and the key can change while listings are live: they must still reach the same portal organization, or its listings stay behind there.
+	// An access key created in the portal (Settings → Access Keys), 64 hex characters; the portal files every call made with it under the portal organization the key belongs to. The portal's instance key from its config.toml is also accepted. Kept in the secret store, never returned. On update, a new key replaces the stored one: use a key of the same Access Key (a rotation). As in Platform API, the URL and the key can change while listings are live: they must still reach the same portal organization, or its listings stay behind there.
 	SharedKey *string `json:"sharedKey,omitempty"`
 }
 

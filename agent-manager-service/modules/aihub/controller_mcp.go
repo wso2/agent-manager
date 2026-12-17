@@ -43,10 +43,8 @@ type MCPController interface {
 	GetMCPProxyPublicationSyncedDefinition(w http.ResponseWriter, r *http.Request)
 	GetMCPProxyPublication(w http.ResponseWriter, r *http.Request)
 	GetMCPProxyPublicationDefinition(w http.ResponseWriter, r *http.Request)
-	PublishMCPProxy(w http.ResponseWriter, r *http.Request)
-	UnpublishMCPProxy(w http.ResponseWriter, r *http.Request)
+	ChangeMCPProxyStatus(w http.ResponseWriter, r *http.Request)
 	ListMCPProxyPublications(w http.ResponseWriter, r *http.Request)
-	DeprecateMCPProxy(w http.ResponseWriter, r *http.Request)
 	GetMCPProxyDraftThumbnail(w http.ResponseWriter, r *http.Request)
 	SaveMCPProxyDraftThumbnail(w http.ResponseWriter, r *http.Request)
 	DeleteMCPProxyDraftThumbnail(w http.ResponseWriter, r *http.Request)
@@ -233,7 +231,24 @@ func (c *mcpController) GetMCPProxyPublicationDefinition(w http.ResponseWriter, 
 	httpx.WriteSuccessResponse(w, http.StatusOK, def)
 }
 
-func (c *mcpController) PublishMCPProxy(w http.ResponseWriter, r *http.Request) {
+// ChangeMCPProxyStatus publishes, unpublishes or deprecates the proxy's listing, as the action
+// query parameter says.
+func (c *mcpController) ChangeMCPProxyStatus(w http.ResponseWriter, r *http.Request) {
+	action, ok := statusAction(w, r)
+	if !ok {
+		return
+	}
+	switch action {
+	case StatusActionPublish:
+		c.publish(w, r)
+	case StatusActionUnpublish:
+		c.unpublish(w, r)
+	default:
+		c.deprecate(w, r)
+	}
+}
+
+func (c *mcpController) publish(w http.ResponseWriter, r *http.Request) {
 	match, ok := c.match(w, r)
 	if !ok {
 		return
@@ -247,12 +262,12 @@ func (c *mcpController) PublishMCPProxy(w http.ResponseWriter, r *http.Request) 
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
-		w.Header().Set("Location", "/api/v1/api-portals/"+url.PathEscape(portal)+"/mcp-proxies/"+url.PathEscape(proxy)+"/publication")
+		w.Header().Set("Location", "/api/v1/ai-hubs/"+url.PathEscape(portal)+"/mcp-proxies/"+url.PathEscape(proxy)+"/publication")
 	}
 	httpx.WriteSuccessResponse(w, status, toPublicationResponse(pub))
 }
 
-func (c *mcpController) UnpublishMCPProxy(w http.ResponseWriter, r *http.Request) {
+func (c *mcpController) unpublish(w http.ResponseWriter, r *http.Request) {
 	match, ok := c.match(w, r)
 	if !ok {
 		return
@@ -282,7 +297,7 @@ func (c *mcpController) ListMCPProxyPublications(w http.ResponseWriter, r *http.
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-func (c *mcpController) DeprecateMCPProxy(w http.ResponseWriter, r *http.Request) {
+func (c *mcpController) deprecate(w http.ResponseWriter, r *http.Request) {
 	match, ok := c.match(w, r)
 	if !ok {
 		return
@@ -297,19 +312,19 @@ func (c *mcpController) DeprecateMCPProxy(w http.ResponseWriter, r *http.Request
 }
 
 func (c *mcpController) GetMCPProxyDraftThumbnail(w http.ResponseWriter, r *http.Request) {
-	c.writeContent(w, r, ContentThumbnail, true)
+	c.writeContent(w, r, ContentImage, true)
 }
 
 func (c *mcpController) GetMCPProxyDraftLandingPage(w http.ResponseWriter, r *http.Request) {
-	c.writeContent(w, r, ContentLandingPage, true)
+	c.writeContent(w, r, ContentMarketing, true)
 }
 
 func (c *mcpController) GetMCPProxyPublicationThumbnail(w http.ResponseWriter, r *http.Request) {
-	c.writeContent(w, r, ContentThumbnail, false)
+	c.writeContent(w, r, ContentImage, false)
 }
 
 func (c *mcpController) GetMCPProxyPublicationLandingPage(w http.ResponseWriter, r *http.Request) {
-	c.writeContent(w, r, ContentLandingPage, false)
+	c.writeContent(w, r, ContentMarketing, false)
 }
 
 // writeContent answers with a listing's thumbnail or landing page as stored,
@@ -325,8 +340,8 @@ func (c *mcpController) writeContent(w http.ResponseWriter, r *http.Request, kin
 		writeAPIPortalError(w, r, err, "Failed to get the listing's content")
 		return
 	}
-	mediaType := content.MediaType
-	if kind == ContentLandingPage {
+	mediaType := content.ContentType
+	if kind == ContentMarketing {
 		mediaType = "text/markdown; charset=utf-8"
 	}
 	w.Header().Set("Content-Type", mediaType)
@@ -401,11 +416,11 @@ func (c *mcpController) SaveMCPProxyDraftLandingPage(w http.ResponseWriter, r *h
 }
 
 func (c *mcpController) DeleteMCPProxyDraftThumbnail(w http.ResponseWriter, r *http.Request) {
-	c.deleteContent(w, r, ContentThumbnail)
+	c.deleteContent(w, r, ContentImage)
 }
 
 func (c *mcpController) DeleteMCPProxyDraftLandingPage(w http.ResponseWriter, r *http.Request) {
-	c.deleteContent(w, r, ContentLandingPage)
+	c.deleteContent(w, r, ContentMarketing)
 }
 
 func (c *mcpController) deleteContent(w http.ResponseWriter, r *http.Request, kind string) {
@@ -466,7 +481,6 @@ func toDraftResponse(pub *Listing) apiv1.MCPProxyPublicationDraftResponse {
 		Tags:              nonNilList(p.Tags),
 		Labels:            nonNilList(p.Labels),
 		Owners:            toOwners(p),
-		EndpointUrl:       p.EndpointURL,
 		ProductionUrl:     productionURL(p),
 		SandboxUrl:        valueOrEmpty(p.SandboxURL),
 		Definition:        toDefinitionSummary(pub.Counts),
@@ -491,7 +505,6 @@ func toPublicationResponse(pub *Listing) apiv1.MCPProxyPublicationResponse {
 		Tags:              nonNilList(p.Tags),
 		Labels:            nonNilList(p.Labels),
 		Owners:            toOwners(p),
-		EndpointUrl:       p.EndpointURL,
 		ProductionUrl:     productionURL(p),
 		SandboxUrl:        valueOrEmpty(p.SandboxURL),
 		Status:            valueOrEmpty(p.Status),

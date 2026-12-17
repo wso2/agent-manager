@@ -22,7 +22,7 @@ type MCPProxyPublicationDraftRequest struct {
 	DisplayName string  `json:"displayName"`
 	Version     string  `json:"version"`
 	Description *string `json:"description,omitempty"`
-	// The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it out shows none; endpointUrl is the gateway URL to offer.
+	// The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it out shows none; the listings response's gatewayUrl is the one to offer.
 	ProductionUrl *string `json:"productionUrl,omitempty"`
 	// The sandbox URL the listing shows, an absolute http(s) URL; empty for none.
 	SandboxUrl *string `json:"sandboxUrl,omitempty"`

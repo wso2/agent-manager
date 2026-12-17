@@ -125,9 +125,12 @@ func (f *statusPathFixture) core(kinds ...reconcile.Kind) *reconcile.Core {
 
 // providerKindOf renders provider whatever artifact it is asked for.
 func providerKindOf(provider *gwmodels.LLMProvider) *LLMProviderKind {
-	return &LLMProviderKind{load: func(context.Context, gwmodels.ArtifactRef) (*gwmodels.LLMProvider, error) {
-		return provider, nil
-	}}
+	return &LLMProviderKind{
+		load: func(context.Context, gwmodels.ArtifactRef) (*gwmodels.LLMProvider, error) {
+			return provider, nil
+		},
+		isCustomTemplate: func(context.Context, string, string) (bool, error) { return false, nil },
+	}
 }
 
 // renderableProvider is the least a provider needs to render.
@@ -274,7 +277,7 @@ func TestRestoreSendsTheCanonicalDeploymentID(t *testing.T) {
 		proxy := &gwmodels.LLMProxy{UUID: uuid.New()}
 		f := newStatusPathFixture(t, proxy.UUID)
 
-		_, err := f.proxyService(proxy).RestoreLLMProxyDeployment("proxy-handle",
+		_, err := f.proxyService(proxy).RestoreLLMProxyDeployment(context.Background(), "proxy-handle",
 			strings.ToUpper(f.deployment.DeploymentID.String()), f.gateway.UUID.String(), "ou-1")
 
 		require.NoError(t, err)

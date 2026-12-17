@@ -80,7 +80,6 @@ import {
   MAX_URL,
   sameDefinition,
   serverChanges,
-  isNewEntrySet,
   syncDefinition,
   landingPageFromDetails,
   listingBanner,
@@ -275,6 +274,9 @@ function ListingEditor() {
   // refill must not take for the saved state.
   const fresh = (q: { isSuccess: boolean; isFetching: boolean }, needed = true) =>
     !needed || (q.isSuccess && !q.isFetching);
+  // Once shown, the page stays: a save or publish refetches the listing (and its content),
+  // and blanking the page meanwhile would lose the user's place. Only the refill waits.
+  const [shown, setShown] = useState(false);
   const contentReady = draft
     ? fresh(draftThumbQuery, !!draft.hasThumbnail) &&
       fresh(draftPageQuery, !!draft.hasLandingPage)
@@ -285,6 +287,9 @@ function ListingEditor() {
   const ready =
     !!portal &&
     !!proxy &&
+    // Opens with the server's tools as they are now, not a copy cached on an earlier visit, so
+    // what changed on it shows at once. Later reads don't hold the open page up.
+    (shown || !proxyQuery.isFetching) &&
     fresh(draftQuery, canReadDraft) &&
     fresh(liveQuery) &&
     // Which plans can be offered: until they are read a retired one would be sent too.
@@ -400,9 +405,6 @@ function ListingEditor() {
   // as a toast cuts a long reason off.
   const [failure, setFailure] = useState<string>();
 
-  // Once shown, the page stays: a save or publish refetches the listing (and its content),
-  // and blanking the page meanwhile would lose the user's place. Only the refill waits.
-  const [shown, setShown] = useState(false);
   useEffect(() => {
     if (ready) setShown(true);
   }, [ready]);
@@ -555,13 +557,14 @@ function ListingEditor() {
   // The proxy loads without its MCP server when that can't be read: its tools are then
   // unknown, not gone.
   const serverUnreadable = !!proxy?.mcpServerUnreadable;
-  const canCompare = ready && !serverUnreadable;
+  // From the form as filled: reading the listing again (on coming back to the browser tab, or
+  // after a save) must not hide what changed meanwhile.
+  const canCompare = shown && appliedKey.current !== "" && !serverUnreadable;
   // What changed on the server since the listing was synced; taken in only by the user.
   const changes = useMemo(
     () => (canCompare ? serverChanges(definition, synced, serverDefinition) : NO_CHANGES),
     [canCompare, definition, synced, serverDefinition],
   );
-  const newEntrySet = canCompare && isNewEntrySet(synced, serverDefinition);
   const syncWithServer = () => {
     setDefinition(syncDefinition(definition, synced, serverDefinition));
     setSynced(serverDefinition);
@@ -570,14 +573,6 @@ function ListingEditor() {
     setDefinition(serverDefinition);
     setSynced(serverDefinition);
   };
-  const confirmReplace = () =>
-    addConfirmation({
-      analytics: { entity: "mcp-proxy", action: "replace-tools" },
-      title: "Replace the listing's tools?",
-      description: `All ${countEntries(serverDefinition)} tools, resources and prompts the MCP server offers now will be listed, ticked, and the ${countEntries(definition)} listed now dropped. The AI Hub doesn't change until you publish.`,
-      confirmButtonText: "Replace",
-      onConfirm: loadFromServer,
-    });
 
   const deprecated = live?.status === "DEPRECATED";
   // As the API Control Plane: Save draft once there are edits; Publish (or Republish) always.
@@ -883,10 +878,8 @@ function ListingEditor() {
     },
     formatRelativeTime,
   );
-  // The gateway URL, offered for the production URL: where the server is served now, else
-  // where it was when the listing was last saved.
-  const gatewayUrl =
-    listingsQuery.data?.gatewayUrl || draft?.endpointUrl || live?.endpointUrl || undefined;
+  // The gateway URL, offered for the production URL: where the server is served now.
+  const gatewayUrl = listingsQuery.data?.gatewayUrl || undefined;
 
   // The published version, read-only.
   const publishedDetails: ListingDetails | undefined = live
@@ -1000,7 +993,6 @@ function ListingEditor() {
                       value={publishedDetails}
                       onChange={noop}
                       errors={{}}
-                      gatewayUrl={live?.endpointUrl}
                       thumbnail={publishedThumbnail}
                       disabled
                     />
@@ -1040,9 +1032,7 @@ function ListingEditor() {
                     }
                     serverUnreadable={!showingPublished && serverUnreadable}
                     changes={showingPublished ? NO_CHANGES : changes}
-                    newEntrySet={!showingPublished && newEntrySet}
                     onSync={syncWithServer}
-                    onReplace={confirmReplace}
                     onLoadFromServer={loadFromServer}
                     disabled={!editable}
                   />

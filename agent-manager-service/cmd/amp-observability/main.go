@@ -173,6 +173,10 @@ func initDir(dir string, config func(string) string) error {
 		s.Settings[obsinit.QueryDir] = map[string]string{}
 	}
 	for _, q := range serveSettings {
+		// A secret stays out of the file: serve reads it from its own environment.
+		if q.Secret {
+			continue
+		}
 		if v := cmp.Or(config(q.Key), q.Default); v != "" {
 			s.Settings[obsinit.QueryDir][q.Key] = v
 		}

@@ -27,11 +27,13 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/planedb"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
@@ -127,6 +129,26 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.signing-key-file"), err)
 	}
 	signer.RefuseWhileOff(channel)
+	sealer, err := query.LoadSealer(cmp.Or(config("query.encryption-key-file"), obsinit.EncryptionKeyFile))
+	if err != nil {
+		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.encryption-key-file"), err)
+	}
+	database := planedb.Config{
+		URL: config("query.database-url"), User: config("query.database-user"), Password: config("query.database-password"),
+		File: cmp.Or(config("query.database-file"), obsinit.DatabaseFile),
+	}
+	db, err := planedb.Open(ctx, database, log)
+	if err != nil {
+		return fmt.Errorf("observability: observability-query's own database (%s, %s): %w", backends.EnvName("query.database-url"), backends.EnvName("query.database-file"), err)
+	}
+	settings := query.NewSettings(db, sealer, channel.Reopen, log)
+	// The schedule ends before its database closes.
+	var scheduling sync.WaitGroup
+	defer func() {
+		cancel()
+		scheduling.Wait()
+		planedb.Close(db)
+	}()
 	if b.SchemaReader != nil {
 		if err := checkSchema(ctx, b, config); err != nil {
 			return err
@@ -136,7 +158,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	names := query.NewNames(channel.SendContext)
 	srv := &http.Server{
 		Addr: cmp.Or(config("query.listen"), defaultListen),
-		Handler: query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeKeys(signer).
+		Handler: query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeKeys(signer).ServeRuns(db).
 			ServeMCP(names, publicURL, authorizationServer).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -149,14 +171,23 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		return fmt.Errorf("observability: %w", err)
 	}
 	// amp-api shows an open channel as connected, so it opens once reads get in.
+	var deleter *query.Deleter
 	if cleaner != nil {
-		channel.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, log).AgentDeleted)
+		deleter = query.NewDeleter(cleaner, log)
 	} else {
 		log.Warn("observability-query: no cleaner login; deleted agents' spans stay, and their deletes wait in amp-api until one is set")
 	}
+	channel.Handle(obsproto.KindAgentDeleted, query.AgentDeletes(settings, deleter))
 	channel.Handle(obsproto.KindKeySign, query.NewKeySigner(channel, signer, log).Sign)
+	channel.HandleCopy(obsproto.CopySettings, settings)
+	channel.Handle(obsproto.KindSettingChanged, settings.Changed)
+	runReports := query.NewRunReports(db, channel.SendForConfirm, log)
+	channel.Handle(obsproto.KindConfirm, runReports.Confirmed)
+	channel.Handle(obsproto.KindRunRerun, query.Reruns(db, log))
 	channel.Handle(obsproto.KindNamesFound, names.Found)
 	go channel.Run(ctx)
+	scheduling.Go(func() { query.NewScheduler(db, channel.Off, log).Run(ctx) })
+	scheduling.Go(func() { runReports.Run(ctx) })
 	go query.NewReporter(channel, b.Name, traces, users.Keys, log).Run(ctx)
 	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)
 	return listenAndServe(ctx, srv, ln)

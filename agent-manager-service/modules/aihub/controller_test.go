@@ -32,7 +32,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -93,12 +92,11 @@ func (m muxRouter) HandleFuncWithValidationAndAuthz(pattern, _ string, h http.Ha
 }
 
 // portalAPI serves the portal routes over an in-memory registry: the stored
-// portals by handle, the key store, and a portal client whose connection check answers check.
+// portals by handle, and the key store.
 type portalAPI struct {
 	mux     *http.ServeMux
 	stored  map[string]*Portal
 	secrets *fakeSecrets
-	check   error
 	listed  PortalListQuery // what the last listing asked the repository for
 }
 
@@ -155,10 +153,7 @@ func newPortalAPI(t *testing.T) *portalAPI {
 		},
 	}
 	registry := newTestRegistry(repo, a.secrets)
-	client := &PortalClientMock{
-		CheckConnectionFunc: func(context.Context, portalclient.Target) error { return a.check },
-	}
-	RegisterRoutes(muxRouter{a.mux}, NewController(registry, NewConnectionService(repo, registry, client, discardLogger())))
+	RegisterRoutes(muxRouter{a.mux}, NewController(registry))
 	return a
 }
 
@@ -196,26 +191,26 @@ func decodeBody(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 func TestPortalRoutesCreateGetUpdateDelete(t *testing.T) {
 	a := newPortalAPI(t)
 
-	w := a.call(t, http.MethodPost, "/api-portals", routePortalDoc("partners", "Partners", testPortalKey))
+	w := a.call(t, http.MethodPost, "/ai-hubs", routePortalDoc("partners", "Partners", testPortalKey))
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	created := decodeBody(t, w)
 	assert.Equal(t, "partners", created["metadata"].(map[string]any)["name"])
 	assert.NotContains(t, w.Body.String(), testPortalKey, "the key is never returned")
 	assert.Equal(t, 1, a.secrets.len(), "the key is stored")
 
-	w = a.call(t, http.MethodGet, "/api-portals/partners", nil)
+	w = a.call(t, http.MethodGet, "/ai-hubs/partners", nil)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "Partners", decodeBody(t, w)["spec"].(map[string]any)["displayName"])
 
-	w = a.call(t, http.MethodPut, "/api-portals/partners", routePortalDoc("partners", "Partners EU", ""))
+	w = a.call(t, http.MethodPut, "/ai-hubs/partners", routePortalDoc("partners", "Partners EU", ""))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, "Partners EU", decodeBody(t, w)["spec"].(map[string]any)["displayName"])
 
-	w = a.call(t, http.MethodDelete, "/api-portals/partners", nil)
+	w = a.call(t, http.MethodDelete, "/ai-hubs/partners", nil)
 	assert.Equal(t, http.StatusNoContent, w.Code)
 	assert.Zero(t, a.secrets.len(), "the key goes with the portal")
 
-	w = a.call(t, http.MethodGet, "/api-portals/partners", nil)
+	w = a.call(t, http.MethodGet, "/ai-hubs/partners", nil)
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	assert.Equal(t, CodePortalNotFound, decodeBody(t, w)["code"])
 }
@@ -228,15 +223,15 @@ func TestPortalRoutesRefuseBadRequests(t *testing.T) {
 		name, method, path string
 		body               any
 	}{
-		{"not JSON", http.MethodPost, "/api-portals", "{"},
-		{"a second JSON value after the document", http.MethodPost, "/api-portals", string(doc) + " {}"},
-		{"wrong kind", http.MethodPost, "/api-portals", map[string]any{
+		{"not JSON", http.MethodPost, "/ai-hubs", "{"},
+		{"a second JSON value after the document", http.MethodPost, "/ai-hubs", string(doc) + " {}"},
+		{"wrong kind", http.MethodPost, "/ai-hubs", map[string]any{
 			"apiVersion": GroupVersion, "kind": "McpProxy", "metadata": map[string]any{"name": "x"},
 		}},
-		{"reserved handle", http.MethodPost, "/api-portals", routePortalDoc("create", "Create", testPortalKey)},
-		{"update of another handle", http.MethodPut, "/api-portals/partners", routePortalDoc("other", "Other", "")},
-		{"update not JSON", http.MethodPut, "/api-portals/partners", "{"},
-		{"offset past 32 bits", http.MethodGet, "/api-portals?offset=2147483648", nil},
+		{"reserved handle", http.MethodPost, "/ai-hubs", routePortalDoc("create", "Create", testPortalKey)},
+		{"update of another handle", http.MethodPut, "/ai-hubs/partners", routePortalDoc("other", "Other", "")},
+		{"update not JSON", http.MethodPut, "/ai-hubs/partners", "{"},
+		{"offset past 32 bits", http.MethodGet, "/ai-hubs?offset=2147483648", nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -250,10 +245,10 @@ func TestPortalRoutesRefuseBadRequests(t *testing.T) {
 func TestPortalRoutesListPages(t *testing.T) {
 	a := newPortalAPI(t)
 	for _, h := range []string{"alpha", "beta"} {
-		require.Equal(t, http.StatusCreated, a.call(t, http.MethodPost, "/api-portals", routePortalDoc(h, h, testPortalKey)).Code)
+		require.Equal(t, http.StatusCreated, a.call(t, http.MethodPost, "/ai-hubs", routePortalDoc(h, h, testPortalKey)).Code)
 	}
 
-	w := a.call(t, http.MethodGet, "/api-portals?limit=1&offset=1", nil)
+	w := a.call(t, http.MethodGet, "/ai-hubs?limit=1&offset=1", nil)
 	require.Equal(t, http.StatusOK, w.Code)
 	page := decodeBody(t, w)
 	assert.EqualValues(t, 1, page["count"])
@@ -261,7 +256,7 @@ func TestPortalRoutesListPages(t *testing.T) {
 	assert.EqualValues(t, 2, page["pagination"].(map[string]any)["total"])
 
 	// Out-of-range values fall back to the defaults, as on the AI Gateway's lists.
-	w = a.call(t, http.MethodGet, "/api-portals?limit=0&offset=-1", nil)
+	w = a.call(t, http.MethodGet, "/ai-hubs?limit=0&offset=-1", nil)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.EqualValues(t, 2, decodeBody(t, w)["count"])
 }
@@ -269,36 +264,16 @@ func TestPortalRoutesListPages(t *testing.T) {
 // The search, sort and page are handed to the repository as asked; bad values fall back to defaults there.
 func TestPortalRoutesListPassesSearchAndSort(t *testing.T) {
 	a := newPortalAPI(t)
-	w := a.call(t, http.MethodGet, "/api-portals?query=Partners&sortBy=name&sortOrder=asc&limit=5&offset=2", nil)
+	w := a.call(t, http.MethodGet, "/ai-hubs?query=Partners&sortBy=name&sortOrder=asc&limit=5&offset=2", nil)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, PortalListQuery{Search: "Partners", SortBy: "name", SortOrder: "asc", Limit: 5, Offset: 2}, a.listed)
-}
-
-func TestPortalRoutesCheckConnection(t *testing.T) {
-	a := newPortalAPI(t)
-	require.Equal(t, http.StatusCreated,
-		a.call(t, http.MethodPost, "/api-portals", routePortalDoc("partners", "Partners", testPortalKey)).Code)
-
-	w := a.call(t, http.MethodPost, "/api-portals/partners/check-connection", nil)
-	require.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, true, decodeBody(t, w)["ok"])
-
-	a.check = &portalclient.Error{Failure: portalclient.FailureUnexpectedStatus, StatusCode: http.StatusNotFound}
-	w = a.call(t, http.MethodPost, "/api-portals/partners/check-connection", nil)
-	require.Equal(t, http.StatusOK, w.Code)
-	check := decodeBody(t, w)
-	assert.Equal(t, false, check["ok"])
-	assert.Equal(t, "unexpected_status", check["failure"])
-
-	w = a.call(t, http.MethodPost, "/api-portals/nope/check-connection", nil)
-	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
 // A search no portal name could match is refused rather than sent to the database.
 func TestListAPIPortalsRefusesUnstorableSearch(t *testing.T) {
 	mux := http.NewServeMux()
-	RegisterRoutes(muxRouter{mux}, NewController(nil, nil))
+	RegisterRoutes(muxRouter{mux}, NewController(nil))
 	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api-portals?query=%00", nil))
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ai-hubs?query=%00", nil))
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }

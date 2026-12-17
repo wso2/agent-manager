@@ -44,7 +44,7 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- printf "%s:%s" .repository (toString .tag) -}}
 {{- end -}}
 
-{{/* The Secrets the init Job writes: each reader's files, and the signing key. */}}
+{{/* The Secrets the init Job writes: each reader's files, and the signing and encryption keys. */}}
 {{- define "obs.secretNames" -}}
 {{- $f := include "obs.fullname" . -}}
 query: {{ $f }}-query-files
@@ -69,6 +69,10 @@ files set them on observability-init.
 -}}
 {{- if .Values.clickhouse.bundled -}}
 {{- $_ := set $s "clickhouse.url" (printf "http://%s-clickhouse:8123" $f) -}}
+{{- end -}}
+{{- with .Values.query.database.url -}}
+{{- $_ := set $s "query.database-url" . -}}
+{{- $_ := set $s "query.database-user" $.Values.query.database.user -}}
 {{- end -}}
 {{- toYaml $s -}}
 {{- end -}}
@@ -165,6 +169,10 @@ value to set.
   "query.credential-file" "set agentManager.credential"
   "query.core-insecure-skip-verify" "set agentManager.insecureSkipVerify"
   "query.signing-key-file" "the init Job writes the signing key into its own Secret"
+  "query.encryption-key-file" "the init Job writes the encryption key beside the signing key"
+  "query.database-url" "set query.database.url"
+  "query.database-user" "set query.database.user"
+  "query.database-file" "the chart keeps the SQLite file on its PersistentVolumeClaim"
   "query.listen" "observability-query listens on its container's port 8080"
   "collector.keys-url" "the collector reads observability-query's Service"
   "collector.gateway-keys-file" "this chart's collector takes no AI Gateway spans"
@@ -177,6 +185,13 @@ value to set.
 {{- if and (hasKey $owned $k) (ne (toString $v) "") (not (kindIs "invalid" $v)) -}}
 {{- fail (printf "config.%s is set by the chart: %s." $k (get $owned $k)) -}}
 {{- end -}}
+{{- end -}}
+{{- $db := .Values.query.database -}}
+{{- if and (gt (int .Values.query.replicas) 1) (not $db.url) -}}
+{{- fail (printf "query.replicas is %d, but query.database.url is unset: SQLite takes one observability-query, and several copies share one PostgreSQL database (README.md)." (int .Values.query.replicas)) -}}
+{{- end -}}
+{{- if and $db.url (or (not $db.user) (not $db.existingSecret)) -}}
+{{- fail "query.database.url is set, so query.database.user and query.database.existingSecret are required: the PostgreSQL login, and a Secret in this namespace with its password under the key password." -}}
 {{- end -}}
 {{- $set := include "obs.settings" . | fromYaml -}}
 {{- $ch := .Values.clickhouse -}}
