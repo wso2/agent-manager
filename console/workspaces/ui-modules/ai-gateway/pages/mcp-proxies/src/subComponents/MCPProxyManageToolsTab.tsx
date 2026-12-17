@@ -166,6 +166,7 @@ export function MCPProxyManageToolsTab({
     orgName,
     proxyId,
     environmentUuid,
+    selectedEndpointId,
   );
   const availableAclPolicy = useMemo(
     () => resolveRequiredMCPPolicy(catalog, ACL_POLICY_NAME, config?.policies),

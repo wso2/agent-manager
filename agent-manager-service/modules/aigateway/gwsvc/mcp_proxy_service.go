@@ -399,11 +399,13 @@ func (s *MCPProxyService) List(ctx context.Context, orgUUID string, projectUUID 
 // ListAvailableMCPPolicies returns the MCP policy catalog: policies installed on the gateways the proxy is checked
 // against, merged with the public policy hub. When proxyID (a handle) is set and the proxy is placed on gateways,
 // those gateways are used (deployed scope); otherwise the org's active managed gateways (org_managed scope).
-// When environmentUUID is also set, only the proxy's binding in that environment counts; a proxy with no binding
-// there falls back to the org's gateways. environmentUUID without a proxyID is ignored.
-// An unknown proxy fails with gwerr.ErrMCPProxyNotFound; a malformed environmentUUID with httpx.ErrInvalidInput.
+// Policies are saved per endpoint, so endpointID (an endpoint handle) narrows that to the one endpoint's bindings.
+// When environmentUUID is also set, only the binding in that environment counts; a proxy with no binding
+// there falls back to the org's gateways. endpointID and environmentUUID without a proxyID are ignored.
+// An unknown proxy fails with gwerr.ErrMCPProxyNotFound; a malformed environmentUUID, or an endpointID that names
+// no endpoint of the proxy, with httpx.ErrInvalidInput.
 func (s *MCPProxyService) ListAvailableMCPPolicies(
-	ctx context.Context, orgUUID, proxyID, environmentUUID string,
+	ctx context.Context, orgUUID, proxyID, endpointID, environmentUUID string,
 ) (*gwmodels.PolicyCatalogResponse, error) {
 	// A malformed environmentUuid is refused even without a proxyId, where a valid one goes unused.
 	// filterByEnv is tracked separately: the all-zero UUID is a valid value, not "no filter".
@@ -425,8 +427,17 @@ func (s *MCPProxyService) ListAvailableMCPPolicies(
 			}
 			return nil, fmt.Errorf("failed to get MCP proxy: %w", err)
 		}
+		endpointHandle := strings.TrimSpace(endpointID)
+		if endpointHandle != "" && !slices.ContainsFunc(proxy.Endpoints, func(e gwmodels.MCPProxyEndpoint) bool {
+			return e.Handle == endpointHandle
+		}) {
+			return nil, fmt.Errorf("%w: endpointId names no endpoint of the MCP proxy", httpx.ErrInvalidInput)
+		}
 		// Deployments are keyed by each (endpoint, environment) artifact UUID, never by the proxy's own.
 		for _, endpoint := range proxy.Endpoints {
+			if endpointHandle != "" && endpoint.Handle != endpointHandle {
+				continue
+			}
 			for _, binding := range endpoint.Environments {
 				if filterByEnv && binding.EnvironmentUUID != envFilter {
 					continue

@@ -397,6 +397,7 @@ export function MCPProxyRewriteTab({
     orgName,
     proxyId,
     environmentUuid,
+    selectedEndpointId,
   );
   const availableRewritePolicy = useMemo(
     () =>

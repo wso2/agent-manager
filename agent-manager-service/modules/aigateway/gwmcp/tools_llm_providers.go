@@ -556,11 +556,21 @@ func requireAvailableGuardrails(
 	}
 	versions := map[string][]string{}
 	schemas := map[string]map[string]any{}
+	// Guardrails listed while no gateway has reported, but with no settings schema to check params against.
+	unchecked := map[string]bool{}
 	if resp != nil {
 		// When no gateway has reported yet, installed vs not is unknown: a catalog guardrail is accepted whatever its
-		// status, so a gateway that has not reported does not block the request.
+		// status, so a gateway that has not reported does not block the request. Its params must still be checked,
+		// so one with no schema (a policy hub entry lists none) waits until a gateway reports it.
 		for _, p := range resp.List {
-			if (!resp.AvailabilityKnown || p.Status == gwmodels.PolicyCatalogStatusInstalled) && gwsvc.IsGuardrailPolicy(p.Name) {
+			if !gwsvc.IsGuardrailPolicy(p.Name) {
+				continue
+			}
+			if !resp.AvailabilityKnown && len(p.Parameters) == 0 {
+				unchecked[p.Name] = true
+				continue
+			}
+			if !resp.AvailabilityKnown || p.Status == gwmodels.PolicyCatalogStatusInstalled {
 				versions[p.Name] = append(versions[p.Name], p.Version)
 				schemas[p.Name+"@"+p.Version] = p.Parameters
 			}
@@ -571,6 +581,10 @@ func requireAvailableGuardrails(
 			return fmt.Errorf("%s: %s is a gateway policy, not a guardrail. Call list_llm_guardrails to see valid guardrails", toolName, g.Name)
 		}
 		available := versions[g.Name]
+		if len(available) == 0 && unchecked[g.Name] {
+			return fmt.Errorf("%s: %s cannot be checked yet: no gateway of the provider has reported its policies, "+
+				"and the policy hub gives no settings schema for it. Try again once a gateway has connected", toolName, g.Name)
+		}
 		if len(available) == 0 {
 			return fmt.Errorf("%s: no guardrail named %q is available on the provider's gateways. "+
 				"Call list_llm_guardrails with provider_id to see valid guardrails", toolName, g.Name)

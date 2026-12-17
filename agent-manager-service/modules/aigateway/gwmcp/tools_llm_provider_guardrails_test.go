@@ -591,6 +591,8 @@ type unknownAvailabilityMock struct {
 	policiesMock
 	// readFailed: availability is unknown because a gateway's manifest could not be read.
 	readFailed bool
+	// schemaless: rows carry no parameter schema, as policy hub entries do.
+	schemaless bool
 }
 
 func (m unknownAvailabilityMock) ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.PolicyCatalogResponse, error) {
@@ -599,6 +601,9 @@ func (m unknownAvailabilityMock) ListLLMGuardrails(ctx context.Context, ouID str
 	resp.ManifestReadFailed = m.readFailed
 	for i := range resp.List {
 		resp.List[i].Status = gwmodels.PolicyCatalogStatusNotInstalled
+		if m.schemaless {
+			resp.List[i].Parameters = nil
+		}
 	}
 	return resp, err
 }
@@ -633,7 +638,8 @@ func TestAddGuardrailRefusedWhenProviderManifestReadFails(t *testing.T) {
 }
 
 // When no gateway has reported yet, a not-installed catalog guardrail is accepted (the major version must still
-// match, and non-guardrail policies are still refused), and the guardrail list says availability is unknown.
+// match, its params must match its schema, and non-guardrail policies are still refused), and the guardrail list
+// says availability is unknown.
 func TestGuardrailsWhenAvailabilityUnknown(t *testing.T) {
 	newSession := func() (*testSession, unknownAvailabilityMock) {
 		mock := unknownAvailabilityMock{policiesMock: policiesMock{MockToolsetHandler: NewMockToolsetHandler()}}
@@ -668,6 +674,21 @@ func TestGuardrailsWhenAvailabilityUnknown(t *testing.T) {
 		}
 		if text := res.Content[0].(*gomcp.TextContent).Text; !strings.Contains(text, "Try again") {
 			t.Errorf("the refusal should say to retry: %s", text)
+		}
+		if len(mock.calls["UpdateLLMProviderGuardrails"]) != 0 {
+			t.Errorf("guardrail must not be saved")
+		}
+	})
+
+	t.Run("refuses a guardrail with no schema to check its params against", func(t *testing.T) {
+		mock := unknownAvailabilityMock{policiesMock: policiesMock{MockToolsetHandler: NewMockToolsetHandler()}, schemaless: true}
+		session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock})
+		res := add(session, map[string]any{"name": "word-count", "version": "v1"})
+		if !res.IsError {
+			t.Fatalf("want a refusal, got %+v", res.Content)
+		}
+		if text := res.Content[0].(*gomcp.TextContent).Text; !strings.Contains(text, "once a gateway has connected") {
+			t.Errorf("the refusal should say when to retry: %s", text)
 		}
 		if len(mock.calls["UpdateLLMProviderGuardrails"]) != 0 {
 			t.Errorf("guardrail must not be saved")

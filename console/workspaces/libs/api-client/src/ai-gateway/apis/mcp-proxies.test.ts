@@ -350,6 +350,17 @@ describe("listAvailableMCPPolicies", () => {
     });
   });
 
+  it("sends endpointId together with proxyId", async () => {
+    await listAvailableMCPPolicies(
+      { orgName: "org" },
+      { proxyId: "orders", endpointId: "primary" },
+    );
+    expect(mockGET.mock.calls[0][1]?.searchParams).toEqual({
+      proxyId: "orders",
+      endpointId: "primary",
+    });
+  });
+
   it("treats an empty environmentUuid as unset", async () => {
     await listAvailableMCPPolicies({ orgName: "org" }, { environmentUuid: "" });
     expect(mockGET.mock.calls[0][1]?.searchParams).toBeUndefined();

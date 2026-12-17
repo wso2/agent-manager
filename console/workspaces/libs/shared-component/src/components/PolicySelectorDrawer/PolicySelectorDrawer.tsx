@@ -123,7 +123,7 @@ const PolicyDetailView: React.FC<{
       )}
       {!unavailable && notInstalledWhere && (
         <Alert severity="warning">
-          {`${notInstalledWhere}. You can add this ${policyNoun}, but deploying will fail until it is added to the gateway.`}
+          {`${notInstalledWhere}. You can add this ${policyNoun}, but it is saved with no settings and deploying will fail until it is added to the gateway. Set its settings once the gateway reports it.`}
         </Alert>
       )}
       <PolicyParameterEditor

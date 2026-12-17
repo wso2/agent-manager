@@ -116,7 +116,7 @@ describe("MCPProxyPoliciesTab", () => {
 
   it("scopes the catalog to the proxy and environment", () => {
     renderTab();
-    expect(hoisted.catalogArgs).toEqual(["acme", "orders", "env-1"]);
+    expect(hoisted.catalogArgs).toEqual(["acme", "orders", "env-1", "primary"]);
   });
 
   it("hides managed policies from the catalog and matches saved policies by name and major", () => {

@@ -233,7 +233,10 @@ describe("PolicySelectorDrawer", () => {
       );
       fireEvent.click(screen.getByText("PII Masking"));
       expect(screen.getByRole("alert")).toHaveTextContent(
-        /Not installed on this gateway\. You can add this policy, but deploying will fail/,
+        new RegExp(
+          "Not installed on this gateway\\. You can add this policy, " +
+            "but it is saved with no settings and deploying will fail",
+        ),
       );
       const add = screen.getByRole("button", { name: "Add" });
       expect(add).toBeEnabled();

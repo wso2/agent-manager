@@ -6437,6 +6437,12 @@ paths:
           description: MCP proxy handle (same identifier as /mcp-proxies/{proxyId}). When set, scope the result to the gateways this MCP proxy is deployed to, instead of every active managed gateway in the organization.
           schema:
             type: string
+        - name: endpointId
+          in: query
+          required: false
+          description: Endpoint handle (the endpoint's id in the MCP proxy document); with proxyId, availability is checked only against the gateways this endpoint is deployed to, since policies are saved per endpoint.
+          schema:
+            type: string
         - name: environmentUuid
           in: query
           required: false
@@ -6454,7 +6460,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PolicyCatalogResponse"
         "400":
-          description: Invalid environmentUuid
+          description: Invalid environmentUuid, or an endpointId that names no endpoint of the proxy
           content:
             application/json:
               schema:

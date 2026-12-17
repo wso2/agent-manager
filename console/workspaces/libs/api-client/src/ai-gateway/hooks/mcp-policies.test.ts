@@ -57,24 +57,28 @@ async function settle<T>(use: () => T) {
 }
 
 describe("useMCPPoliciesCatalog", () => {
-  it("sends the environment uuid with the proxy id and keys the cache by it", async () => {
-    const { qc } = await settle(() => useMCPPoliciesCatalog("org", "orders", "env-1"));
+  it("sends the endpoint and environment with the proxy id and keys the cache by them", async () => {
+    const { qc } = await settle(() => useMCPPoliciesCatalog("org", "orders", "env-1", "primary"));
     expect(mockList).toHaveBeenCalledWith(
       { orgName: "org" },
-      { proxyId: "orders", environmentUuid: "env-1" },
+      { proxyId: "orders", endpointId: "primary", environmentUuid: "env-1" },
       expect.any(Function),
     );
     await expect(mockList.mock.calls[0][2]!()).resolves.toBe("t");
     expect(qc.getQueryCache().getAll().map((q) => q.queryKey)).toEqual([
-      ["MCP policies catalog", "org", "orders", "env-1"],
+      ["MCP policies catalog", "org", "orders", "env-1", "primary"],
     ]);
   });
 
-  it("treats an empty proxy id and environment uuid as unset", async () => {
-    const { qc } = await settle(() => useMCPPoliciesCatalog("org", "", ""));
-    expect(mockList.mock.calls[0][1]).toEqual({ proxyId: undefined, environmentUuid: undefined });
+  it("treats an empty proxy id, environment uuid and endpoint id as unset", async () => {
+    const { qc } = await settle(() => useMCPPoliciesCatalog("org", "", "", ""));
+    expect(mockList.mock.calls[0][1]).toEqual({
+      proxyId: undefined,
+      endpointId: undefined,
+      environmentUuid: undefined,
+    });
     expect(qc.getQueryCache().getAll().map((q) => q.queryKey)).toEqual([
-      ["MCP policies catalog", "org", undefined, undefined],
+      ["MCP policies catalog", "org", undefined, undefined, undefined],
     ]);
   });
 
@@ -88,7 +92,7 @@ describe("useMCPPoliciesCatalog", () => {
     });
     const { qc } = await settle(() => useMCPPoliciesCatalog("org"));
     const data = qc.getQueryData<MCPPoliciesCatalogResponse>(
-      ["MCP policies catalog", "org", undefined, undefined],
+      ["MCP policies catalog", "org", undefined, undefined, undefined],
     );
     expect(data?.data.map((p) => [p.name, p.version, p.savedVersion])).toEqual([
       ["mcp-auth", "v1.2.7", "v1"],

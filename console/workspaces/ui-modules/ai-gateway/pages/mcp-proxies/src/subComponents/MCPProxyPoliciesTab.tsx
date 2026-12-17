@@ -90,6 +90,7 @@ export type MCPProxyPoliciesTabProps = {
 
 export function MCPProxyPoliciesTab({
   config,
+  selectedEndpointId,
   orgName,
   proxyId,
   environmentUuid,
@@ -103,7 +104,7 @@ export function MCPProxyPoliciesTab({
     data: mcpCatalog,
     isLoading: isLoadingCatalog,
     error: catalogError,
-  } = useMCPPoliciesCatalog(orgName, proxyId, environmentUuid);
+  } = useMCPPoliciesCatalog(orgName, proxyId, environmentUuid, selectedEndpointId);
 
   // The selected environment's policies (all of them, including managed ones the
   // other tabs own). Edits are persisted immediately to that environment's block.

@@ -187,11 +187,13 @@ func (c *mcpProxyController) ListAvailableMCPPolicies(w http.ResponseWriter, r *
 	log := logger.GetLogger(ctx)
 	ouID := modkit.OrgID(r.Context())
 	proxyID := r.URL.Query().Get("proxyId")
+	endpointID := r.URL.Query().Get("endpointId")
 	environmentUUID := r.URL.Query().Get("environmentUuid")
 
-	log.Debug("ListAvailableMCPPolicies: starting", "ouID", ouID, "proxyID", proxyID, "environmentUUID", environmentUUID)
+	log.Debug("ListAvailableMCPPolicies: starting", "ouID", ouID, "proxyID", proxyID, "endpointID", endpointID,
+		"environmentUUID", environmentUUID)
 
-	resp, err := c.mcpProxyService.ListAvailableMCPPolicies(ctx, ouID, proxyID, environmentUUID)
+	resp, err := c.mcpProxyService.ListAvailableMCPPolicies(ctx, ouID, proxyID, endpointID, environmentUUID)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrMCPProxyNotFound) {
 			log.Warn("ListAvailableMCPPolicies: MCP proxy not found", "ouID", ouID, "proxyID", proxyID)

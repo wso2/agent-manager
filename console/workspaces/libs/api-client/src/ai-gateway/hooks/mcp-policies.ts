@@ -63,6 +63,11 @@ export function useMCPPoliciesCatalog(
   orgName?: string,
   proxyId?: string,
   environmentUuid?: string,
+  /**
+   * Endpoint handle; policies are saved per endpoint, so availability is
+   * checked against its gateways only.
+   */
+  endpointId?: string,
 ) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
   const { getToken } = useAuthHooks();
@@ -70,9 +75,16 @@ export function useMCPPoliciesCatalog(
   // named "".
   const scopedProxyId = proxyId || undefined;
   const scopedEnvironmentUuid = environmentUuid || undefined;
+  const scopedEndpointId = endpointId || undefined;
 
   return useApiQuery<MCPPoliciesCatalogResponse>({
-    queryKey: ["MCP policies catalog", orgName, scopedProxyId, scopedEnvironmentUuid],
+    queryKey: [
+      "MCP policies catalog",
+      orgName,
+      scopedProxyId,
+      scopedEnvironmentUuid,
+      scopedEndpointId,
+    ],
     enabled: gatewayPresent && Boolean(orgName),
     queryFn: async () => {
       if (!orgName) {
@@ -81,7 +93,11 @@ export function useMCPPoliciesCatalog(
       const token = await getToken();
       const resp = await listAvailableMCPPolicies(
         { orgName },
-        { proxyId: scopedProxyId, environmentUuid: scopedEnvironmentUuid },
+        {
+          proxyId: scopedProxyId,
+          endpointId: scopedEndpointId,
+          environmentUuid: scopedEnvironmentUuid,
+        },
         async () => token,
       );
       return toMCPCatalog(resp);

@@ -342,9 +342,9 @@ export function ViewMCPProxy() {
   // bindings and per-env deployment status are surfaced separately as chips.
   const selectedConfig: MCPEndpointConfig | undefined = selectedEndpoint;
 
-  // The policy catalog is scoped to one environment's gateways. Only a project proxy's
-  // endpoint has environment bindings; an org proxy's endpoint, or one bound to several
-  // environments, has no single one to scope to, so it stays proxy-wide.
+  // The tabs scope the policy catalog to the selected endpoint's gateways, and further to
+  // one environment's when the endpoint is bound to exactly one. Only a project proxy's
+  // endpoint has environment bindings; one bound to several stays endpoint-wide.
   const selectedPolicyEnvironmentUuid =
     selectedEndpoint?.environments?.length === 1
       ? selectedEndpoint.environments[0].environmentUuid

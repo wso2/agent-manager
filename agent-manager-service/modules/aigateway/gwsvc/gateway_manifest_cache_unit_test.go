@@ -139,7 +139,7 @@ func TestGatewayManifestPushDoesNotLeakAcrossOrgs(t *testing.T) {
 	require.Contains(t, llm, "word-count-guardrail\x00v1")
 
 	hub := fakePolicyHubClient{ok: true, policies: []HubPolicy{{Name: "word-count-guardrail", Version: "v1", Categories: []string{"MCP"}}}}
-	mcp, err := (&MCPProxyService{gatewayRepo: repo, policyHub: hub}).ListAvailableMCPPolicies(ctx, "org-b", "", "")
+	mcp, err := (&MCPProxyService{gatewayRepo: repo, policyHub: hub}).ListAvailableMCPPolicies(ctx, "org-b", "", "", "")
 	require.NoError(t, err)
 	require.Len(t, mcp.List, 1)
 	require.Equal(t, "word-count-guardrail", mcp.List[0].Name)

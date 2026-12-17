@@ -82,6 +82,9 @@ export async function listAvailableMCPPolicies(
   if (query?.proxyId) {
     searchParams.proxyId = query.proxyId;
   }
+  if (query?.endpointId) {
+    searchParams.endpointId = query.endpointId;
+  }
   if (query?.environmentUuid) {
     searchParams.environmentUuid = query.environmentUuid;
   }
