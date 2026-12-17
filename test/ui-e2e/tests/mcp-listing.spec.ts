@@ -33,7 +33,7 @@ const portalHandle = uniqueName('portal');
 const portalName = `UI e2e ${portalHandle}`;
 // The organization comes from the token, not the path.
 const hub = '/api/v1';
-const listing = `${hub}/api-portals/${portalHandle}/mcp-proxies/${proxyId}`;
+const listing = `${hub}/ai-hubs/${portalHandle}/mcp-proxies/${proxyId}`;
 
 /** This portal's card on the Publish tab. */
 const portalCard = (page: Page) => page.getByRole('group', { name: portalName, exact: true });
@@ -43,7 +43,7 @@ test.describe.configure({ mode: 'serial' });
 test.describe('MCP server listing page', () => {
   test.beforeAll(async ({ api }) => {
     test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to a portal access key the portal accepts');
-    const res = await api.ctx.post(`${hub}/api-portals`, {
+    const res = await api.ctx.post(`${hub}/ai-hubs`, {
       data: {
         apiVersion: 'ai-control-plane.choreolabs.com/v1',
         kind: 'ApiPortal',
@@ -52,8 +52,6 @@ test.describe('MCP server listing page', () => {
       },
     });
     expect(res.status(), await res.text()).toBe(201);
-    const check = await (await api.ctx.post(`${hub}/api-portals/${portalHandle}/check-connection`)).json();
-    test.skip(!check.ok, `the portal is not reachable: ${check.message}`);
   });
 
   test.afterAll(async ({ api }) => {
@@ -64,7 +62,7 @@ test.describe('MCP server listing page', () => {
     // registration stays, as the listing is still on the portal and can be removed only through it.
     const gone = await api.ctx.post(`${listing}/unpublish`);
     expect([204, 404, 409], await gone.text()).toContain(gone.status());
-    const res = await api.ctx.delete(`${hub}/api-portals/${portalHandle}`);
+    const res = await api.ctx.delete(`${hub}/ai-hubs/${portalHandle}`);
     expect([204, 404], await res.text()).toContain(res.status());
   });
 

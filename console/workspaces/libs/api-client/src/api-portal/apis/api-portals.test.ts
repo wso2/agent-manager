@@ -35,7 +35,6 @@ import { SERVICE_BASE } from "../../shared/utils";
 import type { APIPortalDocument } from "@agent-management-platform/types";
 import {
   apiPortalErrorMessage,
-  checkAPIPortalConnection,
   createAPIPortal,
   createWebhookSecret,
   deleteAPIPortal,
@@ -76,7 +75,7 @@ const httpError = (status: number) =>
   Object.assign(new Error(`HTTP error! status: ${status}`), { status });
 const params = { orgName: "acme", portalHandle: "partners", proxyId: "deepwiki" };
 // The organization comes from the token, so it is not in the path.
-const base = `${SERVICE_BASE}/api-portals/partners/mcp-proxies/deepwiki`;
+const base = `${SERVICE_BASE}/ai-hubs/partners/mcp-proxies/deepwiki`;
 
 afterEach(() => vi.resetAllMocks());
 
@@ -354,31 +353,31 @@ describe("API portal documents", () => {
     // A Response body is read once, so each call gets its own.
     http.httpGET.mockImplementation(async () => json({ count: 0, list: [] }));
     await listAPIPortals({ orgName: "acme" });
-    expect(http.httpGET).toHaveBeenCalledWith(`${SERVICE_BASE}/api-portals`, {
+    expect(http.httpGET).toHaveBeenCalledWith(`${SERVICE_BASE}/ai-hubs`, {
       searchParams: { limit: "100" },
       token: undefined,
     });
     // The search goes to the server, trimmed; a blank one is left out.
     await listAPIPortals({ orgName: "acme", query: " eu " });
-    expect(http.httpGET).toHaveBeenLastCalledWith(`${SERVICE_BASE}/api-portals`, {
+    expect(http.httpGET).toHaveBeenLastCalledWith(`${SERVICE_BASE}/ai-hubs`, {
       searchParams: { limit: "100", query: "eu" },
       token: undefined,
     });
     await listAPIPortals({ orgName: "acme", query: "  " });
-    expect(http.httpGET).toHaveBeenLastCalledWith(`${SERVICE_BASE}/api-portals`, {
+    expect(http.httpGET).toHaveBeenLastCalledWith(`${SERVICE_BASE}/ai-hubs`, {
       searchParams: { limit: "100" },
       token: undefined,
     });
     // A page and an order go to the server as asked.
     await listAPIPortals({ orgName: "acme", limit: 10, offset: 20, sortBy: "name", sortOrder: "asc" });
-    expect(http.httpGET).toHaveBeenLastCalledWith(`${SERVICE_BASE}/api-portals`, {
+    expect(http.httpGET).toHaveBeenLastCalledWith(`${SERVICE_BASE}/ai-hubs`, {
       searchParams: { limit: "10", offset: "20", sortBy: "name", sortOrder: "asc" },
       token: undefined,
     });
 
     http.httpPOST.mockResolvedValue(json(doc, 201));
     await createAPIPortal({ orgName: "acme" }, doc);
-    expect(http.httpPOST).toHaveBeenCalledWith(`${SERVICE_BASE}/api-portals`, doc, {
+    expect(http.httpPOST).toHaveBeenCalledWith(`${SERVICE_BASE}/ai-hubs`, doc, {
       token: undefined,
     });
 
@@ -394,7 +393,7 @@ describe("portal and webhook secret routes", () => {
   const token = async () => "tok";
   const portal = { orgName: "acme", portalHandle: "partners" };
   const secret = { orgName: "acme", secretId: "s1" };
-  const portalBase = `${SERVICE_BASE}/api-portals/partners`;
+  const portalBase = `${SERVICE_BASE}/ai-hubs/partners`;
   const secretBase = `${SERVICE_BASE}/webhook-secrets/s1`;
   const refusal = { code: "API_PORTAL_NOT_FOUND", message: "API portal not found" };
 
@@ -416,8 +415,6 @@ describe("portal and webhook secret routes", () => {
     expect(http.httpPUT).toHaveBeenLastCalledWith(portalBase, doc, { token: "tok" });
     await deleteAPIPortal(portal, token);
     expect(http.httpDELETE).toHaveBeenLastCalledWith(portalBase, { token: "tok" });
-    expect(await checkAPIPortalConnection(portal, token)).toEqual({ ok: true });
-    expect(http.httpPOST).toHaveBeenLastCalledWith(`${portalBase}/check-connection`, {}, { token: "tok" });
 
     http.httpGET.mockImplementation(async () => json({ list: [], count: 0 }));
     expect(await getPortalWebhookSecret({ orgName: "acme", portalId: "uid-1" }, token)).toBeNull();
@@ -457,7 +454,6 @@ describe("portal and webhook secret routes", () => {
       () => createAPIPortal({ orgName: "acme" }, doc),
       () => updateAPIPortal(portal, doc),
       () => deleteAPIPortal(portal),
-      () => checkAPIPortalConnection(portal),
       () => getPortalWebhookSecret({ orgName: "acme", portalId: "uid-1" }),
       () => createWebhookSecret({ id: "s1" }),
       () => rotateWebhookSecret(secret),

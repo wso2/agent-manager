@@ -26,8 +26,6 @@ type AgentPublicationDraftResponse struct {
 	DisplayName  string `json:"displayName"`
 	Version      string `json:"version"`
 	Description  string `json:"description"`
-	// The URL the agent was reached on when the draft was last saved: the gateway's, or the agent's own when the gateway doesn't serve it; empty when neither was known.
-	EndpointUrl string `json:"endpointUrl"`
 	// The A2A endpoint the listing shows, as saved; empty for none.
 	ProductionUrl string `json:"productionUrl"`
 	// The sandbox URL the listing shows; empty for none.
@@ -53,7 +51,7 @@ type AgentPublicationDraftResponse struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewAgentPublicationDraftResponse(portalHandle string, agentName string, projectName string, displayName string, version string, description string, endpointUrl string, productionUrl string, sandboxUrl string, cardUrl string, agentVisibility string, tags []string, labels []string, owners ListingOwners, agentCard AgentCardSummary, updatedBy string, updatedAt time.Time) *AgentPublicationDraftResponse {
+func NewAgentPublicationDraftResponse(portalHandle string, agentName string, projectName string, displayName string, version string, description string, productionUrl string, sandboxUrl string, cardUrl string, agentVisibility string, tags []string, labels []string, owners ListingOwners, agentCard AgentCardSummary, updatedBy string, updatedAt time.Time) *AgentPublicationDraftResponse {
 	this := AgentPublicationDraftResponse{}
 	this.PortalHandle = portalHandle
 	this.AgentName = agentName
@@ -61,7 +59,6 @@ func NewAgentPublicationDraftResponse(portalHandle string, agentName string, pro
 	this.DisplayName = displayName
 	this.Version = version
 	this.Description = description
-	this.EndpointUrl = endpointUrl
 	this.ProductionUrl = productionUrl
 	this.SandboxUrl = sandboxUrl
 	this.CardUrl = cardUrl
@@ -225,30 +222,6 @@ func (o *AgentPublicationDraftResponse) GetDescriptionOk() (*string, bool) {
 // SetDescription sets field value
 func (o *AgentPublicationDraftResponse) SetDescription(v string) {
 	o.Description = v
-}
-
-// GetEndpointUrl returns the EndpointUrl field value
-func (o *AgentPublicationDraftResponse) GetEndpointUrl() string {
-	if o == nil {
-		var ret string
-		return ret
-	}
-
-	return o.EndpointUrl
-}
-
-// GetEndpointUrlOk returns a tuple with the EndpointUrl field value
-// and a boolean to check if the value has been set.
-func (o *AgentPublicationDraftResponse) GetEndpointUrlOk() (*string, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return &o.EndpointUrl, true
-}
-
-// SetEndpointUrl sets field value
-func (o *AgentPublicationDraftResponse) SetEndpointUrl(v string) {
-	o.EndpointUrl = v
 }
 
 // GetProductionUrl returns the ProductionUrl field value
@@ -571,7 +544,6 @@ func (o AgentPublicationDraftResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["displayName"] = o.DisplayName
 	toSerialize["version"] = o.Version
 	toSerialize["description"] = o.Description
-	toSerialize["endpointUrl"] = o.EndpointUrl
 	toSerialize["productionUrl"] = o.ProductionUrl
 	toSerialize["sandboxUrl"] = o.SandboxUrl
 	toSerialize["cardUrl"] = o.CardUrl

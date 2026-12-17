@@ -29,7 +29,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 </style>
 </head>
 <body>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2880 3470" width="100%" role="img" aria-labelledby="dtitle ddesc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2880 3472" width="100%" role="img" aria-labelledby="dtitle ddesc">
 <title id="dtitle">AMP 2.x data model</title>
 <desc id="ddesc">Main tables of AMP 2.x grouped into tenancy, agents, LLM providers and MCP servers, AI gateway, secrets, events, audit, internals, and the AI Hub and observability modules, with labelled relationships.</desc>
 <defs>
@@ -39,7 +39,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <marker id="arrowp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/></marker>
 <marker id="arrowc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0891b2"/></marker>
 </defs>
-<rect x="0" y="0" width="2880" height="3470" fill="#ffffff"/>
+<rect x="0" y="0" width="2880" height="3472" fill="#ffffff"/>
 <text x="30" y="52" class="title">AMP 2.x data model</text>
 <text x="32" y="80" class="subtitle">Choreo Agent Manager without OpenChoreo. One database holds everything the control plane manages; environments exist but stay hidden.</text>
 <rect x="1560" y="14" width="1290" height="112" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
@@ -84,12 +84,12 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2040" y="1768" class="aname" fill="#475569">INTERNALS (WORKERS)</text>
 <rect x="2022" y="2030" width="828" height="638" rx="14" fill="#f0fdfa" stroke="#0f766e" stroke-opacity="0.45" stroke-width="1.5"/>
 <text x="2040" y="2060" class="aname" fill="#0f766e">MODULE HOST</text>
-<rect x="30" y="2690" width="1670" height="528" rx="14" fill="#fff7ed" stroke="#c2410c" stroke-opacity="0.45" stroke-width="1.5"/>
+<rect x="30" y="2690" width="1670" height="530" rx="14" fill="#fff7ed" stroke="#c2410c" stroke-opacity="0.45" stroke-width="1.5"/>
 <text x="48" y="2720" class="aname" fill="#c2410c">AI HUB MODULE: SUBSCRIPTIONS, API PORTALS AND PORTAL WEBHOOKS</text>
-<rect x="1730" y="2690" width="1120" height="528" rx="14" fill="#f7fee7" stroke="#4d7c0f" stroke-opacity="0.45" stroke-width="1.5"/>
+<rect x="1730" y="2690" width="1120" height="530" rx="14" fill="#f7fee7" stroke="#4d7c0f" stroke-opacity="0.45" stroke-width="1.5"/>
 <text x="1748" y="2720" class="aname" fill="#4d7c0f">OBSERVABILITY MODULE: CONTROL PART</text>
-<rect x="30" y="3240" width="2820" height="200" rx="14" fill="#ffffff" stroke="#64748b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="8 6"/>
-<text x="48" y="3270" class="aname" fill="#64748b">NOT IN AMP 2.X YET, OR KEPT OUTSIDE THIS DATABASE</text>
+<rect x="30" y="3242" width="2820" height="200" rx="14" fill="#ffffff" stroke="#64748b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="8 6"/>
+<text x="48" y="3272" class="aname" fill="#64748b">NOT IN AMP 2.X YET, OR KEPT OUTSIDE THIS DATABASE</text>
 <text x="320" y="546" class="anote">With file sign-in, core creates the trial org's default environment at startup;</text>
 <text x="320" y="564" class="anote">the gateway module seeds the bundled gateway and its token.</text>
 <text x="975" y="510" class="anote">amp.yaml turns the gateway module on by default; amp-core lacks it.</text>
@@ -1075,57 +1075,57 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2064" y="2566"><tspan class="fkey">last_seen</tspan><tspan class="fnote" dx="7">per instance</tspan></text>
 </g>
 <g class="card" id="card-d_eval">
-<rect x="60" y="3298" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="74" y="3322" class="ctitle" fill="#64748b">Evaluation runs</text>
-<text x="74" y="3336" class="ctable">runs, scores, alerts</text>
-<text x="74" y="3358" class="cpurpose" fill="#64748b">Not in AMP 2.x yet. Evaluators, monitors and the</text>
-<text x="74" y="3374" class="cpurpose" fill="#64748b">judge connection are the observability module's</text>
-<text x="74" y="3390" class="cpurpose" fill="#64748b">tables; running them comes with its data plane.</text>
+<rect x="60" y="3300" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="74" y="3324" class="ctitle" fill="#64748b">Evaluation runs</text>
+<text x="74" y="3338" class="ctable">runs, scores, alerts</text>
+<text x="74" y="3360" class="cpurpose" fill="#64748b">Not in AMP 2.x yet. Evaluators, monitors and the</text>
+<text x="74" y="3376" class="cpurpose" fill="#64748b">judge connection are the observability module's</text>
+<text x="74" y="3392" class="cpurpose" fill="#64748b">tables; running them comes with its data plane.</text>
 </g>
 <g class="card" id="card-d_host">
-<rect x="444" y="3298" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="458" y="3322" class="ctitle" fill="#64748b">Hosted-agent runtime</text>
-<text x="458" y="3336" class="ctable">builds, deployments, env vars, resources,</text>
-<text x="458" y="3350" class="ctable">git credentials, agent kinds</text>
-<text x="458" y="3372" class="cpurpose" fill="#64748b">AMP 2.x only connects external agents. Added if</text>
-<text x="458" y="3388" class="cpurpose" fill="#64748b">hosted agents come to AMP 2.x.</text>
+<rect x="444" y="3300" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="458" y="3324" class="ctitle" fill="#64748b">Hosted-agent runtime</text>
+<text x="458" y="3338" class="ctable">builds, deployments, env vars, resources,</text>
+<text x="458" y="3352" class="ctable">git credentials, agent kinds</text>
+<text x="458" y="3374" class="cpurpose" fill="#64748b">AMP 2.x only connects external agents. Added if</text>
+<text x="458" y="3390" class="cpurpose" fill="#64748b">hosted agents come to AMP 2.x.</text>
 </g>
 <g class="card" id="card-d_pmcp">
-<rect x="828" y="3298" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="842" y="3322" class="ctitle" fill="#64748b">Project MCP proxies</text>
-<text x="842" y="3336" class="ctable">mcp_proxies.project_id</text>
-<text x="842" y="3358" class="cpurpose" fill="#64748b">Exposing a hosted agent's own MCP endpoint. AMP 2.x</text>
-<text x="842" y="3374" class="cpurpose" fill="#64748b">can read and delete one, but nothing creates one.</text>
+<rect x="828" y="3300" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="842" y="3324" class="ctitle" fill="#64748b">Project MCP proxies</text>
+<text x="842" y="3338" class="ctable">mcp_proxies.project_id</text>
+<text x="842" y="3360" class="cpurpose" fill="#64748b">Exposing a hosted agent's own MCP endpoint. AMP 2.x</text>
+<text x="842" y="3376" class="cpurpose" fill="#64748b">can read and delete one, but nothing creates one.</text>
 </g>
 <g class="card" id="card-d_envs">
-<rect x="1212" y="3298" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="1226" y="3322" class="ctitle" fill="#64748b">More environments</text>
-<text x="1226" y="3336" class="ctable">environment rows, deployment pipeline,</text>
-<text x="1226" y="3350" class="ctable">per-env Thunder</text>
-<text x="1226" y="3372" class="cpurpose" fill="#64748b">Full product only. Per-environment tables already</text>
-<text x="1226" y="3388" class="cpurpose" fill="#64748b">carry environment_id.</text>
+<rect x="1212" y="3300" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="1226" y="3324" class="ctitle" fill="#64748b">More environments</text>
+<text x="1226" y="3338" class="ctable">environment rows, deployment pipeline,</text>
+<text x="1226" y="3352" class="ctable">per-env Thunder</text>
+<text x="1226" y="3374" class="cpurpose" fill="#64748b">Full product only. Per-environment tables already</text>
+<text x="1226" y="3390" class="cpurpose" fill="#64748b">carry environment_id.</text>
 </g>
 <g class="card" id="card-o_thunder">
-<rect x="1626" y="3298" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="1640" y="3322" class="ctitle" fill="#64748b">Thunder</text>
-<text x="1640" y="3336" class="ctable">own database</text>
-<text x="1640" y="3358" class="cpurpose" fill="#64748b">Issues agent identities. Ours stores only the IDs it</text>
-<text x="1640" y="3374" class="cpurpose" fill="#64748b">returns. One Thunder per install, set in config.</text>
+<rect x="1626" y="3300" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="1640" y="3324" class="ctitle" fill="#64748b">Thunder</text>
+<text x="1640" y="3338" class="ctable">own database</text>
+<text x="1640" y="3360" class="cpurpose" fill="#64748b">Issues agent identities. Ours stores only the IDs it</text>
+<text x="1640" y="3376" class="cpurpose" fill="#64748b">returns. One Thunder per install, set in config.</text>
 </g>
 <g class="card" id="card-o_obs">
-<rect x="2010" y="3298" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="2024" y="3322" class="ctitle" fill="#64748b">Traces</text>
-<text x="2024" y="3336" class="ctable">observability module's trace store</text>
-<text x="2024" y="3358" class="cpurpose" fill="#64748b">Span content is in ClickHouse, written by the OTel</text>
-<text x="2024" y="3374" class="cpurpose" fill="#64748b">collector and read by observability-query. Logs and</text>
-<text x="2024" y="3390" class="cpurpose" fill="#64748b">metrics are not stored.</text>
+<rect x="2010" y="3300" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="2024" y="3324" class="ctitle" fill="#64748b">Traces</text>
+<text x="2024" y="3338" class="ctable">observability module's trace store</text>
+<text x="2024" y="3360" class="cpurpose" fill="#64748b">Span content is in ClickHouse, written by the OTel</text>
+<text x="2024" y="3376" class="cpurpose" fill="#64748b">collector and read by observability-query. Logs and</text>
+<text x="2024" y="3392" class="cpurpose" fill="#64748b">metrics are not stored.</text>
 </g>
 <g class="card" id="card-o_users">
-<rect x="2394" y="3298" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="2408" y="3322" class="ctitle" fill="#64748b">Users and roles</text>
-<text x="2408" y="3336" class="ctable">config file</text>
-<text x="2408" y="3358" class="cpurpose" fill="#64748b">Console sign-in and role mapping come from a file.</text>
-<text x="2408" y="3374" class="cpurpose" fill="#64748b">Tables refer to users by username.</text>
+<rect x="2394" y="3300" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="2408" y="3324" class="ctitle" fill="#64748b">Users and roles</text>
+<text x="2408" y="3338" class="ctable">config file</text>
+<text x="2408" y="3360" class="cpurpose" fill="#64748b">Console sign-in and role mapping come from a file.</text>
+<text x="2408" y="3376" class="cpurpose" fill="#64748b">Tables refer to users by username.</text>
 </g>
 <g class="card" id="card-hsub">
 <rect x="60" y="2748" width="300" height="228" rx="9" fill="#ffffff" stroke="#c2410c" stroke-width="1.6" filter="url(#shadow)"/>
@@ -1178,17 +1178,19 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="754" y="2930"><tspan class="fkey">status</tspan><tspan class="fnote" dx="7">pending | active | failed</tspan></text>
 </g>
 <g class="card" id="card-hpub">
-<rect x="740" y="2992" width="300" height="168" rx="9" fill="#ffffff" stroke="#c2410c" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="740" y="2992" width="6" height="168" rx="3" fill="#c2410c"/>
+<rect x="740" y="2992" width="300" height="198" rx="9" fill="#ffffff" stroke="#c2410c" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="740" y="2992" width="6" height="198" rx="3" fill="#c2410c"/>
 <text x="754" y="3016" class="ctitle" fill="#0f172a">Listing</text>
-<text x="754" y="3030" class="ctable">publications, publication_contents</text>
-<text x="754" y="3052" class="cpurpose" fill="#0f172a">An MCP proxy's draft or live listing on a</text>
-<text x="754" y="3068" class="cpurpose" fill="#0f172a">portal, with its thumbnail and landing page.</text>
-<line x1="754" y1="3077" x2="1028" y2="3077" stroke="#e2e8f0"/>
-<text x="754" y="3094"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="754" y="3110"><tspan class="fkey">item_id</tspan><tspan class="fnote" dx="7">the MCP proxy</tspan></text>
-<text x="754" y="3126"><tspan class="fkey">is_draft</tspan><tspan class="fnote" dx="7">one draft, one live</tspan></text>
-<text x="754" y="3142"><tspan class="fkey">status</tspan><tspan class="fnote" dx="7">PUBLISHED | DEPRECATED</tspan></text>
+<text x="754" y="3030" class="ctable">publications, publication_contents,</text>
+<text x="754" y="3044" class="ctable">publication_plan_mappings</text>
+<text x="754" y="3066" class="cpurpose" fill="#0f172a">An MCP proxy's or agent's draft or live</text>
+<text x="754" y="3082" class="cpurpose" fill="#0f172a">listing on a portal, with what it holds and</text>
+<text x="754" y="3098" class="cpurpose" fill="#0f172a">the plans it offers.</text>
+<line x1="754" y1="3107" x2="1028" y2="3107" stroke="#e2e8f0"/>
+<text x="754" y="3124"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="754" y="3140"><tspan class="fkey">item_id</tspan><tspan class="fnote" dx="7">the MCP proxy or agent</tspan></text>
+<text x="754" y="3156"><tspan class="fkey">is_draft</tspan><tspan class="fnote" dx="7">one draft, one live</tspan></text>
+<text x="754" y="3172"><tspan class="fkey">status</tspan><tspan class="fnote" dx="7">PUBLISHED | DEPRECATED</tspan></text>
 </g>
 <g class="card" id="card-obsdel">
 <rect x="1760" y="2748" width="360" height="184" rx="9" fill="#ffffff" stroke="#4d7c0f" stroke-width="1.6" filter="url(#shadow)"/>

@@ -52,10 +52,6 @@ const errorBodyMaxBytes = 8 << 10
 // cannot be reached or answers 5xx, as Platform API does. Creates are tried once.
 const maxAttempts = 2
 
-// checkDeadline bounds a connection check with all its attempts, below the API
-// server's default write timeout (90s).
-const checkDeadline = 60 * time.Second
-
 // ListingKind is how the portal lists one kind of artifact.
 type ListingKind struct {
 	// Kind is the metadata envelope's kind.
@@ -185,8 +181,9 @@ type Client interface {
 	// Create adds a listing; Update replaces the listing with the same handle.
 	Create(ctx context.Context, t Target, kind ListingKind, l Listing) error
 	Update(ctx context.Context, t Target, kind ListingKind, l Listing) error
-	// Delete removes a listing; a listing that is already gone is not an error.
-	Delete(ctx context.Context, t Target, kind ListingKind, handle string) error
+	// Delete removes a listing. existed is false when the portal answered 404, which is not an error:
+	// the listing is already gone, or the portal has the kind switched off (see Serves).
+	Delete(ctx context.Context, t Target, kind ListingKind, handle string) (existed bool, err error)
 	// PutContent replaces a listing's content (thumbnail, landing page) with
 	// the files of a content ZIP (see BuildContentArchive). An archive with no
 	// files clears it.
@@ -196,10 +193,6 @@ type Client interface {
 	// Delete and PutContent take Agent as the kind.
 	CreateAgent(ctx context.Context, t Target, l AgentListing) error
 	UpdateAgent(ctx context.Context, t Target, l AgentListing) error
-	// CheckConnection asks the portal whether this control plane's key is valid there
-	// (GET /control-plane/connection): nil on its 204. Either kind of key works: a
-	// Portal Access Key or the portal's instance key.
-	CheckConnection(ctx context.Context, t Target) error
 	// FindPlans returns the portal's copies of the subscription plans with the
 	// handles, by handle; a plan the portal lacks is absent.
 	FindPlans(ctx context.Context, t Target, handles []string) (map[string]Plan, error)
@@ -270,28 +263,6 @@ func New(cfg Config) (Client, error) {
 	return &client{http: httpClient, content: &content, backoff: time.Second}, nil
 }
 
-func (c *client) CheckConnection(ctx context.Context, t Target) error {
-	// A caller waits on the check (the console runs it on every view): its attempts
-	// together stay well inside the server's write timeout.
-	ctx, cancel := context.WithTimeout(ctx, checkDeadline)
-	defer cancel()
-	resp, err := c.do(ctx, t, http.MethodGet, strings.TrimRight(t.BaseURL, "/")+restBase+"/control-plane/connection",
-		nil, "", true)
-	if err != nil {
-		return err
-	}
-	defer drain(resp)
-	switch resp.StatusCode {
-	case http.StatusNoContent:
-		return nil
-	case http.StatusNotFound:
-		// No such operation here: the URL does not lead to a portal's REST API.
-		return &Error{Failure: FailureUnexpectedStatus, StatusCode: resp.StatusCode}
-	default:
-		return statusError(resp)
-	}
-}
-
 func collectionURL(t Target, kind ListingKind) string {
 	return strings.TrimRight(t.BaseURL, "/") + restBase + "/" + kind.Collection
 }
@@ -356,16 +327,19 @@ func (c *client) push(ctx context.Context, t Target, method, target string, kind
 	return statusError(resp)
 }
 
-func (c *client) Delete(ctx context.Context, t Target, kind ListingKind, handle string) error {
+func (c *client) Delete(ctx context.Context, t Target, kind ListingKind, handle string) (bool, error) {
 	resp, err := c.do(ctx, t, http.MethodDelete, listingURL(t, kind, handle), nil, "", true)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer drain(resp)
-	if resp.StatusCode == http.StatusNotFound || (resp.StatusCode >= 200 && resp.StatusCode < 300) {
-		return nil
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return false, nil
+	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		return true, nil
 	}
-	return statusError(resp)
+	return false, statusError(resp)
 }
 
 func (c *client) PutContent(ctx context.Context, t Target, kind ListingKind, handle string, archive []byte) error {

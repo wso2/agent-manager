@@ -414,9 +414,6 @@ type ClientInterface interface {
 	// UnpublishAgent request
 	UnpublishAgent(ctx context.Context, portalHandle string, agentName string, params *UnpublishAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// CheckAPIPortalConnection request
-	CheckAPIPortalConnection(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// DeprecateMCPProxy request
 	DeprecateMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -2546,18 +2543,6 @@ func (c *Client) PublishAgent(ctx context.Context, portalHandle string, agentNam
 
 func (c *Client) UnpublishAgent(ctx context.Context, portalHandle string, agentName string, params *UnpublishAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUnpublishAgentRequest(c.Server, portalHandle, agentName, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) CheckAPIPortalConnection(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCheckAPIPortalConnectionRequest(c.Server, portalHandle)
 	if err != nil {
 		return nil, err
 	}
@@ -9560,7 +9545,7 @@ func NewListAPIPortalsRequest(server string, params *ListAPIPortalsParams) (*htt
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals")
+	operationPath := fmt.Sprintf("/ai-hubs")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9684,7 +9669,7 @@ func NewCreateAPIPortalRequestWithBody(server string, contentType string, body i
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals")
+	operationPath := fmt.Sprintf("/ai-hubs")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9720,7 +9705,7 @@ func NewDeleteAPIPortalRequest(server string, portalHandle string) (*http.Reques
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s", pathParam0)
+	operationPath := fmt.Sprintf("/ai-hubs/%s", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9754,7 +9739,7 @@ func NewGetAPIPortalRequest(server string, portalHandle string) (*http.Request, 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s", pathParam0)
+	operationPath := fmt.Sprintf("/ai-hubs/%s", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9799,7 +9784,7 @@ func NewUpdateAPIPortalRequestWithBody(server string, portalHandle string, conte
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s", pathParam0)
+	operationPath := fmt.Sprintf("/ai-hubs/%s", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9842,7 +9827,7 @@ func NewDeprecateAgentRequest(server string, portalHandle string, agentName stri
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/deprecate", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/deprecate", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9916,7 +9901,7 @@ func NewGetAgentPublicationDraftRequest(server string, portalHandle string, agen
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9986,7 +9971,7 @@ func NewSaveAgentPublicationDraftRequestWithBody(server string, portalHandle str
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10073,7 +10058,7 @@ func NewGetAgentPublicationDraftDefinitionRequest(server string, portalHandle st
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10143,7 +10128,7 @@ func NewReplaceAgentPublicationDraftDefinitionRequestWithBody(server string, por
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10219,7 +10204,7 @@ func NewDeleteAgentPublicationDraftLandingPageRequest(server string, portalHandl
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10293,7 +10278,7 @@ func NewGetAgentPublicationDraftLandingPageRequest(server string, portalHandle s
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10352,7 +10337,7 @@ func NewSaveAgentPublicationDraftLandingPageRequestWithBody(server string, porta
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10428,7 +10413,7 @@ func NewDeleteAgentPublicationDraftThumbnailRequest(server string, portalHandle 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10502,7 +10487,7 @@ func NewGetAgentPublicationDraftThumbnailRequest(server string, portalHandle str
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10561,7 +10546,7 @@ func NewSaveAgentPublicationDraftThumbnailRequestWithBody(server string, portalH
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10637,7 +10622,7 @@ func NewGetAgentPublicationRequest(server string, portalHandle string, agentName
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publication", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/publication", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10696,7 +10681,7 @@ func NewGetAgentPublicationDefinitionRequest(server string, portalHandle string,
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publication/definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/publication/definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10755,7 +10740,7 @@ func NewGetAgentPublicationLandingPageRequest(server string, portalHandle string
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publication/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/publication/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10814,7 +10799,7 @@ func NewGetAgentPublicationThumbnailRequest(server string, portalHandle string, 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publication/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/publication/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10873,7 +10858,7 @@ func NewPublishAgentRequest(server string, portalHandle string, agentName string
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publish", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/publish", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10947,7 +10932,7 @@ func NewUnpublishAgentRequest(server string, portalHandle string, agentName stri
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/unpublish", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/unpublish", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10998,40 +10983,6 @@ func NewUnpublishAgentRequest(server string, portalHandle string, agentName stri
 	return req, nil
 }
 
-// NewCheckAPIPortalConnectionRequest generates requests for CheckAPIPortalConnection
-func NewCheckAPIPortalConnectionRequest(server string, portalHandle string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api-portals/%s/check-connection", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewDeprecateMCPProxyRequest generates requests for DeprecateMCPProxy
 func NewDeprecateMCPProxyRequest(server string, portalHandle string, proxyId string, params *DeprecateMCPProxyParams) (*http.Request, error) {
 	var err error
@@ -11055,7 +11006,7 @@ func NewDeprecateMCPProxyRequest(server string, portalHandle string, proxyId str
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/deprecate", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/deprecate", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11111,7 +11062,7 @@ func NewGetMCPProxyPublicationDraftRequest(server string, portalHandle string, p
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11163,7 +11114,7 @@ func NewSaveMCPProxyPublicationDraftRequestWithBody(server string, portalHandle 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11232,7 +11183,7 @@ func NewGetMCPProxyPublicationDraftDefinitionRequest(server string, portalHandle
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11284,7 +11235,7 @@ func NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody(server string, 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11342,7 +11293,7 @@ func NewDeleteMCPProxyPublicationDraftLandingPageRequest(server string, portalHa
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11398,7 +11349,7 @@ func NewGetMCPProxyPublicationDraftLandingPageRequest(server string, portalHandl
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11439,7 +11390,7 @@ func NewSaveMCPProxyPublicationDraftLandingPageRequestWithBody(server string, po
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11497,7 +11448,7 @@ func NewGetMCPProxyPublicationDraftSyncedDefinitionRequest(server string, portal
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/synced-definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/synced-definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11549,7 +11500,7 @@ func NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody(server st
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/synced-definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/synced-definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11607,7 +11558,7 @@ func NewDeleteMCPProxyPublicationDraftThumbnailRequest(server string, portalHand
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11663,7 +11614,7 @@ func NewGetMCPProxyPublicationDraftThumbnailRequest(server string, portalHandle 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11704,7 +11655,7 @@ func NewSaveMCPProxyPublicationDraftThumbnailRequestWithBody(server string, port
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11762,7 +11713,7 @@ func NewGetMCPProxyPublicationRequest(server string, portalHandle string, proxyI
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/publication", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11803,7 +11754,7 @@ func NewGetMCPProxyPublicationDefinitionRequest(server string, portalHandle stri
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication/definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/publication/definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11844,7 +11795,7 @@ func NewGetMCPProxyPublicationLandingPageRequest(server string, portalHandle str
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/publication/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11885,7 +11836,7 @@ func NewGetMCPProxyPublicationSyncedDefinitionRequest(server string, portalHandl
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication/synced-definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/publication/synced-definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11926,7 +11877,7 @@ func NewGetMCPProxyPublicationThumbnailRequest(server string, portalHandle strin
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/publication/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11967,7 +11918,7 @@ func NewPublishMCPProxyRequest(server string, portalHandle string, proxyId strin
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publish", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/publish", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -12023,7 +11974,7 @@ func NewUnpublishMCPProxyRequest(server string, portalHandle string, proxyId str
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/unpublish", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/unpublish", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -21169,9 +21120,6 @@ type ClientWithResponsesInterface interface {
 	// UnpublishAgentWithResponse request
 	UnpublishAgentWithResponse(ctx context.Context, portalHandle string, agentName string, params *UnpublishAgentParams, reqEditors ...RequestEditorFn) (*UnpublishAgentResp, error)
 
-	// CheckAPIPortalConnectionWithResponse request
-	CheckAPIPortalConnectionWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*CheckAPIPortalConnectionResp, error)
-
 	// DeprecateMCPProxyWithResponse request
 	DeprecateMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*DeprecateMCPProxyResp, error)
 
@@ -24189,33 +24137,6 @@ func (r UnpublishAgentResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r UnpublishAgentResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type CheckAPIPortalConnectionResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *APIPortalConnectionCheckResponse
-	JSON400      *PortalErrorResponse
-	JSON404      *PortalErrorResponse
-	JSON409      *PortalErrorResponse
-	JSON500      *PortalErrorResponse
-	JSON501      *ModuleDisabled
-}
-
-// Status returns HTTPResponse.Status
-func (r CheckAPIPortalConnectionResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r CheckAPIPortalConnectionResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -30441,15 +30362,6 @@ func (c *ClientWithResponses) UnpublishAgentWithResponse(ctx context.Context, po
 		return nil, err
 	}
 	return ParseUnpublishAgentResp(rsp)
-}
-
-// CheckAPIPortalConnectionWithResponse request returning *CheckAPIPortalConnectionResp
-func (c *ClientWithResponses) CheckAPIPortalConnectionWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*CheckAPIPortalConnectionResp, error) {
-	rsp, err := c.CheckAPIPortalConnection(ctx, portalHandle, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCheckAPIPortalConnectionResp(rsp)
 }
 
 // DeprecateMCPProxyWithResponse request returning *DeprecateMCPProxyResp
@@ -37528,67 +37440,6 @@ func ParseUnpublishAgentResp(rsp *http.Response) (*UnpublishAgentResp, error) {
 			return nil, err
 		}
 		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseCheckAPIPortalConnectionResp parses an HTTP response from a CheckAPIPortalConnectionWithResponse call
-func ParseCheckAPIPortalConnectionResp(rsp *http.Response) (*CheckAPIPortalConnectionResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &CheckAPIPortalConnectionResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest APIPortalConnectionCheckResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
 
 	}
 

@@ -111,10 +111,10 @@ func TestPublishSendsDetailsThenContent(t *testing.T) {
 	f.onlyDraft(draft)
 	f.pubs.GetContentFunc = func(_ context.Context, _ string, id uuid.UUID, kind string) (*Content, error) {
 		assert.Equal(t, draft.ID, id)
-		if kind == ContentThumbnail {
-			return &Content{MediaType: "image/png", Content: pngBytes}, nil
+		if kind == ContentImage {
+			return &Content{ContentType: "image/png", Content: pngBytes}, nil
 		}
-		return &Content{MediaType: "text/markdown", Content: []byte("# DeepWiki")}, nil
+		return &Content{ContentType: "text/markdown", Content: []byte("# DeepWiki")}, nil
 	}
 	f.client.ExistsFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
 		return false, nil
@@ -282,13 +282,13 @@ func TestSaveDraftThumbnail(t *testing.T) {
 	var stored *Content
 	f.pubs.PutDraftContentFunc = func(_ context.Context, _ string, id uuid.UUID, kind string, c *Content, _ string, _ *time.Time) (time.Time, error) {
 		assert.Equal(t, draft.ID, id)
-		assert.Equal(t, ContentThumbnail, kind)
+		assert.Equal(t, ContentImage, kind)
 		stored = c
 		return time.Time{}, nil
 	}
 	// The bytes decide the type and the directory part of the name goes.
 	require.NoError(t, savedOK(f.service().SaveDraftThumbnail(context.Background(), testPortalOU, "partners", "deepwiki", "../x/icon.png", pngBytes, ListingMatch{})))
-	assert.Equal(t, "image/png", stored.MediaType)
+	assert.Equal(t, "image/png", stored.ContentType)
 	assert.Equal(t, "icon.png", *stored.FileName)
 
 	stored = nil
@@ -307,14 +307,14 @@ func TestSaveDraftLandingPage(t *testing.T) {
 	var stored *Content
 	calls := 0
 	f.pubs.PutDraftContentFunc = func(_ context.Context, _ string, _ uuid.UUID, kind string, c *Content, _ string, _ *time.Time) (time.Time, error) {
-		assert.Equal(t, ContentLandingPage, kind)
+		assert.Equal(t, ContentMarketing, kind)
 		stored, calls = c, calls+1
 		return time.Time{}, nil
 	}
 	md := "# Hello\n<script>alert(1)</script>See <https://example.com> and <b>bold</b>.\n"
 	require.NoError(t, savedOK(f.service().SaveDraftLandingPage(context.Background(), testPortalOU, "partners", "deepwiki", []byte(md), ListingMatch{})))
 	assert.Equal(t, "# Hello\nSee <https://example.com> and bold.\n", string(stored.Content))
-	assert.Equal(t, "text/markdown", stored.MediaType)
+	assert.Equal(t, "text/markdown", stored.ContentType)
 
 	// A blank page (or one that is only HTML) is kept, as on Platform API; the portal gets none.
 	require.NoError(t, savedOK(f.service().SaveDraftLandingPage(context.Background(), testPortalOU, "partners", "deepwiki", []byte(" <p></p> "), ListingMatch{})))
@@ -330,20 +330,20 @@ func TestDraftContentNeedsADraft(t *testing.T) {
 	f.pubs.GetFunc = notFound
 	err := savedOK(f.service().SaveDraftThumbnail(context.Background(), testPortalOU, "partners", "deepwiki", "icon.png", pngBytes, ListingMatch{}))
 	assert.ErrorIs(t, err, ErrDraftNotFound)
-	_, err = f.service().GetPublicationContent(context.Background(), testPortalOU, "partners", "deepwiki", ContentThumbnail)
+	_, err = f.service().GetPublicationContent(context.Background(), testPortalOU, "partners", "deepwiki", ContentImage)
 	assert.ErrorIs(t, err, ErrNotPublished)
 }
 
 func TestGetDraftContent(t *testing.T) {
 	f := newFixture(t)
 	f.onlyDraft(f.draft(twoTools))
-	_, err := f.service().GetDraftContent(context.Background(), testPortalOU, "partners", "deepwiki", ContentLandingPage)
+	_, err := f.service().GetDraftContent(context.Background(), testPortalOU, "partners", "deepwiki", ContentMarketing)
 	assert.ErrorIs(t, err, ErrContentNotFound)
 
 	f.pubs.GetContentFunc = func(context.Context, string, uuid.UUID, string) (*Content, error) {
-		return &Content{MediaType: "text/markdown", Content: []byte("# Hi")}, nil
+		return &Content{ContentType: "text/markdown", Content: []byte("# Hi")}, nil
 	}
-	c, err := f.service().GetDraftContent(context.Background(), testPortalOU, "partners", "deepwiki", ContentLandingPage)
+	c, err := f.service().GetDraftContent(context.Background(), testPortalOU, "partners", "deepwiki", ContentMarketing)
 	require.NoError(t, err)
 	assert.Equal(t, "# Hi", string(c.Content))
 }
@@ -351,8 +351,8 @@ func TestGetDraftContent(t *testing.T) {
 func TestListingViewReportsContent(t *testing.T) {
 	f := newFixture(t)
 	f.onlyDraft(f.draft(twoTools))
-	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) {
-		return []string{ContentLandingPage, ContentThumbnail}, nil
+	f.pubs.ContentTypesFunc = func(context.Context, string, uuid.UUID) ([]string, error) {
+		return []string{ContentMarketing, ContentImage}, nil
 	}
 	l, err := f.service().GetDraft(context.Background(), testPortalOU, "partners", "deepwiki")
 	require.NoError(t, err)
@@ -393,7 +393,7 @@ func TestPublishSucceedsWhenTheReplyCannotReadContentFlags(t *testing.T) {
 		live.IsDraft = false
 		return &live, true, nil
 	}
-	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) {
+	f.pubs.ContentTypesFunc = func(context.Context, string, uuid.UUID) ([]string, error) {
 		return nil, errors.New("db down")
 	}
 	l, created, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
