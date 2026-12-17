@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
@@ -180,6 +180,28 @@ describe("RegisterMCPServer", () => {
       target: { value: "https://b.example.com/mcp" },
     });
     expect(screen.queryByText("lookup_order")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["succeeds", () => Promise.resolve(info)],
+    ["fails", () => Promise.reject(new Error("refused"))],
+  ])("ignores a fetch that %s after its credential was changed", async (_, settle) => {
+    let finish!: () => void;
+    hoisted.fetchInfo.mutateAsync.mockReturnValue(
+      new Promise<void>((resolve) => { finish = resolve; }).then(settle),
+    );
+    renderPage();
+    fireEvent.change(screen.getByLabelText("MCP server URL"), {
+      target: { value: "https://mcp.example.com/mcp" },
+    });
+    fireEvent.change(screen.getByLabelText("Header"), { target: { value: "X-Key" } });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "old" } });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch server info" }));
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "new" } });
+    await act(async () => finish());
+    expect(screen.queryByText("lookup_order")).not.toBeInTheDocument();
+    expect(screen.queryByText("refused")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
   });
 

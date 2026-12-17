@@ -36,7 +36,9 @@ export function AgentCardUrlField({
   url, onRefetch, isRefetching = false, onEdit,
 }: AgentCardUrlFieldProps) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const copy = () => void copyToClipboard(url).then((succeeded) => {
+    setCopyFailed(!succeeded);
     if (!succeeded) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -49,6 +51,9 @@ export function AgentCardUrlField({
       fullWidth
       value={url}
       sx={monospaceInputSx}
+      helperText={
+        copyFailed && <span role="alert">Couldn&apos;t copy. Select the text to copy it yourself.</span>
+      }
       slotProps={{
         input: {
           readOnly: true,

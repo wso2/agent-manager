@@ -29,6 +29,7 @@ import {
   PageLayout,
   TextInput,
   useExternalComponentModulesByMountPoint,
+  useReturnTo,
 } from "@agent-management-platform/views";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
@@ -98,6 +99,8 @@ export function RegisterMCPServer() {
   }, [panels]);
 
   const listPath = mcpServerPaths(orgId, projectId).list;
+  // Cancel and Back go to the page that opened this one, such as the organization overview.
+  const returnTo = useReturnTo(listPath);
   const isDirty = connection.isDirty || Boolean(name || version || description);
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
@@ -144,7 +147,7 @@ export function RegisterMCPServer() {
     !registering;
   const nameError = touched.name && !name.trim() ? "Enter a name" : undefined;
   const versionError = touched.version && !version.trim() ? "Enter a version" : undefined;
-  const cancel = () => allowNavigation(() => navigate(listPath));
+  const cancel = () => allowNavigation(() => navigate(returnTo));
 
   const detailsForm = (
     <Grid container spacing={2}>
@@ -199,8 +202,8 @@ export function RegisterMCPServer() {
   return (
     <PageLayout
       title="Register an MCP Server"
-      backHref={listPath}
-      backLabel="Back to MCP servers"
+      backHref={returnTo}
+      backLabel={returnTo === listPath ? "Back to MCP servers" : "Back"}
       disableIcon
     >
       <Stack

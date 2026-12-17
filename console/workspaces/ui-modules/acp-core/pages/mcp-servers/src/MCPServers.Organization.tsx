@@ -21,12 +21,13 @@ import { Plus } from "@wso2/oxygen-ui-icons-react";
 import {
   McpServerAnimation,
   PageLayout,
+  returnToState,
   SecondaryText,
 } from "@agent-management-platform/views";
 import { useListScopedMCPServers } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { mcpServerPaths } from "@agent-management-platform/shared-component";
-import { Link, Navigate, Route, Routes, useParams } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { MCPServerTable } from "./subComponents/MCPServerTable";
 import { RegisterMCPServer } from "./subComponents/RegisterMCPServer";
 import { EditMCPServer } from "./subComponents/EditMCPServer";
@@ -35,6 +36,7 @@ import { ViewMCPServer } from "./subComponents/ViewMCPServer";
 /** The MCP servers pages: the organization's, or a project's when the URL names one. */
 export function MCPServersOrganization() {
   const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
+  const location = useLocation();
   const { canWrite } = useResourceAccess("mcp_server");
   // Same query as the table (deduped); the header CTA only shows once the list has items.
   const { data, isLoading, error } = useListScopedMCPServers({
@@ -51,6 +53,7 @@ export function MCPServersOrganization() {
       variant="contained"
       component={Link}
       to={paths.add}
+      state={returnToState(location)}
       startIcon={<Plus size={16} />}
     >
       Register MCP server
@@ -91,6 +94,7 @@ export function MCPServersOrganization() {
                     size="small"
                     component={Link}
                     to={paths.add}
+                    state={returnToState(location)}
                     startIcon={<Plus size={16} />}
                     sx={{ mt: 1 }}
                   >

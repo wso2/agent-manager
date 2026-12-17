@@ -128,6 +128,8 @@ describe("RouteThroughGatewayPanel", () => {
     expect(theSwitch()).not.toBeChecked();
     expect(theSwitch()).toBeDisabled();
     expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByText("Register creates the server without an MCP proxy.")).toBeInTheDocument();
+    expect(screen.queryByText(/Switch this off/)).not.toBeInTheDocument();
   });
 
   it("waits for the gateways to load", () => {

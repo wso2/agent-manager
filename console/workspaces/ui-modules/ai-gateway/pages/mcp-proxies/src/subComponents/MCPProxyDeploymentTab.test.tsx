@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ManagedStatus, MCPProxy, MCPProxyEndpoint } from "@agent-management-platform/types";
 
@@ -61,7 +61,10 @@ const endpoint = (gateways: string[], status = "DEPLOYED"): MCPProxyEndpoint => 
   })),
 });
 
-const onUpdate = vi.fn<(fields: { gateways: string[] }) => Promise<MCPProxy>>();
+type Change = (gateways: string[]) => string[];
+const onUpdate = vi.fn<(change: Change) => Promise<MCPProxy>>();
+/** What the saved change makes of the gateways the proxy is on by then. */
+const saved = (on: string[]) => onUpdate.mock.calls[0][0](on);
 
 const renderTab = (
   selected: MCPProxyEndpoint,
@@ -125,7 +128,9 @@ describe("MCPProxyDeploymentTab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Deploy to Dev" }));
 
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ gateways: ["prod-gw", "dev-gw"] }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect(saved(["prod-gw"])).toEqual(["prod-gw", "dev-gw"]);
+    expect(saved(["prod-gw", "dev-gw"])).toEqual(["prod-gw", "dev-gw"]);
   });
 
   it("undeploys once confirmed, keeping the other gateways", async () => {
@@ -135,7 +140,24 @@ describe("MCPProxyDeploymentTab", () => {
     expect(onUpdate).not.toHaveBeenCalled();
     hoisted.confirm.mock.calls[0][0].onConfirm();
 
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ gateways: ["prod-gw"] }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect(saved(["prod-gw", "dev-gw"])).toEqual(["prod-gw"]);
+    // One deployed to while the confirmation was open stays.
+    expect(saved(["dev-gw", "late-gw"])).toEqual(["late-gw"]);
+  });
+
+  it("takes one change at a time, from the click until the save settles", async () => {
+    let settle!: () => void;
+    onUpdate.mockReturnValue(new Promise((resolve) => { settle = () => resolve({} as MCPProxy); }));
+    renderTab(endpoint([]));
+
+    fireEvent.click(screen.getByRole("button", { name: "Deploy to Dev" }));
+    expect(screen.getByRole("button", { name: "Deploy to Prod" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Deploy to Prod" }));
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+
+    await act(async () => settle());
+    expect(screen.getByRole("button", { name: "Deploy to Prod" })).toBeEnabled();
   });
 
   it("does not offer a second gateway of the same environment", () => {

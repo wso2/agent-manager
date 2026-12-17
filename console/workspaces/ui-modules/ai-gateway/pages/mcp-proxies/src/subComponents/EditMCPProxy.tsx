@@ -23,7 +23,7 @@ import {
   Button,
   Form,
   Grid,
-  Skeleton,
+  CircularProgress,
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
@@ -280,7 +280,9 @@ export function EditMCPProxy() {
       backLabel="Back to MCP proxy"
     >
       {isLoading ? (
-        <Skeleton variant="rounded" width="100%" height={400} />
+        <Box sx={{ display: "grid", placeItems: "center", minHeight: 400 }}>
+          <CircularProgress aria-label="Loading MCP proxy" />
+        </Box>
       ) : !proxy ? (
         <LoadErrorNotice
           entityLabel="MCP proxy"

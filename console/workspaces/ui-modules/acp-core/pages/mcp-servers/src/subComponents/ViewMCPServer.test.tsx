@@ -196,6 +196,20 @@ describe("ViewMCPServer", () => {
       expect(screen.getByText("1 unsaved change")).toBeInTheDocument();
     });
 
+    it("keeps tabs apart that share an id with another plugin's, or with the page's own", () => {
+      const shows = (text: string) => ({ Component: () => <div>{text}</div> });
+      renderPage({}, [
+        { ...tab, ...shows("first proxy") },
+        { ...tab, key: "other:proxy", pluginId: "other", label: "Other proxy", ...shows("other proxy") },
+        { ...tab, key: "other:backend", id: "backend", label: "Other backend", ...shows("other backend") },
+      ]);
+      fireEvent.click(screen.getByRole("tab", { name: "Other proxy" }));
+      expect(screen.getByText("other proxy")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("tab", { name: "Backend connection" }));
+      expect(screen.queryByText("other backend")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("MCP server URL")).toBeInTheDocument();
+    });
+
     it("says what to turn on while the module is off", () => {
       openTab({ requires: { type: "config-module", module: "AI Gateway" } });
       expect(screen.getByText("Proxy requires the AI Gateway module")).toBeInTheDocument();

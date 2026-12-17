@@ -91,7 +91,7 @@ vi.mock("./MCPProxyConnectionTab", () => ({
 }));
 vi.mock("./MCPProxyDeploymentTab", () => ({
   MCPProxyDeploymentTab: (props: TabProps) => (
-    <button onClick={() => void props.onUpdate?.({ gateways: ["self"] })}>
+    <button onClick={() => void props.onUpdate?.((on: string[]) => [...on, "added"])}>
       save deployment{lock(props)}
     </button>
   ),
@@ -353,7 +353,7 @@ describe("ViewMCPProxy", () => {
     await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1));
     const { body } = hoisted.update.mutateAsync.mock.calls[0][0];
     expect(body).toMatchObject({ id: "github", mcpServer: "github", version: "1.0.0" });
-    expect(body.endpoints[0]).toEqual({ ...proxy.endpoints[0], gateways: ["self"] });
+    expect(body.endpoints[0]).toEqual({ ...proxy.endpoints[0], gateways: [...(proxy.endpoints[0].gateways ?? []), "added"] });
     expect(body.endpoints[1]).toEqual(proxy.endpoints[1]);
   });
 

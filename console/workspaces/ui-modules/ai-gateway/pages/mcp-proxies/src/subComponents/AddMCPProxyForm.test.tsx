@@ -247,6 +247,32 @@ describe("AddMCPProxyForm", () => {
     expect(createdBody().endpoints[0].gateways).toEqual(["eu-gw"]);
   });
 
+  it("drops a picked gateway that is no longer offered", async () => {
+    const [dev, eu, us] = ["dev", "eu", "us"].map((n) => gateway(`${n}-gw`, n.toUpperCase()));
+    hoisted.gateways.data = { gateways: [dev, eu, us] };
+    renderForm();
+    await openDetails();
+    fireEvent.click(screen.getByRole("checkbox", { name: "EU" }));
+    expect(createButton()).toBeEnabled();
+
+    hoisted.gateways.data = { gateways: [dev, us] };
+    type("Name", "Docs");
+    expect(createButton()).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "US" }));
+    fireEvent.click(createButton());
+    await waitFor(() => expect(hoisted.create.mutateAsync).toHaveBeenCalled());
+    expect(createdBody().endpoints[0].gateways).toEqual(["us-gw"]);
+  });
+
+  it("checks the length of the handle it sends, not of the draft", async () => {
+    renderForm();
+    await openDetails();
+    fireEvent.click(screen.getByRole("button", { name: "Edit handle" }));
+    type("Handle", `${"a".repeat(100)}-`);
+    expect(screen.queryByText(/Handle must be at most/)).not.toBeInTheDocument();
+    expect(createButton()).toBeEnabled();
+  });
+
   it("cannot create without a gateway", async () => {
     hoisted.gateways.data.gateways = [gateway("in-gw", "Ingress", { gatewayType: "INGRESS" })];
     renderForm();

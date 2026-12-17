@@ -50,7 +50,7 @@ import { GatewayPicker } from "./GatewayPicker";
 import { getAuthenticationTypeLabel, resolveAuthenticationType } from "./mcpEndpoints";
 import { MCPProxyDeploymentTab } from "./MCPProxyDeploymentTab";
 import { useCreateServerProxy } from "./useCreateServerProxy";
-import { useEgressGateways } from "./useEgressGateways";
+import { useEgressGateways, useGatewaySelection } from "./useEgressGateways";
 
 const Loading = () => (
   <Box sx={{ display: "grid", placeItems: "center", minHeight: 160 }}>
@@ -99,7 +99,7 @@ function ServerProxy({
   proxyId: string;
 }) {
   const navigate = useNavigate();
-  const { data: proxy, isLoading, error } = useGetMCPProxy(
+  const { data: proxy, isLoading, error, refetch } = useGetMCPProxy(
     { orgName, proxyId },
     { watchPlacement: true },
   );
@@ -116,6 +116,24 @@ function ServerProxy({
 
   const endpoints = proxy.endpoints ?? [];
   const endpoint = endpoints[0];
+
+  // The update replaces the whole list, and the one on screen may be old by now (an undeploy is
+  // confirmed first), so the change is made to the list as it is.
+  const updateGateways = async (change: (gateways: string[]) => string[]) => {
+    const { data: current, error: refreshError } = await refetch();
+    if (refreshError || !current?.endpoints?.some((e) => e.id === endpoint.id)) {
+      throw new Error("Could not refresh the MCP proxy. Your changes have not been saved.");
+    }
+    return update.mutateAsync({
+      params: { orgName, proxyId },
+      body: {
+        ...current,
+        endpoints: current.endpoints.map((e) =>
+          e.id === endpoint.id ? { ...e, gateways: change(e.gateways ?? []) } : e,
+        ),
+      },
+    });
+  };
   const facts = [
     ...(endpoint
       ? [
@@ -176,12 +194,7 @@ function ServerProxy({
           proxy={proxy}
           endpoint={endpoint}
           endpoints={endpoints}
-          onUpdate={(fields) =>
-            update.mutateAsync({
-              params: { orgName, proxyId },
-              body: { ...proxy, endpoints: [{ ...endpoint, ...fields }] },
-            })
-          }
+          onUpdate={updateGateways}
           isUpdating={update.isPending}
           managed={proxy.managed}
         />
@@ -206,8 +219,7 @@ function CreateServerProxy({
 }) {
   const { canWrite } = useResourceAccess("mcp_proxy");
   const egress = useEgressGateways(orgName);
-  const [picked, setPicked] = useState<string[] | null>(null);
-  const gateways = picked ?? egress.defaultSelection;
+  const { gateways, setPicked } = useGatewaySelection(egress);
   const { createServerProxy, isPending } = useCreateServerProxy(orgName, server.projectName);
 
   const create = async () => {

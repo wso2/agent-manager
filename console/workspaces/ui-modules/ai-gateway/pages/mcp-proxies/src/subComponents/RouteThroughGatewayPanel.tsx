@@ -31,7 +31,7 @@ import {
 import { Waypoints } from "@wso2/oxygen-ui-icons-react";
 import { GatewayPicker } from "./GatewayPicker";
 import { useCreateServerProxy } from "./useCreateServerProxy";
-import { useEgressGateways } from "./useEgressGateways";
+import { useEgressGateways, useGatewaySelection } from "./useEgressGateways";
 
 /**
  * "Route through AI Gateway" on the Register an MCP Server page: unless switched off, an MCP
@@ -46,8 +46,7 @@ export function RouteThroughGatewayPanel({
 }: MCPServerRegisterPanelProps) {
   const [switchedOn, setSwitchedOn] = useState(true);
   const egress = useEgressGateways(orgId);
-  const [pickedGateways, setPickedGateways] = useState<string[] | null>(null);
-  const gateways = pickedGateways ?? egress.defaultSelection;
+  const { gateways, setPicked } = useGatewaySelection(egress);
   const { createServerProxy } = useCreateServerProxy(orgId, projectId);
 
   // With no gateway to pick, the server still registers, without a proxy.
@@ -119,8 +118,14 @@ export function RouteThroughGatewayPanel({
               <Box>
                 <Typography variant="subtitle2">Gateways</Typography>
                 <Typography variant="caption" color="text.secondary">
-                  {egress.gateways.length > 1 && "Pick the gateway that serves it. "}
-                  Switch this off to only register the server.
+                  {unavailable ? (
+                    "Register creates the server without an MCP proxy."
+                  ) : (
+                    <>
+                      {egress.gateways.length > 1 && "Pick the gateway that serves it. "}
+                      Switch this off to only register the server.
+                    </>
+                  )}
                 </Typography>
               </Box>
               <GatewayPicker
@@ -128,7 +133,7 @@ export function RouteThroughGatewayPanel({
                 isLoading={egress.isLoading}
                 error={egress.error}
                 value={gateways}
-                onChange={setPickedGateways}
+                onChange={setPicked}
                 disabled={busy}
               />
             </Stack>

@@ -106,7 +106,7 @@ describe('TextInput', () => {
     expect(screen.getByRole('button', { name: 'Copy key' })).toBeInTheDocument();
   });
 
-  it('uses the default tooltip and swallows clipboard failures', async () => {
+  it('uses the default tooltip and says when copying fails', async () => {
     const writeText = vi.fn().mockRejectedValue(new Error('denied'));
     Object.assign(navigator, { clipboard: { writeText } });
     renderWithProviders(<TextInput label="Key" value="abc" copyable onChange={() => {}} />);
@@ -115,6 +115,13 @@ describe('TextInput', () => {
     });
     expect(writeText).toHaveBeenCalledWith('abc');
     expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't copy");
+
+    writeText.mockResolvedValue(undefined);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('offers no copy button for an empty value', () => {

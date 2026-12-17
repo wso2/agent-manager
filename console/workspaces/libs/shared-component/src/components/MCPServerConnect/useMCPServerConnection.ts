@@ -46,29 +46,31 @@ export function useMCPServerConnection(
 
   const upstream = useMemo(() => ({ url: url.trim(), ...(auth ? { auth } : {}) }), [url, auth]);
 
-  // Drops a fetch result for a URL the user has since changed.
-  const urlRef = useRef(url);
-  urlRef.current = url;
+  // Counts the fetches and the changes to what they send, so a fetch that either supersedes
+  // can't land afterwards: its info may be for another URL or credential.
+  const generation = useRef(0);
 
   // A change to where or how the server is reached makes the fetched info stale.
   const change = (set: (value: string) => void) => (value: string) => {
+    generation.current += 1;
     set(value);
     setInfo(null);
     setFetchError(null);
   };
 
   const fetchFrom = async (target: string, sendAuth: boolean) => {
+    const current = ++generation.current;
     setFetchError(null);
     try {
       const result = await mutateAsync({
         params: { orgName: orgId },
         body: { url: target.trim(), ...(sendAuth && auth ? { auth } : {}) },
       });
-      if (urlRef.current !== target) return;
+      if (current !== generation.current) return;
       setInfo(result);
       onFetched?.(result);
     } catch (error) {
-      if (urlRef.current !== target) return;
+      if (current !== generation.current) return;
       setInfo(null);
       setFetchError(getErrorMessage(error));
     }

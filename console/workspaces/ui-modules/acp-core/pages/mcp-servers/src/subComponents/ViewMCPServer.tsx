@@ -59,7 +59,6 @@ import {
   CircularProgress,
   Divider,
   Grid,
-  Skeleton,
   Stack,
   Tab,
   Tabs,
@@ -76,8 +75,11 @@ import {
 } from "@wso2/oxygen-ui-icons-react";
 import { UnsavedChangesBar } from "./UnsavedChangesBar";
 
-/** The page's own tabs, or the id of one a module adds (PLUGIN_PAGE_TABS.mcpServer). */
+/** One of the page's own tabs, or a module's (PLUGIN_PAGE_TABS.mcpServer), by moduleTabId. */
 type TabId = string;
+
+/** Apart from the page's own tabs, and from another plugin's tab of the same id. */
+const moduleTabId = (key: string): TabId => `module:${key}`;
 
 interface Draft {
   url: string;
@@ -127,12 +129,15 @@ export function ViewMCPServer() {
       title={server?.name ?? mcpServerId}
       backHref={listPath}
       backLabel="Back to MCP servers"
-      isLoading={isLoading}
     >
       {error ? (
         <Alert severity="error">{getErrorMessage(error)}</Alert>
       ) : (
-        <Skeleton variant="rounded" height={320} />
+        isLoading && (
+          <Box sx={{ display: "grid", placeItems: "center", minHeight: 320 }}>
+            <CircularProgress aria-label="Loading MCP server" />
+          </Box>
+        )
       )}
     </PageLayout>
   );
@@ -158,7 +163,7 @@ function MCPServerDetails({
   const canUpdate = useFeatureAccess("mcp_server_update");
   const canFetch = useFeatureAccess("mcp_server_create");
   const moduleTabs = usePageTabs(PLUGIN_PAGE_TABS.mcpServer);
-  const moduleTab = moduleTabs.find((t) => t.id === tab);
+  const moduleTab = moduleTabs.find((t) => moduleTabId(t.key) === tab);
   const update = useUpdateMCPServer();
   const fetchInfo = useFetchMCPServerInfo();
 
@@ -324,7 +329,7 @@ function MCPServerDetails({
             {moduleTabs.map((t) => (
               <Tab
                 key={t.key}
-                value={t.id}
+                value={moduleTabId(t.key)}
                 label={t.label}
                 icon={t.requires ? <Lock size={14} /> : undefined}
                 iconPosition="end"

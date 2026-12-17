@@ -22,7 +22,7 @@ import type {
   MCPProxy,
 } from "@agent-management-platform/types";
 import { IconTile } from "@agent-management-platform/views";
-import { Box, Card, Chip, Grid, Skeleton, Stack, Typography } from "@wso2/oxygen-ui";
+import { Box, Card, Chip, CircularProgress, Grid, Stack, Typography } from "@wso2/oxygen-ui";
 import { KeyRound, Network, Wrench } from "@wso2/oxygen-ui-icons-react";
 import { MCPCapabilitiesView } from "../components/MCPCapabilitiesView";
 import { CopyField } from "./CopyField";
@@ -93,20 +93,9 @@ export function MCPProxyOverviewTab({
 
   if (isLoading) {
     return (
-      <Stack spacing={2}>
-        <Grid container spacing={2}>
-          {[1, 2, 3].map((i) => (
-            <Grid key={i} size={{ xs: 12, sm: 6, md: 4 }}>
-              <Card variant="outlined" sx={{ p: 2, height: "100%" }}>
-                <Stack spacing={1}>
-                  <Skeleton variant="text" width="40%" height={16} />
-                  <Skeleton variant="text" width="80%" height={20} />
-                </Stack>
-              </Card>
-            </Grid>
-          ))}
-        </Grid>
-      </Stack>
+      <Box sx={{ display: "grid", placeItems: "center", minHeight: 320 }}>
+        <CircularProgress aria-label="Loading MCP proxy" />
+      </Box>
     );
   }
 

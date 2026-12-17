@@ -65,6 +65,7 @@ export const TextInput = ({
   ...props
 }: TextInputProps) => {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   const handleCopy = async () => {
@@ -72,9 +73,10 @@ export const TextInput = ({
       try {
         await navigator.clipboard.writeText(value);
         setCopied(true);
+        setCopyFailed(false);
         setTimeout(() => setCopied(false), 2000);
       } catch {
-        // Failed to copy - silently fail
+        setCopyFailed(true);
       }
     }
   };
@@ -147,6 +149,8 @@ export const TextInput = ({
         {characterCount}/{maxLength}
       </Box>
     </Box>
+  ) : copyFailed ? (
+    <span role="alert">Couldn&apos;t copy. Select the text to copy it yourself.</span>
   ) : (
     helperText
   );

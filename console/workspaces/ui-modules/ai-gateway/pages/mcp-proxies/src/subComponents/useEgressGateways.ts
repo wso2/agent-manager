@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useListGateways } from "@agent-management-platform/api-client";
 import { type GatewayResponse, inferredEgressGateway } from "@agent-management-platform/types";
 
@@ -44,8 +44,24 @@ export function useEgressGateways(orgId: string) {
     return {
       gateways,
       defaultSelection: inferred ? [inferred.name] : [],
+      isLoaded: data !== undefined,
       isLoading,
       error,
     };
   }, [data, isLoading, error]);
+}
+
+/**
+ * The gateways picked for a new proxy, or the default until the user picks. A picked gateway
+ * that is no longer offered is dropped: its card is gone, so the user couldn't unpick it.
+ */
+export function useGatewaySelection(egress: ReturnType<typeof useEgressGateways>) {
+  const { gateways: offered, defaultSelection, isLoaded } = egress;
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const gateways = useMemo(() => {
+    if (!picked) return defaultSelection;
+    // Until a list is read, nothing says a pick is gone.
+    return isLoaded ? picked.filter((name) => offered.some((g) => g.name === name)) : picked;
+  }, [picked, defaultSelection, isLoaded, offered]);
+  return { gateways, setPicked, hasPicked: picked !== null };
 }

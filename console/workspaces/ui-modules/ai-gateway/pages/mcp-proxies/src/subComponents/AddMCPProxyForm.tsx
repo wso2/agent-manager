@@ -30,7 +30,7 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { Edit } from "@wso2/oxygen-ui-icons-react";
-import { TextInput, useFormValidation } from "@agent-management-platform/views";
+import { FormGridSpacer, TextInput, useFormValidation } from "@agent-management-platform/views";
 import {
   MCPServerConnectStep,
   mcpProxyPaths,
@@ -47,10 +47,14 @@ import {
   SEMVER_PATTERN,
   toHandle,
 } from "./proxyName";
-import { useEgressGateways } from "./useEgressGateways";
+import { useEgressGateways, useGatewaySelection } from "./useEgressGateways";
 
 // Matches the service's handle length limit (agent-manager-service/services/mcp_proxy_service.go).
 const MAX_HANDLE_LENGTH = 100;
+
+// The console's form grid sizes.
+const SHORT_FIELD = { xs: 12, md: 6, xl: 4 };
+const LONG_FIELD = { xs: 12, xl: 8 };
 
 const addMCPProxySchema = z.object({
   version: z
@@ -74,16 +78,16 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
   const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
   const createMCPProxy = useCreateMCPProxy();
   const egress = useEgressGateways(orgId);
+  const { gateways, setPicked, hasPicked } = useGatewaySelection(egress);
   const connection = useMCPServerConnection(orgId);
   const [step, setStep] = useState<"connect" | "details">("connect");
   const [nameSuffix] = useState(randomNameSuffix);
 
-  // Null until the user types or picks their own; until then each follows the server or the name.
+  // Null until the user types their own; until then each follows the server or the name.
   const [typedName, setTypedName] = useState<string | null>(null);
   const [typedVersion, setTypedVersion] = useState<string | null>(null);
   const [typedHandle, setTypedHandle] = useState<string | null>(null);
   const [typedContext, setTypedContext] = useState<string | null>(null);
-  const [pickedGateways, setPickedGateways] = useState<string[] | null>(null);
   const [description, setDescription] = useState("");
 
   const { errors, validateField, setFieldError } =
@@ -93,21 +97,23 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
   const serverName = typeof serverInfo?.name === "string" ? serverInfo.name : "";
   const name = typedName ?? generatedProxyName(serverName, nameSuffix);
   const version = typedVersion ?? proxyVersion(serverInfo?.version);
-  const handle = typedHandle ?? toHandle(name);
+  // The field keeps a trailing hyphen while typing; what is checked and sent has it trimmed.
+  const handleDraft = typedHandle ?? toHandle(name);
+  const handle = toHandle(handleDraft);
   // A project proxy's context is already served under its project.
   const contextBase = projectId ? "/" : "/default/";
   const context = typedContext ?? (toHandle(name) && `${contextBase}${toHandle(name)}`);
-  const gateways = pickedGateways ?? egress.defaultSelection;
 
   const isDirty =
     connection.isDirty ||
     Boolean(description) ||
-    [typedName, typedVersion, typedHandle, typedContext, pickedGateways].some((v) => v !== null);
+    hasPicked ||
+    [typedName, typedVersion, typedHandle, typedContext].some((v) => v !== null);
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
   const isHandleEditable = typedHandle !== null;
   const handleError =
-    name.trim() && !toHandle(handle)
+    name.trim() && !handle
       ? "Enter a handle with letters or digits."
       : handle.length > MAX_HANDLE_LENGTH
         ? `Handle must be at most ${MAX_HANDLE_LENGTH} characters (currently ${handle.length}).`
@@ -115,7 +121,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
 
   const isCreating = createMCPProxy.isPending;
   const canCreate =
-    Boolean(connection.info && name.trim() && toHandle(handle) && version.trim()) &&
+    Boolean(connection.info && name.trim() && handle && version.trim()) &&
     !errors.version &&
     !handleError &&
     gateways.length > 0 &&
@@ -123,7 +129,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
 
   const handleCreate = async () => {
     const body: MCPProxy = {
-      id: toHandle(handle),
+      id: handle,
       name: name.trim(),
       version: version.trim(),
       description: description.trim() || undefined,
@@ -134,7 +140,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     };
     try {
       const created = await createMCPProxy.mutateAsync({ params: { orgName: orgId }, body });
-      const proxyId = created?.id ?? toHandle(handle);
+      const proxyId = created?.id ?? handle;
       allowNavigation(() => navigate(mcpProxyPaths(orgId, projectId).view(proxyId)));
     } catch {
       // The mutation reports the error.
@@ -152,9 +158,9 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
   }
 
   return (
-    <Stack spacing={2.5} sx={{ mt: -2, maxWidth: { lg: "66%" } }}>
+    <Stack spacing={2.5} sx={{ mt: -2 }}>
       <Grid container spacing={2}>
-        <Grid size={{ xs: 12, md: 8 }}>
+        <Grid size={SHORT_FIELD}>
           <TextInput
             label="Name"
             placeholder="e.g. GitHub MCP Proxy"
@@ -164,7 +170,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
             onChange={(e) => setTypedName(e.target.value)}
           />
         </Grid>
-        <Grid size={{ xs: 12, md: 4 }}>
+        <Grid size={SHORT_FIELD}>
           <TextInput
             label="Version"
             placeholder="e.g. 1.0.0"
@@ -179,14 +185,14 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
             helperText={errors.version}
           />
         </Grid>
-        <Grid size={{ xs: 12, md: 6 }}>
+        <FormGridSpacer />
+        <Grid size={SHORT_FIELD}>
           <TextInput
             label="Handle"
             placeholder="e.g. github-mcp-proxy"
             maxLength={MAX_HANDLE_LENGTH}
-            hideCharacterCount={!isHandleEditable || handle.length < MAX_HANDLE_LENGTH}
-            value={handle}
-            // A trailing hyphen stays while typing; it is trimmed when the proxy is created.
+            hideCharacterCount={!isHandleEditable || handleDraft.length < MAX_HANDLE_LENGTH}
+            value={handleDraft}
             onChange={(e) =>
               setTypedHandle(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-"))
             }
@@ -202,7 +208,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
                     <IconButton
                       size="small"
                       aria-label="Edit handle"
-                      onClick={() => setTypedHandle(handle)}
+                      onClick={() => setTypedHandle(handleDraft)}
                     >
                       <Edit size={16} />
                     </IconButton>
@@ -212,7 +218,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
             }}
           />
         </Grid>
-        <Grid size={{ xs: 12, md: 6 }}>
+        <Grid size={SHORT_FIELD}>
           <TextInput
             label="Context (optional)"
             placeholder="e.g. /github"
@@ -223,7 +229,8 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
             helperText={projectId ? `Served under /${projectId}` : undefined}
           />
         </Grid>
-        <Grid size={{ xs: 12 }}>
+        <FormGridSpacer />
+        <Grid size={LONG_FIELD}>
           <TextInput
             label="Description (optional)"
             placeholder="e.g. Reads and updates GitHub issues"
@@ -235,7 +242,8 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
             onChange={(e) => setDescription(e.target.value)}
           />
         </Grid>
-        <Grid size={{ xs: 12 }}>
+        <FormGridSpacer />
+        <Grid size={LONG_FIELD}>
           <TextInput
             label="Target"
             value={connection.upstream.url}
@@ -255,7 +263,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
           isLoading={egress.isLoading}
           error={egress.error}
           value={gateways}
-          onChange={setPickedGateways}
+          onChange={setPicked}
           disabled={isCreating}
         />
       </Stack>

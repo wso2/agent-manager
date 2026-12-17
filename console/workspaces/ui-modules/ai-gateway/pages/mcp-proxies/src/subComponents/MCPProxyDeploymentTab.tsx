@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ManagedStatus, MCPProxy, MCPProxyEndpoint } from "@agent-management-platform/types";
 import {
   formatRelativeTime,
@@ -51,7 +51,8 @@ export type MCPProxyDeploymentTabProps = {
   /** Every endpoint of the proxy: a gateway carries one of them. */
   endpoints: MCPProxyEndpoint[];
   isLoading?: boolean;
-  onUpdate: (fields: { gateways: string[] }) => Promise<MCPProxy>;
+  /** Saves the endpoint with `change` made to the gateways it is on. */
+  onUpdate: (change: (gateways: string[]) => string[]) => Promise<MCPProxy>;
   isUpdating: boolean;
   /** Set when an AI Gateway manages the proxy; the tab is then read only. */
   managed?: ManagedStatus;
@@ -84,6 +85,7 @@ export function MCPProxyDeploymentTab({
     error: gatewaysError,
   } = useEgressGateways(orgName ?? "");
   const [pending, setPending] = useState<string | null>(null);
+  const saving = useRef(false);
   const [failure, setFailure] = useState<string | null>(null);
 
   const placed = useMemo(() => endpoint?.gateways ?? [], [endpoint]);
@@ -136,14 +138,18 @@ export function MCPProxyDeploymentTab({
     );
   }
 
-  const save = async (handle: string, next: string[]) => {
+  const save = async (handle: string, change: (gateways: string[]) => string[]) => {
+    // The save re-reads the proxy before it writes, and two at once would each miss the other.
+    if (saving.current) return;
+    saving.current = true;
     setPending(handle);
     setFailure(null);
     try {
-      await onUpdate({ gateways: next });
+      await onUpdate(change);
     } catch (error) {
       setFailure(failureText(error));
     } finally {
+      saving.current = false;
       setPending(null);
     }
   };
@@ -154,7 +160,7 @@ export function MCPProxyDeploymentTab({
       description: "Agents and clients can no longer reach this MCP proxy through the gateway.",
       confirmButtonColor: "error",
       confirmButtonText: "Undeploy",
-      onConfirm: () => void save(handle, placed.filter((name) => name !== handle)),
+      onConfirm: () => void save(handle, (on) => on.filter((name) => name !== handle)),
     });
 
   return (
@@ -226,12 +232,12 @@ export function MCPProxyDeploymentTab({
                         variant="outlined"
                         color={isPlaced ? "error" : "primary"}
                         aria-label={`${isPlaced ? "Undeploy from" : "Deploy to"} ${label}`}
-                        disabled={isUpdating || Boolean(blockedReason)}
+                        disabled={isUpdating || pending !== null || Boolean(blockedReason)}
                         startIcon={pending === handle ? <CircularProgress size={14} /> : undefined}
                         onClick={() =>
                           isPlaced
                             ? undeploy(handle, label)
-                            : void save(handle, [...placed, handle])
+                            : void save(handle, (on) => [...on.filter((n) => n !== handle), handle])
                         }
                       >
                         {isPlaced ? "Undeploy" : "Deploy"}

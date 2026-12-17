@@ -640,7 +640,12 @@ export function ViewMCPProxy() {
                       endpoint={selectedEndpoint}
                       endpoints={endpoints}
                       isLoading={isTabContentLoading}
-                      onUpdate={updateSelectedEndpointConfig}
+                      // Refused if the endpoint changed since, so this is the current list.
+                      onUpdate={(change) =>
+                        updateSelectedEndpointConfig({
+                          gateways: change(selectedEndpoint?.gateways ?? []),
+                        })
+                      }
                       isUpdating={updateMCPProxy.isPending}
                       managed={proxy?.managed}
                     />

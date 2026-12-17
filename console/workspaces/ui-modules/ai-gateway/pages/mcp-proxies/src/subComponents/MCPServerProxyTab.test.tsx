@@ -25,6 +25,7 @@ const hoisted = vi.hoisted(() => ({
   canWrite: true,
   list: { data: undefined as unknown, isLoading: false, error: null as unknown },
   proxy: { data: undefined as unknown, isLoading: false, error: null as unknown },
+  refetch: vi.fn(),
   projectList: { data: undefined as unknown, isLoading: false, error: null as unknown },
   getProxy: vi.fn(),
   create: { mutateAsync: vi.fn(), isPending: false },
@@ -38,7 +39,7 @@ vi.mock("@agent-management-platform/api-client", async (orig) => ({
   useListProjectMCPProxies: () => hoisted.projectList,
   useGetMCPProxy: (params: { proxyId: string }, options: unknown) => {
     hoisted.getProxy(params, options);
-    return hoisted.proxy;
+    return { ...hoisted.proxy, refetch: hoisted.refetch };
   },
   useCreateMCPProxy: () => hoisted.create,
   useUpdateMCPProxy: () => hoisted.update,
@@ -106,6 +107,7 @@ beforeEach(() => {
     error: null,
   };
   hoisted.proxy = { data: proxy, isLoading: false, error: null };
+  hoisted.refetch.mockImplementation(async () => ({ data: hoisted.proxy.data, error: null }));
   hoisted.gateways = {
     data: { gateways: [gateway("gw-a"), gateway("gw-b")] },
     isLoading: false,
@@ -177,6 +179,33 @@ describe("MCPServerProxyTab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "View MCP proxy" }));
     expect(screen.getByText("at /org/acme/mcp-proxies/view/orders-proxy")).toBeInTheDocument();
+  });
+
+  const deployOnGatewayA = () => {
+    hoisted.list.data = { list: [{ id: "orders-proxy", mcpServer: "orders" }] };
+    renderTab();
+    fireEvent.click(screen.getByRole("button", { name: "Deploy to GW-A" }));
+  };
+
+  it("changes the gateways as they are on the server, not as first shown", async () => {
+    const description = "changed meanwhile";
+    hoisted.refetch.mockResolvedValue({
+      data: { ...proxy, description, endpoints: [{ id: "endpoint-1", gateways: ["gw-late"] }] },
+      error: null,
+    });
+    deployOnGatewayA();
+    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalled());
+    expect(hoisted.update.mutateAsync.mock.calls[0][0].body).toMatchObject({
+      description,
+      endpoints: [{ id: "endpoint-1", gateways: ["gw-late", "gw-a"] }],
+    });
+  });
+
+  it("saves nothing when the proxy can't be read again", async () => {
+    hoisted.refetch.mockResolvedValue({ data: proxy, error: new Error("offline") });
+    deployOnGatewayA();
+    expect(await screen.findByText(/Could not refresh the MCP proxy/)).toBeInTheDocument();
+    expect(hoisted.update.mutateAsync).not.toHaveBeenCalled();
   });
 
   it("creates a project server's proxy in the server's project", async () => {

@@ -114,7 +114,7 @@ export function MCPServerConnectStep({ connection, onCancel, onNext }: MCPServer
               Configure authentication header
             </Typography>
             <Grid container spacing={2}>
-              <Grid size={{ xs: 12, sm: 6 }}>
+              <Grid size={{ xs: 12, md: 6, xl: 4 }}>
                 <TextInput
                   label="Header"
                   placeholder="e.g. Authorization"
@@ -124,7 +124,7 @@ export function MCPServerConnectStep({ connection, onCancel, onNext }: MCPServer
                   onChange={(e) => connection.setAuthHeader(e.target.value)}
                 />
               </Grid>
-              <Grid size={{ xs: 12, sm: 6 }}>
+              <Grid size={{ xs: 12, md: 6, xl: 8 }}>
                 <TextInput
                   label="Value"
                   placeholder="e.g. Bearer <token>"
@@ -164,7 +164,7 @@ export function MCPServerConnectStep({ connection, onCancel, onNext }: MCPServer
                 variant="contained"
                 onClick={() => void connection.fetchInfo()}
                 disabled={!canFetch}
-                startIcon={connection.isFetching ? <CircularProgress size={16} /> : undefined}
+                startIcon={connection.isFetching ? <CircularProgress size={16} aria-label="Fetching server info" /> : undefined}
               >
                 Fetch server info
               </Button>

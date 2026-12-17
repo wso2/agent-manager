@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
@@ -37,6 +37,8 @@ vi.mock("@agent-management-platform/api-client", () => ({
   }),
   useDeleteMCPServer: () => ({ mutate: vi.fn() }),
   useDetachMCPServer: () => ({ mutate: vi.fn() }),
+  useFetchMCPServerInfo: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCreateMCPServer: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 import { renderWithProviders } from "./__test__/renderWithProviders";
@@ -72,6 +74,14 @@ describe("MCPServersOrganization with no servers", () => {
       "href",
       "/org/acme/mcp-servers/add",
     );
+  });
+
+  it("returns to the list on Cancel, with the list as where it was opened", () => {
+    renderPage({ mcp_server_write: true, mcp_server_create: true });
+    fireEvent.click(screen.getByRole("link", { name: "Register MCP server" }));
+    expect(screen.getByRole("link", { name: "Back to MCP servers" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("heading", { name: "Register your first MCP server" })).toBeInTheDocument();
   });
 
   it("keeps the register button from users who cannot add servers", () => {
