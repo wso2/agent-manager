@@ -51,6 +51,7 @@ const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:r
 	"amp:llm_provider_template:create amp:llm_provider_template:delete amp:llm_provider_template:read amp:llm_provider_template:update " +
 	"amp:llm_provider:create amp:llm_provider:delete amp:llm_provider:read amp:llm_provider:update " +
 	"amp:mcp_server:create amp:mcp_server:delete amp:mcp_server:read amp:mcp_server:update " +
+	"amp:catalog_item:read " +
 	"amp:org:assign_role amp:org:invite_member amp:org:manage_idp amp:org:manage_service_account amp:org:modify_settings amp:org:remove_member amp:org:read " +
 	"amp:project:create amp:project:delete amp:project:read amp:project:update " +
 	"amp:role:create amp:role:delete amp:role:read amp:role:update " +
@@ -80,7 +81,9 @@ const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:r
 	// The AI Hub module's permissions.
 	"amp:ai_hub:webhook_secret:read amp:ai_hub:webhook_secret:create amp:ai_hub:webhook_secret:rotate amp:ai_hub:webhook_secret:delete " +
 	"amp:ai_hub:api_portal:read amp:ai_hub:api_portal:create amp:ai_hub:api_portal:update amp:ai_hub:api_portal:delete " +
-	"amp:ai_hub:publication:read amp:ai_hub:publication:draft_read amp:ai_hub:publication:draft_update amp:ai_hub:publication:mcp_proxy_publish amp:ai_hub:publication:agent_publish"
+	"amp:ai_hub:publication:read amp:ai_hub:publication:draft_read amp:ai_hub:publication:draft_update amp:ai_hub:publication:mcp_proxy_publish amp:ai_hub:publication:agent_publish " +
+	// The Shadow AI Discovery module's permissions.
+	"amp:shadow_ai_discovery:finding:read amp:shadow_ai_discovery:finding:create amp:shadow_ai_discovery:finding:update amp:shadow_ai_discovery:finding:delete"
 
 // FetchToken obtains an OAuth2 access token from the Thunder IDP using the
 // client_credentials grant type, carrying the full ampScopes superset. It

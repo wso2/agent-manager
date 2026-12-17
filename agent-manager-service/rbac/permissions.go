@@ -136,6 +136,12 @@ const (
 	MCPServerDelete Permission = "mcp_server:delete"
 )
 
+// Catalog permissions. The catalog is the organization's view of its agents
+// across every project. Agent Manager Admin and Developer have it by default.
+const (
+	CatalogItemRead Permission = "catalog_item:read"
+)
+
 // Subscription plan permissions. subscription_plan:delete deletes a plan nothing uses, and deprecates one.
 const (
 	SubscriptionPlanCreate Permission = "subscription_plan:create"

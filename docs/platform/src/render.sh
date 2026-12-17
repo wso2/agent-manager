@@ -57,7 +57,7 @@ shot() { # <html> <png> <width> <height> <scale>
 }
 
 python3 "$SRC/architecture_gen.py" "$OUT"
-shot "$OUT/architecture.html" "$OUT/architecture.png" 2330 1410 2
+shot "$OUT/architecture.html" "$OUT/architecture.png" 2330 1486 2
 
 size="$(python3 "$SRC/data_model_gen.py" "$OUT/data-model.html" | head -1)"
 shot "$OUT/data-model.html" "$OUT/data-model.png" "${size%x*}" "${size#*x}" 1

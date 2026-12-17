@@ -17,7 +17,7 @@ IMG = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "l
 STACK_ICON = base64.b64encode(b'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="#1D63ED" stroke-width="1.8"><rect x="3" y="13" width="5" height="5"/><rect x="9.5" y="13" width="5" height="5"/><rect x="16" y="13" width="5" height="5"/><rect x="6.2" y="6.5" width="5" height="5"/><rect x="12.8" y="6.5" width="5" height="5"/></g></svg>''').decode()
 DB_ICON = base64.b64encode(b'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="#336791" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></g></svg>''').decode()
 
-W, H = 2330, 1410
+W, H = 2330, 1486
 FONT = "Helvetica"
 cells = []   # (kind, dict)
 
@@ -101,12 +101,12 @@ for pid, x, w, lbl, fill in PILLS:
     reg(pid, x, 221, w, 18)
 
 # ---------------------------------------------------------------- control plane
-box("cp", 280, 290, 1060, 680, GREEN, fill="#F2FBF7", arc=2)
+box("cp", 280, 290, 1060, 756, GREEN, fill="#F2FBF7", arc=2)
 text("cp_lbl", 300, 298, 820, 20, "CONTROL PLANE", size=13, color=GREEN, bold=True, valign="middle")
 
-comp("amapi", 300, 330, 1020, 446, GREEN, "Agent Manager (amp-api)",
+comp("amapi", 300, 330, 1020, 522, GREEN, "Agent Manager (amp-api)",
      "", logos=[IMG["amapi_logo0"]],
-     prod="one image, two distributions · amp = core + ai-gateway, ai-hub and observability · amp-core = core only",
+     prod="one image, two distributions · amp = core + ai-gateway, ai-hub, observability and shadow-ai-discovery · amp-core = core only",
      prod_color=GREEN)
 sub("console", 318, 404, 190, 150,
     "<b>Embedded console</b><br/>served on :9000 with the API<br/><br/>"
@@ -125,13 +125,13 @@ sub("core", 520, 404, 290, 234,
     "at start on SQLite: migrates the database (one runner); with file sign-in, sets up the trial org",
     GREEN, "#F2FBF7")
 reg("core", 520, 404, 290, 234)
-sub("modhost", 870, 404, 432, 356,
+sub("modhost", 870, 404, 432, 432,
     "<b>Modules</b> · chosen at boot: amp.yaml's modules list (in Compose, "
     "COMPOSE_PROFILES in .env decides); each module starts once<br/>"
     "reach the core only through modkit: rt.Core() (CoreAPI, ReadCredential) · rt.Secrets · "
     "delete hooks (Validate, Finalize) · events · typed capabilities",
     GREEN, "#F2FBF7")
-reg("modhost", 870, 404, 432, 356)
+reg("modhost", 870, 404, 432, 432)
 MODS = (
     ("mod_gw", 476, "<b>ai-gateway</b> · on by default<br/>"
      "gateways, LLM and MCP proxies, A2A, agent API keys and identities, the list of gateway keys for spans; keeps each LLM provider's "
@@ -145,13 +145,16 @@ MODS = (
      "tells agents where to send spans and read traces; owns the evaluation settings; sends them, "
      "key requests, gateway key cancels and deletes to the data plane<br/>"
      "<i>provides observability.{span,gateway}-keys/v1 · never opens the trace store</i>"),
+    ("mod_shadow", 756, "<b>shadow-ai-discovery</b> · on when COMPOSE_PROFILES names it<br/>"
+     "finds agents run outside Agent Manager in AI platforms and GitHub repositories and onboards them as "
+     "external agents; an admin runs the source code scan with the <b>amp-agent-discovery-scanner</b> image"),
 )
 for mid, my, mval in MODS:
-    mh = 104 if mid == "mod_gw" else 76
+    mh = 104 if mid == "mod_gw" else 68 if mid == "mod_shadow" else 76
     sub(mid, 882, my, 408, mh, mval, INDIGO, "#F5F5FF")
     reg(mid, 882, my, 408, mh)
 
-comp("signin", 300, 820, 1020, 130, RED, "Sign-in and agent identities",
+comp("signin", 300, 896, 1020, 130, RED, "Sign-in and agent identities",
      "<b>File sign-in</b> (the default): amp-api signs the console's, CLI's and MCP's tokens itself, for the users amp-init writes from amp.yaml<br/>"
      "<b>Your identity provider</b> (AUTH_MODE=idp): amp-api accepts the tokens of the issuer idp.issuer names<br/>"
      "<b>For agents:</b> identities are imported from an identity provider registered in Agent Manager",
@@ -174,7 +177,7 @@ comp("gw", 1400, 330, 580, 180, INDIGO, "AI Gateway",
      prod_color=INDIGO)
 
 # ---------------------------------------------------------------- observability data plane
-box("obs", 1380, 590, 620, 380, ORANGE, fill="#FFFBF2", arc=2, dashed=True)
+box("obs", 1380, 590, 620, 456, ORANGE, fill="#FFFBF2", arc=2, dashed=True)
 text("obs_lbl", 1400, 598, 580, 20, "OBSERVABILITY DATA PLANE", size=13, color=ORANGE, bold=True, valign="middle")
 text("obs_sub", 1400, 620, 580, 18,
      "profile observability (COMPOSE_PROFILES) · also turns the module on · settings in observability.yaml", size=11)
@@ -208,8 +211,8 @@ text("obs_helpers", 1400, 886, 580, 76,
      size=11)
 
 # ---------------------------------------------------------------- startup order
-box("boot", 280, 1000, 1720, 196, SLATE, fill="#F8FAFC", arc=2)
-text("boot_lbl", 300, 1008, 1680, 20,
+box("boot", 280, 1076, 1720, 196, SLATE, fill="#F8FAFC", arc=2)
+text("boot_lbl", 300, 1084, 1680, 20,
      "STARTUP ORDER · docker-compose.yml · each service waits for the one before it · who renders what",
      size=13, color=SLATE, bold=True, valign="middle")
 
@@ -217,15 +220,15 @@ def chip(id, x, y, w, h, value):
     sub(id, x, y, w, h, value, SLATE, "#FFFFFF")
     reg(id, x, y, w, h)
 
-chip("s_init", 300, 1040, 260, 140,
+chip("s_init", 300, 1116, 260, 140,
      "<b>amp-init</b> · one-shot, <i>amp init</i><br/>generates the secrets nothing sets; from amp.yaml, writes "
      "the file sign-in users and the AI Gateway's registration token")
-chip("s_api", 600, 1040, 260, 66, "<b>amp-api</b><br/>API, console and modules; registers the default gateway")
-chip("s_gwcfg", 600, 1114, 260, 66,
+chip("s_api", 600, 1116, 260, 66, "<b>amp-api</b><br/>API, console and modules; registers the default gateway")
+chip("s_gwcfg", 600, 1190, 260, 66,
      "<b>gateway-config</b> · one-shot<br/>renders the gateway's two settings files, keys and certificate, with the token")
-chip("s_ctl", 900, 1040, 250, 66, "<b>gateway-controller</b><br/>connects with the registration token")
-chip("s_rt", 1190, 1040, 250, 66, "<b>gateway-runtime</b><br/>Envoy, :19080")
-text("boot_thunder", 1480, 1040, 500, 140,
+chip("s_ctl", 900, 1116, 250, 66, "<b>gateway-controller</b><br/>connects with the registration token")
+chip("s_rt", 1190, 1116, 250, 66, "<b>gateway-runtime</b><br/>Envoy, :19080")
+text("boot_thunder", 1480, 1116, 500, 140,
      "With .github/compose/thunder.yml, the ThunderID overlay CI and development use, amp-init also writes "
      "Agent Manager's ThunderID bootstrap resources, and thunder-setup then thunder start between amp-init and amp-api. "
      "The release bundle does not include it.",
@@ -277,23 +280,23 @@ edge("f_gw_api", [(1400, 450), (1320, 450)], GREEN, "gw", "amapi")
 label("l_gwcfg", 1322, 410, 76, "internal<br/>:9243", GREEN, align="center", fill="#FFFFFF", h=30)
 edge("f_q_api", [(1400, 700), (1320, 700)], GREEN, "o_query", "amapi")
 label("l_qapi", 1322, 660, 76, "internal<br/>:9243", GREEN, align="center", fill="#FFFFFF", h=30)
-edge("f_sso", [(420, 776), (420, 820)], RED, "amapi", "signin", dashed=True)
-label("l_sso", 428, 790, 100, "sign-in", RED)
+edge("f_sso", [(420, 852), (420, 896)], RED, "amapi", "signin", dashed=True)
+label("l_sso", 428, 866, 100, "sign-in", RED)
 edge("f_api_db", [(300, 460), (226, 460)], BLUE, "amapi", "sqldb")
 label("l_data", 226, 426, 34, "read<br/>write", BLUE, align="center", fill="#FFFFFF", h=28)
 edge("f_q_ch", [(1540, 770), (1540, 800)], BLUE, "o_query", "o_ch")
 edge("f_c_ch", [(1840, 770), (1840, 800)], BLUE, "o_coll", "o_ch")
 
 # startup order
-edge("b_init_api", [(560, 1073), (600, 1073)], SLATE, "s_init", "s_api")
-edge("b_init_gc", [(560, 1147), (600, 1147)], SLATE, "s_init", "s_gwcfg")
-edge("b_api_ctl", [(860, 1073), (900, 1073)], SLATE, "s_api", "s_ctl")
-edge("b_gc_ctl", [(860, 1147), (1025, 1147), (1025, 1106)], SLATE, "s_gwcfg", "s_ctl")
-edge("b_ctl_rt", [(1150, 1073), (1190, 1073)], SLATE, "s_ctl", "s_rt")
+edge("b_init_api", [(560, 1149), (600, 1149)], SLATE, "s_init", "s_api")
+edge("b_init_gc", [(560, 1223), (600, 1223)], SLATE, "s_init", "s_gwcfg")
+edge("b_api_ctl", [(860, 1149), (900, 1149)], SLATE, "s_api", "s_ctl")
+edge("b_gc_ctl", [(860, 1223), (1025, 1223), (1025, 1182)], SLATE, "s_gwcfg", "s_ctl")
+edge("b_ctl_rt", [(1150, 1149), (1190, 1149)], SLATE, "s_ctl", "s_rt")
 
 # ---------------------------------------------------------------- legend
-box("legend", 280, 1250, 2010, 100, "#cbd5e1", arc=4, sw=1)
-text("lg_title", 296, 1258, 200, 18, "Flows", size=12, color="#0f172a", bold=True, valign="middle")
+box("legend", 280, 1326, 2010, 100, "#cbd5e1", arc=4, sw=1)
+text("lg_title", 296, 1334, 200, 18, "Flows", size=12, color="#0f172a", bold=True, valign="middle")
 LG = [
     (GREEN, False, "manage, configure, internal API"),
     (RED, True, "sign-in"),
@@ -305,15 +308,15 @@ LG = [
 cols = [296, 630, 964, 1298, 1632, 1966]
 for i, (c, d, t) in enumerate(LG):
     x = cols[i]
-    y = 1298
+    y = 1374
     edge(f"lg_e{i}", [(x, y), (x + 34, y)], c, dashed=d)
     text(f"lg_t{i}", x + 42, y - 8, 280, 16, t, size=11, color="#0f172a", valign="middle")
-pill("lg_lb", 296, 1322, 120, "PORT")
-text("lg_lb_t", 424, 1322, 1100, 18,
+pill("lg_lb", 296, 1398, 120, "PORT")
+text("lg_lb_t", 424, 1398, 1100, 18,
      "a published host port: each service listens on its own port; no ingress, load balancer or reverse proxy",
      size=11, color="#0f172a", valign="middle")
 
-text("footer", 40, 1370, 2250, 20,
+text("footer", 40, 1446, 2250, 20,
      "AMP 2.x (Choreo Agent Manager without OpenChoreo) as it runs in development today; not production-ready. "
      "Agents run outside the stack and are registered as external agents; each organization has one internal default environment. "
      "amp-core (make up-core) runs without the AI Gateway's services. "

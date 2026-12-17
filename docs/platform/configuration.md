@@ -329,3 +329,19 @@ modules:
 | `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` |  | The shared plane's OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. Set it and query-url to have a shared plane, which every organization that connected no plane of its own uses; leave both unset for none. |
 | `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` |  | The shared plane's observability-query URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. Set together with otlp-endpoint. |
 | `gateway-otlp-endpoint` | `MODULE_OBSERVABILITY_GATEWAY_OTLP_ENDPOINT` |  | The shared plane's OTel collector OTLP/gRPC address as AI gateways reach it, its port 4319: http://<host>:<port>, or https:// when TLS is in front of it, with no path, login, query or fragment (GET /api/v1/observability/setup). amp-api sends it, with a gateway key, to each gateway controller that accepts it. Unset, the setup leaves it out and gateways keep their own settings. Needs otlp-endpoint and query-url. |
+
+## Module: shadow-ai-discovery
+
+Set under `config:` in the module's `modules:` entry in `amp.yaml`; `MODULE_SHADOW_AI_DISCOVERY_<KEY>` in the server's environment overrides it:
+
+```yaml
+modules:
+  - name: shadow-ai-discovery
+    config:
+      allow_private_endpoints: ...
+```
+
+| Key | Variable | Default | Description |
+|---|---|---|---|
+| `allow_private_endpoints` | `MODULE_SHADOW_AI_DISCOVERY_ALLOW_PRIVATE_ENDPOINTS` | `false` | true lets AI platform connections reach private, loopback or link-local addresses and use plain http://. Leave it off unless the platforms run on this network. **Advanced.** |
+| `scanner_image` | `MODULE_SHADOW_AI_DISCOVERY_SCANNER_IMAGE` |  | The container image of the source code scan command (GitHub), which runs on the customer's machine; for example, an image built from shadow-agent-runner. Unset, source code scans are refused. |

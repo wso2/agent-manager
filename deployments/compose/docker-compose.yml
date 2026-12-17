@@ -19,10 +19,11 @@
 # Each file configures one thing:
 # - amp.yaml: Agent Manager (the control plane) and each module's settings.
 # - .env (optional): what Compose runs. COMPOSE_PROFILES names the optional
-#   modules (observability, ai-hub; the AI Gateway is always on), which both
-#   starts their containers and turns the modules on. BUNDLED_GATEWAY and
-#   BUNDLED_CLICKHOUSE set to 0 leave out the bundled gateway and ClickHouse
-#   when you bring your own. Also images, host ports and host names.
+#   modules (observability, ai-hub, shadow-ai-discovery; the AI Gateway is
+#   always on), which both starts their containers and turns the modules on.
+#   BUNDLED_GATEWAY and BUNDLED_CLICKHOUSE set to 0 leave out the bundled
+#   gateway and ClickHouse when you bring your own. Also images, host ports
+#   and host names.
 # - observability.yaml: the observability data plane (its trace store, and
 #   who may read traces).
 # - gateway/: the bundled gateway's own configuration templates.
@@ -103,6 +104,8 @@ services:
       AMP_MODULES: *modules
       # What amp.yaml reads of .env (${env:STACK_...}).
       STACK_CONSOLE_ORIGIN: http://localhost:${CONSOLE_PORT:-3000}
+      # Agent Discovery's scanner image (SHADOW_SCANNER_IMAGE): amp.yaml reads it.
+      STACK_SHADOW_SCANNER_IMAGE: ${SHADOW_SCANNER_IMAGE:-amp-agent-discovery-scanner:dev}
       STACK_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
       # The internal server as self-hosted gateways and API portals reach it.
       STACK_INTERNAL_URL: https://localhost:${AMP_INTERNAL_PORT:-9243}

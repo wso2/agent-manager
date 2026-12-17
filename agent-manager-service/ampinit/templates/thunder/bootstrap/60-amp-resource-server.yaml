@@ -133,6 +133,12 @@ resources:
       - { name: Read, handle: read, description: "View MCP servers" }
       - { name: Update, handle: update, description: "Update an MCP server and its upstream credential" }
       - { name: Delete, handle: delete, description: "Delete an MCP server" }
+  - name: Catalog Item
+    handle: catalog_item
+    parent: amp
+    description: The organization's catalog of agents across every project
+    actions:
+      - { name: Read, handle: read, description: "View the organization's catalog of agents" }
   - name: Subscription Plan
     handle: subscription_plan
     parent: amp

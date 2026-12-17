@@ -43,7 +43,25 @@ export const rootRouteMap: AppRoute = {
                 catalog: {
                     path: 'catalog',
                     index: true,
-                    children: {},
+                    children: {
+                        agent: {
+                            path: 'projects/:catalogProjectId/agents/:catalogAgentId',
+                            index: true,
+                            children: {},
+                        },
+                        // An unmanaged agent that Shadow AI Discovery found, and onboarding it.
+                        unmanagedAgent: {
+                            path: 'unmanaged/:findingId',
+                            index: true,
+                            children: {
+                                onboard: {
+                                    path: 'onboard',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
+                        },
+                    },
                 },
                 analytics: {
                     path: 'analytics',
@@ -333,6 +351,27 @@ export const rootRouteMap: AppRoute = {
                                     children: {},
                                 },
                             },
+                        },
+                    },
+                },
+                shadowAiDiscovery: {
+                    path: 'shadow-ai-discovery',
+                    index: true,
+                    children: {
+                        scan: {
+                            path: 'scans/:scanId',
+                            index: true,
+                            children: {},
+                        },
+                        newConnection: {
+                            path: 'platforms/new',
+                            index: true,
+                            children: {},
+                        },
+                        editConnection: {
+                            path: 'platforms/:connectionId/edit',
+                            index: true,
+                            children: {},
                         },
                     },
                 },
