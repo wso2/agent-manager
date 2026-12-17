@@ -47,17 +47,15 @@ type Controller interface {
 	GetAPIPortal(w http.ResponseWriter, r *http.Request)
 	UpdateAPIPortal(w http.ResponseWriter, r *http.Request)
 	DeleteAPIPortal(w http.ResponseWriter, r *http.Request)
-	CheckAPIPortalConnection(w http.ResponseWriter, r *http.Request)
 }
 
 type controller struct {
-	portals    RegistryService
-	connection ConnectionService
+	portals RegistryService
 }
 
 // NewController creates the API portal registry's Controller.
-func NewController(portals RegistryService, connection ConnectionService) Controller {
-	return &controller{portals: portals, connection: connection}
+func NewController(portals RegistryService) Controller {
+	return &controller{portals: portals}
 }
 
 func (c *controller) ListAPIPortals(w http.ResponseWriter, r *http.Request) {
@@ -157,20 +155,6 @@ func (c *controller) DeleteAPIPortal(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (c *controller) CheckAPIPortalConnection(w http.ResponseWriter, r *http.Request) {
-	check, err := c.connection.CheckPortal(r.Context(), modkit.OrgID(r.Context()), r.PathValue(PathParamPortalHandle))
-	if err != nil {
-		writeAPIPortalError(w, r, err, "Failed to check the API portal connection")
-		return
-	}
-	resp := apiv1.APIPortalConnectionCheckResponse{Ok: check.OK, Message: check.Message}
-	if check.Failure != "" {
-		failure := check.Failure
-		resp.Failure = &failure
-	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
-}
-
 // decodeAPIPortalBody decodes a portal route's JSON body, answering 413 or 400 itself when it cannot.
 func decodeAPIPortalBody(w http.ResponseWriter, r *http.Request, out any) bool {
 	return decodeBounded(w, r, out, maxAPIPortalRequestBytes)
@@ -212,7 +196,6 @@ func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fall
 		{ErrMCPProxyNotFound, http.StatusNotFound, CodeMCPProxyNotFound},
 		{ErrAgentNotFound, http.StatusNotFound, CodeAgentNotFound},
 		{ErrAgentsNotEnabled, http.StatusConflict, CodeAgentsNotEnabled},
-		{ErrListingHandleTaken, http.StatusConflict, CodeListingHandleTaken},
 		{ErrNotPublished, http.StatusNotFound, CodeNotPublished},
 		{ErrDraftNotFound, http.StatusNotFound, CodeDraftNotFound},
 		{ErrPortalHandleTaken, http.StatusConflict, CodePortalHandleTaken},

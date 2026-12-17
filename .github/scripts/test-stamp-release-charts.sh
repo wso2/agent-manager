@@ -16,7 +16,7 @@
 # under the License.
 
 # test-stamp-release-charts.sh — checks that a release stamps and packages
-# both Helm charts at the release version: stamp-release.sh, then
+# the Helm charts at the release version: stamp-release.sh, then
 # package-charts.sh, as the release workflow runs them.
 #
 # Works on a copy of deployments/ and .github/, so the checkout is left alone.
@@ -48,13 +48,17 @@ check "gateway chart version stamped" grep -qx "version: $version" deployments/h
 check "product chart version stamped" grep -qx "version: $version" deployments/helm/amp/Chart.yaml
 check "product chart's gateway dependency stamped" grep -qx "    version: $version" deployments/helm/amp/Chart.yaml
 check "gateway appVersion" grep -qx "appVersion: \"$gateway_tag\"" deployments/helm/gateway/Chart.yaml
+check "observability chart version stamped" grep -qx "version: $version" deployments/helm/amp-observability/Chart.yaml
+check "observability chart image pinned" test "$(sed -n '/^image:/,/^[^ ]/p' deployments/helm/amp-observability/values.yaml |
+	grep -cxE "  (repository: ghcr.io/wso2/amp-observability|tag: v$version)")" = 2
 # The release commit's chart builds as the docs say: no stale lock to refuse it.
 check "product chart builds at the release version" helm dependency build deployments/helm/amp >/dev/null
 
 bash .github/scripts/package-charts.sh "$version" out >/dev/null
 check "product package" test -f "out/amp-$version.tgz"
-# One chart: the gateway chart ships only inside the product chart.
-check "only the product chart is packaged" test "$(ls out)" = "amp-$version.tgz"
+# The gateway chart ships only inside the product chart; the observability
+# data plane's chart beside it.
+check "the product and observability charts are packaged" test "$(ls out | tr '\n' ' ')" = "amp-$version.tgz amp-observability-$version.tgz "
 if [ -f "out/amp-$version.tgz" ]; then
 	check "bundled gateway appVersion" \
 		grep -qxE "appVersion: \"?$gateway_tag\"?" <<<"$(tar -xzOf "out/amp-$version.tgz" amp/charts/gateway/Chart.yaml)"
@@ -62,10 +66,16 @@ if [ -f "out/amp-$version.tgz" ]; then
 		grep -qx "version: $version" <<<"$(tar -xzOf "out/amp-$version.tgz" amp/charts/gateway/Chart.yaml)"
 	check "product package appVersion" test "$(helm show chart "out/amp-$version.tgz" | sed -n 's/^appVersion: //p')" = "$version"
 fi
+if [ -f "out/amp-observability-$version.tgz" ]; then
+	check "observability package appVersion" \
+		test "$(helm show chart "out/amp-observability-$version.tgz" | sed -n 's/^appVersion: //p')" = "$version"
+	check "observability package runs the pinned image" \
+		grep -qx "  repository: ghcr.io/wso2/amp-observability" <<<"$(helm show values "out/amp-observability-$version.tgz")"
+fi
 
 # Packaging again at another version (a promotion) restamps both charts.
 bash .github/scripts/package-charts.sh 2.0.0 out2 >/dev/null
-check "promoted: only the product chart" test "$(ls out2)" = amp-2.0.0.tgz
+check "promoted: the product and observability charts" test "$(ls out2 | tr '\n' ' ')" = "amp-2.0.0.tgz amp-observability-2.0.0.tgz "
 if [ -f out2/amp-2.0.0.tgz ]; then
 	check "promoted product package bundles the gateway chart" \
 		grep -qx "version: 2.0.0" <<<"$(tar -xzOf out2/amp-2.0.0.tgz amp/charts/gateway/Chart.yaml)"
@@ -74,5 +84,5 @@ else
 	fail=1
 fi
 
-if [ "$fail" = 0 ]; then echo "ok: a release stamps both charts and packages the product chart"; fi
+if [ "$fail" = 0 ]; then echo "ok: a release stamps the charts and packages the product and observability charts"; fi
 exit "$fail"

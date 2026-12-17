@@ -130,6 +130,8 @@ export interface FeatureAccessConfig {
   api_portal_draft_update: boolean;
   /** Publish MCP servers to API portals, deprecate and unpublish them. */
   api_portal_mcp_proxy_publish: boolean;
+  /** Publish A2A agents to API portals, deprecate and unpublish them. */
+  api_portal_agent_publish: boolean;
   /** See an API portal's webhook secret (masked). */
   webhook_secret_read: boolean;
   /** Issue an API portal's webhook secret. */

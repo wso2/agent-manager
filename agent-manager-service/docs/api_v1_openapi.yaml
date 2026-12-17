@@ -10230,7 +10230,7 @@ paths:
           description: Deleted
         default:
           $ref: "#/components/responses/AIHubError"
-  /api-portals:
+  /ai-hubs:
     get:
       x-amp-module: ai-hub
       tags:
@@ -10313,7 +10313,7 @@ paths:
         Saves where an API portal is and the shared key it trusts this control
         plane by (spec.sharedKey, kept in the secret store and never returned).
         metadata.name is the new portal's handle. Registering does not contact
-        the portal; check the connection to find a wrong URL or key.
+        the portal; a wrong URL or key shows when a listing is published.
       operationId: createAPIPortal
       requestBody:
         required: true
@@ -10360,7 +10360,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}:
+  /ai-hubs/{portalHandle}:
     parameters:
       - name: portalHandle
         in: path
@@ -10520,62 +10520,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/check-connection:
-    parameters:
-      - name: portalHandle
-        in: path
-        required: true
-        description: API portal handle
-        schema:
-          type: string
-          minLength: 3
-          maxLength: 40
-          pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
-    post:
-      x-amp-module: ai-hub
-      tags:
-        - API Portals
-      summary: Check the connection to an API portal
-      description: |
-        Calls the portal once with its access key and reports whether it
-        answered and accepted it. Nothing is written to the portal; its events
-        are set up by the portal's admin, with a webhook secret from
-        /webhook-secrets.
-      operationId: checkAPIPortalConnection
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
-          description: The outcome of the call; ok is false when it failed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/APIPortalConnectionCheckResponse"
-        "400":
-          description: Invalid request, such as a handle or search that isn't text
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "404":
-          description: API portal not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "409":
-          description: The API portal kept changing while it was read; try again
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft:
     parameters:
       - name: portalHandle
         in: path
@@ -10694,7 +10639,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/definition:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/definition:
     parameters:
       - name: portalHandle
         in: path
@@ -10798,7 +10743,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/synced-definition:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/synced-definition:
     parameters:
       - name: portalHandle
         in: path
@@ -10907,7 +10852,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/thumbnail:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/thumbnail:
     parameters:
       - name: portalHandle
         in: path
@@ -11054,7 +10999,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/landing-page:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/landing-page:
     parameters:
       - name: portalHandle
         in: path
@@ -11193,7 +11138,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication:
     parameters:
       - name: portalHandle
         in: path
@@ -11243,7 +11188,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/definition:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication/definition:
     parameters:
       - name: portalHandle
         in: path
@@ -11290,7 +11235,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/synced-definition:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication/synced-definition:
     parameters:
       - name: portalHandle
         in: path
@@ -11340,7 +11285,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/thumbnail:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication/thumbnail:
     parameters:
       - name: portalHandle
         in: path
@@ -11392,7 +11337,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/landing-page:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication/landing-page:
     parameters:
       - name: portalHandle
         in: path
@@ -11440,7 +11385,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publish:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publish:
     parameters:
       - name: portalHandle
         in: path
@@ -11524,7 +11469,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/unpublish:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/unpublish:
     parameters:
       - name: portalHandle
         in: path
@@ -11591,7 +11536,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/deprecate:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/deprecate:
     parameters:
       - name: portalHandle
         in: path
@@ -11705,7 +11650,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/draft:
+  /ai-hubs/{portalHandle}/agents/{agentName}/draft:
     parameters:
       - name: portalHandle
         in: path
@@ -11831,7 +11776,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/draft/definition:
+  /ai-hubs/{portalHandle}/agents/{agentName}/draft/definition:
     parameters:
       - name: portalHandle
         in: path
@@ -11942,7 +11887,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/draft/thumbnail:
+  /ai-hubs/{portalHandle}/agents/{agentName}/draft/thumbnail:
     parameters:
       - name: portalHandle
         in: path
@@ -12095,7 +12040,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/draft/landing-page:
+  /ai-hubs/{portalHandle}/agents/{agentName}/draft/landing-page:
     parameters:
       - name: portalHandle
         in: path
@@ -12240,7 +12185,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/publication:
+  /ai-hubs/{portalHandle}/agents/{agentName}/publication:
     parameters:
       - name: portalHandle
         in: path
@@ -12296,7 +12241,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/publication/definition:
+  /ai-hubs/{portalHandle}/agents/{agentName}/publication/definition:
     parameters:
       - name: portalHandle
         in: path
@@ -12349,7 +12294,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/publication/thumbnail:
+  /ai-hubs/{portalHandle}/agents/{agentName}/publication/thumbnail:
     parameters:
       - name: portalHandle
         in: path
@@ -12407,7 +12352,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/publication/landing-page:
+  /ai-hubs/{portalHandle}/agents/{agentName}/publication/landing-page:
     parameters:
       - name: portalHandle
         in: path
@@ -12461,7 +12406,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/publish:
+  /ai-hubs/{portalHandle}/agents/{agentName}/publish:
     parameters:
       - name: portalHandle
         in: path
@@ -12494,10 +12439,9 @@ paths:
       description: |
         Pushes the draft to the portal and makes it the published listing.
         The first publish creates the listing (201); a later one updates it
-        (200). The listing's handle is the agent's name, with a short piece of
-        its ID added when another agent's listing on this portal holds that
-        name; it is fixed at the first draft. A listing the portal already has
-        under that handle is updated, whoever made it.
+        (200). The listing's handle is the agent's name, which is unique in
+        the organization. A listing the portal already has under that handle
+        is updated, whoever made it.
       operationId: publishAgent
       parameters:
         - $ref: "#/components/parameters/ListingIfMatch"
@@ -12536,7 +12480,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "409":
-          description: The portal refused the listing, or it does not take agents (API_PORTAL_AGENTS_NOT_ENABLED), or another agent's listing has the draft's handle (API_PORTAL_LISTING_HANDLE_TAKEN; save the draft again), or the draft changed during the push, or the AI Hub was edited during the request (CONFLICT)
+          description: The portal refused the listing, or it does not take agents (API_PORTAL_AGENTS_NOT_ENABLED), or the draft changed during the push, or the AI Hub was edited during the request (CONFLICT)
           content:
             application/json:
               schema:
@@ -12553,7 +12497,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/unpublish:
+  /ai-hubs/{portalHandle}/agents/{agentName}/unpublish:
     parameters:
       - name: portalHandle
         in: path
@@ -12626,7 +12570,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/deprecate:
+  /ai-hubs/{portalHandle}/agents/{agentName}/deprecate:
     parameters:
       - name: portalHandle
         in: path
@@ -18085,6 +18029,13 @@ components:
           format: uri
           description: URL to the OpenAPI specification for the provider
           example: https://api.openai.com/openapi.json
+        openapi:
+          type: string
+          maxLength: 10485760
+          description: >-
+            OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into
+            each provider created from it that brings no specification of its own. Never sent to gateways, and
+            left out of list responses; read a single template to get it.
     LLMProviderTemplateAuth:
       type: object
       properties:
@@ -19739,19 +19690,6 @@ components:
             $ref: "#/components/schemas/ApiPortalDocument"
         pagination:
           $ref: "#/components/schemas/Pagination"
-    APIPortalConnectionCheckResponse:
-      type: object
-      required: [ok, message]
-      properties:
-        ok:
-          type: boolean
-        failure:
-          type: string
-          enum: [unreachable, tls, unauthorized, rejected, unexpected_status]
-          description: Why the call failed; absent when ok.
-        message:
-          type: string
-          description: What the call showed, and what to fix when it failed.
     MCPProxyPublicationDraftRequest:
       type: object
       required: [displayName, version]
@@ -19773,7 +19711,7 @@ components:
           description: >-
             The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only
             the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it
-            out shows none; endpointUrl is the gateway URL to offer.
+            out shows none; the listings response's gatewayUrl is the one to offer.
         sandboxUrl:
           type: string
           maxLength: 255
@@ -19874,7 +19812,7 @@ components:
             additionalProperties: true
     MCPProxyPublicationDraftResponse:
       type: object
-      required: [portalHandle, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, definition, subscriptionPlans, updatedBy, updatedAt]
+      required: [portalHandle, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, productionUrl, sandboxUrl, definition, subscriptionPlans, updatedBy, updatedAt]
       properties:
         portalHandle:
           type: string
@@ -19886,9 +19824,6 @@ components:
           type: string
         description:
           type: string
-        endpointUrl:
-          type: string
-          description: The gateway URL the proxy was served on when the draft was last saved; empty when it was not deployed.
         productionUrl:
           type: string
           description: The production URL the listing shows, as saved; empty for none.
@@ -19934,7 +19869,7 @@ components:
           format: date-time
     MCPProxyPublicationResponse:
       type: object
-      required: [portalHandle, portalName, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, status, definition, subscriptionPlans, viewUrl, updatedBy, updatedAt]
+      required: [portalHandle, portalName, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, productionUrl, sandboxUrl, status, definition, subscriptionPlans, viewUrl, updatedBy, updatedAt]
       properties:
         portalHandle:
           type: string
@@ -19947,8 +19882,6 @@ components:
         version:
           type: string
         description:
-          type: string
-        endpointUrl:
           type: string
         productionUrl:
           type: string
@@ -20125,7 +20058,7 @@ components:
             $ref: "#/components/schemas/AgentCardSkill"
     AgentPublicationDraftResponse:
       type: object
-      required: [portalHandle, agentName, projectName, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, cardUrl, agentCard, updatedBy, updatedAt]
+      required: [portalHandle, agentName, projectName, displayName, version, description, agentVisibility, tags, labels, owners, productionUrl, sandboxUrl, cardUrl, agentCard, updatedBy, updatedAt]
       properties:
         portalHandle:
           type: string
@@ -20139,11 +20072,6 @@ components:
           type: string
         description:
           type: string
-        endpointUrl:
-          type: string
-          description: >-
-            The URL the agent was reached on when the draft was last saved: the gateway's, or the agent's own when the
-            gateway doesn't serve it; empty when neither was known.
         productionUrl:
           type: string
           description: The A2A endpoint the listing shows, as saved; empty for none.
@@ -20187,7 +20115,7 @@ components:
           format: date-time
     AgentPublicationResponse:
       type: object
-      required: [portalHandle, portalName, agentName, projectName, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, cardUrl, status, agentCard, viewUrl, updatedBy, updatedAt]
+      required: [portalHandle, portalName, agentName, projectName, displayName, version, description, agentVisibility, tags, labels, owners, productionUrl, sandboxUrl, cardUrl, status, agentCard, viewUrl, updatedBy, updatedAt]
       properties:
         portalHandle:
           type: string
@@ -20202,8 +20130,6 @@ components:
         version:
           type: string
         description:
-          type: string
-        endpointUrl:
           type: string
         productionUrl:
           type: string

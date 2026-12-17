@@ -108,9 +108,9 @@ describe("MCPProxiesOrganization list", () => {
 
     expect(screen.getByText("Proxies")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "MCP proxies" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: "LLM proxies" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "A2A proxies" })).toHaveAttribute(
       "href",
-      "/org/acme/llm-proxies",
+      "/org/acme/a2a-proxies",
     );
     expect(screen.getByText("GitHub MCP")).toBeInTheDocument();
     expect(screen.getByText("Jira MCP")).toBeInTheDocument();
@@ -256,20 +256,20 @@ describe("MCPProxiesOrganization routes", () => {
   });
 });
 
-describe("LLM proxies tab", () => {
+describe("A2A proxies tab", () => {
   it("shows the coming-soon notice under the Proxies tabs", async () => {
-    const { LLMProxiesOrganization } = await import("./LLMProxies.Organization");
+    const { A2AProxiesOrganization } = await import("./A2AProxies.Organization");
     render(
-      <MemoryRouter initialEntries={["/org/acme/llm-proxies"]}>
+      <MemoryRouter initialEntries={["/org/acme/a2a-proxies"]}>
         <ThemeProvider theme={createTheme()}>
           <Routes>
-            <Route path="/org/:orgId/llm-proxies" element={<LLMProxiesOrganization />} />
+            <Route path="/org/:orgId/a2a-proxies" element={<A2AProxiesOrganization />} />
           </Routes>
         </ThemeProvider>
       </MemoryRouter>,
     );
-    expect(screen.getByText("LLM proxies are coming soon")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "LLM proxies" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("A2A proxies are coming soon")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "A2A proxies" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: "MCP proxies" })).toHaveAttribute(
       "href",
       "/org/acme/mcp-proxies",
