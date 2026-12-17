@@ -240,15 +240,15 @@ func NewShadowAgentScanner(
 		progressEvery: shadowScanProgressEvery, watchEvery: shadowScanWatchEvery, renewEvery: shadowScanRenewEvery,
 		stuckGrace: shadowScanStuckGrace, stopWait: shadowScanStopWait, giveUpTimeout: shadowScanGiveUpTimeout,
 		limits: repositories.ShadowScanClaimLimits{
-			Slots:        positiveOr(cfg.ShadowAgentsScanSlots, defaultShadowScanSlots),
-			OrgLimit:     positiveOr(cfg.ShadowAgentsOrgConnectionLimit, defaultShadowOrgConnectionLimit),
-			OrgBusyLimit: positiveOr(cfg.ShadowAgentsOrgConnectionLimitBusy, defaultShadowOrgConnectionBusyLimit),
+			Slots:        positiveOr(cfg.ShadowAgentsPlatformScanSlots, defaultShadowScanSlots),
+			OrgLimit:     positiveOr(cfg.ShadowAgentsPlatformScanSourcesPerOrg, defaultShadowOrgConnectionLimit),
+			OrgBusyLimit: positiveOr(cfg.ShadowAgentsPlatformScanSourcesPerOrgBusy, defaultShadowOrgConnectionBusyLimit),
 		},
 		timeLimits: shadowScanTimeLimits{
-			connection: positiveOr(cfg.ShadowAgentsConnectionTimeLimit, defaultShadowConnectionTimeLimit),
-			google:     positiveOr(cfg.ShadowAgentsGoogleConnectionTimeLimit, defaultShadowGoogleConnectionTimeLimit),
-			bedrock:    positiveOr(cfg.ShadowAgentsBedrockConnectionTimeLimit, defaultShadowBedrockConnectionTimeLimit),
-			scan:       positiveOr(cfg.ShadowAgentsScanTimeLimit, defaultShadowScanTimeLimit),
+			connection: positiveOr(cfg.ShadowAgentsPlatformSourceTimeLimit, defaultShadowConnectionTimeLimit),
+			google:     positiveOr(cfg.ShadowAgentsGoogleSourceTimeLimit, defaultShadowGoogleConnectionTimeLimit),
+			bedrock:    positiveOr(cfg.ShadowAgentsBedrockSourceTimeLimit, defaultShadowBedrockConnectionTimeLimit),
+			scan:       positiveOr(cfg.ShadowAgentsPlatformScanTimeLimit, defaultShadowScanTimeLimit),
 		},
 		running: map[uuid.UUID]*shadowTaskRun{},
 		ended:   make(chan struct{}, 1),
@@ -298,8 +298,8 @@ func (s *shadowAgentScanner) Start(ctx context.Context) error {
 	}()
 	s.logger.Info("Shadow agent scanner started", "slots", s.limits.Slots,
 		"orgLimit", s.limits.OrgLimit, "orgBusyLimit", s.limits.OrgBusyLimit,
-		"connectionTimeLimit", s.timeLimits.connection, "googleConnectionTimeLimit", s.timeLimits.google,
-		"bedrockConnectionTimeLimit", s.timeLimits.bedrock, "scanTimeLimit", s.timeLimits.scan)
+		"shadowAiPlatformSourceTimeLimit", s.timeLimits.connection, "shadowAiPlatformGoogleSourceTimeLimit", s.timeLimits.google,
+		"shadowAiPlatformBedrockSourceTimeLimit", s.timeLimits.bedrock, "shadowAiPlatformScanTimeLimit", s.timeLimits.scan)
 	return nil
 }
 

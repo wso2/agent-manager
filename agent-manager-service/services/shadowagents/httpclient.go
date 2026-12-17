@@ -41,7 +41,7 @@ import (
 // HTTP limits.
 const (
 	// DefaultRequestTimeout bounds one HTTP attempt, unless
-	// SHADOW_AGENTS_API_CALL_TIMEOUT sets the shared client's timeout.
+	// SHADOW_AGENTS_PLATFORM_API_CALL_TIMEOUT sets the shared client's timeout.
 	DefaultRequestTimeout = 30 * time.Second
 	// MaxJSONBody bounds a JSON response read into memory.
 	MaxJSONBody = 32 << 20

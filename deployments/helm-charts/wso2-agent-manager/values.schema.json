@@ -920,68 +920,68 @@
                   "title": "maxStoredAgents",
                   "type": "integer"
                 },
-                "scanSlots": {
+                "shadowAiPlatformScanSlots": {
                   "default": 4,
-                  "description": "How many connections of platform scans each agent-manager-service pod scans at once, across organizations (SHADOW_AGENTS_SCAN_SLOTS). Each holds what its platform returns in memory until it is saved, up to about 128 MiB, so raise it only with the pod's memory limit.",
+                  "description": "How many connections of platform scans each agent-manager-service pod scans at once, across organizations (SHADOW_AGENTS_PLATFORM_SCAN_SLOTS). Each holds what its platform returns in memory until it is saved, up to about 128 MiB, so raise it only with the pod's memory limit.",
                   "minimum": 1,
                   "required": [],
-                  "title": "scanSlots",
+                  "title": "shadowAiPlatformScanSlots",
                   "type": "integer"
                 },
-                "orgConnectionLimit": {
+                "shadowAiPlatformScanSourcesPerOrg": {
                   "default": 2,
-                  "description": "How many connections of one organization's scan are scanned at once, on all pods together (SHADOW_AGENTS_ORG_CONNECTION_LIMIT).",
+                  "description": "How many connections of one organization's scan are scanned at once, on all pods together (SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG).",
                   "minimum": 1,
                   "required": [],
-                  "title": "orgConnectionLimit",
+                  "title": "shadowAiPlatformScanSourcesPerOrg",
                   "type": "integer"
                 },
-                "orgConnectionLimitBusy": {
+                "shadowAiPlatformScanSourcesPerOrgBusy": {
                   "default": 1,
-                  "description": "The organization limit while another organization's scan waits with none of its connections being scanned (SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY). At most orgConnectionLimit; connections already being scanned are never stopped.",
+                  "description": "The organization limit while another organization's scan waits with none of its connections being scanned (SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY). At most shadowAiPlatformScanSourcesPerOrg; connections already being scanned are never stopped.",
                   "minimum": 1,
                   "required": [],
-                  "title": "orgConnectionLimitBusy",
+                  "title": "shadowAiPlatformScanSourcesPerOrgBusy",
                   "type": "integer"
                 },
-                "apiCallTimeout": {
+                "shadowAiPlatformApiCallTimeout": {
                   "default": "30s",
-                  "description": "How long one HTTP attempt of a platform call may take, as a Go duration (SHADOW_AGENTS_API_CALL_TIMEOUT).",
+                  "description": "How long one HTTP attempt of a platform call may take, as a Go duration (SHADOW_AGENTS_PLATFORM_API_CALL_TIMEOUT).",
                   "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
                   "required": [],
-                  "title": "apiCallTimeout",
+                  "title": "shadowAiPlatformApiCallTimeout",
                   "type": "string"
                 },
-                "connectionTimeLimit": {
+                "shadowAiPlatformSourceTimeLimit": {
                   "default": "10m",
-                  "description": "How long the scan of one OpenAI, Anthropic or Microsoft Foundry connection may take, as a Go duration (SHADOW_AGENTS_CONNECTION_TIME_LIMIT). A connection cut by its limit keeps what it found, is partial, and marks no agent as gone.",
+                  "description": "How long the scan of one OpenAI, Anthropic or Microsoft Foundry connection may take, as a Go duration (SHADOW_AGENTS_PLATFORM_SOURCE_TIME_LIMIT). A connection cut by its limit keeps what it found, is partial, and marks no agent as gone.",
                   "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
                   "required": [],
-                  "title": "connectionTimeLimit",
+                  "title": "shadowAiPlatformSourceTimeLimit",
                   "type": "string"
                 },
-                "googleConnectionTimeLimit": {
+                "shadowAiPlatformGoogleSourceTimeLimit": {
                   "default": "15m",
-                  "description": "How long the scan of one Google Agent Platform connection may take, as a Go duration (SHADOW_AGENTS_GOOGLE_CONNECTION_TIME_LIMIT).",
+                  "description": "How long the scan of one Google Agent Platform connection may take, as a Go duration (SHADOW_AGENTS_GOOGLE_SOURCE_TIME_LIMIT).",
                   "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
                   "required": [],
-                  "title": "googleConnectionTimeLimit",
+                  "title": "shadowAiPlatformGoogleSourceTimeLimit",
                   "type": "string"
                 },
-                "bedrockConnectionTimeLimit": {
+                "shadowAiPlatformBedrockSourceTimeLimit": {
                   "default": "20m",
-                  "description": "How long the scan of one AWS Bedrock connection may take, as a Go duration (SHADOW_AGENTS_BEDROCK_CONNECTION_TIME_LIMIT).",
+                  "description": "How long the scan of one AWS Bedrock connection may take, as a Go duration (SHADOW_AGENTS_BEDROCK_SOURCE_TIME_LIMIT).",
                   "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
                   "required": [],
-                  "title": "bedrockConnectionTimeLimit",
+                  "title": "shadowAiPlatformBedrockSourceTimeLimit",
                   "type": "string"
                 },
-                "scanTimeLimit": {
+                "shadowAiPlatformScanTimeLimit": {
                   "default": "60m",
-                  "description": "How long a whole platform scan may take from its start, as a Go duration (SHADOW_AGENTS_SCAN_TIME_LIMIT). A connection not started by then is not scanned. The scan then ends partial, or failed when no connection ended ok, skipped or partial.",
+                  "description": "How long a whole platform scan may take from its start, as a Go duration (SHADOW_AGENTS_PLATFORM_SCAN_TIME_LIMIT). A connection not started by then is not scanned. The scan then ends partial, or failed when no connection ended ok, skipped or partial.",
                   "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
                   "required": [],
-                  "title": "scanTimeLimit",
+                  "title": "shadowAiPlatformScanTimeLimit",
                   "type": "string"
                 }
               },

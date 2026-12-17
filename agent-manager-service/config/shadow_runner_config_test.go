@@ -586,24 +586,24 @@ func TestLoadEnvs_ShadowAgentsScanLimits(t *testing.T) {
 	} {
 		t.Setenv(k, v)
 	}
-	t.Setenv("SHADOW_AGENTS_SCAN_SLOTS", "")
-	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT", "")
-	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY", "")
+	t.Setenv("SHADOW_AGENTS_PLATFORM_SCAN_SLOTS", "")
+	t.Setenv("SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG", "")
+	t.Setenv("SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY", "")
 	loadEnvs()
-	if config.ShadowAgentsScanSlots != 4 || config.ShadowAgentsOrgConnectionLimit != 2 ||
-		config.ShadowAgentsOrgConnectionLimitBusy != 1 {
-		t.Errorf("scan slots, org limit, busy limit = %d, %d, %d, want 4, 2, 1 by default", config.ShadowAgentsScanSlots,
-			config.ShadowAgentsOrgConnectionLimit, config.ShadowAgentsOrgConnectionLimitBusy)
+	if config.ShadowAgentsPlatformScanSlots != 4 || config.ShadowAgentsPlatformScanSourcesPerOrg != 2 ||
+		config.ShadowAgentsPlatformScanSourcesPerOrgBusy != 1 {
+		t.Errorf("scan slots, org limit, busy limit = %d, %d, %d, want 4, 2, 1 by default", config.ShadowAgentsPlatformScanSlots,
+			config.ShadowAgentsPlatformScanSourcesPerOrg, config.ShadowAgentsPlatformScanSourcesPerOrgBusy)
 	}
 
-	t.Setenv("SHADOW_AGENTS_SCAN_SLOTS", "3")
-	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT", "4")
-	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY", "2")
+	t.Setenv("SHADOW_AGENTS_PLATFORM_SCAN_SLOTS", "3")
+	t.Setenv("SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG", "4")
+	t.Setenv("SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY", "2")
 	loadEnvs()
-	if config.ShadowAgentsScanSlots != 3 || config.ShadowAgentsOrgConnectionLimit != 4 ||
-		config.ShadowAgentsOrgConnectionLimitBusy != 2 {
-		t.Errorf("scan slots, org limit, busy limit = %d, %d, %d, want 3, 4, 2", config.ShadowAgentsScanSlots,
-			config.ShadowAgentsOrgConnectionLimit, config.ShadowAgentsOrgConnectionLimitBusy)
+	if config.ShadowAgentsPlatformScanSlots != 3 || config.ShadowAgentsPlatformScanSourcesPerOrg != 4 ||
+		config.ShadowAgentsPlatformScanSourcesPerOrgBusy != 2 {
+		t.Errorf("scan slots, org limit, busy limit = %d, %d, %d, want 3, 4, 2", config.ShadowAgentsPlatformScanSlots,
+			config.ShadowAgentsPlatformScanSourcesPerOrg, config.ShadowAgentsPlatformScanSourcesPerOrgBusy)
 	}
 }
 
@@ -622,8 +622,8 @@ func TestValidateShadowAgentsScanLimits(t *testing.T) {
 	} {
 		r := &configReader{}
 		validateShadowAgentsScanLimits(&Config{
-			ShadowAgentsScanSlots: tc.slots, ShadowAgentsOrgConnectionLimit: tc.limit,
-			ShadowAgentsOrgConnectionLimitBusy: tc.busy,
+			ShadowAgentsPlatformScanSlots: tc.slots, ShadowAgentsPlatformScanSourcesPerOrg: tc.limit,
+			ShadowAgentsPlatformScanSourcesPerOrgBusy: tc.busy,
 		}, r)
 		if len(r.errors) != tc.wantErrs {
 			t.Errorf("slots %d, limit %d, busy %d: errors = %v, want %d", tc.slots, tc.limit, tc.busy, r.errors, tc.wantErrs)
@@ -646,15 +646,15 @@ func TestLoadEnvs_ShadowAgentsTimeLimits(t *testing.T) {
 		t.Setenv(k, v)
 	}
 	names := []string{
-		"SHADOW_AGENTS_API_CALL_TIMEOUT", "SHADOW_AGENTS_CONNECTION_TIME_LIMIT",
-		"SHADOW_AGENTS_GOOGLE_CONNECTION_TIME_LIMIT", "SHADOW_AGENTS_BEDROCK_CONNECTION_TIME_LIMIT",
-		"SHADOW_AGENTS_SCAN_TIME_LIMIT",
+		"SHADOW_AGENTS_PLATFORM_API_CALL_TIMEOUT", "SHADOW_AGENTS_PLATFORM_SOURCE_TIME_LIMIT",
+		"SHADOW_AGENTS_GOOGLE_SOURCE_TIME_LIMIT", "SHADOW_AGENTS_BEDROCK_SOURCE_TIME_LIMIT",
+		"SHADOW_AGENTS_PLATFORM_SCAN_TIME_LIMIT",
 	}
 	got := func() []time.Duration {
 		return []time.Duration{
-			config.ShadowAgentsAPICallTimeout, config.ShadowAgentsConnectionTimeLimit,
-			config.ShadowAgentsGoogleConnectionTimeLimit, config.ShadowAgentsBedrockConnectionTimeLimit,
-			config.ShadowAgentsScanTimeLimit,
+			config.ShadowAgentsPlatformAPICallTimeout, config.ShadowAgentsPlatformSourceTimeLimit,
+			config.ShadowAgentsGoogleSourceTimeLimit, config.ShadowAgentsBedrockSourceTimeLimit,
+			config.ShadowAgentsPlatformScanTimeLimit,
 		}
 	}
 	for _, n := range names {
