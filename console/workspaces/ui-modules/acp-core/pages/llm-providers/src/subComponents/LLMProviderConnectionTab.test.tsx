@@ -19,9 +19,12 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// Handles of the providers that serve Models only.
+const modelsOnly = vi.hoisted(() => ({ handles: new Set<string>() }));
 vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
+  useLLMProvidersModelsOnly: () => ({ modelsOnly: modelsOnly.handles, isLoading: false }),
 }));
 
 import type { LLMProviderResponse } from "@agent-management-platform/types";
@@ -49,6 +52,7 @@ const endpoint = () => screen.getByLabelText("Provider Endpoint");
 const save = () => screen.getByRole("button", { name: "Save" });
 
 beforeEach(() => {
+  modelsOnly.handles = new Set();
   onUpdate.mockReset();
   onUpdate.mockResolvedValue(makeProvider());
 });
@@ -172,6 +176,47 @@ describe("LLMProviderConnectionTab", () => {
 
     fireEvent.change(endpoint(), { target: { value: "https://ok.example.com" } });
     expect(screen.queryByText("Provider Endpoint is required")).not.toBeInTheDocument();
+    expect(save()).toBeEnabled();
+  });
+
+  it("requires an API version for an Azure provider that serves Models only", async () => {
+    modelsOnly.handles = new Set(["openai-prod"]);
+    const azure = makeProvider({
+      template: "azure-openai",
+      upstream: {
+        main: {
+          url: "https://acme.openai.azure.com/openai",
+          apiVersion: "2024-10-21",
+          auth: { type: "api-key", header: "api-key", value: "secret" },
+        },
+      },
+    });
+    renderTab(azure);
+    const version = screen.getByLabelText("API version");
+    fireEvent.change(version, { target: { value: "" } });
+    expect(
+      screen.getByText("API version is required while this provider serves Models only."),
+    ).toBeInTheDocument();
+    expect(save()).toBeDisabled();
+    fireEvent.change(version, { target: { value: "2025-01-01" } });
+    fireEvent.click(save());
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
+    expect(onUpdate.mock.calls[0][0].upstream.main.apiVersion).toBe("2025-01-01");
+  });
+
+  it("keeps the API version optional for an Azure provider with its own route", () => {
+    const azure = makeProvider({
+      template: "azure-openai",
+      upstream: {
+        main: {
+          url: "https://acme.openai.azure.com/openai",
+          apiVersion: "2024-10-21",
+          auth: { type: "api-key", header: "api-key", value: "secret" },
+        },
+      },
+    });
+    renderTab(azure);
+    fireEvent.change(screen.getByLabelText("API version (optional)"), { target: { value: "" } });
     expect(save()).toBeEnabled();
   });
 

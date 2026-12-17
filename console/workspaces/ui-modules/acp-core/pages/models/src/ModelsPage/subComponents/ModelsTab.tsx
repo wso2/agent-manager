@@ -17,18 +17,28 @@
  */
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Box, Button, SearchBar, Stack, TablePagination, Tooltip } from "@wso2/oxygen-ui";
-import { Cpu, Trash } from "@wso2/oxygen-ui-icons-react";
+import {
+  Box,
+  Button,
+  IconButton,
+  SearchBar,
+  Stack,
+  TablePagination,
+  Tooltip,
+} from "@wso2/oxygen-ui";
+import { Cpu, Trash, Unlink } from "@wso2/oxygen-ui-icons-react";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import {
   MODEL_DIALOG_REFUSAL_CODES,
   useDeleteModel,
+  useDetachModel,
   type useListAllModels,
 } from "@agent-management-platform/api-client";
 import {
   addProviderPath,
   formatRelativeTime,
   importDeleteBlocked,
+  ManagedBadge,
   managedReason,
   modelPath,
   NameListCell,
@@ -67,6 +77,7 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
   const { canWrite } = useModelsAccess();
   const { addConfirmation } = useConfirmationDialog();
   const { mutateAsync: deleteModel } = useDeleteModel({ quietCodes: MODEL_DIALOG_REFUSAL_CODES });
+  const { mutate: detachModel } = useDetachModel();
 
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
@@ -90,9 +101,7 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
     addConfirmation({
       analytics: { entity: "model", action: "delete" },
       title: `Delete ${model.spec.displayName}?`,
-      description:
-        `Deleting undeploys ${model.spec.displayName} and revokes its API keys. ` +
-        "Apps that call it stop working.",
+      description: `Deleting undeploys ${model.spec.displayName}. Apps that call it stop working.`,
       confirmButtonText: "Delete",
       confirmButtonColor: "error",
       confirmButtonIcon: <Trash size={16} />,
@@ -105,6 +114,19 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
           }
         });
       },
+    });
+
+  // A module manages the Model until detached; then it can be changed or deleted here.
+  const confirmDetach = (model: ModelDocument) =>
+    addConfirmation({
+      analytics: { entity: "model", action: "detach" },
+      title: `Detach ${model.spec.displayName}?`,
+      description:
+        `${model.spec.displayName} stays, but its module stops managing it. You can then change ` +
+        "or delete it here, and a later import of the same name is refused.",
+      confirmButtonText: "Detach",
+      confirmButtonIcon: <Unlink size={16} />,
+      onConfirm: () => detachModel({ orgName: orgId, modelId: model.metadata.name }),
     });
 
   const toolbar = (
@@ -201,7 +223,10 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
                     sx={canWrite ? RESOURCE_ROW_ACTIONS_SX : undefined}
                   >
                     <ResourceTable.Cell>
-                      <ResourceTable.Name name={spec.displayName} />
+                      <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+                        <ResourceTable.Name name={spec.displayName} />
+                        <ManagedBadge managed={model.status?.managed} />
+                      </Stack>
                     </ResourceTable.Cell>
                     <ResourceTable.Cell>{spec.version}</ResourceTable.Cell>
                     <ResourceTable.Cell>
@@ -221,7 +246,23 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
                         )}
                         {/* In the tab order even while hidden: tabbing to it reveals it. */}
                         {canWrite && (
-                          <Box className={RESOURCE_ROW_ACTIONS}>
+                          <Stack
+                            direction="row"
+                            spacing={1}
+                            alignItems="center"
+                            className={RESOURCE_ROW_ACTIONS}
+                          >
+                            {deleteBlocked && (
+                              <Tooltip title="Detach">
+                                <IconButton
+                                  size="small"
+                                  aria-label={`Detach ${spec.displayName}`}
+                                  onClick={() => confirmDetach(model)}
+                                >
+                                  <Unlink size={16} />
+                                </IconButton>
+                              </Tooltip>
+                            )}
                             <Tooltip title={managedReason(model)}>
                               <Box component="span">
                                 <Button
@@ -237,7 +278,7 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
                                 </Button>
                               </Box>
                             </Tooltip>
-                          </Box>
+                          </Stack>
                         )}
                       </Stack>
                     </ResourceTable.Cell>
@@ -247,7 +288,8 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
             </ResourceTable.Body>
           </ResourceTable>
         </Stack>
-        {visible.length > 10 && (
+        {/* Against the smallest page size, so the pager stays to change it back. */}
+        {visible.length > 5 && (
           <TablePagination
             component="div"
             count={visible.length}

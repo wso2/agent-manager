@@ -31,6 +31,7 @@ import {
   gatewayHandles,
   hasRequiredModelFields,
   IDENTIFIER_MAX,
+  MODEL_NAME_MAX,
   type ModelFormErrors,
   type ModelFormValues,
   modelGatewayConfigFromForm,
@@ -84,7 +85,7 @@ const longField = { xs: 12, xl: 8 } as const;
  */
 export function ModelForm({ orgId }: ModelFormProps) {
   const navigate = useNavigate();
-  const { canDeploy } = useModelsAccess();
+  const { canDeploy, canWriteGateway } = useModelsAccess();
   // undefined while detection runs; the gateway sections wait for true.
   const gatewayOn = useIsUIModuleInstalled("ai-gateway") === true;
   const returnTo = useReturnTo(modelsPath(orgId));
@@ -183,10 +184,12 @@ export function ModelForm({ orgId }: ModelFormProps) {
     } catch (err) {
       const refusal = refusalFromError(err);
       if (NAME_TAKEN_CODES.includes(refusal.code)) {
-        setErrors((prev) => ({
-          ...prev,
-          identifier: refusal.message,
-        }));
+        // A taken model name is on the Model name field when one was typed, else the identifier.
+        const field =
+          refusal.code === "MODEL_NAME_IN_USE" && values.modelName.trim()
+            ? "modelName"
+            : "identifier";
+        setErrors((prev) => ({ ...prev, [field]: refusal.message }));
       }
       setSubmitRefusal(refusal);
       window.scrollTo?.({ top: 0, behavior: "smooth" });
@@ -278,6 +281,24 @@ export function ModelForm({ orgId }: ModelFormProps) {
               <FormGridSpacer />
               <Grid size={shortField}>
                 <TextInput
+                  id="model-name"
+                  label="Model name (optional)"
+                  size="small"
+                  placeholder={values.identifier.trim() || "e.g. gpt-4o"}
+                  value={values.modelName}
+                  maxLength={MODEL_NAME_MAX}
+                  hideCharacterCount={values.modelName.length < MODEL_NAME_MAX - 20}
+                  onChange={(e) => setField("modelName", e.target.value)}
+                  error={Boolean(errors.modelName)}
+                  helperText={
+                    errors.modelName ??
+                    "What clients send in the model field. Leave empty to use the identifier."
+                  }
+                  disabled={isPending}
+                />
+              </Grid>
+              <Grid size={shortField}>
+                <TextInput
                   id="model-version"
                   label="Version"
                   size="small"
@@ -327,7 +348,8 @@ export function ModelForm({ orgId }: ModelFormProps) {
             </Alert>
           )}
 
-          {gatewayOn && (
+          {/* Policies are saved to the gateway config, which needs model_gateway_write. */}
+          {gatewayOn && canWriteGateway && (
             <PolicyListSection
               title="Model policies (optional)"
               description="Add guardrails, rate limits or other policies to this model."
@@ -349,7 +371,7 @@ export function ModelForm({ orgId }: ModelFormProps) {
             />
           )}
 
-          {gatewayOn && (
+          {gatewayOn && canWriteGateway && (
             <PolicyListSection
               title="Fault policies (optional)"
               description=""
