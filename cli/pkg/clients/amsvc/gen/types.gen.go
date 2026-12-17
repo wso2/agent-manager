@@ -5372,6 +5372,24 @@ type HealthStatusResponse struct {
 // HealthStatusResponseStatus Health check result status
 type HealthStatusResponseStatus string
 
+// IdentityProviderAgentID Whether agents take their identity from this identity provider, and which claims name an agent
+// in its tokens. When `enabled`, an agent's identity (`identity` on an agent) must carry this
+// identity provider's `issuer` and exactly these claims, each with a value. The identity
+// provider needs an `issuer` to be enabled. Left out, it is not used for agent identity.
+// Only one identity provider of an organization can have it enabled: enabling another is refused
+// with 409, naming the one that has it. While agents use this issuer, `issuer`, `claims` and
+// `enabled` cannot change.
+type IdentityProviderAgentID struct {
+	// Claims Names of the claims that identify an agent in this identity provider's tokens, for example
+	// `oid` and `tid` for Microsoft Entra ID. Required when `enabled`, and left out otherwise.
+	// Access and time claims (iss, aud, exp, nbf, iat, jti, scope, scp, roles, groups,
+	// permissions) cannot be used, and a claim can appear once.
+	Claims *[]string `json:"claims,omitempty"`
+
+	// Enabled Whether agents take their identity from this identity provider.
+	Enabled bool `json:"enabled"`
+}
+
 // IdentityProviderConfiguration An identity server product the platform can register applications on.
 type IdentityProviderConfiguration struct {
 	DisplayName string `json:"displayName"`
@@ -5524,6 +5542,15 @@ type IdentityProviderProvisioningAuthMethod string
 // `provision` identity provider has its applications created in the identity server, and only
 // their consumer keys are recorded here: it has no `provisioning`. `type` is fixed at creation.
 type IdentityProviderSpec struct {
+	// AgentId Whether agents take their identity from this identity provider, and which claims name an agent
+	// in its tokens. When `enabled`, an agent's identity (`identity` on an agent) must carry this
+	// identity provider's `issuer` and exactly these claims, each with a value. The identity
+	// provider needs an `issuer` to be enabled. Left out, it is not used for agent identity.
+	// Only one identity provider of an organization can have it enabled: enabling another is refused
+	// with 409, naming the one that has it. While agents use this issuer, `issuer`, `claims` and
+	// `enabled` cannot change.
+	AgentId *IdentityProviderAgentID `json:"agentId,omitempty"`
+
 	// AuthorizationEndpoint For applications using the authorization code grant. Shown to developers; the platform
 	// never calls it.
 	AuthorizationEndpoint *string `json:"authorizationEndpoint,omitempty"`

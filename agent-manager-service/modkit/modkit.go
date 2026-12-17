@@ -474,6 +474,9 @@ type TrustedIssuer struct {
 	DisplayName string `json:"displayName"`
 	Issuer      string `json:"issuer"`
 	Platform    bool   `json:"platform,omitempty"`
+	// AgentIDClaims are the claim names agents are identified by, set when agents take their identity
+	// from this identity provider.
+	AgentIDClaims []string `json:"agentIdClaims,omitempty"`
 }
 
 // Environment is an environment of an organization.

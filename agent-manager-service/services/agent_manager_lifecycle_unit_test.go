@@ -84,25 +84,18 @@ func TestCreateAgent_RejectsHostedAgents(t *testing.T) {
 	require.ErrorIs(t, err, httpx.ErrNotImplemented)
 }
 
-func TestCreateAgent_StoresAndStartsIdentityProvisioning(t *testing.T) {
+func TestCreateAgent_StoresWithoutThunderProvisioning(t *testing.T) {
 	var stored repositories.CreateAgentInput
-	var provisioned []string
-	var requestedBy string
 	platform := &repomocks.PlatformRepositoryMock{
 		CreateAgentFunc: func(_ context.Context, ouID, project string, in repositories.CreateAgentInput) (*models.AgentResponse, error) {
 			stored = in
 			return &models.AgentResponse{Name: in.Name}, nil
 		},
-		ListEnvironmentsFunc: func(context.Context, string) ([]*models.EnvironmentResponse, error) {
-			return []*models.EnvironmentResponse{{Name: models.DefaultEnvironmentName}}, nil
-		},
 	}
 	prov := &lifecycleProvisioning{
 		stubAgentThunderProvisioning: &stubAgentThunderProvisioning{},
 		provisionForAgent: func(ouID, project, agent string, ownership models.AgentProvisioningType, envs []string, by, awaitEnv string) {
-			assert.Equal(t, models.AgentProvisioningTypeExternal, ownership)
-			assert.Empty(t, awaitEnv, "creation never waits for an identity")
-			provisioned, requestedBy = envs, by
+			t.Fatal("core must not provision a Thunder identity during agent creation")
 		},
 	}
 	svc := &agentManagerService{platform: platform, agentThunderProvisioning: prov, logger: discardLogger()}
@@ -116,8 +109,6 @@ func TestCreateAgent_StoresAndStartsIdentityProvisioning(t *testing.T) {
 	assert.Equal(t, "does things", stored.Description)
 	assert.Equal(t, map[string]string{"team": "core"}, stored.Labels)
 	assert.Equal(t, "user-7", stored.CreatedBy)
-	assert.Equal(t, []string{models.DefaultEnvironmentName}, provisioned)
-	assert.Equal(t, "user-7", requestedBy)
 }
 
 func TestCreateAgent_StoreFailureSkipsProvisioning(t *testing.T) {
@@ -131,30 +122,6 @@ func TestCreateAgent_StoreFailureSkipsProvisioning(t *testing.T) {
 	svc := &agentManagerService{platform: platform, agentThunderProvisioning: prov, logger: discardLogger()}
 	err := svc.CreateAgent(context.Background(), "ou-1", "p", externalAgentRequest("dup"))
 	require.ErrorIs(t, err, utils.ErrAgentAlreadyExists)
-}
-
-// An environment listing failure must not fail the create: the reconciler provisions later.
-func TestCreateAgent_EnvironmentListFailureStillCreates(t *testing.T) {
-	platform := &repomocks.PlatformRepositoryMock{
-		CreateAgentFunc: func(context.Context, string, string, repositories.CreateAgentInput) (*models.AgentResponse, error) {
-			return &models.AgentResponse{}, nil
-		},
-		ListEnvironmentsFunc: func(context.Context, string) ([]*models.EnvironmentResponse, error) {
-			return nil, errors.New("db down")
-		},
-	}
-	prov := &lifecycleProvisioning{stubAgentThunderProvisioning: &stubAgentThunderProvisioning{}}
-	svc := &agentManagerService{platform: platform, agentThunderProvisioning: prov, logger: discardLogger()}
-	require.NoError(t, svc.CreateAgent(context.Background(), "ou-1", "p", externalAgentRequest("a")))
-
-	platform.ListEnvironmentsFunc = func(context.Context, string) ([]*models.EnvironmentResponse, error) {
-		return []*models.EnvironmentResponse{}, nil
-	}
-	require.NoError(t, svc.CreateAgent(context.Background(), "ou-1", "p", externalAgentRequest("b")))
-
-	// Without a provisioning implementation nothing is listed at all.
-	bare := &agentManagerService{platform: &repomocks.PlatformRepositoryMock{CreateAgentFunc: platform.CreateAgentFunc}, logger: discardLogger()}
-	require.NoError(t, bare.CreateAgent(context.Background(), "ou-1", "p", externalAgentRequest("c")))
 }
 
 func deletePlatform(deleteErr error) *repomocks.PlatformRepositoryMock {

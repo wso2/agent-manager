@@ -41,6 +41,16 @@ export const configureAgentPlugin: PluginManifest = {
   apiVersion: PLUGIN_API_VERSION,
   contributions: [
     {
+      type: "panel",
+      id: "agent-identity-access",
+      mountPoint: PLUGIN_MOUNT_POINTS.agentIdentityAccess,
+      order: 10,
+      load: () =>
+        import("./index").then((m) => ({
+          default: m.AgentIdentityAccess as ComponentType,
+        })),
+    },
+    {
       // Agent overview, per environment: first-run checklist while nothing is configured.
       type: "panel",
       id: "overview-setup-checklist",
