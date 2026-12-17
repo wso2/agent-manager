@@ -92,7 +92,7 @@ Limitations:
 
 - **Control-plane MCP proxies over a declared server:** the module ignores the events a gateway push raises. When a gateway changes a declared MCP server, a proxy built over it in Agent Control Plane keeps the URL, credential and MCP versions it was deployed with, and picks up the change when it is redeployed. This is rare, so it is documented rather than handled.
 
-Accepted gaps: a template removed on a gateway is never pushed, so its row stays; a gateway that has no `deployedAt` or `updatedAt` for an item may send its boot time, which then serves as the revision; a gateway whose clock runs more than five minutes ahead has every revision capped, so its pushes are ordered as they arrive; a removal that arrives before the gateway's first push of the item has been recorded is dropped, so that push then shows the item deployed; and API keys created on a gateway are not imported.
+Accepted gaps: a template removed on a gateway is never pushed, so its row stays; a gateway that has no `deployedAt` or `updatedAt` for an item may send its boot time, which then serves as the revision; a gateway whose clock runs more than five minutes ahead has every revision capped, so its pushes are ordered as they arrive; a removal that arrives before the gateway's first push of the item has been recorded is dropped, so that push then shows the item deployed; API keys created on a gateway are not imported; and an API key created in Agent Control Plane for an LLM proxy a gateway created is not registered on that gateway, so its keys are created on the gateway.
 
 ## How the default gateway registers itself
 
