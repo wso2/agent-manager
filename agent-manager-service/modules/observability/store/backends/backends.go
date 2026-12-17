@@ -20,6 +20,7 @@ package backends
 
 import (
 	"strings"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
@@ -61,6 +62,9 @@ type Backend struct {
 	Migrator func(config func(string) string) (store.Schema, error)
 	// Init returns what `amp-observability init` writes for the store.
 	Init func(config func(string) string) (obsinit.Store, error)
+	// Retention returns how long the store keeps spans, from the setting that
+	// sets it; observability-query keeps scores as long.
+	Retention func(config func(string) string) (time.Duration, error)
 }
 
 // list holds the backends; the first whose key is set is used.

@@ -41,14 +41,16 @@ const (
 	minMaxWindow = 24 * time.Hour
 	// safetyShare is the share of a future monitor's interval its window ends before now, so spans that arrive late are in it.
 	safetyShare = 0.05
+	// scoreExpiryEvery is how often the scheduler deletes the scores whose traces expired.
+	scoreExpiryEvery = time.Hour
 )
 
 // errNotDue is a monitor that was stopped, started, changed or scheduled since the tick read it.
 var errNotDue = errors.New("the monitor is no longer due")
 
-// Scheduler adds a pending run for each due monitor of the plane's copy and ends runs whose lease or deadline
-// passed. It needs no amp-api. Of several observability-query copies on one database, the one holding the scheduler
-// lock does it.
+// Scheduler adds a pending run for each due monitor of the plane's copy, ends runs whose lease or deadline passed,
+// and once an hour deletes the scores whose traces expired. It needs no amp-api. Of several observability-query
+// copies on one database, the one holding the scheduler lock does it.
 type Scheduler struct {
 	db    *gorm.DB
 	queue runQueue
@@ -57,11 +59,21 @@ type Scheduler struct {
 	log   *slog.Logger
 	owner string
 	now   func() time.Time
+	// retention is how long the trace store keeps traces, and the score table their scores; zero keeps them.
+	retention time.Duration
+	// expiredAt is when this scheduler last deleted expired scores.
+	expiredAt time.Time
 }
 
 // NewScheduler schedules from the copy of the monitors in db; off reports whether amp-api refuses this plane.
 func NewScheduler(db *gorm.DB, off func() bool, log *slog.Logger) *Scheduler {
 	return &Scheduler{db: db, queue: runQueue{db: db, now: dbx.Now}, off: off, log: log, owner: "query-" + uuid.NewString(), now: dbx.Now}
+}
+
+// ExpireScores has the scheduler delete, once an hour, the scores of traces that started more than retention ago.
+func (s *Scheduler) ExpireScores(retention time.Duration) *Scheduler {
+	s.retention = retention
+	return s
 }
 
 // Run ticks every minute until ctx ends, the first time at once, and then frees the scheduler lock.
@@ -90,7 +102,8 @@ func (s *Scheduler) unlock(ctx context.Context) {
 	}
 }
 
-// Tick ends expired runs and makes the due ones now, if this observability-query holds the scheduler lock; Run calls it every minute.
+// Tick ends expired runs, makes the due ones now and, once an hour, deletes expired scores, if this
+// observability-query holds the scheduler lock; Run calls it every minute.
 func (s *Scheduler) Tick(ctx context.Context) error {
 	if s.off() {
 		return nil
@@ -103,7 +116,26 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 	if err := s.queue.expire(ctx, now); err != nil {
 		return err
 	}
+	if err := s.expireScores(ctx, now); err != nil {
+		return err
+	}
 	return s.schedule(ctx, now)
+}
+
+// expireScores deletes the scores whose traces started more than the retention before now, at most once an hour.
+func (s *Scheduler) expireScores(ctx context.Context, now time.Time) error {
+	if s.retention <= 0 || now.Sub(s.expiredAt) < scoreExpiryEvery {
+		return nil
+	}
+	n, err := expireScores(ctx, s.db, now.Add(-s.retention))
+	if err != nil {
+		return err
+	}
+	s.expiredAt = now
+	if n > 0 {
+		s.log.InfoContext(ctx, "observability-query: deleted the scores of expired traces", "scores", n)
+	}
+	return nil
 }
 
 // schedule makes a run for each monitor due at now. A monitor with maxWaitingRuns runs waiting is left out, so it doesn't hold back the rest.

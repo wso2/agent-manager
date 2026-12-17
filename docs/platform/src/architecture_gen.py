@@ -204,7 +204,7 @@ text("obs_helpers", 1400, 886, 580, 76,
      "fetches amp-api's public keys every 5 minutes · it schedules and serves monitor runs from "
      "<b>its own database</b> (SQLite in the observability-data volume, or your PostgreSQL) · "
      "with docker-compose.evaluation.yml, <b>evaluation-runner</b> asks its runner port for runs to score, "
-     "and each score goes through the collector as a score span",
+     "and observability-query keeps each score in its own database",
      size=11)
 
 # ---------------------------------------------------------------- startup order
