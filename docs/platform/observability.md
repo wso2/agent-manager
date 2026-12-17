@@ -474,7 +474,7 @@ The message kinds:
 | `run.report` | observability-query | A monitor's run ended: its state, time window, error and totals for each evaluator. Sent again until confirmed |
 | `run.rerun` | `amp-api` | A user asked for a run of a monitor again: make a new run over its window, with its evaluators |
 | `health.report` | observability-query | The trace store's health, every 30 seconds |
-| `names.lookup` | observability-query | An MCP tool call's organization, project name and agent name: which IDs are they? It asks for no confirmation |
+| `names.lookup` | observability-query | An MCP tool call's organization, project name and agent name: which IDs are they? Tool calls for the same names while one waits share it. It asks for no confirmation |
 | `names.found` | `amp-api` | The project's and the agent's IDs, `not_found`, or `unavailable` when amp-api can't look them up just now, on the connection the lookup came on |
 | `confirm` | either | The message with this ID was handled |
 
