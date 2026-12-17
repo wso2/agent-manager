@@ -468,6 +468,34 @@ func rerunReplaces(t *testing.T, db *gorm.DB) {
 	assert.Equal(t, 5, summary.Evaluators[0].Count, "a window counts the whole hours it touches")
 }
 
+// TestARerunThatGivesNothingForATraceReplacesItsScore: when the rerun's runner sends nothing back for a trace's
+// evaluator, the trace's score read shows the rerun's error row, and a score filter the first score matched no longer
+// keeps the trace.
+func TestARerunThatGivesNothingForATraceReplacesItsScore(t *testing.T) { eachDB(t, rerunGivesNothing) }
+
+func rerunGivesNothing(t *testing.T, db *gorm.DB) {
+	s := newScored(t, db)
+	m := monitorWith(t, db)
+	s.addTraces(m)
+	token := s.reader(t, m)
+	filter := "/traces" + s.params(m, "sortOrder", "asc", "evaluator", "Speed", "minScore", "0.5")
+	s.run(t, m, nil)
+	require.Contains(t, listedIDs(read[TraceListResponse](t, s, token, filter)), traceID(0))
+
+	// The rerun's runner answers for an evaluator the run doesn't have instead of Speed on the first trace.
+	second := s.run(t, m, func(row map[string]any) {
+		if row["traceId"] == traceID(0) && row["level"] == levelTrace {
+			row["evaluator"] = "Nobody"
+		}
+	})
+	trace := read[TraceScoresResponse](t, s, token, "/traces/"+traceID(0)+"/scores"+s.params(m)).Monitors[0]
+	require.Len(t, trace.Evaluators, 1)
+	assert.Equal(t, second, trace.Evaluators[0].RunID)
+	assert.Nil(t, trace.Evaluators[0].Score, "the first run's score still shows")
+	assert.Equal(t, "error: the runner sent no answer", trace.Evaluators[0].SkipReason)
+	assert.NotContains(t, listedIDs(read[TraceListResponse](t, s, token, filter)), traceID(0), "the replaced score still passes the filter")
+}
+
 // sibling adds a second monitor of m's agent, with m's evaluators.
 func sibling(t *testing.T, db *gorm.DB, m monitorCopy) monitorCopy {
 	t.Helper()

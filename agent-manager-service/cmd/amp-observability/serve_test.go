@@ -212,13 +212,14 @@ func TestServeRefusals(t *testing.T) {
 	}
 	base := map[string]string{
 		"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://127.0.0.1:1", "MODULE_OBSERVABILITY_CLICKHOUSE_USER": "amp_reader",
-		"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER":    "amp_scorer",
-		"MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE":    filepath.Join(dir, "signing-key.pem"),
-		"MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE": filepath.Join(dir, "encryption-key"),
-		"MODULE_OBSERVABILITY_QUERY_DATABASE_FILE":       filepath.Join(dir, "data", "observability.db"),
-		"MODULE_OBSERVABILITY_QUERY_KEYS_URL":            "http://127.0.0.1:1/jwks.json",
-		"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL":         "wss://127.0.0.1:1/api/internal/v1/ws/observability/connect",
-		"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE":     credential,
+		"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER":     "amp_scorer",
+		"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD": "scorer-password",
+		"MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE":     filepath.Join(dir, "signing-key.pem"),
+		"MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE":  filepath.Join(dir, "encryption-key"),
+		"MODULE_OBSERVABILITY_QUERY_DATABASE_FILE":        filepath.Join(dir, "data", "observability.db"),
+		"MODULE_OBSERVABILITY_QUERY_KEYS_URL":             "http://127.0.0.1:1/jwks.json",
+		"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL":          "wss://127.0.0.1:1/api/internal/v1/ws/observability/connect",
+		"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE":      credential,
 	}
 	for name, tc := range map[string]struct {
 		env  map[string]string
@@ -228,6 +229,7 @@ func TestServeRefusals(t *testing.T) {
 		"no reader login":   {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_USER": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_USER"},
 		"half a cleaner":    {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_USER": "amp_cleaner"}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD"},
 		"no scorer login":   {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER"},
+		"half a scorer":     {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD"},
 		"a wildcard origin": {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS": "*"}, want: "MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS"},
 		"no channel URL": {
 			env:  map[string]string{"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL": ""},
@@ -327,6 +329,7 @@ func TestServeWarnsOnceWhenSkippingTheCoresCertificate(t *testing.T) {
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://127.0.0.1:1")
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER", "amp_scorer")
+		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD", "scorer-password")
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE", signingKey)
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE", filepath.Join(filepath.Dir(signingKey), "encryption-key"))
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_DATABASE_FILE", filepath.Join(filepath.Dir(signingKey), "observability.db"))

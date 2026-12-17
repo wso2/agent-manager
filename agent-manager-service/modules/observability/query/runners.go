@@ -86,7 +86,8 @@ type jobLeaseState struct {
 }
 
 // Runners hands the run worker's batches to the evaluation runners that ask for work, on the runner port. Every
-// hand-out has a job ID of its own; a batch whose runner stops renewing goes back and is handed out again.
+// hand-out has a job ID of its own; a batch whose runner stops renewing, or reports it failed, goes back and is handed
+// out again.
 type Runners struct {
 	// tokenSum is the SHA-256 of the runner token.
 	tokenSum [sha256.Size]byte
@@ -234,8 +235,8 @@ type jobResult struct {
 	Error  *string         `json:"error"`
 }
 
-// result serves POST /runner/v1/jobs/{job_id}/result: the job ends and its batch's answer goes to its run, or 409 for
-// a job that isn't on lease, which changes nothing.
+// result serves POST /runner/v1/jobs/{job_id}/result: the job ends and its batch's answer goes to its run, or the batch
+// goes back when its runner could not score it; 409 for a job that isn't on lease, which changes nothing.
 func (r *Runners) result(w http.ResponseWriter, req *http.Request) {
 	id := req.PathValue("job_id")
 	b := r.held(id)
@@ -259,7 +260,12 @@ func (r *Runners) result(w http.ResponseWriter, req *http.Request) {
 	case json.Unmarshal(raw, &res) != nil || (res.Error == nil) == (len(res.Answer) == 0):
 		out.reason, status = reasonBadAnswer, http.StatusBadRequest
 	case res.Error != nil:
-		out.reason = "the runner could not score a batch: " + cleanText(*res.Error, b.run.key, maxRunnerReason)
+		if !r.fail(id, "the runner could not score a batch: "+cleanText(*res.Error, b.run.key, maxRunnerReason)) {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		return
 	default:
 		if out.answer, err = readAnswer(res.Answer, b.maxRows); err != nil {
 			out.reason, status = err.Error(), http.StatusBadRequest
@@ -293,6 +299,24 @@ func (r *Runners) end(jobID string, out outcome) bool {
 	}
 	delete(r.leased, jobID)
 	out.batch.run.outcomes <- out
+	return true
+}
+
+// fail ends a job on lease whose runner could not score its batch: the batch is ready again, first in line, or fails
+// with reason after its last attempt; false when the job is no longer on lease.
+func (r *Runners) fail(jobID, reason string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.expire()
+	l, ok := r.leased[jobID]
+	if !ok {
+		return false
+	}
+	delete(r.leased, jobID)
+	r.log.Warn("observability-query: a runner could not score a batch", "runner", l.runner, "run", l.batch.run.run.ID, "attempt", l.batch.attempts, "reason", reason)
+	if r.takeBack(l.batch, reason) {
+		r.wake()
+	}
 	return true
 }
 
@@ -377,23 +401,29 @@ func (r *Runners) wake() {
 // attempt. The caller holds the lock.
 func (r *Runners) expire() {
 	now := r.now()
-	var back []*batch
+	back := false
 	for id, l := range r.leased {
 		if now.Before(l.until) {
 			continue
 		}
 		delete(r.leased, id)
 		r.log.Warn("observability-query: a runner stopped renewing a batch", "runner", l.runner, "run", l.batch.run.run.ID, "attempt", l.batch.attempts)
-		if l.batch.attempts >= maxBatchAttempts {
-			l.batch.run.outcomes <- outcome{batch: l.batch, reason: reasonNoRunner}
-			continue
-		}
-		back = append(back, l.batch)
+		back = r.takeBack(l.batch, reasonNoRunner) || back
 	}
-	if len(back) > 0 {
-		r.ready = append(back, r.ready...)
+	if back {
 		r.wake()
 	}
+}
+
+// takeBack makes a batch ready again, first in line, or fails it with reason after its last attempt; true when it is
+// ready, and the caller then wakes the waiting requests. The caller holds the lock.
+func (r *Runners) takeBack(b *batch, reason string) bool {
+	if b.attempts >= maxBatchAttempts {
+		b.run.outcomes <- outcome{batch: b, reason: reason}
+		return false
+	}
+	r.ready = append([]*batch{b}, r.ready...)
+	return true
 }
 
 // drop forgets a run's batches, ready or handed out: a later renewal or result of one gets 409.

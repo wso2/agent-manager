@@ -95,6 +95,21 @@ func (s *testScores) failWrites(n int) *atomic.Int32 {
 	return &s.tried
 }
 
+// testTraces is the memory store as the run worker reads it: while failSpans is set, a span read fails once a batch's
+// scores were saved.
+type testTraces struct {
+	*memory.Store
+	scores    *testScores
+	failSpans atomic.Bool
+}
+
+func (s *testTraces) QuerySpansByTrace(ctx context.Context, sc store.Scope, ids []string, q store.SpanQuery) (map[string]*store.SpanPage, error) {
+	if s.failSpans.Load() && s.scores.tried.Load() > 0 {
+		return nil, errors.New("the trace store is away")
+	}
+	return s.Store.QuerySpansByTrace(ctx, sc, ids, q)
+}
+
 // savedScore is a saved score with the Scope it was saved under.
 type savedScore struct {
 	store.Score
@@ -135,6 +150,8 @@ type scoring struct {
 	port     *httptest.Server
 	token    string
 	logs     *lockedBuffer
+	// reads is the trace store as the worker reads it.
+	reads *testTraces
 	// reported counts the times the worker asked for the run reports to be sent.
 	reported int
 	mu       sync.Mutex
@@ -148,6 +165,7 @@ func newScoring(t *testing.T, db *gorm.DB) *scoring {
 		token: randomToken(), logs: &lockedBuffer{},
 	}
 	s.scores = &testScores{Store: s.traces, scopes: map[store.Scope]bool{}, monitors: map[string]bool{}, traces: map[string]bool{}}
+	s.reads = &testTraces{Store: s.traces, scores: s.scores}
 	log := slog.New(slog.NewTextHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	var err error
 	s.runners, err = NewRunners(s.token, log)
@@ -160,7 +178,7 @@ func newScoring(t *testing.T, db *gorm.DB) *scoring {
 		s.reported++
 		return errNotConnected
 	}
-	s.worker, err = NewRunWorker(db, s.scores, "clickhouse", s.settings.Settings, s.traces, s.runners, report, func() bool { return false },
+	s.worker, err = NewRunWorker(db, s.scores, "clickhouse", s.settings.Settings, s.reads, s.runners, report, func() bool { return false },
 		WorkerSettings{BatchTraces: 2, BatchBytes: DefaultRunnerBatchBytes}, log)
 	require.NoError(t, err)
 	s.worker.idle = 20 * time.Millisecond
@@ -293,7 +311,10 @@ func (s *scoring) work(t *testing.T, runner, runID string) runRow {
 			return run
 		}
 		if j := s.ask(t, runner, 0); j != nil {
-			require.Equal(t, http.StatusOK, s.answer(t, j.ID, scoreAll(j)))
+			// A batch the worker dropped meanwhile, as when its run ended, gets 409.
+			if status := s.answer(t, j.ID, scoreAll(j)); status != http.StatusConflict {
+				require.Equal(t, http.StatusOK, status)
+			}
 		}
 	}
 	t.Fatal("the run did not end")
@@ -452,9 +473,12 @@ func runIsScored(t *testing.T, db *gorm.DB) {
 		{"Short", "claude", 10}: {total: 1, mean: 0},
 		{"Short", "gpt-4o", 11}: {total: 1, mean: 0.25},
 	}, have)
-	s.mu.Lock()
-	assert.Positive(t, s.reported, "the worker did not ask for the run's report to be sent")
-	s.mu.Unlock()
+	// The worker asks for the report after it saved the run's end.
+	assert.Eventually(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.reported > 0
+	}, 10*time.Second, 10*time.Millisecond, "the worker did not ask for the run's report to be sent")
 	assert.Nil(t, s.ask(t, "runner-1", 0), "a batch was left after the run ended")
 }
 
@@ -551,6 +575,58 @@ func TestBatchNoRunnerFinishesFailsAfterThreeTries(t *testing.T) {
 	assert.Empty(t, s.savedScores(t))
 }
 
+// TestBatchARunnerCouldNotScoreGoesToAnother: a batch whose runner answers with an error, which it took with 200, goes
+// to the next runner that asks under a new job ID, and that runner's scores are saved; the runner's reason is logged.
+func TestBatchARunnerCouldNotScoreGoesToAnother(t *testing.T) {
+	db := planeDB(t)
+	s := newScoring(t, db)
+	m := monitorWith(t, db)
+	s.addTrace(m, 0, testNow, llmSpan(0, 1, testNow.Add(time.Second), "gpt-4o", 1.0))
+	runID := addRunOver(t, db, m, testNow.Add(-time.Hour), testNow.Add(time.Hour))
+
+	failed := s.ask(t, "runner-1", 10*time.Second)
+	require.NotNil(t, failed)
+	status, _ := s.call(t, s.token, "/runner/v1/jobs/"+failed.ID+"/result", map[string]any{"error": "the scorer failed"})
+	require.Equal(t, http.StatusOK, status)
+	again := s.ask(t, "runner-2", 10*time.Second)
+	require.NotNil(t, again, "the batch did not come back")
+	assert.NotEqual(t, failed.ID, again.ID, "the second hand-out has the first one's job ID")
+	assert.Equal(t, failed.Batch.Traces[0].TraceID, again.Batch.Traces[0].TraceID)
+	require.Equal(t, http.StatusOK, s.answer(t, again.ID, scoreAll(again)))
+
+	run := s.work(t, "runner-2", runID)
+	require.Equal(t, runSuccess, run.State, deref(run.Error))
+	assert.Nil(t, run.Error)
+	assert.Len(t, s.savedScores(t), 2)
+	assert.Contains(t, s.logs.String(), "the runner could not score a batch: the scorer failed")
+}
+
+// TestBatchEveryRunnerCouldNotScoreFailsAfterThreeTries: a batch answered with an error three times fails: its traces
+// count as failed, and the run's error holds the runner's reason.
+func TestBatchEveryRunnerCouldNotScoreFailsAfterThreeTries(t *testing.T) {
+	db := planeDB(t)
+	s := newScoring(t, db)
+	m := monitorWith(t, db)
+	s.addTrace(m, 0, testNow)
+	runID := addRunOver(t, db, m, testNow.Add(-time.Hour), testNow.Add(time.Hour))
+	for range maxBatchAttempts {
+		j := s.ask(t, "runner-1", 10*time.Second)
+		require.NotNil(t, j)
+		status, _ := s.call(t, s.token, "/runner/v1/jobs/"+j.ID+"/result", map[string]any{"error": "the batch took longer than 600 s"})
+		require.Equal(t, http.StatusOK, status)
+	}
+	run := s.work(t, "runner-1", runID)
+	assert.Equal(t, runFailed, run.State)
+	assert.Contains(t, deref(run.Error), "the runner could not score a batch: the batch took longer than 600 s")
+	assert.Empty(t, s.savedScores(t))
+	totals, err := runTotals(db, []string{runID})
+	require.NoError(t, err)
+	require.NotEmpty(t, totals[runID])
+	for _, e := range byEvaluator(totals[runID]) {
+		assert.Equal(t, []int{1, 1}, []int{e.Total, e.Failed}, "%s: the trace does not count as failed", e.DisplayName)
+	}
+}
+
 // TestFailingScoreSaveIsTriedAgainThenFailsTheRun: while ClickHouse fails a batch's save it is tried again; once it
 // succeeds, the run goes on and each score is kept once. If it never does, the run ends as failed with an error that
 // names ClickHouse, with nothing counted as scored and no batch left for a runner.
@@ -636,10 +712,12 @@ func TestRunnerTokenIsNeededAndNoSecretIsLogged(t *testing.T) {
 		{"evaluator": "Polite", "level": "trace", "traceId": j.Batch.Traces[0].TraceID, "score": 1, "explanation": "called with " + judgeKey},
 		{"evaluator": "Polite", "level": "trace", "traceId": j.Batch.Traces[1].TraceID, "error": "401 for " + judgeKey},
 	}))
-	j = s.ask(t, "runner-1", 10*time.Second)
-	require.NotNil(t, j)
-	status, _ := s.call(t, s.token, "/runner/v1/jobs/"+j.ID+"/result", map[string]any{"error": "the scorer failed with " + judgeKey})
-	require.Equal(t, http.StatusOK, status)
+	for range maxBatchAttempts {
+		j = s.ask(t, "runner-1", 10*time.Second)
+		require.NotNil(t, j)
+		status, _ := s.call(t, s.token, "/runner/v1/jobs/"+j.ID+"/result", map[string]any{"error": "the scorer failed with " + judgeKey})
+		require.Equal(t, http.StatusOK, status)
+	}
 	run := s.work(t, "runner-1", runID)
 	require.Equal(t, runSuccess, run.State)
 	assert.Contains(t, deref(run.Error), judgeKeyMark)
@@ -758,8 +836,10 @@ func TestJobIDsAreUnrelated(t *testing.T) {
 }
 
 // TestRunnerAnswersAreChecked: only an answer's rows for the batch's own evaluators, traces and spans are kept, with
-// a score from 0 to 1; a long explanation is cut; an evaluator that failed whole counts each trace as failed. Every
-// kept row is the run's, with its creation time, and holds its trace's start.
+// a score from 0 to 1; a long explanation is cut, and a long span label fits its column with its note; an evaluator
+// that failed whole counts each trace as failed; a trace evaluator's trace that got nothing back gets an error row; a
+// span evaluator's error for a whole trace counts once. Every kept row is the run's, with its creation time, and holds
+// its trace's start.
 func TestRunnerAnswersAreChecked(t *testing.T) {
 	scope := store.Scope{OrgID: uuid.NewString(), ProjectID: uuid.NewString(), AgentID: uuid.NewString()}
 	created := testNow.Add(-time.Hour)
@@ -790,17 +870,24 @@ func TestRunnerAnswersAreChecked(t *testing.T) {
 			row(map[string]any{"evaluator": "Speed", "level": "trace", "traceId": traceID(0), "score": 1}),
 			row(map[string]any{"evaluator": "Short", "level": "llm", "traceId": traceID(0), "spanId": spanID(0, 1), "score": 1, "skipReason": "both"}),
 			json.RawMessage(`{"evaluator":"Speed","level":"trace","traceId":"` + traceID(1) + `","score":"NaN"}`),
-			row(map[string]any{"evaluator": "Short", "level": "llm", "traceId": traceID(0), "spanId": spanID(0, 1), "spanLabel": strings.Repeat("m", maxSpanLabel+1), "score": 0}),
+			row(map[string]any{"evaluator": "Short", "level": "llm", "traceId": traceID(0), "spanId": spanID(0, 1), "spanLabel": strings.Repeat("m", 10_000), "score": 0}),
+			// A span evaluator's error for a whole trace, sent twice: the second is dropped.
+			row(map[string]any{"evaluator": "Short", "level": "llm", "traceId": traceID(1), "error": "no spans to judge"}),
+			row(map[string]any{"evaluator": "Short", "level": "llm", "traceId": traceID(1), "error": "no spans to judge"}),
 		},
 		Errors: []json.RawMessage{row(map[string]any{"evaluator": "Whole", "error": "boom with judge-key-of-the-test"})},
 	}
 	rows, tally := check(rw, group, ans, testNow, slog.New(slog.DiscardHandler))
-	assert.Equal(t, 8, tally.dropped)
-	require.Len(t, rows, 4)
+	assert.Equal(t, 9, tally.dropped)
+	require.Len(t, rows, 5)
 	assert.Equal(t, 0.75, *rows[0].Value)
 	assert.Equal(t, maxScoreText+len(" [truncated 50 characters]"), len([]rune(rows[0].Explanation)))
-	assert.True(t, strings.HasSuffix(rows[1].SpanLabel, "[truncated 1 characters]"))
-	for _, r := range rows[2:] {
+	assert.True(t, strings.HasSuffix(rows[1].SpanLabel, " characters]"), rows[1].SpanLabel)
+	assert.LessOrEqual(t, len([]rune(rows[1].SpanLabel)), maxSpanLabel, "the label does not fit its column")
+	// The trace whose only Speed rows were dropped has an error row, so it replaces an older run's score.
+	assert.Equal(t, []any{"Speed", traceID(1), (*float64)(nil), "error: the runner sent no answer"},
+		[]any{rows[2].Evaluator, rows[2].TraceID, rows[2].Value, rows[2].SkipReason})
+	for _, r := range rows[3:] {
 		assert.Equal(t, "Whole", r.Evaluator)
 		assert.Nil(t, r.Value)
 		assert.Equal(t, "error: boom with "+judgeKeyMark, r.SkipReason)
@@ -819,6 +906,7 @@ func TestRunnerAnswersAreChecked(t *testing.T) {
 	// The trace whose only Speed rows were dropped got nothing back: it counts as failed.
 	assert.Equal(t, evalCount{scored: 1, failed: 1, sum: 0.75}, *tally.counts[tallyKey{"Speed", "", hour}])
 	assert.Equal(t, evalCount{failed: 2}, *tally.counts[tallyKey{"Whole", "", hour}])
+	assert.Equal(t, evalCount{failed: 1}, *tally.counts[tallyKey{"Short", "", hour}])
 }
 
 // TestRunnerResultsThatAreNotAnAnswerFailTheirBatch: a result that is not the expected JSON (also one with a bare
@@ -906,6 +994,90 @@ func TestRunCutOffByItsDeadlineFails(t *testing.T) {
 	assert.Equal(t, runFailed, got.State)
 	assert.Contains(t, deref(got.Error), "the run reached its deadline")
 	assert.NotEmpty(t, s.savedScores(t), "the first batch's scores were not saved")
+}
+
+// TestALastAttemptStoppedByAnErrorFails: a run on its last attempt whose span read fails after a batch was saved ends
+// as failed, so its totals of part of the window never replace a whole run's: the summary keeps the earlier run's.
+func TestALastAttemptStoppedByAnErrorFails(t *testing.T) {
+	db := planeDB(t)
+	s := newScored(t, db)
+	m := monitorWith(t, db)
+	s.addTraces(m)
+	s.run(t, m, nil)
+	s.scores.failWrites(0)
+	s.reads.failSpans.Store(true)
+	started := dbx.Now()
+	last := runRow{
+		ID: uuid.NewString(), OrgID: m.OrgID, MonitorID: m.ID, TraceStart: s.h10, TraceEnd: s.h10.Add(3 * time.Hour), Evaluators: m.Evaluators,
+		State: runPending, Attempts: maxRunAttempts - 1, StartedAt: &started, CreatedAt: started,
+	}
+	require.NoError(t, db.Create(&last).Error)
+
+	run := s.work(t, "runner-1", last.ID)
+	assert.Equal(t, runFailed, run.State, deref(run.Error))
+	assert.Contains(t, deref(run.Error), errTraceStore.Error())
+	assert.Positive(t, s.scores.tried.Load(), "no batch was saved before the span read failed")
+	summary := read[MonitorScoresResponse](t, s, s.reader(t, m), "/monitors/"+m.ID+"/scores"+s.params(m))
+	require.Len(t, summary.Evaluators, 2)
+	for _, e := range summary.Evaluators {
+		assert.Equal(t, 5, e.Count, "%s shows the stopped run's totals", e.EvaluatorName)
+	}
+}
+
+// TestATraceWithMoreSpansThanOneReadIsNotScored: a trace with more spans than one span read returns counts as too
+// large and gets no score; a trace with as many as one read returns is scored.
+func TestATraceWithMoreSpansThanOneReadIsNotScored(t *testing.T) {
+	db := planeDB(t)
+	s := newScoring(t, db)
+	m := monitorWith(t, db)
+	steps := func(n, count int) []store.SpanDetails {
+		var out []store.SpanDetails
+		for k := 1; k <= count; k++ {
+			at := testNow.Add(time.Duration(n)*time.Minute + time.Duration(k)*time.Millisecond)
+			out = append(out, store.SpanDetails{SpanID: spanID(n, k), SpanName: "step", ParentSpanID: spanID(n, 0), StartTime: at, EndTime: at, Kind: "Internal"})
+		}
+		return out
+	}
+	// With its first span, one trace has as many spans as a read returns, the other one more.
+	s.addTrace(m, 0, testNow, steps(0, maxExportSpans-1)...)
+	s.addTrace(m, 1, testNow.Add(time.Minute), steps(1, maxExportSpans)...)
+	runID := addRunOver(t, db, m, testNow.Add(-time.Hour), testNow.Add(time.Hour))
+
+	run := s.work(t, "runner-1", runID)
+	require.Equal(t, runSuccess, run.State, deref(run.Error))
+	assert.Contains(t, deref(run.Error), "1 traces were empty or too large to send to a runner")
+	var traces []string
+	for _, r := range s.savedScores(t) {
+		traces = append(traces, r.TraceID)
+	}
+	assert.Equal(t, []string{traceID(0)}, traces, "only the trace a read returns whole is scored")
+}
+
+// TestALongSpanLabelFitsItsTotals: a span score with a label of 10,000 characters is kept with a label that fits the
+// totals' column, and the run ends with its totals.
+func TestALongSpanLabelFitsItsTotals(t *testing.T) { eachDB(t, longSpanLabel) }
+
+func longSpanLabel(t *testing.T, db *gorm.DB) {
+	s := newScoring(t, db)
+	m := monitorWith(t, db)
+	s.addTrace(m, 0, testNow, llmSpan(0, 1, testNow.Add(time.Second), strings.Repeat("m", 10_000), 0.5))
+	runID := addRunOver(t, db, m, testNow.Add(-time.Hour), testNow.Add(time.Hour))
+
+	run := s.work(t, "runner-1", runID)
+	require.Equal(t, runSuccess, run.State, deref(run.Error))
+	totals, err := runTotals(db, []string{runID})
+	require.NoError(t, err)
+	labels := 0
+	for _, row := range totals[runID] {
+		if row.DisplayName == "Short" {
+			labels++
+			assert.LessOrEqual(t, len([]rune(row.SpanLabel)), maxSpanLabel)
+		}
+	}
+	assert.Equal(t, 1, labels, "the span's totals were not saved")
+	for _, r := range s.savedScores(t) {
+		assert.LessOrEqual(t, len([]rune(r.SpanLabel)), maxSpanLabel)
+	}
 }
 
 // TestRunsAreTakenFairlyAcrossOrganizations: of the waiting runs, one of the organization with the fewest runs
