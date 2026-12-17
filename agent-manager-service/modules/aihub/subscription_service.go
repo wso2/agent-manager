@@ -174,6 +174,18 @@ func (s *subscriptionService) planID(ch subscriptionChange, current string) (str
 	return p.ID, nil
 }
 
+// lockPlan locks the plan a subscription is to be put on, in tx, so a deletion of the plan either counts this
+// subscription or has already removed the plan (errSubscriptionPlanUnknown).
+func (s *subscriptionService) lockPlan(ctx context.Context, tx *gorm.DB, orgID, planID, handle string) error {
+	if _, err := s.plans.core().LockSubscriptionPlan(ctx, tx, orgID, planID); err != nil {
+		if errors.Is(err, modkit.ErrNotFound) {
+			return fmt.Errorf("%w: %s", errSubscriptionPlanUnknown, handle)
+		}
+		return fmt.Errorf("lock plan %s: %w", handle, err)
+	}
+	return nil
+}
+
 // replaceOrInsert adds a created subscription. A subscriber has one subscription per artifact, so one the
 // subscriber already has under another portal id is replaced when this one is newer: the subscriber
 // unsubscribed and subscribed again, and the old deletion, arriving after, then finds nothing to delete. An
@@ -211,6 +223,9 @@ func (s *subscriptionService) insert(ctx context.Context, tx *gorm.DB, orgID str
 	if err != nil {
 		return err
 	}
+	if err := s.lockPlan(ctx, tx, orgID, planID, ch.PlanHandle); err != nil {
+		return err
+	}
 	now := s.now().UTC()
 	err = tx.Transaction(func(sp *gorm.DB) error {
 		return sp.Exec(`INSERT INTO mod_ai_hub_subscriptions (`+subscriptionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -245,6 +260,11 @@ func (s *subscriptionService) update(ctx context.Context, tx *gorm.DB, orgID str
 		var err error
 		if planID, err = s.planID(ch, row.PlanID); err != nil {
 			return err
+		}
+		if planID != row.PlanID {
+			if err := s.lockPlan(ctx, tx, orgID, planID, ch.PlanHandle); err != nil {
+				return err
+			}
 		}
 	}
 	if ch.Event == "created" || ch.Event == "updated" {

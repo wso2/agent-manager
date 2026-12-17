@@ -276,6 +276,9 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 	// instead reuse the endpoint's per-environment artifacts. An environment with no gateway yet is placed when one
 	// is mapped.
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.lockAddedPlans(ctx, tx, orgUUID, plans, nil); err != nil {
+			return err
+		}
 		if err := s.repo.Create(ctx, tx, proxy, handle, name, version, orgUUID, nil, nil); err != nil {
 			return err
 		}
@@ -601,6 +604,9 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 			// one this request keeps, so keeping it would add it back unchecked.
 			return fmt.Errorf("%w: subscription plan %q was removed from the MCP proxy while saving; reload it and save again",
 				httpx.ErrConflict, h)
+		}
+		if err := s.lockAddedPlans(ctx, tx, orgUUID, plans, proxy.Configuration.SubscriptionPlans); err != nil {
+			return err
 		}
 		proxy.MCPServerID = &server.ID
 		proxy.Configuration = gwmodels.MCPProxyConfig{

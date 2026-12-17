@@ -82,6 +82,31 @@ func (s *MCPProxyService) offeredPlans(ctx context.Context, orgUUID string, requ
 	return handles, nil
 }
 
+// lockAddedPlans locks, in tx, each plan in handles that the proxy doesn't offer yet (current), and checks again
+// that it still exists and isn't deprecated, so a deletion of the plan either counts this offer or has already
+// removed the plan.
+func (s *MCPProxyService) lockAddedPlans(ctx context.Context, tx *gorm.DB, orgUUID string, handles, current []string) error {
+	if s.coreAPI == nil {
+		return nil
+	}
+	for _, h := range handles {
+		if slices.Contains(current, h) {
+			continue
+		}
+		p, err := s.coreAPI.LockSubscriptionPlan(ctx, tx, orgUUID, h)
+		if errors.Is(err, modkit.ErrNotFound) {
+			return fmt.Errorf("%w: subscription plan %q was not found or is not active", httpx.ErrInvalidInput, h)
+		}
+		if err != nil {
+			return fmt.Errorf("failed to lock subscription plan %s: %w", h, err)
+		}
+		if p.DeprecatedAt != nil {
+			return fmt.Errorf("%w: subscription plan %q is deprecated and can't be offered", httpx.ErrInvalidInput, h)
+		}
+	}
+	return nil
+}
+
 // unretainablePlan returns a plan in handles that offeredPlans kept only because the proxy offered it when it was
 // read (recorded), but that the proxy, read again under its row lock (locked), no longer offers: a concurrent
 // update removed it. Such a plan wasn't checked as an addition, so it must not be written back. "" when there is none.
@@ -123,8 +148,17 @@ func NewPlanOffers(db *gorm.DB) PlanOffers { return PlanOffers{db: db} }
 // ProxiesOffering counts the organization's MCP proxies whose configuration lists the plan. The list is in a
 // JSON column, read the same way on every database.
 func (o PlanOffers) ProxiesOffering(ctx context.Context, orgID, handle string) (int, error) {
+	return o.ProxiesOfferingInTx(ctx, nil, orgID, handle)
+}
+
+// ProxiesOfferingInTx is ProxiesOffering read in tx, the caller's transaction (nil reads on its own).
+func (o PlanOffers) ProxiesOfferingInTx(ctx context.Context, tx *gorm.DB, orgID, handle string) (int, error) {
+	db := o.db
+	if tx != nil {
+		db = tx
+	}
 	var proxies []gwmodels.MCPProxy
-	if err := o.db.WithContext(ctx).Select("id", "configuration").
+	if err := db.WithContext(ctx).Select("id", "configuration").
 		Where("org_id = ?", orgID).Find(&proxies).Error; err != nil {
 		return 0, fmt.Errorf("failed to read MCP proxy plans: %w", err)
 	}

@@ -21,19 +21,41 @@ package repositories
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
 )
 
-// A plan nothing uses is deleted, here or from its source; a deletion from the source that is out of date, or of
-// an older plan with the same handle, leaves the plan; a plan that is gone counts as deleted.
+// countingPlans is the plan service with stand-in counts of the subscriptions on a plan and the MCP proxies that
+// offer it; a nil count is a module that is off.
+func countingPlans(subs, offers *int) *planService {
+	s := &planService{db: db.GetDB(), log: slog.Default(), now: time.Now}
+	s.subscriptions = func() (subplanv1.SubscriptionCounter, bool) {
+		if subs == nil {
+			return nil, false
+		}
+		return func(context.Context, *gorm.DB, string, string) (int, error) { return *subs, nil }, true
+	}
+	s.offersInTx = func() (subplanv1.OfferCounterInTx, bool) {
+		if offers == nil {
+			return nil, false
+		}
+		return func(context.Context, *gorm.DB, string, string) (int, error) { return *offers, nil }, true
+	}
+	return s
+}
+
+// A plan is deleted only when it is known that nothing uses it; a deletion from the source of a plan in use, or one
+// that can't be checked, deprecates it instead; out-of-date and older-plan deletions leave it.
 func TestSubscriptionPlanDelete(t *testing.T) {
 	ctx := context.Background()
 	api := NewCoreReadAPI(db.GetDB(), nil, nil)
@@ -50,56 +72,101 @@ func TestSubscriptionPlanDelete(t *testing.T) {
 		}))
 		return ou, own
 	}
+	zero, one := 0, 1
+	gone := func(t *testing.T, own context.Context, ou string) {
+		t.Helper()
+		_, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
+		require.ErrorIs(t, err, modkit.ErrNotFound)
+	}
+	deprecated := func(t *testing.T, own context.Context, ou string) {
+		t.Helper()
+		p, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
+		require.NoError(t, err)
+		assert.NotNil(t, p.DeprecatedAt)
+	}
 
-	t.Run("an unused plan is deleted through the plan API", func(t *testing.T) {
+	t.Run("an unused plan is deleted, and the deleted plan is returned", func(t *testing.T) {
 		ou, own := withGold(t)
-		plans := api.(*coreReadAPI).plans()
+		plans := countingPlans(&zero, &zero)
 		deleted, err := plans.Delete(own, ou, "portal-gold", "admin")
 		require.NoError(t, err)
-		assert.Equal(t, "portal-gold", deleted.Handle, "the deleted plan is returned")
-		_, err = api.GetSubscriptionPlan(own, ou, "portal-gold")
-		require.ErrorIs(t, err, modkit.ErrNotFound)
+		assert.Equal(t, "portal-gold", deleted.Handle)
+		gone(t, own, ou)
 		_, err = plans.Delete(own, ou, "portal-gold", "admin")
 		require.ErrorIs(t, err, subscriptionplan.ErrNotFound)
 	})
 
-	t.Run("a deletion at the source deletes the plan; a repeat succeeds", func(t *testing.T) {
+	t.Run("a plan with subscriptions, or offered by an MCP proxy, is refused", func(t *testing.T) {
 		ou, own := withGold(t)
-		require.NoError(t, api.DeleteSubscriptionPlanFromSource(own, ou, "portal-gold", at.Add(time.Hour)))
-		_, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
-		require.ErrorIs(t, err, modkit.ErrNotFound)
-		require.NoError(t, api.DeleteSubscriptionPlanFromSource(own, ou, "portal-gold", at.Add(time.Hour)), "a plan that is gone stays gone")
+		var inUse *subscriptionplan.InUseError
+		_, err := countingPlans(&one, &zero).Delete(own, ou, "portal-gold", "admin")
+		require.ErrorAs(t, err, &inUse)
+		_, err = countingPlans(&zero, &one).Delete(own, ou, "portal-gold", "admin")
+		require.ErrorAs(t, err, &inUse)
+		_, err = api.GetSubscriptionPlan(own, ou, "portal-gold")
+		require.NoError(t, err, "the plan is kept")
+	})
+
+	t.Run("a plan can't be deleted while a count is unavailable (its module off)", func(t *testing.T) {
+		ou, own := withGold(t)
+		var inUse *subscriptionplan.InUseError
+		_, err := countingPlans(nil, &zero).Delete(own, ou, "portal-gold", "admin")
+		require.ErrorAs(t, err, &inUse)
+		_, err = countingPlans(&zero, nil).Delete(own, ou, "portal-gold", "admin")
+		require.ErrorAs(t, err, &inUse)
+	})
+
+	t.Run("a deletion at the source deletes an unused plan; a repeat succeeds", func(t *testing.T) {
+		ou, own := withGold(t)
+		plans := countingPlans(&zero, &zero)
+		require.NoError(t, plans.DeleteFromSource(own, ou, "portal-gold", at.Add(time.Hour)))
+		gone(t, own, ou)
+		require.NoError(t, plans.DeleteFromSource(own, ou, "portal-gold", at.Add(time.Hour)), "a plan that is gone stays gone")
+	})
+
+	t.Run("a deletion at the source of a plan in use, or that can't be checked, deprecates it", func(t *testing.T) {
+		ou, own := withGold(t)
+		require.NoError(t, countingPlans(&zero, &one).DeleteFromSource(own, ou, "portal-gold", at.Add(time.Hour)))
+		deprecated(t, own, ou)
+		ou, own = withGold(t)
+		require.NoError(t, countingPlans(nil, &zero).DeleteFromSource(own, ou, "portal-gold", at.Add(time.Hour)))
+		deprecated(t, own, ou)
 	})
 
 	t.Run("a deletion older than the plan, or than its last change at the source, leaves it", func(t *testing.T) {
 		ou, own := withGold(t)
-		require.NoError(t, api.DeleteSubscriptionPlanFromSource(own, ou, "portal-gold", at.Add(-time.Hour)))
+		plans := countingPlans(&zero, &zero)
+		require.NoError(t, plans.DeleteFromSource(own, ou, "portal-gold", at.Add(-time.Hour)))
 		_, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
 		require.NoError(t, err, "a deletion of an older plan with the same handle leaves this one")
 		require.NoError(t, api.ApplySubscriptionPlanSourceChange(own, modkit.SubscriptionPlanSourceChange{
 			OrgID: ou, Origin: "developer-portal", Handle: "portal-gold", DisplayName: "Gold 2",
 			Conditions: &requests, OccurredAt: at.Add(2 * time.Hour),
 		}))
-		require.NoError(t, api.DeleteSubscriptionPlanFromSource(own, ou, "portal-gold", at.Add(time.Hour)))
+		require.NoError(t, plans.DeleteFromSource(own, ou, "portal-gold", at.Add(time.Hour)))
 		p, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
 		require.NoError(t, err, "an out-of-date deletion leaves the plan")
 		assert.Equal(t, "Gold 2", p.DisplayName)
+		assert.Nil(t, p.DeprecatedAt)
 	})
 
-	t.Run("a deprecation at the source deprecates; the plan can then be deleted", func(t *testing.T) {
+	t.Run("a locked plan is read by id or handle; another organization can't lock it", func(t *testing.T) {
 		ou, own := withGold(t)
-		require.NoError(t, api.DeprecateSubscriptionPlanFromSource(own, ou, "portal-gold", at.Add(time.Hour)))
 		p, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
 		require.NoError(t, err)
-		require.NotNil(t, p.DeprecatedAt)
-		require.NoError(t, api.DeleteSubscriptionPlanFromSource(own, ou, "portal-gold", at.Add(2*time.Hour)))
-		_, err = api.GetSubscriptionPlan(own, ou, "portal-gold")
-		require.ErrorIs(t, err, modkit.ErrNotFound)
-	})
-
-	t.Run("another organization can't delete it", func(t *testing.T) {
-		ou, _ := withGold(t)
-		require.ErrorIs(t, api.DeleteSubscriptionPlanFromSource(modkit.WithOrgID(ctx, newOrg(t)), ou, "portal-gold", at.Add(time.Hour)),
-			modkit.ErrNotFound)
+		elsewhere := modkit.WithOrgID(ctx, newOrg(t))
+		require.NoError(t, db.GetDB().Transaction(func(tx *gorm.DB) error {
+			byID, err := api.LockSubscriptionPlan(own, tx, ou, p.ID)
+			require.NoError(t, err)
+			assert.Equal(t, "portal-gold", byID.Handle)
+			byHandle, err := api.LockSubscriptionPlan(own, tx, ou, "portal-gold")
+			require.NoError(t, err)
+			assert.Equal(t, p.ID, byHandle.ID)
+			_, err = api.LockSubscriptionPlan(own, tx, ou, "missing")
+			assert.ErrorIs(t, err, modkit.ErrNotFound)
+			_, err = api.LockSubscriptionPlan(elsewhere, tx, ou, "portal-gold")
+			assert.ErrorIs(t, err, modkit.ErrNotFound)
+			return nil
+		}))
 	})
 }

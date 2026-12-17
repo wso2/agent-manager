@@ -47,6 +47,10 @@ var ID = modkit.Cap[Source]("subscription.plans/v1")
 // Offers is the gateway's capability that counts what offers a plan.
 var Offers = modkit.Cap[OfferCounter]("subscription.plan-offers/v1")
 
+// OffersInTx is the gateway's capability that counts what offers a plan inside the caller's transaction, so a count
+// made while the plan is locked (deleting it) sees every offer committed before the lock.
+var OffersInTx = modkit.Cap[OfferCounterInTx]("subscription.plan-offers-tx/v1")
+
 // Subscriptions is the subscriptions module's capability that counts the subscriptions on a plan.
 var Subscriptions = modkit.Cap[SubscriptionCounter]("subscription.plan-subscriptions/v1")
 
@@ -144,6 +148,9 @@ type SubscriptionChange struct {
 
 // OfferCounter counts what in an organization offers the plan with this handle.
 type OfferCounter func(ctx context.Context, orgID, handle string) (int, error)
+
+// OfferCounterInTx counts, in tx (nil reads on its own), what in an organization offers the plan with this handle.
+type OfferCounterInTx func(ctx context.Context, tx *gorm.DB, orgID, handle string) (int, error)
 
 // SubscriptionCounter counts the subscriptions, of every status, on the plan with this id. tx is the caller's
 // transaction to read in, so a count made while the plan is locked sees what the lock holds still; nil reads on

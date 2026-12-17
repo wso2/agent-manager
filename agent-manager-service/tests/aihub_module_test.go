@@ -418,7 +418,8 @@ func TestSubscriptionPlansModule(t *testing.T) {
 
 	t.Run("core: served with the AI Hub off, and on", func(t *testing.T) {
 		w = deactivatePlans(t, w)
-		w = installPlans(t, w)
+		// With the gateway too: a plan is deleted only when its MCP proxy offers can be counted.
+		w = installPlans(t, w, planGatewayModuleName)
 	})
 
 	t.Run("needs the plan permissions", func(t *testing.T) {
@@ -768,7 +769,8 @@ func TestSubscriptionPlanWebhook(t *testing.T) {
 	// A module's webhooks, like its other internal routes, answer module_inactive while it is not active.
 	require.Equal(t, http.StatusUnauthorized, code, "a module that isn't active answers no delivery: "+refused)
 	assert.Contains(t, refused, "module_inactive")
-	w = installPlans(t, w)
+	// With the gateway too: a plan is deleted only when its MCP proxy offers can be counted.
+	w = installPlans(t, w, planGatewayModuleName)
 	usePortalSecret(t, w)
 	mcpPlan := map[string]any{
 		"handle": "mcp-gold", "display_name": "MCP Gold", "description": "From the MCP hub",

@@ -151,6 +151,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })
 	// The core reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
+	// The same count in the caller's transaction, for a plan being deleted under its lock.
+	modkit.Provide(rt, subplanv1.OffersInTx, gwsvc.NewPlanOffers(rt.DB()).ProxiesOfferingInTx)
 	// Each subscription change is pushed to the organization's gateways, for the MCP proxy it is to, after its
 	// plan, while the AI Hub (which keeps the subscriptions) is on; gateways also pull when they reconnect. A plan made or changed here is
 	// not pushed: plans are subscribed to in the developer portal, so a plan reaches the gateways with its

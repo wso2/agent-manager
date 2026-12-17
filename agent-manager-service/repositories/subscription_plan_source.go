@@ -198,23 +198,23 @@ func (s *planService) DeleteFromSource(ctx context.Context, orgID, handle string
 			"orgId", orgID, "plan", handle)
 		return nil
 	}
-	usage, err := s.usageForDelete(ctx, existing)
-	if err != nil {
+	_, stale, err := s.deleteUnused(ctx, orgID, handle, "", existing.UUID, &at)
+	var inUse *subscriptionplan.InUseError
+	switch {
+	case err == nil:
+		if stale {
+			s.log.InfoContext(ctx, "ignoring an out-of-date deletion of a subscription plan from its source",
+				"orgId", orgID, "plan", handle)
+		}
+		return nil
+	case errors.Is(err, subscriptionplan.ErrNotFound):
+		return nil
+	case !errors.As(err, &inUse):
 		return err
 	}
-	if !usage.InUse() && usage.MCPProxies == 0 {
-		_, err = s.deleteUnused(ctx, orgID, handle, "", &at)
-		var inUse *subscriptionplan.InUseError
-		if err == nil || errors.Is(err, subscriptionplan.ErrNotFound) {
-			return nil
-		}
-		if !errors.As(err, &inUse) {
-			return err
-		}
-		// A subscription arrived since the count: keep the plan for it, deprecated.
-	}
+	// Something uses the plan here, or that can't be checked: keep it for its subscribers and offers, deprecated.
 	s.log.InfoContext(ctx, "a subscription plan deleted at its source is in use here; deprecating it instead",
-		"orgId", orgID, "plan", handle, "mcpProxies", usage.MCPProxies, "subscriptions", usage.Subscriptions)
+		"orgId", orgID, "plan", handle, "reason", err.Error())
 	_, err = s.deprecateAt(ctx, orgID, handle, "", &at)
 	if errors.Is(err, subscriptionplan.ErrNotFound) {
 		return nil

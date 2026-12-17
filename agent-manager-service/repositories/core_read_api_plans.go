@@ -21,6 +21,8 @@ import (
 	"errors"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
 )
@@ -106,6 +108,21 @@ func (c *coreReadAPI) DeprecateSubscriptionPlanFromSource(ctx context.Context, o
 		return modkit.ErrNotFound
 	}
 	return c.plans().DeprecateFromSource(ctx, orgID, handle, occurredAt)
+}
+
+// LockSubscriptionPlan locks a plan's row, by its id or handle, inside tx, and returns the plan.
+func (c *coreReadAPI) LockSubscriptionPlan(ctx context.Context, tx *gorm.DB, orgID, planIDOrHandle string) (modkit.SubscriptionPlan, error) {
+	if tx == nil {
+		return modkit.SubscriptionPlan{}, errors.New("modkit: LockSubscriptionPlan needs a transaction")
+	}
+	if foreign(ctx, orgID) {
+		return modkit.SubscriptionPlan{}, modkit.ErrNotFound
+	}
+	p, err := lockPlanTx(tx.WithContext(ctx), c.plans(), orgID, planIDOrHandle)
+	if err != nil {
+		return modkit.SubscriptionPlan{}, planErr(err)
+	}
+	return SubscriptionPlanObject(p), nil
 }
 
 // DeleteSubscriptionPlanFromSource follows a plan deleted at its source by deleting it here too.
