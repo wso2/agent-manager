@@ -186,17 +186,31 @@ func (c *mcpProxyController) ListAvailableMCPPolicies(w http.ResponseWriter, r *
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 	ouID := modkit.OrgID(r.Context())
+	proxyID := r.URL.Query().Get("proxyId")
+	endpointID := r.URL.Query().Get("endpointId")
+	environmentUUID := r.URL.Query().Get("environmentUuid")
 
-	log.Info("ListAvailableMCPPolicies: starting", "ouID", ouID)
+	log.Debug("ListAvailableMCPPolicies: starting", "ouID", ouID, "proxyID", proxyID, "endpointID", endpointID,
+		"environmentUUID", environmentUUID)
 
-	resp, err := c.mcpProxyService.ListAvailableMCPPolicies(ctx, ouID)
+	resp, err := c.mcpProxyService.ListAvailableMCPPolicies(ctx, ouID, proxyID, endpointID, environmentUUID)
 	if err != nil {
-		log.Error("ListAvailableMCPPolicies: failed", "ouID", ouID, "error", err)
+		if errors.Is(err, gwerr.ErrMCPProxyNotFound) {
+			log.Warn("ListAvailableMCPPolicies: MCP proxy not found", "ouID", ouID, "proxyID", proxyID)
+			httpx.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy not found")
+			return
+		}
+		if errors.Is(err, httpx.ErrInvalidInput) {
+			log.Debug("ListAvailableMCPPolicies: invalid request", "ouID", ouID, "proxyID", proxyID, "error", err)
+			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", err.Error(), httpx.ErrCodeBadRequest)
+			return
+		}
+		log.Error("ListAvailableMCPPolicies: failed", "ouID", ouID, "proxyID", proxyID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to list available MCP policies")
 		return
 	}
 
-	log.Info("ListAvailableMCPPolicies: completed", "ouID", ouID, "count", resp.Count)
+	log.Debug("ListAvailableMCPPolicies: completed", "ouID", ouID, "count", resp.Count)
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 

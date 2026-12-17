@@ -106,7 +106,7 @@ const toggle = () =>
 beforeEach(() => {
   hoisted.canWrite = true;
   hoisted.catalog = {
-    data: { data: [{ name: "mcp-rewrite", version: "v1", displayName: "Rewrite" }] },
+    data: { data: [{ name: "mcp-rewrite", version: "v1.0.0", savedVersion: "v1", displayName: "Rewrite", status: "installed" }] },
     isLoading: false,
   };
   onUpdate.mockReset().mockResolvedValue({});
@@ -249,7 +249,7 @@ describe("MCPProxyRewriteTab", () => {
 
   it.each([
     ["isn't listed", []],
-    ["is listed as one the gateways don't run", [{ name: "mcp-rewrite", version: "v1", unavailableReason: "x" }]],
+    ["is listed as one the gateways don't run", [{ name: "mcp-rewrite", version: "v1", status: "not_installed" }]],
   ])("blocks saving when the rewrite policy %s", (_n, data) => {
     hoisted.catalog = { data: { data }, isLoading: false };
     renderTab();
