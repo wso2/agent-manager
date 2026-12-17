@@ -72,7 +72,7 @@ const (
 // Why the queue fails a run on its own.
 const (
 	errNotStarted       = "no runner started the run within 30 minutes: the evaluation runner may not be running"
-	errOlderNotStarted  = "an older run of the monitor found no runner within 30 minutes"
+	errOlderNotStarted  = obsproto.RunErrorOlderNotStarted
 	errTooLong          = "the run did not finish within 30 minutes"
 	errPastTooLong      = "the run did not finish within 6 hours"
 	errNoReport         = "the run was started 3 times and never finished"

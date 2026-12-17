@@ -191,9 +191,17 @@ func runAlerts(rep lastRunRow, mon monitorRow, agent modkit.Agent, orgName strin
 	return out
 }
 
-// stoppedRun is a run its monitor's stop failed, which is the user's doing and raises no alert.
+// stoppedRun is a run its monitor's stop failed, which is the user's doing, or one failed with an older run no runner
+// started, whose own alert says so; neither raises an alert.
 func stoppedRun(rep lastRunRow) bool {
-	return rep.Error != nil && (*rep.Error == obsproto.RunErrorStoppedBeforeStart || *rep.Error == obsproto.RunErrorStoppedWhileRunning)
+	if rep.Error == nil {
+		return false
+	}
+	switch *rep.Error {
+	case obsproto.RunErrorStoppedBeforeStart, obsproto.RunErrorStoppedWhileRunning, obsproto.RunErrorOlderNotStarted:
+		return true
+	}
+	return false
 }
 
 // percentDown is millionths as a percent cut to two decimals, so a mean under a rule never reads as the rule.

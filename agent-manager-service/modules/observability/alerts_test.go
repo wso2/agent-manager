@@ -238,21 +238,21 @@ func TestFailedRunAlertsWhenTheMonitorHasARule(t *testing.T) {
 	assert.Equal(t, "Monitor: quality\nError: "+shown+"\nTraces: 16 Dec 2026, 13:00 to 14:00 UTC\nRun ended: 16 Dec 2026, 14:05 UTC", got.Data["message"])
 }
 
-// TestRunFailedByAStopDoesNotAlert: a run the monitor's stop failed, before or while it ran, sends nothing; a run no
-// runner started still alerts.
+// TestRunFailedByAStopDoesNotAlert: a run the monitor's stop failed, before or while it ran, or one failed with an
+// older run no runner started, sends nothing; the run no runner started still alerts.
 func TestRunFailedByAStopDoesNotAlert(t *testing.T) {
 	w, p, n := alertWorld(t)
 	var m MonitorResponse
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, alerting("quality"), &m))
 
-	for i, reason := range []string{obsproto.RunErrorStoppedBeforeStart, obsproto.RunErrorStoppedWhileRunning} {
+	for i, reason := range []string{obsproto.RunErrorStoppedBeforeStart, obsproto.RunErrorStoppedWhileRunning, obsproto.RunErrorOlderNotStarted} {
 		stopped := runAt(m, obsproto.RunFailed, time.Duration(i)*time.Hour)
 		stopped.Error = reason
 		sendReport(t, p, stopped)
 	}
 	assert.Empty(t, n.sent())
 
-	notStarted := runAt(m, obsproto.RunFailed, 2*time.Hour)
+	notStarted := runAt(m, obsproto.RunFailed, 3*time.Hour)
 	notStarted.Error = "no runner started the run within 30 minutes: the evaluation runner may not be running"
 	sendReport(t, p, notStarted)
 	require.Len(t, n.sent(), 1)
