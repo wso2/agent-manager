@@ -35,7 +35,7 @@ import (
 // Files maps a file name inside the new folder to its content.
 type Files map[string][]byte
 
-const header = "apiVersion: ai-control-plane.choreolabs.com/v1\n"
+const header = "apiVersion: acp.choreolabs.com/v1alpha1\n"
 
 var (
 	nonAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
@@ -149,7 +149,7 @@ metadata:
   name: %[1]s
   # No project-id annotation: an org-level server. To make it a project's, add
   #   annotations:
-  #     ai-control-plane.choreolabs.com/project-id: <project handle>
+  #     acp.choreolabs.com/project-id: <project handle>
 spec:
   displayName: %[1]s
   upstream:
@@ -189,7 +189,7 @@ func McpProxy(name, url, project string) Files {
 	key := "CHOREO_AM_" + envName(name) + "_TOKEN"
 	meta := "  # No project-id annotation: an org-level proxy every project can use.\n"
 	if project != "" {
-		meta = fmt.Sprintf("  annotations:\n    ai-control-plane.choreolabs.com/project-id: %s\n", q(project))
+		meta = fmt.Sprintf("  annotations:\n    acp.choreolabs.com/project-id: %s\n", q(project))
 	}
 	text := header + fmt.Sprintf(`kind: McpProxy
 metadata:
@@ -217,7 +217,7 @@ metadata:
 // scopesExample is the commented scope an MCP proxy's folder starts with.
 var scopesExample = []byte(`# Scopes of this folder's MCP proxy, one McpProxyScope document each. They reach
 # the gateway as the mcp-authz policy when the proxy uses identity security.
-# apiVersion: ai-control-plane.choreolabs.com/v1
+# apiVersion: acp.choreolabs.com/v1alpha1
 # kind: McpProxyScope
 # metadata:
 #   name: read-issues
@@ -238,7 +238,7 @@ func Agent(name, project string, llmProviders, mcpProxies []string) Files {
 metadata:
   name: %[1]s
   annotations:
-    ai-control-plane.choreolabs.com/project-id: %[2]s
+    acp.choreolabs.com/project-id: %[2]s
 spec:
   displayName: %[1]s
   provisioning:

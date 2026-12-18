@@ -58,12 +58,12 @@ func providerSpec(key string) map[string]any {
 
 func providerDoc(spec map[string]any) apply.Doc {
 	return apply.Doc{Kind: apply.KindLlmProvider, Name: "openai-main",
-		Body: map[string]any{"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "LlmProvider",
+		Body: map[string]any{"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "LlmProvider",
 			"metadata": map[string]any{"name": "openai-main"}, "spec": spec}}
 }
 
 func providerBody(spec map[string]any) map[string]any {
-	return map[string]any{"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "LlmProvider",
+	return map[string]any{"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "LlmProvider",
 		"metadata": map[string]any{"name": "openai-main"}, "spec": spec}
 }
 
@@ -158,7 +158,7 @@ func TestLlmProviderDeleteDryRun(t *testing.T) {
 
 func gwConfigDoc(spec map[string]any) apply.Doc {
 	return apply.Doc{Kind: apply.KindLlmProviderGatewayConfig, Name: "openai-main",
-		Body: map[string]any{"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "LlmProviderGatewayConfig",
+		Body: map[string]any{"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "LlmProviderGatewayConfig",
 			"metadata": map[string]any{"name": "openai-main"}, "spec": spec}}
 }
 

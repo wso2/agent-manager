@@ -36,7 +36,7 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 )
 
-const v1 = "ai-control-plane.choreolabs.com/v1"
+const v1 = "acp.choreolabs.com/v1alpha1"
 
 type stubResp struct {
 	status int

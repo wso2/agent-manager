@@ -397,7 +397,7 @@ func notDeployedError(id string, handles []string, o *CreateOptions, cause error
 // so a bare `create <id> --display-name --template` defers entirely to the template.
 func buildCreateRequest(o *CreateOptions, key string) amsvc.LlmProviderDocument {
 	doc := amsvc.LlmProviderDocument{
-		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
+		ApiVersion: amsvc.LlmProviderDocumentApiVersion("acp.choreolabs.com/v1alpha1"),
 		Kind:       amsvc.LlmProviderDocumentKindLlmProvider,
 		Metadata:   amsvc.DocumentMetadata{Name: o.ID},
 	}

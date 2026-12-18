@@ -24237,7 +24237,7 @@ components:
         apiVersion:
           type: string
           enum: [acp.choreolabs.com/v1alpha1]
-          x-enum-varnames: [BudgetApiVersionAiControlPlaneChoreolabsComv1]
+          x-enum-varnames: [BudgetApiVersionAcpChoreolabsComv1alpha1]
         kind:
           type: string
           enum: [Budget]

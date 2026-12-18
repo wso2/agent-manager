@@ -82,7 +82,7 @@ func TestListEmpty(t *testing.T) {
 // A server has at most one proxy, named after it, so show reads it by name.
 func TestShowNamesProxiesAndHidesSecret(t *testing.T) {
 	server := serverDoc("github")
-	server["metadata"].(map[string]any)["annotations"] = map[string]any{"ai-control-plane.choreolabs.com/project-id": "shop"}
+	server["metadata"].(map[string]any)["annotations"] = map[string]any{"acp.choreolabs.com/project-id": "shop"}
 	routes := map[string]stubResp{
 		"GET /mcp-servers/github": {200, server},
 		"GET /mcp-proxies":        {200, map[string]any{"list": []any{proxyDoc("github", "github")}}},

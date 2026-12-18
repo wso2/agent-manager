@@ -21,14 +21,14 @@ package apply
 // APIVersion is the only document apiVersion amctl apply handles; files with
 // any other apiVersion (OpenAPI specs, Kubernetes manifests) sharing a folder
 // are skipped so a whole project directory can be passed to -f.
-const APIVersion = "ai-control-plane.choreolabs.com/v1"
+const APIVersion = "acp.choreolabs.com/v1alpha1"
 
 // Annotation keys that carry a document's placement.
 const (
 	// AnnotationProject names the project a document belongs to.
-	AnnotationProject = "ai-control-plane.choreolabs.com/project-id"
+	AnnotationProject = "acp.choreolabs.com/project-id"
 	// AnnotationAgent names the agent that owns an agent-owned document.
-	AnnotationAgent = "ai-control-plane.choreolabs.com/agent"
+	AnnotationAgent = "acp.choreolabs.com/agent"
 )
 
 // Document kinds understood by apply.

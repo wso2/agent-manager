@@ -119,7 +119,7 @@ func TestApplySource_alreadyProxiedSendsNoPut(t *testing.T) {
 	c := newClient(t, map[string]route{
 		sourceKey: {status: http.StatusAccepted},
 		proxyGet: {status: http.StatusOK, body: map[string]any{
-			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "A2aProxy",
+			"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "A2aProxy",
 			"metadata": map[string]any{"name": "order-bot"}, "spec": map[string]any{"agent": "order-bot"},
 			"status": map[string]any{"state": "DEPLOYED"},
 		}},

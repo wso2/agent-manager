@@ -1,4 +1,4 @@
-apiVersion: ai-control-plane.choreolabs.com/v1
+apiVersion: acp.choreolabs.com/v1alpha1
 kind: LlmProviderGatewayConfig
 metadata:
   name: openai-main

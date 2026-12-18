@@ -139,7 +139,7 @@ func TestShowGatewaysAndScopes(t *testing.T) {
 // serves it under the project's handle.
 func TestShowProjectURLProxy(t *testing.T) {
 	body := proxyBody()
-	body["metadata"].(map[string]any)["annotations"] = map[string]any{"ai-control-plane.choreolabs.com/project-id": "shop"}
+	body["metadata"].(map[string]any)["annotations"] = map[string]any{"acp.choreolabs.com/project-id": "shop"}
 	spec := body["spec"].(map[string]any)
 	delete(spec, "mcpServer")
 	spec["upstream"] = map[string]any{"url": "https://mcp.example.com/mcp"}

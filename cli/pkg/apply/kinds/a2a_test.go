@@ -48,7 +48,7 @@ func proxyBody(header, status, reason string) map[string]any {
 		st["reason"] = reason
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "A2aProxy",
+		"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "A2aProxy",
 		"metadata": map[string]any{"name": "triage-bot"}, "spec": spec, "status": st,
 	}
 }
@@ -60,8 +60,8 @@ func a2aProxyDoc(auth map[string]any) map[string]any {
 		spec["upstream"] = map[string]any{"auth": auth}
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "A2aProxy",
-		"metadata": map[string]any{"name": "triage-bot", "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": "triage"}},
+		"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "A2aProxy",
+		"metadata": map[string]any{"name": "triage-bot", "annotations": map[string]any{"acp.choreolabs.com/project-id": "triage"}},
 		"spec":     spec,
 	}
 }

@@ -39,7 +39,7 @@ type recordedRequest struct {
 	Path, Auth, Accept string
 }
 
-// fakePlatform serves the API (/api/v1, modules included), a token endpoint and
+// fakePlatform serves the API (/api/v2, modules included), a token endpoint and
 // the discovery documents on one host.
 type fakePlatform struct {
 	*httptest.Server
@@ -87,15 +87,15 @@ func newFakePlatform(t *testing.T) *fakePlatform {
 		p.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/api/v1/organizations":
+		case "/api/v2/organizations":
 			_, _ = w.Write([]byte(`{"organizations":[{"name":"acme","createdAt":"2026-01-01T00:00:00Z"}],"limit":20,"offset":0,"total":1}`))
-		case "/api/v1/llm-providers":
+		case "/api/v2/llm-providers":
 			_, _ = w.Write([]byte(`{"list":[{"metadata":{"name":"zeta"}},{"metadata":{"name":"alpha"}}]}`))
-		case "/api/v1/mcp-servers":
+		case "/api/v2/mcp-servers":
 			_, _ = w.Write([]byte(`{"list":[{"metadata":{"name":"slack"}},{"metadata":{"name":"github"}}]}`))
-		case "/api/v1/mcp-proxies":
+		case "/api/v2/mcp-proxies":
 			_, _ = w.Write([]byte(`{"list":[{"metadata":{"name":"gh-proxy"}},{"metadata":{"name":"docs-proxy"}}]}`))
-		case "/api/v1/llm-provider-templates":
+		case "/api/v2/llm-provider-templates":
 			_, _ = w.Write([]byte(`{"list":[{"metadata":{"name":"openai"}},{"metadata":{"name":"anthropic"}}]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -150,7 +150,7 @@ func TestNewFactory_SignsRequestsWithBearerToken(t *testing.T) {
 		t.Fatalf("err=%v resp=%v", err, resp)
 	}
 	got := p.lastRequest(t)
-	if got.Path != "/api/v1/organizations" {
+	if got.Path != "/api/v2/organizations" {
 		t.Errorf("path = %q (instance URL trailing slash must be trimmed)", got.Path)
 	}
 	if got.Auth != "Bearer static-token" || got.Accept != "application/json" {
@@ -173,7 +173,7 @@ func TestNewFactory_AIGatewayUsesModulePath(t *testing.T) {
 	if err != nil || resp.JSON200 == nil {
 		t.Fatalf("err=%v resp=%v", err, resp)
 	}
-	if got := p.lastRequest(t); got.Path != "/api/v1/llm-providers" || got.Auth != "Bearer tok" {
+	if got := p.lastRequest(t); got.Path != "/api/v2/llm-providers" || got.Auth != "Bearer tok" {
 		t.Errorf("request = %+v", got)
 	}
 }

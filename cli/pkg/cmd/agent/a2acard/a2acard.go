@@ -30,7 +30,7 @@ import (
 )
 
 // annotationProject names the project a document belongs to.
-const annotationProject = "ai-control-plane.choreolabs.com/project-id"
+const annotationProject = "acp.choreolabs.com/project-id"
 
 // Routing values describe how an agent's card is reached.
 const (
@@ -103,7 +103,7 @@ func ApplySource(ctx context.Context, client *amsvc.ClientWithResponses, t Targe
 
 	annotations := map[string]string{annotationProject: t.Proj}
 	created, err := client.CreateA2AProxyWithResponse(ctx, amsvc.A2aProxyDocument{
-		ApiVersion: amsvc.A2aProxyDocumentApiVersionAiControlPlaneChoreolabsComv1,
+		ApiVersion: amsvc.A2aProxyDocumentApiVersionAcpChoreolabsComv1alpha1,
 		Kind:       amsvc.A2aProxy,
 		Metadata:   amsvc.GatewayDocumentMetadata{Name: t.Agent, Annotations: &annotations},
 		Spec:       amsvc.A2aProxySpec{Agent: t.Agent},

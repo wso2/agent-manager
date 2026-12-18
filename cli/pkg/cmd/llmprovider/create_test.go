@@ -29,7 +29,7 @@ import (
 
 func sampleProviderResponse() amsvc.LlmProviderDocument {
 	return amsvc.LlmProviderDocument{
-		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
+		ApiVersion: amsvc.LlmProviderDocumentApiVersion("acp.choreolabs.com/v1alpha1"),
 		Kind:       amsvc.LlmProviderDocumentKindLlmProvider,
 		Metadata:   amsvc.DocumentMetadata{Name: "openai"},
 		Spec:       amsvc.LlmProviderSpec{DisplayName: "OpenAI", Template: "openai"},

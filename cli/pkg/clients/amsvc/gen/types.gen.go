@@ -20,13 +20,13 @@ const (
 
 // Defines values for A2aProxyDocumentApiVersion.
 const (
-	A2aProxyDocumentApiVersionAiControlPlaneChoreolabsComv1 A2aProxyDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	A2aProxyDocumentApiVersionAcpChoreolabsComv1alpha1 A2aProxyDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the A2aProxyDocumentApiVersion enum.
 func (e A2aProxyDocumentApiVersion) Valid() bool {
 	switch e {
-	case A2aProxyDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case A2aProxyDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -149,13 +149,13 @@ func (e AgentCardResponseStatus) Valid() bool {
 
 // Defines values for AgentDocumentApiVersion.
 const (
-	AgentDocumentApiVersionAiControlPlaneChoreolabsComv1 AgentDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	AgentDocumentApiVersionAcpChoreolabsComv1alpha1 AgentDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the AgentDocumentApiVersion enum.
 func (e AgentDocumentApiVersion) Valid() bool {
 	switch e {
-	case AgentDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case AgentDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -248,13 +248,13 @@ func (e AgentKindVersionResponseAgentSubType) Valid() bool {
 
 // Defines values for AgentMcpConfigDocumentApiVersion.
 const (
-	AgentMcpConfigDocumentApiVersionAiControlPlaneChoreolabsComv1 AgentMcpConfigDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	AgentMcpConfigDocumentApiVersionAcpChoreolabsComv1alpha1 AgentMcpConfigDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the AgentMcpConfigDocumentApiVersion enum.
 func (e AgentMcpConfigDocumentApiVersion) Valid() bool {
 	switch e {
-	case AgentMcpConfigDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case AgentMcpConfigDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -278,13 +278,13 @@ func (e AgentMcpConfigDocumentKind) Valid() bool {
 
 // Defines values for AgentModelConfigDocumentApiVersion.
 const (
-	AgentModelConfigDocumentApiVersionAiControlPlaneChoreolabsComv1 AgentModelConfigDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	AgentModelConfigDocumentApiVersionAcpChoreolabsComv1alpha1 AgentModelConfigDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the AgentModelConfigDocumentApiVersion enum.
 func (e AgentModelConfigDocumentApiVersion) Valid() bool {
 	switch e {
-	case AgentModelConfigDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case AgentModelConfigDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -485,13 +485,13 @@ func (e AgentThunderStatus) Valid() bool {
 
 // Defines values for ApiPortalDocumentApiVersion.
 const (
-	ApiPortalDocumentApiVersionAiControlPlaneChoreolabsComv1 ApiPortalDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	ApiPortalDocumentApiVersionAcpChoreolabsComv1alpha1 ApiPortalDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the ApiPortalDocumentApiVersion enum.
 func (e ApiPortalDocumentApiVersion) Valid() bool {
 	switch e {
-	case ApiPortalDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case ApiPortalDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -536,13 +536,13 @@ func (e ApiPortalStatusState) Valid() bool {
 
 // Defines values for BudgetApiVersion.
 const (
-	BudgetApiVersionAiControlPlaneChoreolabsComv1 BudgetApiVersion = "ai-control-plane.choreolabs.com/v1"
+	BudgetApiVersionAcpChoreolabsComv1alpha1 BudgetApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the BudgetApiVersion enum.
 func (e BudgetApiVersion) Valid() bool {
 	switch e {
-	case BudgetApiVersionAiControlPlaneChoreolabsComv1:
+	case BudgetApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -1250,13 +1250,13 @@ func (e ExtractionIdentifierLocation) Valid() bool {
 
 // Defines values for GatewayDocumentApiVersion.
 const (
-	GatewayDocumentApiVersionAiControlPlaneChoreolabsComv1 GatewayDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	GatewayDocumentApiVersionAcpChoreolabsComv1alpha1 GatewayDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the GatewayDocumentApiVersion enum.
 func (e GatewayDocumentApiVersion) Valid() bool {
 	switch e {
-	case GatewayDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case GatewayDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -1316,13 +1316,13 @@ func (e GatewayHosting) Valid() bool {
 
 // Defines values for GatewayRegistrationDocumentApiVersion.
 const (
-	GatewayRegistrationDocumentApiVersionAiControlPlaneChoreolabsComv1 GatewayRegistrationDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	GatewayRegistrationDocumentApiVersionAcpChoreolabsComv1alpha1 GatewayRegistrationDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the GatewayRegistrationDocumentApiVersion enum.
 func (e GatewayRegistrationDocumentApiVersion) Valid() bool {
 	switch e {
-	case GatewayRegistrationDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case GatewayRegistrationDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -1469,13 +1469,13 @@ func (e HealthStatusResponseStatus) Valid() bool {
 
 // Defines values for IdentityProviderDocumentApiVersion.
 const (
-	IdentityProviderDocumentApiVersionAiControlPlaneChoreolabsComv1 IdentityProviderDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	IdentityProviderDocumentApiVersionAcpChoreolabsComv1alpha1 IdentityProviderDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the IdentityProviderDocumentApiVersion enum.
 func (e IdentityProviderDocumentApiVersion) Valid() bool {
 	switch e {
-	case IdentityProviderDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case IdentityProviderDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -1667,13 +1667,13 @@ func (e LLMRoutingConfigStrategy) Valid() bool {
 
 // Defines values for LlmProviderDocumentApiVersion.
 const (
-	LlmProviderDocumentApiVersionAiControlPlaneChoreolabsComv1 LlmProviderDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	LlmProviderDocumentApiVersionAcpChoreolabsComv1alpha1 LlmProviderDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the LlmProviderDocumentApiVersion enum.
 func (e LlmProviderDocumentApiVersion) Valid() bool {
 	switch e {
-	case LlmProviderDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case LlmProviderDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -1715,13 +1715,13 @@ func (e LlmProviderGatewayConfigExposure) Valid() bool {
 
 // Defines values for LlmProviderTemplateDocumentApiVersion.
 const (
-	LlmProviderTemplateDocumentApiVersionAiControlPlaneChoreolabsComv1 LlmProviderTemplateDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	LlmProviderTemplateDocumentApiVersionAcpChoreolabsComv1alpha1 LlmProviderTemplateDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the LlmProviderTemplateDocumentApiVersion enum.
 func (e LlmProviderTemplateDocumentApiVersion) Valid() bool {
 	switch e {
-	case LlmProviderTemplateDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case LlmProviderTemplateDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -1745,13 +1745,13 @@ func (e LlmProviderTemplateDocumentKind) Valid() bool {
 
 // Defines values for LlmProxyDocumentApiVersion.
 const (
-	LlmProxyDocumentApiVersionAiControlPlaneChoreolabsComv1 LlmProxyDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	LlmProxyDocumentApiVersionAcpChoreolabsComv1alpha1 LlmProxyDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the LlmProxyDocumentApiVersion enum.
 func (e LlmProxyDocumentApiVersion) Valid() bool {
 	switch e {
-	case LlmProxyDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case LlmProxyDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -1868,13 +1868,13 @@ func (e MCPProxyPublicationSummaryState) Valid() bool {
 
 // Defines values for McpProxyDocumentApiVersion.
 const (
-	McpProxyDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	McpProxyDocumentApiVersionAcpChoreolabsComv1alpha1 McpProxyDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the McpProxyDocumentApiVersion enum.
 func (e McpProxyDocumentApiVersion) Valid() bool {
 	switch e {
-	case McpProxyDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case McpProxyDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -1898,13 +1898,13 @@ func (e McpProxyDocumentKind) Valid() bool {
 
 // Defines values for McpProxyIssuerCreateDocumentApiVersion.
 const (
-	McpProxyIssuerCreateDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyIssuerCreateDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	McpProxyIssuerCreateDocumentApiVersionAcpChoreolabsComv1alpha1 McpProxyIssuerCreateDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the McpProxyIssuerCreateDocumentApiVersion enum.
 func (e McpProxyIssuerCreateDocumentApiVersion) Valid() bool {
 	switch e {
-	case McpProxyIssuerCreateDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case McpProxyIssuerCreateDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -1928,13 +1928,13 @@ func (e McpProxyIssuerCreateDocumentKind) Valid() bool {
 
 // Defines values for McpProxyIssuerDocumentApiVersion.
 const (
-	McpProxyIssuerDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyIssuerDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	McpProxyIssuerDocumentApiVersionAcpChoreolabsComv1alpha1 McpProxyIssuerDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the McpProxyIssuerDocumentApiVersion enum.
 func (e McpProxyIssuerDocumentApiVersion) Valid() bool {
 	switch e {
-	case McpProxyIssuerDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case McpProxyIssuerDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -1976,13 +1976,13 @@ func (e McpProxyIssuerToolAccessAccess) Valid() bool {
 
 // Defines values for McpProxyScopeDocumentApiVersion.
 const (
-	McpProxyScopeDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyScopeDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	McpProxyScopeDocumentApiVersionAcpChoreolabsComv1alpha1 McpProxyScopeDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the McpProxyScopeDocumentApiVersion enum.
 func (e McpProxyScopeDocumentApiVersion) Valid() bool {
 	switch e {
-	case McpProxyScopeDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case McpProxyScopeDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -2006,13 +2006,13 @@ func (e McpProxyScopeDocumentKind) Valid() bool {
 
 // Defines values for McpServerDocumentApiVersion.
 const (
-	McpServerDocumentApiVersionAiControlPlaneChoreolabsComv1 McpServerDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	McpServerDocumentApiVersionAcpChoreolabsComv1alpha1 McpServerDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the McpServerDocumentApiVersion enum.
 func (e McpServerDocumentApiVersion) Valid() bool {
 	switch e {
-	case McpServerDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case McpServerDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -2036,13 +2036,13 @@ func (e McpServerDocumentKind) Valid() bool {
 
 // Defines values for ModelDocumentApiVersion.
 const (
-	ModelDocumentApiVersionAiControlPlaneChoreolabsComv1 ModelDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	ModelDocumentApiVersionAcpChoreolabsComv1alpha1 ModelDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the ModelDocumentApiVersion enum.
 func (e ModelDocumentApiVersion) Valid() bool {
 	switch e {
-	case ModelDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case ModelDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -2066,13 +2066,13 @@ func (e ModelDocumentKind) Valid() bool {
 
 // Defines values for ModelEndpointDocumentApiVersion.
 const (
-	ModelEndpointDocumentApiVersionAiControlPlaneChoreolabsComv1 ModelEndpointDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	ModelEndpointDocumentApiVersionAcpChoreolabsComv1alpha1 ModelEndpointDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the ModelEndpointDocumentApiVersion enum.
 func (e ModelEndpointDocumentApiVersion) Valid() bool {
 	switch e {
-	case ModelEndpointDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case ModelEndpointDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -2225,13 +2225,13 @@ func (e MonitorResponseType) Valid() bool {
 
 // Defines values for OAuth2KeyDocumentApiVersion.
 const (
-	OAuth2KeyDocumentApiVersionAiControlPlaneChoreolabsComv1 OAuth2KeyDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	OAuth2KeyDocumentApiVersionAcpChoreolabsComv1alpha1 OAuth2KeyDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the OAuth2KeyDocumentApiVersion enum.
 func (e OAuth2KeyDocumentApiVersion) Valid() bool {
 	switch e {
-	case OAuth2KeyDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case OAuth2KeyDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -2327,13 +2327,13 @@ func (e PolicyCatalogResponseAvailabilityScope) Valid() bool {
 
 // Defines values for ProjectDocumentApiVersion.
 const (
-	ProjectDocumentApiVersionAiControlPlaneChoreolabsComv1 ProjectDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	ProjectDocumentApiVersionAcpChoreolabsComv1alpha1 ProjectDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the ProjectDocumentApiVersion enum.
 func (e ProjectDocumentApiVersion) Valid() bool {
 	switch e {
-	case ProjectDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case ProjectDocumentApiVersionAcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -2669,13 +2669,13 @@ func (e SubscriptionPlanConditionType) Valid() bool {
 
 // Defines values for SubscriptionPlanDocumentApiVersion.
 const (
-	AiControlPlaneChoreolabsComv1 SubscriptionPlanDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	AcpChoreolabsComv1alpha1 SubscriptionPlanDocumentApiVersion = "acp.choreolabs.com/v1alpha1"
 )
 
 // Valid indicates whether the value is a known member of the SubscriptionPlanDocumentApiVersion enum.
 func (e SubscriptionPlanDocumentApiVersion) Valid() bool {
 	switch e {
-	case AiControlPlaneChoreolabsComv1:
+	case AcpChoreolabsComv1alpha1:
 		return true
 	default:
 		return false
@@ -3616,7 +3616,7 @@ type AgentListResponse struct {
 	Pagination Pagination `json:"pagination"`
 }
 
-// AgentMcpConfigDocument An agent's binding to an MCP proxy, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. The `ai-control-plane.choreolabs.com/agent` annotation is required and names the agent in the path. It applies to the default environment.
+// AgentMcpConfigDocument An agent's binding to an MCP proxy, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. The `acp.choreolabs.com/agent` annotation is required and names the agent in the path. It applies to the default environment.
 type AgentMcpConfigDocument struct {
 	ApiVersion AgentMcpConfigDocumentApiVersion `json:"apiVersion"`
 
@@ -3657,7 +3657,7 @@ type AgentMcpConfigSpec struct {
 	ProxyName string `json:"proxyName"`
 }
 
-// AgentModelConfigDocument An agent's binding to an LLM provider, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. The `ai-control-plane.choreolabs.com/agent` annotation is required and names the agent in the path. It applies to the default environment.
+// AgentModelConfigDocument An agent's binding to an LLM provider, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. The `acp.choreolabs.com/agent` annotation is required and names the agent in the path. It applies to the default environment.
 type AgentModelConfigDocument struct {
 	ApiVersion AgentModelConfigDocumentApiVersion `json:"apiVersion"`
 
@@ -4262,7 +4262,7 @@ type BudgetListResponse struct {
 
 // BudgetMetadata defines model for BudgetMetadata.
 type BudgetMetadata struct {
-	// Annotations ai-control-plane.choreolabs.com/org-id is the handle of the organization that owns the budget: it must be the caller's organization, and is added when left out, so every returned budget has it. A budget belongs to the organization; to limit a project, list a project filter. Other annotations are ignored.
+	// Annotations acp.choreolabs.com/org-id is the handle of the organization that owns the budget: it must be the caller's organization, and is added when left out, so every returned budget has it. A budget belongs to the organization; to limit a project, list a project filter. Other annotations are ignored.
 	Annotations *map[string]string `json:"annotations,omitempty"`
 
 	// Labels One-word labels to organize and find budgets: each 1-63 characters of letters, digits, '.', '_' or '-', starting and ending with a letter or digit (no spaces); no repeats. Can change. Not sent to gateways.
@@ -5006,7 +5006,7 @@ type DockerConfig struct {
 
 // DocumentMetadata Metadata of a document. A kind inside a project names its project in annotations.
 type DocumentMetadata struct {
-	// Annotations Free-form key-value pairs. A kind that lives inside a project names it with the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others.
+	// Annotations Free-form key-value pairs. A kind that lives inside a project names it with the `acp.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others.
 	Annotations *map[string]string `json:"annotations,omitempty"`
 
 	// CreationTimestamp When the resource was created.
@@ -5515,7 +5515,7 @@ type GatewayDocumentKind string
 
 // GatewayDocumentMetadata defines model for GatewayDocumentMetadata.
 type GatewayDocumentMetadata struct {
-	// Annotations Free-form key-value pairs. A kind that lives inside a project names it with the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others. A kind that lives under an agent (AgentModelConfig, AgentMcpConfig) also names it with the `ai-control-plane.choreolabs.com/agent` annotation, whose value is the agent's handle (its metadata.name, the agentName in the path), not its display name; other kinds refuse it.
+	// Annotations Free-form key-value pairs. A kind that lives inside a project names it with the `acp.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others. A kind that lives under an agent (AgentModelConfig, AgentMcpConfig) also names it with the `acp.choreolabs.com/agent` annotation, whose value is the agent's handle (its metadata.name, the agentName in the path), not its display name; other kinds refuse it.
 	Annotations *map[string]string `json:"annotations,omitempty"`
 
 	// CreationTimestamp When the resource was created (the flat body's `createdAt`).
@@ -6977,7 +6977,7 @@ type McpProxyDocument struct {
 	Kind     McpProxyDocumentKind    `json:"kind"`
 	Metadata GatewayDocumentMetadata `json:"metadata"`
 
-	// Spec Desired state of an MCP proxy. It fronts either a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions, or a public URL (upstream), whose tools, prompts and resources are fetched from it when the proxy is created and whenever upstream.url changes. Exactly one of mcpServer and upstream is set; both, or neither, is refused with 400. The gateway settings (resilience, policies, security) apply on every gateway the proxy is placed on. A proxy with the `ai-control-plane.choreolabs.com/project-id` annotation lives in that project, and one without it in the organization; the project can't change after create.
+	// Spec Desired state of an MCP proxy. It fronts either a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions, or a public URL (upstream), whose tools, prompts and resources are fetched from it when the proxy is created and whenever upstream.url changes. Exactly one of mcpServer and upstream is set; both, or neither, is refused with 400. The gateway settings (resilience, policies, security) apply on every gateway the proxy is placed on. A proxy with the `acp.choreolabs.com/project-id` annotation lives in that project, and one without it in the organization; the project can't change after create.
 	Spec McpProxySpec `json:"spec"`
 
 	// Status Observed state. Server-populated and ignored on input.
@@ -7137,7 +7137,7 @@ type McpProxyScopeSpec struct {
 	Tools *[]string `json:"tools,omitempty"`
 }
 
-// McpProxySpec Desired state of an MCP proxy. It fronts either a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions, or a public URL (upstream), whose tools, prompts and resources are fetched from it when the proxy is created and whenever upstream.url changes. Exactly one of mcpServer and upstream is set; both, or neither, is refused with 400. The gateway settings (resilience, policies, security) apply on every gateway the proxy is placed on. A proxy with the `ai-control-plane.choreolabs.com/project-id` annotation lives in that project, and one without it in the organization; the project can't change after create.
+// McpProxySpec Desired state of an MCP proxy. It fronts either a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions, or a public URL (upstream), whose tools, prompts and resources are fetched from it when the proxy is created and whenever upstream.url changes. Exactly one of mcpServer and upstream is set; both, or neither, is refused with 400. The gateway settings (resilience, policies, security) apply on every gateway the proxy is placed on. A proxy with the `acp.choreolabs.com/project-id` annotation lives in that project, and one without it in the organization; the project can't change after create.
 type McpProxySpec struct {
 	// Context MCP proxy context path. A project proxy's context is relative to its project: the gateway serves it at /<project handle><context>. Two proxies served at the same path on one gateway are refused with 409 CONTEXT_IN_USE.
 	Context *string `json:"context,omitempty"`
