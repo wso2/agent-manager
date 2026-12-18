@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -326,9 +327,72 @@ func (s *agentConfigurationService) releaseDroppedProviders(
 			errs = append(errs, fmt.Errorf("forget the released providers of proxy %s: %w", proxyHandle, err))
 		}
 	}
-	// Pending keys of other deleted proxies are retried here too, but don't fail this proxy's release.
+	// Pending keys of deleted proxies, and proxies whose retirement failed, are retried here too, but don't fail
+	// this proxy's release.
 	s.revokePendingProviderKeys(ctx, ouID)
+	s.retireAbandonedProxies(ctx, ouID)
 	return errs
+}
+
+// retirementGrace is how old a recorded retirement must be before a later save retries it: long enough that the
+// update which recorded it has finished, and retires it itself unless that update rolled back.
+const retirementGrace = 15 * time.Minute
+
+// retireProxy retires a proxy an agent configuration stopped using: it records and revokes the proxy's provider keys,
+// undeploys the proxy, deletes it, and forgets its retirement. A proxy a configuration uses again (after a rolled-back
+// update) is kept and its retirement forgotten. On a failure the retirement stays, and a later save retries it. It
+// returns what failed.
+func (s *agentConfigurationService) retireProxy(ctx context.Context, ouID, proxyHandle string, proxyUUID uuid.UUID) []error {
+	if proxyUUID == uuid.Nil {
+		return nil
+	}
+	mapped, err := s.llmProxyService.IsMapped(ctx, proxyUUID)
+	if err != nil {
+		return []error{err}
+	}
+	if !mapped {
+		failed, err := s.retireProxyKeys(ctx, ouID, proxyHandle, proxyUUID)
+		if err != nil {
+			return []error{err}
+		}
+		var errs []error
+		if failed > 0 {
+			// The keys stay pending, so the proxy can go.
+			errs = append(errs, fmt.Errorf("%d provider keys of proxy %s are still to be revoked", failed, proxyHandle))
+		}
+		// The proxy is still placed; undeploy it first, as deleting a configuration does.
+		if err := s.llmProxyDeploymentService.UndeployEverywhere(ctx, proxyHandle, ouID); err != nil &&
+			!errors.Is(err, gwerr.ErrLLMProxyNotFound) {
+			s.logger.Error("Failed to undeploy a retired proxy; a later save retries it", "proxyHandle", proxyHandle, "error", err)
+			return append(errs, fmt.Errorf("undeploy proxy %s: %w", proxyHandle, err))
+		}
+		if err := s.llmProxyService.Delete(ctx, proxyHandle, ouID, s.llmProxyDeploymentService); err != nil &&
+			!errors.Is(err, gwerr.ErrLLMProxyNotFound) {
+			s.logger.Error("Failed to delete a retired proxy; a later save retries it", "proxyHandle", proxyHandle, "error", err)
+			return append(errs, fmt.Errorf("delete proxy %s: %w", proxyHandle, err))
+		}
+		if err := s.llmProxyService.ForgetRetirement(ctx, proxyUUID); err != nil {
+			return append(errs, err)
+		}
+		return errs
+	}
+	s.logger.Info("A proxy to retire is in use again; keeping it", "proxyHandle", proxyHandle)
+	if err := s.llmProxyService.ForgetRetirement(ctx, proxyUUID); err != nil {
+		return []error{err}
+	}
+	return nil
+}
+
+// retireAbandonedProxies retries the organization's retirements an update recorded but did not complete.
+func (s *agentConfigurationService) retireAbandonedProxies(ctx context.Context, ouID string) {
+	retirements, err := s.llmProxyService.Retirements(ctx, ouID, time.Now().Add(-retirementGrace))
+	if err != nil {
+		s.logger.Warn("Failed to list proxy retirements", "error", err)
+		return
+	}
+	for _, r := range retirements {
+		s.retireProxy(ctx, ouID, r.ProxyHandle, r.ProxyUUID)
+	}
 }
 
 // retireProxyKeys records each key the proxy holds on an additional provider as a pending revocation, then revokes

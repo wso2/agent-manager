@@ -21,6 +21,7 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -293,6 +294,9 @@ func newRevokeFixture(failing ...uuid.UUID) *revokeFixture {
 		// No deleted proxy's key is pending unless a test says so.
 		PendingKeyRevocationsFunc: func(context.Context, string) ([]gwmodels.PendingKeyRevocation, error) {
 			return []gwmodels.PendingKeyRevocation{}, nil
+		},
+		RetirementsFunc: func(context.Context, string, time.Time) ([]gwmodels.LLMProxyRetirement, error) {
+			return []gwmodels.LLMProxyRetirement{}, nil
 		},
 	}}
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{

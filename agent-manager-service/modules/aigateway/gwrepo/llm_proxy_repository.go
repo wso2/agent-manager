@@ -79,6 +79,14 @@ type LLMProxyRepository interface {
 	PendingKeyRevocations(ctx context.Context, ouID string) ([]gwmodels.PendingKeyRevocation, error)
 	// ForgetKeyRevocation deletes a pending revocation once its key is revoked.
 	ForgetKeyRevocation(ctx context.Context, providerUUID uuid.UUID, keyName string) error
+	// RecordRetirement records, in tx, that the proxy is to be retired: tx is the transaction that detaches it.
+	RecordRetirement(ctx context.Context, tx *gorm.DB, ouID string, proxyUUID uuid.UUID, proxyHandle string) error
+	// Retirements lists the organization's proxies still to be retired that were recorded before recordedBefore.
+	Retirements(ctx context.Context, ouID string, recordedBefore time.Time) ([]gwmodels.LLMProxyRetirement, error)
+	// ForgetRetirement deletes a proxy's retirement once it is retired, or no longer to be.
+	ForgetRetirement(ctx context.Context, proxyUUID uuid.UUID) error
+	// IsMapped reports whether an agent configuration's environment uses the proxy.
+	IsMapped(ctx context.Context, proxyUUID uuid.UUID) (bool, error)
 	Exists(proxyID, ouID string) (bool, error)
 	// IsAgentOrMonitorProxy reports whether AMS created the proxy for an agent's LLM configuration or a monitor.
 	IsAgentOrMonitorProxy(ctx context.Context, proxyHandle, ouID string) (bool, error)
@@ -632,6 +640,47 @@ func (r *LLMProxyRepo) ForgetKeyRevocation(ctx context.Context, providerUUID uui
 		return fmt.Errorf("forget the pending revocation of key %s: %w", keyName, err)
 	}
 	return nil
+}
+
+// RecordRetirement records the proxy's retirement in tx. A retirement already recorded stays as it is.
+func (r *LLMProxyRepo) RecordRetirement(
+	ctx context.Context, tx *gorm.DB, ouID string, proxyUUID uuid.UUID, proxyHandle string,
+) error {
+	row := gwmodels.LLMProxyRetirement{ProxyUUID: proxyUUID, OrgID: ouID, ProxyHandle: proxyHandle, CreatedAt: dbx.Now()}
+	if _, err := dbx.InsertIfAbsent(tx.WithContext(ctx), &row); err != nil {
+		return fmt.Errorf("record the retirement of proxy %s: %w", proxyHandle, err)
+	}
+	return nil
+}
+
+// Retirements lists the organization's retirements recorded before recordedBefore, oldest first.
+func (r *LLMProxyRepo) Retirements(
+	ctx context.Context, ouID string, recordedBefore time.Time,
+) ([]gwmodels.LLMProxyRetirement, error) {
+	rows := []gwmodels.LLMProxyRetirement{}
+	if err := r.db.WithContext(ctx).Where("org_id = ? AND created_at < ?", ouID, recordedBefore).
+		Order("created_at").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("list proxy retirements: %w", err)
+	}
+	return rows, nil
+}
+
+// ForgetRetirement deletes a proxy's retirement.
+func (r *LLMProxyRepo) ForgetRetirement(ctx context.Context, proxyUUID uuid.UUID) error {
+	if err := r.db.WithContext(ctx).Where("proxy_id = ?", proxyUUID).Delete(&gwmodels.LLMProxyRetirement{}).Error; err != nil {
+		return fmt.Errorf("forget the retirement of proxy %s: %w", proxyUUID, err)
+	}
+	return nil
+}
+
+// IsMapped reports whether an environment of an agent configuration uses the proxy.
+func (r *LLMProxyRepo) IsMapped(ctx context.Context, proxyUUID uuid.UUID) (bool, error) {
+	var n int64
+	if err := r.db.WithContext(ctx).Table("mod_ai_gateway_agent_model_config_llm").Where("llm_proxy_id = ?", proxyUUID).
+		Count(&n).Error; err != nil {
+		return false, fmt.Errorf("check whether proxy %s is in use: %w", proxyUUID, err)
+	}
+	return n > 0, nil
 }
 
 // prepareAdditionalProviders stages each additional provider's key before the owning transaction.

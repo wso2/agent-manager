@@ -22,11 +22,13 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -388,6 +390,9 @@ func TestReleaseDroppedProvidersForgetsOnlyRevokedKeys(t *testing.T) {
 		PendingKeyRevocationsFunc: func(context.Context, string) ([]gwmodels.PendingKeyRevocation, error) {
 			return []gwmodels.PendingKeyRevocation{}, nil
 		},
+		RetirementsFunc: func(context.Context, string, time.Time) ([]gwmodels.LLMProxyRetirement, error) {
+			return []gwmodels.LLMProxyRetirement{}, nil
+		},
 	}
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
 		GetByUUIDFunc: func(_ context.Context, id, _ string) (*gwmodels.LLMProvider, error) {
@@ -508,4 +513,100 @@ func pendingKeyFixture(proxyRepo *gwrepomocks.LLMProxyRepositoryMock, failing uu
 			NewGatewayEventsService(&stubEventHub{}), apiKeyRepo),
 		logger: slog.New(slog.DiscardHandler),
 	}
+}
+
+// retireFixture is a service whose proxies the repository resolves through proxyRepo, for undeploy and delete alike.
+func retireFixture(proxyRepo *gwrepomocks.LLMProxyRepositoryMock) *agentConfigurationService {
+	svc := pendingKeyFixture(proxyRepo, uuid.Nil)
+	svc.llmProxyDeploymentService = &LLMProxyDeploymentService{proxyRepo: proxyRepo}
+	return svc
+}
+
+// retiringRepo is a repository for a proxy no configuration uses, with no keys pending; lookups find no proxy unless
+// a test says otherwise.
+func retiringRepo() *gwrepomocks.LLMProxyRepositoryMock {
+	return &gwrepomocks.LLMProxyRepositoryMock{
+		IsMappedFunc:             func(context.Context, uuid.UUID) (bool, error) { return false, nil },
+		RecordKeyRevocationsFunc: func(context.Context, string, uuid.UUID, string) error { return nil },
+		PendingKeyRevocationsFunc: func(context.Context, string) ([]gwmodels.PendingKeyRevocation, error) {
+			return []gwmodels.PendingKeyRevocation{}, nil
+		},
+		GetByIDFunc: func(string, string) (*gwmodels.LLMProxy, error) { return nil, gorm.ErrRecordNotFound },
+		GetByIDCtxFunc: func(context.Context, string, string) (*gwmodels.LLMProxy, error) {
+			return nil, gorm.ErrRecordNotFound
+		},
+		ForgetRetirementFunc: func(context.Context, uuid.UUID) error { return nil },
+	}
+}
+
+// A retirement retried after the proxy went records its keys and forgets the retirement.
+func TestRetireProxyForgetsTheRetirementOfAProxyAlreadyGone(t *testing.T) {
+	repo := retiringRepo()
+	proxyUUID := uuid.New()
+	errs := retireFixture(repo).retireProxy(context.Background(), "org", "agent-proxy", proxyUUID)
+	assert.Empty(t, errs)
+	require.Len(t, repo.RecordKeyRevocationsCalls(), 1)
+	require.Len(t, repo.ForgetRetirementCalls(), 1)
+	assert.Equal(t, proxyUUID, repo.ForgetRetirementCalls()[0].ProxyUUID)
+}
+
+// A proxy a configuration uses again, after its update rolled back, is kept, and its retirement forgotten.
+func TestRetireProxyKeepsAProxyInUseAgain(t *testing.T) {
+	repo := retiringRepo()
+	repo.IsMappedFunc = func(context.Context, uuid.UUID) (bool, error) { return true, nil }
+	errs := retireFixture(repo).retireProxy(context.Background(), "org", "agent-proxy", uuid.New())
+	assert.Empty(t, errs)
+	assert.Empty(t, repo.RecordKeyRevocationsCalls(), "nothing of a proxy in use is revoked")
+	assert.Empty(t, repo.GetByIDCalls(), "a proxy in use is not undeployed")
+	assert.Len(t, repo.ForgetRetirementCalls(), 1)
+}
+
+// Whatever step fails, the retirement stays for a later save to retry.
+func TestRetireProxyKeepsTheRetirementWhenAStepFails(t *testing.T) {
+	boom := errors.New("database went away")
+	for name, breakIt := range map[string]func(*gwrepomocks.LLMProxyRepositoryMock){
+		"checking use": func(r *gwrepomocks.LLMProxyRepositoryMock) {
+			r.IsMappedFunc = func(context.Context, uuid.UUID) (bool, error) { return false, boom }
+		},
+		"recording keys": func(r *gwrepomocks.LLMProxyRepositoryMock) {
+			r.RecordKeyRevocationsFunc = func(context.Context, string, uuid.UUID, string) error { return boom }
+		},
+		"undeploying": func(r *gwrepomocks.LLMProxyRepositoryMock) {
+			r.GetByIDFunc = func(string, string) (*gwmodels.LLMProxy, error) { return nil, boom }
+		},
+		"deleting": func(r *gwrepomocks.LLMProxyRepositoryMock) {
+			r.GetByIDCtxFunc = func(context.Context, string, string) (*gwmodels.LLMProxy, error) { return nil, boom }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := retiringRepo()
+			breakIt(repo)
+			errs := retireFixture(repo).retireProxy(context.Background(), "org", "agent-proxy", uuid.New())
+			assert.NotEmpty(t, errs)
+			assert.Empty(t, repo.ForgetRetirementCalls())
+		})
+	}
+	assert.Empty(t, retireFixture(retiringRepo()).retireProxy(context.Background(), "org", "agent-proxy", uuid.Nil),
+		"a proxy with no id has nothing to retire")
+}
+
+// A later save retries only retirements old enough that the update which recorded them has finished.
+func TestRetireAbandonedProxiesRetriesOnlyOldRetirements(t *testing.T) {
+	repo := retiringRepo()
+	stale := uuid.New()
+	var cutoff time.Time
+	repo.RetirementsFunc = func(_ context.Context, _ string, before time.Time) ([]gwmodels.LLMProxyRetirement, error) {
+		cutoff = before
+		return []gwmodels.LLMProxyRetirement{{ProxyUUID: stale, ProxyHandle: "old-proxy"}}, nil
+	}
+	retireFixture(repo).retireAbandonedProxies(context.Background(), "org")
+	assert.WithinDuration(t, time.Now().Add(-retirementGrace), cutoff, time.Minute)
+	require.Len(t, repo.ForgetRetirementCalls(), 1)
+	assert.Equal(t, stale, repo.ForgetRetirementCalls()[0].ProxyUUID)
+
+	repo.RetirementsFunc = func(context.Context, string, time.Time) ([]gwmodels.LLMProxyRetirement, error) {
+		return nil, errors.New("database went away")
+	}
+	retireFixture(repo).retireAbandonedProxies(context.Background(), "org")
+	assert.Len(t, repo.ForgetRetirementCalls(), 1, "nothing more is retired when listing fails")
 }

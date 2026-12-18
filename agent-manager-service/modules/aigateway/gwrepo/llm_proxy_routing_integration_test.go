@@ -20,11 +20,14 @@ package gwrepo
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
@@ -238,4 +241,53 @@ func TestLLMProxyKeepsDroppedProvidersUntilReleased(t *testing.T) {
 	assert.Empty(t, pending)
 	_, err = secretOf(proxy.UUID, extraA)
 	assert.Error(t, err)
+}
+
+// A proxy's retirement is recorded in the caller's transaction, listed once old enough, and forgotten; IsMapped says
+// whether a configuration still uses the proxy.
+func TestLLMProxyRetirements(t *testing.T) {
+	ctx := context.Background()
+	gdb := db.GetDB()
+	proxies := NewLLMProxyRepo(gdb, nil)
+	ou := newOrg(t)
+	handle, proxyID := seedLLMProxy(t, ou)
+
+	mapped, err := proxies.IsMapped(ctx, proxyID)
+	require.NoError(t, err)
+	assert.False(t, mapped)
+	mapLLMProxyToAgent(t, ou, proxyID)
+	mapped, err = proxies.IsMapped(ctx, proxyID)
+	require.NoError(t, err)
+	assert.True(t, mapped)
+
+	// A transaction that rolls back records nothing; recording twice keeps one retirement.
+	_ = gdb.Transaction(func(tx *gorm.DB) error {
+		require.NoError(t, proxies.RecordRetirement(ctx, tx, ou, proxyID, handle))
+		return errors.New("roll back")
+	})
+	listed, err := proxies.Retirements(ctx, ou, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	assert.Empty(t, listed, "a rolled-back retirement is not recorded")
+	for range 2 {
+		require.NoError(t, gdb.Transaction(func(tx *gorm.DB) error {
+			return proxies.RecordRetirement(ctx, tx, ou, proxyID, handle)
+		}))
+	}
+
+	listed, err = proxies.Retirements(ctx, ou, time.Now().Add(-time.Hour))
+	require.NoError(t, err)
+	assert.Empty(t, listed, "a retirement newer than the cutoff waits")
+	listed, err = proxies.Retirements(ctx, ou, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, proxyID, listed[0].ProxyUUID)
+	assert.Equal(t, handle, listed[0].ProxyHandle)
+	other, err := proxies.Retirements(ctx, newOrg(t), time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	assert.Empty(t, other, "another organization has none")
+
+	require.NoError(t, proxies.ForgetRetirement(ctx, proxyID))
+	listed, err = proxies.Retirements(ctx, ou, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	assert.Empty(t, listed)
 }

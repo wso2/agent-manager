@@ -21,6 +21,7 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -404,6 +405,9 @@ func TestLLMConfig_ExternalAgentProxyUpdateOnSelfHostedPlacement(t *testing.T) {
 			},
 			PendingKeyRevocationsFunc: func(context.Context, string) ([]gwmodels.PendingKeyRevocation, error) {
 				return []gwmodels.PendingKeyRevocation{}, nil
+			},
+			RetirementsFunc: func(context.Context, string, time.Time) ([]gwmodels.LLMProxyRetirement, error) {
+				return []gwmodels.LLMProxyRetirement{}, nil
 			},
 		}}
 		return f, &gwmodels.EnvAgentModelMapping{EnvironmentUUID: f.env("dev"), LLMProxy: proxy}

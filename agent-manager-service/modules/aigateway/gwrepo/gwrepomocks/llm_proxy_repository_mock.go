@@ -6,6 +6,7 @@ package gwrepomocks
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -51,6 +52,9 @@ import (
 //			ForgetProvidersFunc: func(ctx context.Context, ouID string, proxyUUID uuid.UUID, released []gwmodels.LLMProxyProvider) error {
 //				panic("mock out the ForgetProviders method")
 //			},
+//			ForgetRetirementFunc: func(ctx context.Context, proxyUUID uuid.UUID) error {
+//				panic("mock out the ForgetRetirement method")
+//			},
 //			GetByIDFunc: func(proxyID string, ouID string) (*gwmodels.LLMProxy, error) {
 //				panic("mock out the GetByID method")
 //			},
@@ -65,6 +69,9 @@ import (
 //			},
 //			IsAgentOrMonitorProxyFunc: func(ctx context.Context, proxyHandle string, ouID string) (bool, error) {
 //				panic("mock out the IsAgentOrMonitorProxy method")
+//			},
+//			IsMappedFunc: func(ctx context.Context, proxyUUID uuid.UUID) (bool, error) {
+//				panic("mock out the IsMapped method")
 //			},
 //			ListFunc: func(ouID string, limit int, offset int) ([]*gwmodels.LLMProxy, error) {
 //				panic("mock out the List method")
@@ -83,6 +90,12 @@ import (
 //			},
 //			RecordKeyRevocationsFunc: func(ctx context.Context, ouID string, proxyUUID uuid.UUID, fallbackKeyName string) error {
 //				panic("mock out the RecordKeyRevocations method")
+//			},
+//			RecordRetirementFunc: func(ctx context.Context, tx *gorm.DB, ouID string, proxyUUID uuid.UUID, proxyHandle string) error {
+//				panic("mock out the RecordRetirement method")
+//			},
+//			RetirementsFunc: func(ctx context.Context, ouID string, recordedBefore time.Time) ([]gwmodels.LLMProxyRetirement, error) {
+//				panic("mock out the Retirements method")
 //			},
 //			UpdateFunc: func(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error {
 //				panic("mock out the Update method")
@@ -133,6 +146,9 @@ type LLMProxyRepositoryMock struct {
 	// ForgetProvidersFunc mocks the ForgetProviders method.
 	ForgetProvidersFunc func(ctx context.Context, ouID string, proxyUUID uuid.UUID, released []gwmodels.LLMProxyProvider) error
 
+	// ForgetRetirementFunc mocks the ForgetRetirement method.
+	ForgetRetirementFunc func(ctx context.Context, proxyUUID uuid.UUID) error
+
 	// GetByIDFunc mocks the GetByID method.
 	GetByIDFunc func(proxyID string, ouID string) (*gwmodels.LLMProxy, error)
 
@@ -147,6 +163,9 @@ type LLMProxyRepositoryMock struct {
 
 	// IsAgentOrMonitorProxyFunc mocks the IsAgentOrMonitorProxy method.
 	IsAgentOrMonitorProxyFunc func(ctx context.Context, proxyHandle string, ouID string) (bool, error)
+
+	// IsMappedFunc mocks the IsMapped method.
+	IsMappedFunc func(ctx context.Context, proxyUUID uuid.UUID) (bool, error)
 
 	// ListFunc mocks the List method.
 	ListFunc func(ouID string, limit int, offset int) ([]*gwmodels.LLMProxy, error)
@@ -165,6 +184,12 @@ type LLMProxyRepositoryMock struct {
 
 	// RecordKeyRevocationsFunc mocks the RecordKeyRevocations method.
 	RecordKeyRevocationsFunc func(ctx context.Context, ouID string, proxyUUID uuid.UUID, fallbackKeyName string) error
+
+	// RecordRetirementFunc mocks the RecordRetirement method.
+	RecordRetirementFunc func(ctx context.Context, tx *gorm.DB, ouID string, proxyUUID uuid.UUID, proxyHandle string) error
+
+	// RetirementsFunc mocks the Retirements method.
+	RetirementsFunc func(ctx context.Context, ouID string, recordedBefore time.Time) ([]gwmodels.LLMProxyRetirement, error)
 
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error
@@ -286,6 +311,13 @@ type LLMProxyRepositoryMock struct {
 			// Released is the released argument value.
 			Released []gwmodels.LLMProxyProvider
 		}
+		// ForgetRetirement holds details about calls to the ForgetRetirement method.
+		ForgetRetirement []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ProxyUUID is the proxyUUID argument value.
+			ProxyUUID uuid.UUID
+		}
 		// GetByID holds details about calls to the GetByID method.
 		GetByID []struct {
 			// ProxyID is the proxyID argument value.
@@ -330,6 +362,13 @@ type LLMProxyRepositoryMock struct {
 			ProxyHandle string
 			// OuID is the ouID argument value.
 			OuID string
+		}
+		// IsMapped holds details about calls to the IsMapped method.
+		IsMapped []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ProxyUUID is the proxyUUID argument value.
+			ProxyUUID uuid.UUID
 		}
 		// List holds details about calls to the List method.
 		List []struct {
@@ -389,6 +428,28 @@ type LLMProxyRepositoryMock struct {
 			// FallbackKeyName is the fallbackKeyName argument value.
 			FallbackKeyName string
 		}
+		// RecordRetirement holds details about calls to the RecordRetirement method.
+		RecordRetirement []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OuID is the ouID argument value.
+			OuID string
+			// ProxyUUID is the proxyUUID argument value.
+			ProxyUUID uuid.UUID
+			// ProxyHandle is the proxyHandle argument value.
+			ProxyHandle string
+		}
+		// Retirements holds details about calls to the Retirements method.
+		Retirements []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// RecordedBefore is the recordedBefore argument value.
+			RecordedBefore time.Time
+		}
 		// Update holds details about calls to the Update method.
 		Update []struct {
 			// Ctx is the ctx argument value.
@@ -434,17 +495,21 @@ type LLMProxyRepositoryMock struct {
 	lockExists                sync.RWMutex
 	lockForgetKeyRevocation   sync.RWMutex
 	lockForgetProviders       sync.RWMutex
+	lockForgetRetirement      sync.RWMutex
 	lockGetByID               sync.RWMutex
 	lockGetByIDAndProject     sync.RWMutex
 	lockGetByIDCtx            sync.RWMutex
 	lockGetByIDInTx           sync.RWMutex
 	lockIsAgentOrMonitorProxy sync.RWMutex
+	lockIsMapped              sync.RWMutex
 	lockList                  sync.RWMutex
 	lockListByProject         sync.RWMutex
 	lockListByProvider        sync.RWMutex
 	lockMarkDroppedProviders  sync.RWMutex
 	lockPendingKeyRevocations sync.RWMutex
 	lockRecordKeyRevocations  sync.RWMutex
+	lockRecordRetirement      sync.RWMutex
+	lockRetirements           sync.RWMutex
 	lockUpdate                sync.RWMutex
 	lockUpdateDescription     sync.RWMutex
 	lockUpdateInTx            sync.RWMutex
@@ -910,6 +975,42 @@ func (mock *LLMProxyRepositoryMock) ForgetProvidersCalls() []struct {
 	return calls
 }
 
+// ForgetRetirement calls ForgetRetirementFunc.
+func (mock *LLMProxyRepositoryMock) ForgetRetirement(ctx context.Context, proxyUUID uuid.UUID) error {
+	if mock.ForgetRetirementFunc == nil {
+		panic("LLMProxyRepositoryMock.ForgetRetirementFunc: method is nil but LLMProxyRepository.ForgetRetirement was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		ProxyUUID uuid.UUID
+	}{
+		Ctx:       ctx,
+		ProxyUUID: proxyUUID,
+	}
+	mock.lockForgetRetirement.Lock()
+	mock.calls.ForgetRetirement = append(mock.calls.ForgetRetirement, callInfo)
+	mock.lockForgetRetirement.Unlock()
+	return mock.ForgetRetirementFunc(ctx, proxyUUID)
+}
+
+// ForgetRetirementCalls gets all the calls that were made to ForgetRetirement.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.ForgetRetirementCalls())
+func (mock *LLMProxyRepositoryMock) ForgetRetirementCalls() []struct {
+	Ctx       context.Context
+	ProxyUUID uuid.UUID
+} {
+	var calls []struct {
+		Ctx       context.Context
+		ProxyUUID uuid.UUID
+	}
+	mock.lockForgetRetirement.RLock()
+	calls = mock.calls.ForgetRetirement
+	mock.lockForgetRetirement.RUnlock()
+	return calls
+}
+
 // GetByID calls GetByIDFunc.
 func (mock *LLMProxyRepositoryMock) GetByID(proxyID string, ouID string) (*gwmodels.LLMProxy, error) {
 	if mock.GetByIDFunc == nil {
@@ -1107,6 +1208,42 @@ func (mock *LLMProxyRepositoryMock) IsAgentOrMonitorProxyCalls() []struct {
 	mock.lockIsAgentOrMonitorProxy.RLock()
 	calls = mock.calls.IsAgentOrMonitorProxy
 	mock.lockIsAgentOrMonitorProxy.RUnlock()
+	return calls
+}
+
+// IsMapped calls IsMappedFunc.
+func (mock *LLMProxyRepositoryMock) IsMapped(ctx context.Context, proxyUUID uuid.UUID) (bool, error) {
+	if mock.IsMappedFunc == nil {
+		panic("LLMProxyRepositoryMock.IsMappedFunc: method is nil but LLMProxyRepository.IsMapped was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		ProxyUUID uuid.UUID
+	}{
+		Ctx:       ctx,
+		ProxyUUID: proxyUUID,
+	}
+	mock.lockIsMapped.Lock()
+	mock.calls.IsMapped = append(mock.calls.IsMapped, callInfo)
+	mock.lockIsMapped.Unlock()
+	return mock.IsMappedFunc(ctx, proxyUUID)
+}
+
+// IsMappedCalls gets all the calls that were made to IsMapped.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.IsMappedCalls())
+func (mock *LLMProxyRepositoryMock) IsMappedCalls() []struct {
+	Ctx       context.Context
+	ProxyUUID uuid.UUID
+} {
+	var calls []struct {
+		Ctx       context.Context
+		ProxyUUID uuid.UUID
+	}
+	mock.lockIsMapped.RLock()
+	calls = mock.calls.IsMapped
+	mock.lockIsMapped.RUnlock()
 	return calls
 }
 
@@ -1355,6 +1492,94 @@ func (mock *LLMProxyRepositoryMock) RecordKeyRevocationsCalls() []struct {
 	mock.lockRecordKeyRevocations.RLock()
 	calls = mock.calls.RecordKeyRevocations
 	mock.lockRecordKeyRevocations.RUnlock()
+	return calls
+}
+
+// RecordRetirement calls RecordRetirementFunc.
+func (mock *LLMProxyRepositoryMock) RecordRetirement(ctx context.Context, tx *gorm.DB, ouID string, proxyUUID uuid.UUID, proxyHandle string) error {
+	if mock.RecordRetirementFunc == nil {
+		panic("LLMProxyRepositoryMock.RecordRetirementFunc: method is nil but LLMProxyRepository.RecordRetirement was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		Tx          *gorm.DB
+		OuID        string
+		ProxyUUID   uuid.UUID
+		ProxyHandle string
+	}{
+		Ctx:         ctx,
+		Tx:          tx,
+		OuID:        ouID,
+		ProxyUUID:   proxyUUID,
+		ProxyHandle: proxyHandle,
+	}
+	mock.lockRecordRetirement.Lock()
+	mock.calls.RecordRetirement = append(mock.calls.RecordRetirement, callInfo)
+	mock.lockRecordRetirement.Unlock()
+	return mock.RecordRetirementFunc(ctx, tx, ouID, proxyUUID, proxyHandle)
+}
+
+// RecordRetirementCalls gets all the calls that were made to RecordRetirement.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.RecordRetirementCalls())
+func (mock *LLMProxyRepositoryMock) RecordRetirementCalls() []struct {
+	Ctx         context.Context
+	Tx          *gorm.DB
+	OuID        string
+	ProxyUUID   uuid.UUID
+	ProxyHandle string
+} {
+	var calls []struct {
+		Ctx         context.Context
+		Tx          *gorm.DB
+		OuID        string
+		ProxyUUID   uuid.UUID
+		ProxyHandle string
+	}
+	mock.lockRecordRetirement.RLock()
+	calls = mock.calls.RecordRetirement
+	mock.lockRecordRetirement.RUnlock()
+	return calls
+}
+
+// Retirements calls RetirementsFunc.
+func (mock *LLMProxyRepositoryMock) Retirements(ctx context.Context, ouID string, recordedBefore time.Time) ([]gwmodels.LLMProxyRetirement, error) {
+	if mock.RetirementsFunc == nil {
+		panic("LLMProxyRepositoryMock.RetirementsFunc: method is nil but LLMProxyRepository.Retirements was just called")
+	}
+	callInfo := struct {
+		Ctx            context.Context
+		OuID           string
+		RecordedBefore time.Time
+	}{
+		Ctx:            ctx,
+		OuID:           ouID,
+		RecordedBefore: recordedBefore,
+	}
+	mock.lockRetirements.Lock()
+	mock.calls.Retirements = append(mock.calls.Retirements, callInfo)
+	mock.lockRetirements.Unlock()
+	return mock.RetirementsFunc(ctx, ouID, recordedBefore)
+}
+
+// RetirementsCalls gets all the calls that were made to Retirements.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.RetirementsCalls())
+func (mock *LLMProxyRepositoryMock) RetirementsCalls() []struct {
+	Ctx            context.Context
+	OuID           string
+	RecordedBefore time.Time
+} {
+	var calls []struct {
+		Ctx            context.Context
+		OuID           string
+		RecordedBefore time.Time
+	}
+	mock.lockRetirements.RLock()
+	calls = mock.calls.Retirements
+	mock.lockRetirements.RUnlock()
 	return calls
 }
 

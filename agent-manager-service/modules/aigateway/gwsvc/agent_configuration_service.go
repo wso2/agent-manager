@@ -1614,9 +1614,10 @@ func (s *agentConfigurationService) processEnvProviderChange(
 		})
 	}
 
-	// Capture the old proxy's handle before the association gets repointed below.
-	if existingMapping.LLMProxy != nil {
-		oldProxyHandle = existingMapping.LLMProxy.Handle
+	// Capture the old proxy before the association gets repointed below.
+	oldProxy := existingMapping.LLMProxy
+	if oldProxy != nil {
+		oldProxyHandle = oldProxy.Handle
 	}
 
 	// Short per-env TX: DB writes only.
@@ -1639,6 +1640,13 @@ func (s *agentConfigurationService) processEnvProviderChange(
 		}
 		if err := s.envVariableRepo.CreateBatch(ctx, tx, variables); err != nil {
 			return fmt.Errorf("failed to create environment variables for %s: %w", envName, err)
+		}
+		// The old proxy is retired after the update succeeds; recorded with the switch, so it is retired even if
+		// that cleanup fails.
+		if oldProxy != nil {
+			if err := s.llmProxyService.RecordRetirement(ctx, tx, ouID, oldProxy.UUID, oldProxy.Handle); err != nil {
+				return err
+			}
 		}
 		return nil
 	}); err != nil {
@@ -1934,6 +1942,11 @@ func (s *agentConfigurationService) processEnvRemoval(
 		}
 		if err := s.envMappingRepo.Delete(ctx, tx, mapping.ConfigUUID, mapping.EnvironmentUUID); err != nil {
 			return fmt.Errorf("failed to delete environment mapping for %s: %w", envUUIDStr, err)
+		}
+		// The proxy no mapping uses now is retired after the update; recorded here, so it is retired even if that
+		// cleanup fails.
+		if mapping.LLMProxy != nil {
+			return s.llmProxyService.RecordRetirement(ctx, tx, ouID, mapping.LLMProxy.UUID, mapping.LLMProxy.Handle)
 		}
 		return nil
 	})
@@ -2754,34 +2767,8 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	cleanupErrors := 0
 	for _, proxyHandle := range proxiesToDelete {
 		s.logger.Info("Cleaning up replaced proxy", "proxyHandle", proxyHandle)
-		// The mapping no longer reaches this proxy, so its provider keys are recorded for revocation before it goes:
-		// a revocation that fails now is retried by a later save.
-		failed, err := s.retireProxyKeys(ctx, ouID, proxyHandle, replacedUUID[proxyHandle])
-		cleanupErrors += failed
-		if err != nil {
-			cleanupErrors++
-			continue
-		}
-
-		// The replaced proxy is still placed; undeploy it first, same as the whole-config
-		// deletion path (deleteLLMConfig) does.
-		if err := s.llmProxyDeploymentService.UndeployEverywhere(ctx, proxyHandle, ouID); err != nil {
-			s.logger.Error(
-				"Failed to undeploy proxy during cleanup",
-				"proxyHandle", proxyHandle,
-				"error", err,
-			)
-			cleanupErrors++
-		}
-
-		if err := s.llmProxyService.Delete(ctx, proxyHandle, ouID, s.llmProxyDeploymentService); err != nil {
-			s.logger.Error(
-				"Failed to delete proxy during cleanup",
-				"proxyHandle", proxyHandle,
-				"error", err,
-			)
-			cleanupErrors++
-		}
+		// Its retirement was recorded when the mapping let it go: what fails now, a later save retries.
+		cleanupErrors += len(s.retireProxy(ctx, ouID, proxyHandle, replacedUUID[proxyHandle]))
 	}
 
 	if cleanupErrors > 0 {

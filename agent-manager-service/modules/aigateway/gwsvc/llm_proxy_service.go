@@ -239,6 +239,30 @@ func (s *LLMProxyService) PendingKeyRevocations(ctx context.Context, ouID string
 	return s.proxyRepo.PendingKeyRevocations(ctx, ouID)
 }
 
+// RecordRetirement records, in the transaction that detaches it, that the proxy is to be retired.
+func (s *LLMProxyService) RecordRetirement(
+	ctx context.Context, tx *gorm.DB, ouID string, proxyUUID uuid.UUID, proxyHandle string,
+) error {
+	return s.proxyRepo.RecordRetirement(ctx, tx, ouID, proxyUUID, proxyHandle)
+}
+
+// Retirements lists the organization's proxies still to be retired, recorded before recordedBefore.
+func (s *LLMProxyService) Retirements(
+	ctx context.Context, ouID string, recordedBefore time.Time,
+) ([]gwmodels.LLMProxyRetirement, error) {
+	return s.proxyRepo.Retirements(ctx, ouID, recordedBefore)
+}
+
+// ForgetRetirement deletes a proxy's retirement.
+func (s *LLMProxyService) ForgetRetirement(ctx context.Context, proxyUUID uuid.UUID) error {
+	return s.proxyRepo.ForgetRetirement(ctx, proxyUUID)
+}
+
+// IsMapped reports whether an agent configuration's environment uses the proxy.
+func (s *LLMProxyService) IsMapped(ctx context.Context, proxyUUID uuid.UUID) (bool, error) {
+	return s.proxyRepo.IsMapped(ctx, proxyUUID)
+}
+
 // ForgetKeyRevocation deletes a pending revocation once its key is revoked.
 func (s *LLMProxyService) ForgetKeyRevocation(ctx context.Context, providerUUID uuid.UUID, keyName string) error {
 	return s.proxyRepo.ForgetKeyRevocation(ctx, providerUUID, keyName)
