@@ -133,7 +133,7 @@ func (p *fakePlane) sign(ask obsproto.KeySign) (string, error) {
 	claims := jwt.MapClaims{
 		"iss": obsproto.KeyIssuer, "aud": obsproto.AgentKeyAudience, "sub": ask.Agent, "jti": uuid.NewString(),
 		"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Duration(ask.LifetimeSeconds) * time.Second).Unix(),
-		"org_id": ask.OrgID, "project_uid": ask.ProjectID, "component_uid": ask.AgentID, "environment_uid": ask.EnvironmentID,
+		"org_id": ask.OrgID, "project_uid": ask.ProjectID, "agent_uid": ask.AgentID, "environment_uid": ask.EnvironmentID,
 		"organization": ask.Organization, "project": ask.Project, "agent": ask.Agent,
 	}
 	if p.agentClaims != nil {
@@ -277,7 +277,7 @@ func TestSpanKeyComesBackThroughAnotherCopy(t *testing.T) {
 	_, _, err = jwt.NewParser().ParseUnverified(key.Token, claims)
 	require.NoError(t, err)
 	assert.Equal(t, orgA, claims["org_id"])
-	assert.Equal(t, agent1, claims["component_uid"])
+	assert.Equal(t, agent1, claims["agent_uid"])
 	assert.Equal(t, envA, claims["environment_uid"])
 	assert.Equal(t, "acme", claims["organization"])
 	nothingLeft(t, db)
@@ -568,7 +568,7 @@ func TestSpanKeyRoute(t *testing.T) {
 			orgA, "/observability/agents/bot/span-key?project=shop",
 			`{"org_id":"` + orgB + `"}`, http.StatusBadRequest,
 		},
-		"a body naming a claim": {orgA, "/observability/agents/bot/span-key?project=shop", `{"component_uid":"` + agent2 + `"}`, http.StatusBadRequest},
+		"a body naming a claim": {orgA, "/observability/agents/bot/span-key?project=shop", `{"agent_uid":"` + agent2 + `"}`, http.StatusBadRequest},
 		"100 years":             {orgA, "/observability/agents/bot/span-key?project=shop", `{"expires_in":"876000h"}`, http.StatusBadRequest},
 		"a bad lifetime":        {orgA, "/observability/agents/bot/span-key?project=shop", `{"expires_in":"soon"}`, http.StatusBadRequest},
 		"an unknown organization": {

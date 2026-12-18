@@ -344,7 +344,7 @@ func TestAgentKeyVerifiesAndNamesTheAgent(t *testing.T) {
 	want := jwt.MapClaims{
 		"iss": obsproto.KeyIssuer, "aud": []any{obsproto.AgentKeyAudience}, "sub": "bot",
 		"iat": float64(now.Unix()), "nbf": float64(now.Unix()), "exp": float64(now.Add(90 * 24 * time.Hour).Unix()),
-		"component_uid": "agent-id", "environment_uid": "env-id", "project_uid": "project-id", "org_id": "org-id",
+		"agent_uid": "agent-id", "environment_uid": "env-id", "project_uid": "project-id", "org_id": "org-id",
 		"organization": "acme", "project": "shop", "agent": "bot",
 	}
 	if !reflect.DeepEqual(claims, want) {

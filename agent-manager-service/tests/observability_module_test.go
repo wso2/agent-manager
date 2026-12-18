@@ -743,7 +743,7 @@ func TestObservabilitySpanKeys(t *testing.T) {
 	assert.Equal(t, []any{obsproto.AgentKeyAudience}, claims["aud"])
 	assert.Equal(t, w.a.id, claims["org_id"])
 	assert.Equal(t, w.a.projectID, claims["project_uid"])
-	assert.Equal(t, w.a.agentID, claims["component_uid"])
+	assert.Equal(t, w.a.agentID, claims["agent_uid"])
 	assert.NotEmpty(t, claims["environment_uid"])
 	assert.Equal(t, obsAgent, claims["sub"])
 	assert.Equal(t, obsAgent, claims["agent"])
@@ -840,7 +840,7 @@ func TestObservabilitySpanKeyOverMCP(t *testing.T) {
 	claims := claimsOf(t, out.TokenDetails.Token)
 	_, agentID := resolveIDs(t, w.db, w.a.id, obsProject, "withkey")
 	assert.Equal(t, w.a.id, claims["org_id"])
-	assert.Equal(t, agentID, claims["component_uid"])
+	assert.Equal(t, agentID, claims["agent_uid"])
 	assert.NotEmpty(t, claims["organization"])
 	assert.Zero(t, w.keyWorkLeft(t))
 

@@ -55,7 +55,7 @@ processors:
 {{- $identity := labelClaims
       "agent-manager/org-id" "org_id"
       "agent-manager/project-uid" "project_uid"
-      "agent-manager/agent-uid" "component_uid"
+      "agent-manager/agent-uid" "agent_uid"
       "agent-manager/environment-uid" "environment_uid"
       "agent-manager/organization" "organization"
       "agent-manager/project" "project"

@@ -396,7 +396,7 @@ func TestCollectorConfig(t *testing.T) {
 	assert.NotContains(t, fmt.Sprint(set), "agent-manager/agent-version")
 	assert.Equal(t, map[string]string{
 		"agent-manager/org-id": "auth.claims.org_id", "agent-manager/project-uid": "auth.claims.project_uid",
-		"agent-manager/agent-uid": "auth.claims.component_uid", "agent-manager/environment-uid": "auth.claims.environment_uid",
+		"agent-manager/agent-uid": "auth.claims.agent_uid", "agent-manager/environment-uid": "auth.claims.environment_uid",
 		"agent-manager/organization": "auth.claims.organization", "agent-manager/project": "auth.claims.project",
 		"agent-manager/agent": "auth.claims.agent",
 	}, claims)

@@ -597,7 +597,7 @@ claim() { jq -r --arg c "$1" '.[$c] // empty' <<<"$CLAIMS"; }
 # The IDs the console and amctl name the agent by are those in its key.
 PROJECT_ID=$(uid "/api/v1/projects/$P") AGENT_ID=$(uid "/api/v1/agents/$AG?project=$P")
 check project-id "$(claim project_uid)" "$PROJECT_ID"
-check agent-id "$(claim component_uid)" "$AGENT_ID"
+check agent-id "$(claim agent_uid)" "$AGENT_ID"
 T0=$(date +%s)
 WINDOW="startTime=$(iso $((T0 - 600)))&endTime=$(iso $((T0 + 3600)))"
 SCOPE="projectId=$PROJECT_ID&agentId=$AGENT_ID"
@@ -614,7 +614,7 @@ check span-read 200 "$(read_query "$DIR/user.h" "/traces/$TRACE/spans/$SPAN?$SCO
 res() { jq -r --arg k "$1" '.resource[$k] // empty' "$BODY"; }
 check span-org-from-key "$(claim org_id)" "$(res agent-manager/org-id)"
 check span-project-from-key "$(claim project_uid)" "$(res agent-manager/project-uid)"
-check span-agent-from-key "$(claim component_uid)" "$(res agent-manager/agent-uid)"
+check span-agent-from-key "$(claim agent_uid)" "$(res agent-manager/agent-uid)"
 check span-environment-from-key "$(claim environment_uid)" "$(res agent-manager/environment-uid)"
 check span-agent-version-kept smoke-1.2.3 "$(res agent-manager/agent-version)"
 check span-spoofed-org-gone no "$(yes_no grep -q spoofed-org "$BODY")"

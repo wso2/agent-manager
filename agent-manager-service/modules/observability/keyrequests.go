@@ -275,7 +275,7 @@ func checkKey(token string, ask obsproto.KeySign) (spankeyv1.Key, error) {
 		jwt.RegisteredClaims
 		OrgID       string `json:"org_id"`
 		ProjectUID  string `json:"project_uid"`
-		AgentUID    string `json:"component_uid"`
+		AgentUID    string `json:"agent_uid"`
 		Environment string `json:"environment_uid"`
 	}
 	if _, _, err := jwt.NewParser().ParseUnverified(token, &c); err != nil {
