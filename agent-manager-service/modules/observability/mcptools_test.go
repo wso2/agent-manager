@@ -182,10 +182,10 @@ func TestEvaluationToolsAnswerAsTheirRoutes(t *testing.T) {
 	audit := &toolAudit{auditRecord: auditRecord{details: map[string]any{}}}
 	out, err := w.callTool(t, orgA, dev, "stop_monitor", quality, audit)
 	require.NoError(t, err)
-	var m MonitorResponse
+	var m MonitorDocument
 	require.NoError(t, json.Unmarshal(out, &m))
-	assert.Equal(t, "Suspended", m.Status)
-	assert.Equal(t, [3]string{"monitor", m.ID, "quality"}, audit.resource, "the call's record names the monitor")
+	assert.Equal(t, "Suspended", m.Status.State)
+	assert.Equal(t, [3]string{"monitor", m.Metadata.UID, "quality"}, audit.resource, "the call's record names the monitor")
 	assert.Equal(t, "bot", audit.details["agentName"])
 	_, err = w.callTool(t, orgA, dev, "stop_monitor", quality, nil)
 	require.Error(t, err)
@@ -193,9 +193,9 @@ func TestEvaluationToolsAnswerAsTheirRoutes(t *testing.T) {
 	out, err = w.callTool(t, orgA, dev, "start_monitor", quality, nil)
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(out, &m))
-	assert.Equal(t, "Active", m.Status)
+	assert.Equal(t, "Active", m.Status.State)
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
-	assert.Equal(t, "Active", m.Status, "the start is stored")
+	assert.Equal(t, "Active", m.Status.State, "the start is stored")
 }
 
 // TestEvaluationToolRefusals: arguments the tool does not declare or leaves empty, values the route refuses, and
@@ -212,7 +212,7 @@ func TestEvaluationToolRefusals(t *testing.T) {
 		want      string
 	}{
 		{orgA, "list_evaluators", map[string]any{"page": 2}, `list_evaluators: invalid arguments: json: unknown field "page"`},
-		{orgA, "list_evaluators", map[string]any{"limit": 0}, "list_evaluators: limit must be a positive number"},
+		{orgA, "list_evaluators", map[string]any{"limit": 0}, "list_evaluators: Invalid limit parameter: must be between 1 and 100"},
 		{orgA, "list_evaluators", map[string]any{"source": "theirs"}, "list_evaluators: source must be all, builtin or custom"},
 		{orgA, "get_evaluator", map[string]any{"identifier": ""}, "identifier is required: call list_evaluators"},
 		{orgA, "get_evaluator", map[string]any{"identifier": "nope"}, "get_evaluator: evaluator not found. Call list_evaluators"},
@@ -229,7 +229,7 @@ func TestEvaluationToolRefusals(t *testing.T) {
 		require.Error(t, err, "%s %v", c.tool, c.args)
 		assert.Contains(t, err.Error(), c.want, "%s %v", c.tool, c.args)
 	}
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
-	assert.Equal(t, "Active", m.Status, "another organization's stop changed nothing")
+	assert.Equal(t, "Active", m.Status.State, "another organization's stop changed nothing")
 }

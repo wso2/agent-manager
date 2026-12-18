@@ -585,7 +585,7 @@ func TestMCPScoreToolsAreTheirRoutes(t *testing.T) {
 			mon + "/scores/breakdown" + s.params(s.m, "level", "llm"),
 		},
 	} {
-		rest := send(s.srv, http.MethodGet, c.target, token)
+		rest := send(s.srv, http.MethodGet, apiPrefix+c.target, token)
 		if rest.Code != http.StatusOK {
 			t.Fatalf("%s = %d %s", c.target, rest.Code, rest.Body.String())
 		}
@@ -667,7 +667,7 @@ func TestMCPScoreToolErrors(t *testing.T) {
 	}
 	res := callTool(t, s.base, noScores, "list_monitor_runs", s.toolArgs(true, false, nil))
 	var runs RunListResponse
-	if res.IsError || json.Unmarshal([]byte(toolText(res)), &runs) != nil || len(runs.Runs) != 1 || len(runs.Runs[0].Scores) != 0 {
+	if res.IsError || json.Unmarshal([]byte(toolText(res)), &runs) != nil || len(runs.List) != 1 || len(runs.List[0].Scores) != 0 {
 		t.Errorf("runs without score:read = %s, want the run without its means", toolText(res))
 	}
 	// Another organization's user finds neither the agent nor the monitor.
