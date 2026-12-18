@@ -248,14 +248,14 @@ func (r *budgetRepository) TakenNames(ctx context.Context, ouID string, names []
 // name order: what refuses deleting a provider they use. An organization
 // has at most a few thousand budgets, so they are checked in code rather than with
 // database-specific JSON queries.
-func BudgetsUsing(tx *gorm.DB, ouID string, uses func(gwmodels.BudgetConfig) bool) ([]string, error) {
+func BudgetsUsing(tx *gorm.DB, ouID string, uses func(gwmodels.Budget) bool) ([]string, error) {
 	var rows []budgetRow
 	if err := tx.Where("org_id = ?", ouID).Order("name").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("failed to read budgets: %w", err)
 	}
 	names := []string{}
 	for _, b := range budgetsFromRows(rows) {
-		if uses(b.Configuration) {
+		if uses(b) {
 			names = append(names, b.Name)
 		}
 	}
@@ -266,8 +266,8 @@ func BudgetsUsing(tx *gorm.DB, ouID string, uses func(gwmodels.BudgetConfig) boo
 // the channel, sorted: budgets name their channels by handle, so a channel they name is
 // not deleted.
 func ChannelBudgets(db *gorm.DB, ouID, handle string) ([]string, error) {
-	return BudgetsUsing(db, ouID, func(c gwmodels.BudgetConfig) bool {
-		return c.Warnings != nil && slices.Contains(c.Warnings.Channels, handle)
+	return BudgetsUsing(db, ouID, func(b gwmodels.Budget) bool {
+		return b.Configuration.Warnings != nil && slices.Contains(b.Configuration.Warnings.Channels, handle)
 	})
 }
 

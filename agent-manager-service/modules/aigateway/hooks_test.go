@@ -523,6 +523,57 @@ func TestDeleteHooksRefuseWhileBudgetsUseIt(t *testing.T) {
 	})
 }
 
+// A budget a gateway made names the providers of that gateway, which enforces it, so it doesn't stop an LLM provider
+// of the handle being deleted; a console budget still does.
+func TestProviderDeleteHooksIgnoreImportedBudgets(t *testing.T) {
+	g := migrated(t)
+	ctx := context.Background()
+	org, provider, exempted := uuid.Must(uuid.NewV7()).String(), "openai", "mistral"
+	budgets := gwrepo.NewBudgetRepository(g, nil)
+	imported := gwmodels.Budget{OrgID: org, Name: "gw-cap", Key: "gw-cap", Configuration: gwmodels.BudgetConfig{
+		Status:     "active",
+		Limit:      gwmodels.BudgetLimit{Amount: "100", Period: "month", Action: "allow"},
+		Filters:    []gwmodels.BudgetFilter{{Type: gwmodels.BudgetFilterLLMProvider, ID: &provider}},
+		Exemptions: []gwmodels.BudgetExemption{{Type: gwmodels.BudgetFilterLLMProvider, ID: &exempted}},
+	}}
+	require.NoError(t, g.Transaction(func(tx *gorm.DB) error {
+		return budgets.CreateFromGateway(ctx, tx, &imported)
+	}))
+	hooks := captureHooks(g)
+	validate := hooks.hooks[modkit.ResourceLLMProvider+"/"+string(modkit.Validate)]
+	finalize := hooks.hooks[modkit.ResourceLLMProvider+"/"+string(modkit.Finalize)]
+	require.NotNil(t, validate)
+	require.NotNil(t, finalize)
+	providerReq := func(handle string) modkit.HookRequest {
+		return modkit.HookRequest{
+			Action: modkit.ActionDelete, OrgID: org, ID: uuid.Must(uuid.NewV7()).String(),
+			Object: map[string]any{"handle": handle},
+		}
+	}
+
+	for _, handle := range []string{provider, exempted} {
+		require.NoError(t, validate(ctx, providerReq(handle)), "an imported budget names %s", handle)
+		req := providerReq(handle)
+		require.NoError(t, g.Transaction(func(tx *gorm.DB) error {
+			req.Tx = tx
+			return finalize(ctx, req)
+		}), "an imported budget names %s", handle)
+	}
+
+	console := gwmodels.Budget{OrgID: org, Configuration: gwmodels.BudgetConfig{
+		DisplayName: "Team cap", Status: "active",
+		Limit:   gwmodels.BudgetLimit{Amount: "100", Period: "month", Action: "allow"},
+		Filters: []gwmodels.BudgetFilter{{Type: gwmodels.BudgetFilterLLMProvider, ID: &provider}},
+	}}
+	require.NoError(t, budgets.CreateForControlPlane(ctx, &console, "team-cap"))
+	err := validate(ctx, providerReq(provider))
+	var refused *modkit.Error
+	require.True(t, errors.As(err, &refused), "%v", err)
+	assert.Equal(t, http.StatusConflict, refused.Status)
+	assert.Equal(t, `LLM provider "openai" is used by budget(s) team-cap; change or delete them first`, refused.Message,
+		"only the console budget is named")
+}
+
 // pruneRuntime is the part of the module runtime the MCP server handler reads: the core and a logger.
 type pruneRuntime struct {
 	modkit.Runtime

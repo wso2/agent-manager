@@ -162,7 +162,12 @@ func refuseProviderInUse(db *gorm.DB, req modkit.HookRequest) error {
 func refuseProviderUsedByBudgets(ctx context.Context, db *gorm.DB, req modkit.HookRequest) error {
 	handle, _ := req.Object["handle"].(string)
 	// A budget names a provider in a filter or in an exemption.
-	budgets, err := gwrepo.BudgetsUsing(db.WithContext(ctx), req.OrgID, func(c gwmodels.BudgetConfig) bool {
+	budgets, err := gwrepo.BudgetsUsing(db.WithContext(ctx), req.OrgID, func(b gwmodels.Budget) bool {
+		// A gateway's budget names that gateway's providers, which the gateway checks itself.
+		if b.Origin == gwmodels.BudgetOriginGateway {
+			return false
+		}
+		c := b.Configuration
 		names := func(typ string, id *string) bool {
 			return typ == gwmodels.BudgetFilterLLMProvider && id != nil && *id == handle
 		}
