@@ -329,3 +329,28 @@ func TestScaffoldModelParsesAsApplyDoc(t *testing.T) {
 		t.Errorf("spec = %v", s)
 	}
 }
+
+// Targets that share a model name, from one provider or several, are told
+// apart by alias, as the server requires; distinct names get none.
+func TestScaffoldModelAliasesCollidingTargetNames(t *testing.T) {
+	aliasesOf := func(targets []ModelTarget) []any {
+		docs := readBack(t, Model("chat", targets))
+		var out []any
+		for _, tg := range docs[0].Body["spec"].(map[string]any)["targets"].([]any) {
+			out = append(out, tg.(map[string]any)["alias"])
+		}
+		return out
+	}
+	got := aliasesOf([]ModelTarget{{Provider: "openai-main", Name: "gpt-4o"}, {Provider: "azure.openai", Name: "gpt-4o"}, {Provider: "openai-main", Name: "gpt-4o-mini"}})
+	if want := []any{nil, "azure-openai-gpt-4o", nil}; !reflect.DeepEqual(got, want) {
+		t.Errorf("aliases = %v, want %v", got, want)
+	}
+	// An alias that another target already uses as its name gets a suffix.
+	got = aliasesOf([]ModelTarget{{Provider: "p", Name: "m"}, {Provider: "q", Name: "q-m"}, {Provider: "q", Name: "m"}})
+	if want := []any{nil, nil, "q-m-2"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("aliases = %v, want %v", got, want)
+	}
+	if got := aliasesOf([]ModelTarget{{Provider: "p", Name: "m"}, {Provider: "q", Name: "n"}}); got[0] != nil || got[1] != nil {
+		t.Errorf("distinct names: aliases = %v", got)
+	}
+}

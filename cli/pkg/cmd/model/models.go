@@ -106,7 +106,7 @@ func runModelList(ctx context.Context, o *ModelListOptions) error {
 		tp.EndRow()
 	}
 	if err := tp.Render(); err != nil {
-		return err
+		return render.Error(o.IO, o.Scope, err)
 	}
 	cmdutil.PrintMore(o.IO, o.Page, len(resp.JSON200.List), &resp.JSON200.Pagination)
 	return nil
@@ -196,7 +196,10 @@ func runModelShow(ctx context.Context, o *NameOptions) error {
 	if o.IO.JSON {
 		return render.JSONSuccess(o.IO, o.Scope, res)
 	}
-	return printModel(o.IO, res)
+	if err := printModel(o.IO, res); err != nil {
+		return render.Error(o.IO, o.Scope, err)
+	}
+	return nil
 }
 
 func printModel(ios *iostreams.IOStreams, r ModelShowResult) error {

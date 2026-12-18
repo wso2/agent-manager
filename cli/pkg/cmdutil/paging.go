@@ -18,6 +18,7 @@ package cmdutil
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/spf13/cobra"
 
@@ -44,8 +45,8 @@ func AddPageFlags(cmd *cobra.Command, p *Page) {
 	cmd.Flags().IntVar(&p.Offset, "offset", 0, "Number of items to skip")
 }
 
-// Validate refuses a limit outside 1..MaxPageLimit or a negative offset
-// before any request.
+// Validate refuses a limit outside 1..MaxPageLimit, or an offset that is
+// negative or too large for the API, before any request.
 func (p Page) Validate() error {
 	var v []string
 	if p.Limit < 1 || p.Limit > MaxPageLimit {
@@ -53,6 +54,8 @@ func (p Page) Validate() error {
 	}
 	if p.Offset < 0 {
 		v = append(v, "--offset must not be negative")
+	} else if p.Offset > math.MaxInt32 {
+		v = append(v, fmt.Sprintf("--offset must be at most %d", math.MaxInt32))
 	}
 	if len(v) > 0 {
 		return FlagErrors(v)

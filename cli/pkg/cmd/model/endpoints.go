@@ -104,7 +104,7 @@ func runEndpointList(ctx context.Context, o *EndpointListOptions) error {
 		tp.EndRow()
 	}
 	if err := tp.Render(); err != nil {
-		return err
+		return render.Error(o.IO, o.Scope, err)
 	}
 	cmdutil.PrintMore(o.IO, o.Page, len(resp.JSON200.List), &resp.JSON200.Pagination)
 	return nil
@@ -176,7 +176,10 @@ func runEndpointShow(ctx context.Context, o *NameOptions) error {
 	if o.IO.JSON {
 		return render.JSONSuccess(o.IO, o.Scope, res)
 	}
-	return printEndpoint(o.IO, res)
+	if err := printEndpoint(o.IO, res); err != nil {
+		return render.Error(o.IO, o.Scope, err)
+	}
+	return nil
 }
 
 func printEndpoint(ios *iostreams.IOStreams, r EndpointShowResult) error {

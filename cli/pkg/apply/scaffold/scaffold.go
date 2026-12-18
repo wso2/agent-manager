@@ -239,6 +239,7 @@ type ModelTarget struct {
 // get round-robin routing, which the server requires for them; one target gets
 // the routing as a comment.
 func Model(name string, targets []ModelTarget) Files {
+	aliases := targetAliases(targets)
 	var b strings.Builder
 	b.WriteString(header)
 	fmt.Fprintf(&b, `kind: Model
@@ -252,10 +253,13 @@ spec:
     - openai
   targets:                          # the first is the default
 `, q(name))
-	for _, t := range targets {
+	for i, t := range targets {
 		fmt.Fprintf(&b, `    - provider: %s                 # the LLM provider folder, or one already on the server
       name: %s                     # the model name that provider knows
 `, q(t.Provider), q(t.Name))
+		if a := aliases[i]; a != "" {
+			fmt.Fprintf(&b, "      alias: %s                    # another target has the name; routing names it by this\n", q(a))
+		}
 	}
 	if len(targets) > 1 {
 		b.WriteString(`  routing:                          # required with two or more targets
@@ -363,4 +367,37 @@ func Write(dir string, f Files) error {
 		}
 	}
 	return nil
+}
+
+// aliasUnsafe is what a target alias may not hold: the server takes letters,
+// digits, '-' and '_' only.
+var aliasUnsafe = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+
+// targetAliases gives each target whose name an earlier target already has an
+// alias made from its provider and name, as the server requires targets to be
+// told apart by alias or name. Other targets get none.
+func targetAliases(targets []ModelTarget) []string {
+	used := map[string]bool{}
+	for _, t := range targets {
+		used[t.Name] = true
+	}
+	seen := map[string]bool{}
+	out := make([]string, len(targets))
+	for i, t := range targets {
+		if !seen[t.Name] {
+			seen[t.Name] = true
+			continue
+		}
+		base := strings.Trim(aliasUnsafe.ReplaceAllString(t.Provider+"-"+t.Name, "-"), "-")
+		if len(base) > 90 {
+			base = base[:90]
+		}
+		alias := base
+		for n := 2; used[alias]; n++ {
+			alias = fmt.Sprintf("%s-%d", base, n)
+		}
+		used[alias] = true
+		out[i] = alias
+	}
+	return out
 }

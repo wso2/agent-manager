@@ -81,3 +81,22 @@ func TestRunInitRefusals(t *testing.T) {
 		}
 	}
 }
+
+// init takes the server's rule for a Model's name, so a name the server would
+// refuse writes no folder.
+func TestRunInitChecksTheModelNameRule(t *testing.T) {
+	for name, ok := range map[string]bool{
+		"chat-1": true, "a": true, strings.Repeat("a", 63): true,
+		"Chat": false, "chat_1": false, "-chat": false, "chat-": false, strings.Repeat("a", 64): false,
+	} {
+		ios, _, _ := testIO(false, false)
+		dir := filepath.Join(t.TempDir(), "m")
+		err := runInit(context.Background(), &InitOptions{IO: ios, Scope: scope(), Name: name, Dir: dir})
+		if (err == nil) != ok {
+			t.Errorf("%q: err = %v", name, err)
+		}
+		if _, statErr := os.Stat(dir); !ok && statErr == nil {
+			t.Errorf("%q: a refused name wrote %s", name, dir)
+		}
+	}
+}

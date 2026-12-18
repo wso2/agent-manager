@@ -18,6 +18,7 @@ package model
 
 import (
 	"context"
+	"regexp"
 
 	"github.com/spf13/cobra"
 
@@ -65,7 +66,7 @@ func NewInitCmd(f *cmdutil.Factory) *cobra.Command {
 }
 
 func runInit(_ context.Context, o *InitOptions) error {
-	if err := cmdutil.ValidateServerHandle("name", o.Name); err != nil {
+	if err := validateModelName(o.Name); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
 	parsed, v := parseTargets(o.Targets)
@@ -80,4 +81,18 @@ func runInit(_ context.Context, o *InitOptions) error {
 		}
 	}
 	return cmdutil.RunInit(o.IO, o.Scope, o.Name, o.Dir, scaffold.Model(o.Name, targets))
+}
+
+// modelNameRE is the server's rule for a Model's name: lowercase letters,
+// digits and '-', starting and ending with a letter or digit, at most 63
+// characters.
+var modelNameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// validateModelName refuses a name the server would refuse, before any file
+// is written.
+func validateModelName(name string) error {
+	if !modelNameRE.MatchString(name) {
+		return cmdutil.FlagErrorf("invalid name %q: use lowercase letters, digits and '-', starting and ending with a letter or digit (1 to 63 characters)", name)
+	}
+	return nil
 }

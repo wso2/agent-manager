@@ -17,6 +17,7 @@
 package cmdutil
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -27,7 +28,7 @@ import (
 )
 
 func TestPageValidate(t *testing.T) {
-	for _, p := range []Page{{Limit: 1}, {Limit: MaxPageLimit, Offset: 500}} {
+	for _, p := range []Page{{Limit: 1}, {Limit: MaxPageLimit, Offset: 500}, {Limit: 1, Offset: math.MaxInt32}} {
 		if err := p.Validate(); err != nil {
 			t.Errorf("%+v: %v", p, err)
 		}
@@ -35,7 +36,8 @@ func TestPageValidate(t *testing.T) {
 	for _, tc := range []struct {
 		p    Page
 		want string
-	}{{Page{Limit: 0}, "--limit must be between 1 and 100"}, {Page{Limit: 101}, "--limit"}, {Page{Limit: 5, Offset: -1}, "--offset must not be negative"}} {
+	}{{Page{Limit: 0}, "--limit must be between 1 and 100"}, {Page{Limit: 101}, "--limit"}, {Page{Limit: 5, Offset: -1}, "--offset must not be negative"},
+		{Page{Limit: 5, Offset: math.MaxInt32 + 1}, "--offset must be at most 2147483647"}} {
 		if err := tc.p.Validate(); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%+v: err = %v", tc.p, err)
 		}

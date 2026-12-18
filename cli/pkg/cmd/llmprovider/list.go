@@ -98,7 +98,7 @@ func runList(ctx context.Context, o *ListOptions) error {
 		tp.EndRow()
 	}
 	if err := tp.Render(); err != nil {
-		return err
+		return render.Error(o.IO, o.Scope, err)
 	}
 	cmdutil.PrintMore(o.IO, o.Page, len(resp.JSON200.List), resp.JSON200.Pagination)
 	return nil
