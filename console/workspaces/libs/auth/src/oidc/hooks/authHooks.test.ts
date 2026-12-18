@@ -487,7 +487,8 @@ describe("OIDC auth hooks", () => {
       oidc.manager.getUser.mockResolvedValue(signedIn({ expired: true, id_token: "id" }));
       oidc.manager.metadataService.getEndSessionEndpoint.mockResolvedValue(endSession);
       let finishRenewal!: (user: unknown) => void;
-      oidc.manager.signinSilent.mockReturnValue(new Promise((resolve) => (finishRenewal = resolve)));
+      const renewal = new Promise((resolve) => (finishRenewal = resolve));
+      oidc.manager.signinSilent.mockReturnValue(renewal);
       await mount();
 
       const token = latest!.getToken();
