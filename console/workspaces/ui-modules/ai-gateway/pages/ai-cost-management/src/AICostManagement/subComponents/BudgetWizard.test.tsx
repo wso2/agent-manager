@@ -624,6 +624,64 @@ describe("BudgetWizard (edit)", () => {
   });
 });
 
+describe("BudgetWizard (imported from a gateway)", () => {
+  const imported: Budget = {
+    apiVersion: "ai-control-plane.choreolabs.com/v1",
+    kind: "Budget",
+    metadata: { name: "team-a", labels: ["finance"] },
+    spec: {
+      displayName: "Team A",
+      description: "From the gateway",
+      status: "active",
+      limit: { amount: "500.00", period: "month", action: "block", blockAt: 90 },
+      filters: [{ type: "project", id: "p1" }],
+      exemptions: [{ type: "llmProvider", id: "openai-production" }],
+      warnings: { thresholds: [80], channels: ["finance-alerts"] },
+    },
+    status: {
+      createdAt: "2026-11-01T00:00:00Z",
+      updatedAt: "2026-11-01T00:00:00Z",
+      managed: {
+        manager: "ai-gateway",
+        managerDisplayName: "AI Gateway",
+        managerActive: true,
+        sourceLabel: "gw-1",
+        editableFields: ["spec.displayName", "spec.description", "spec.warnings"],
+      },
+      gateways: [{ name: "gw-1", removed: false }],
+    },
+  };
+
+  it("enables only display name, description and warnings when managed", async () => {
+    hoisted.existing.data = imported;
+    renderWizard({ budgetName: "team-a" });
+    expect(await screen.findByLabelText("Name")).toBeEnabled();
+    expect(screen.getByLabelText("Description (optional)")).toBeEnabled();
+    expect(screen.getByLabelText("Notification channels")).toBeEnabled();
+    expect(screen.getByLabelText("Labels")).toBeDisabled();
+    expect(screen.getByLabelText("Amount")).toBeDisabled();
+    expect(screen.getByLabelText("Block at")).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /Allow requests/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add exemption" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove exemption 1" })).toBeDisabled();
+    expect(screen.getByText(/Managed by the gateway/)).toBeInTheDocument();
+  });
+
+  it("saves an imported budget's display name", async () => {
+    hoisted.existing.data = imported;
+    renderWizard({ budgetName: "team-a" });
+    type("Name", "Team A renamed");
+    fireEvent.click(await screen.findByRole("button", { name: /Save changes/ }));
+    await waitFor(() => expect(hoisted.update).toHaveBeenCalledTimes(1));
+    const { body } = hoisted.update.mock.calls[0][0];
+    expect(body.spec.displayName).toBe("Team A renamed");
+    expect(body.spec.limit).toEqual(imported.spec.limit);
+    expect(body.spec.filters).toEqual(imported.spec.filters);
+    expect(body.spec.exemptions).toEqual(imported.spec.exemptions);
+    expect(body.metadata.labels).toEqual(["finance"]);
+  });
+});
+
 describe("BudgetWizard input that must not be lost", () => {
   const toLimit = () => {
     renderWizard();

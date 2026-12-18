@@ -44,6 +44,7 @@ import {
   Mail,
   Pencil,
   Power,
+  Server,
   ServerCrash,
   Target,
   Trash2,
@@ -60,7 +61,10 @@ import {
   useUpdateBudget,
 } from "@agent-management-platform/api-client";
 import { useFeatureManagement } from "@agent-management-platform/feature-management";
-import { LabelChips } from "@agent-management-platform/shared-component";
+import {
+  LabelChips,
+  ManagedBadge,
+} from "@agent-management-platform/shared-component";
 import {
   PageLayout,
   PageMetaItem,
@@ -86,7 +90,12 @@ import {
   type FilterEntry,
 } from "../budgetForm";
 import { useConfirmDeleteBudget } from "./useConfirmDeleteBudget";
-import { PERIOD_LABELS, allOfKind, inSentence } from "./budgetLabels";
+import {
+  PERIOD_LABELS,
+  allOfKind,
+  inSentence,
+  liveGateways,
+} from "./budgetLabels";
 import { separateKind } from "./BudgetsTab";
 import { useEntityNames } from "../useEntityNames";
 import { FitPageHeader } from "../pageHeaderFit";
@@ -1078,6 +1087,8 @@ export function BudgetDetail({
     useConfirmDeleteBudget(orgName);
 
   const inactive = budget?.spec.status === "inactive";
+  const managed = budget?.status?.managed;
+  const onGateways = budget ? liveGateways(budget) : [];
   const name = notFound
     ? "Budget not found"
     : (budget?.spec.displayName ?? budget?.metadata.name ?? budgetName ?? "");
@@ -1102,6 +1113,7 @@ export function BudgetDetail({
     });
   };
 
+  const holdHint = `Still on gateway ${onGateways.join(", ")}`;
   const confirmDelete = () =>
     confirmBudgetDelete(budgetName ?? "", name, () => navigate(backHref));
 
@@ -1119,7 +1131,7 @@ export function BudgetDetail({
         variant="outlined"
         startIcon={<Power size={16} />}
         onClick={toggle}
-        disabled={isUpdating || reading}
+        disabled={isUpdating || reading || !!managed}
       >
         {inactive ? "Enable" : "Disable"}
       </Button>
@@ -1156,6 +1168,7 @@ export function BudgetDetail({
                 color={inactive ? "default" : "success"}
                 label={inactive ? "Inactive" : "Active"}
               />
+              <ManagedBadge managed={managed} />
             </Stack>
           )
         }
@@ -1164,6 +1177,13 @@ export function BudgetDetail({
             {budget?.metadata.labels && budget.metadata.labels.length > 0 && (
               <PageMetaItem icon={<Tag size={12} />} label="Labels">
                 <LabelChips labels={wordLabels(budget.metadata.labels)} />
+              </PageMetaItem>
+            )}
+            {budget?.status?.gateways && (
+              <PageMetaItem icon={<Server size={12} />} label="Gateways">
+                {onGateways.length
+                  ? `On gateways: ${onGateways.join(", ")}`
+                  : "Removed from its gateways"}
               </PageMetaItem>
             )}
             {updatedAt && (
@@ -1206,7 +1226,10 @@ export function BudgetDetail({
             title="Budget not available"
             description="The budget is not available right now. Reload the page to try again."
             actions={
-              <Button variant="outlined" onClick={() => window.location.reload()}>
+              <Button
+                variant="outlined"
+                onClick={() => window.location.reload()}
+              >
                 Reload
               </Button>
             }
@@ -1296,20 +1319,25 @@ export function BudgetDetail({
                       Delete this budget
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      Deletes the budget and its spend history. This cannot be
-                      undone.
+                      {onGateways.length
+                        ? holdHint
+                        : "Deletes the budget and its spend history. This cannot be undone."}
                     </Typography>
                   </Box>
-                  <Button
-                    variant="outlined"
-                    color="error"
-                    startIcon={<Trash2 size={16} />}
-                    onClick={confirmDelete}
-                    disabled={isDeleting}
-                    sx={{ flexShrink: 0 }}
-                  >
-                    {isDeleting ? "Deleting..." : "Delete budget"}
-                  </Button>
+                  <Tooltip title={onGateways.length ? holdHint : ""}>
+                    <span>
+                      <Button
+                        variant="outlined"
+                        color="error"
+                        startIcon={<Trash2 size={16} />}
+                        onClick={confirmDelete}
+                        disabled={isDeleting || onGateways.length > 0}
+                        sx={{ flexShrink: 0 }}
+                      >
+                        {isDeleting ? "Deleting..." : "Delete budget"}
+                      </Button>
+                    </span>
+                  </Tooltip>
                 </CardContent>
               </Card>
             )}

@@ -46,12 +46,13 @@ import { TextInput } from "@agent-management-platform/views";
 import { useListBudgets } from "@agent-management-platform/api-client";
 import {
   isListEmpty,
+  ManagedBadge,
   ResourceListShell,
 } from "@agent-management-platform/shared-component";
 import { useConfirmDeleteBudget } from "./useConfirmDeleteBudget";
 import { type Budget } from "@agent-management-platform/types";
 import { amount, formatUsd } from "../costFormat";
-import { PERIOD_LABELS } from "./budgetLabels";
+import { PERIOD_LABELS, liveGateways } from "./budgetLabels";
 import { TOOLBAR_FIELD_SX } from "../controlSizes";
 import { LIST_ROWS, LoadingBox } from "./LoadingBox";
 
@@ -148,11 +149,7 @@ function Usage({ budget }: { budget: Budget }) {
       <Typography variant="body2">{formatUsd(spent)}</Typography>
       <Typography
         variant="caption"
-        color={
-          !inactive && reached
-            ? "error.main"
-            : "text.secondary"
-        }
+        color={!inactive && reached ? "error.main" : "text.secondary"}
       >
         {each
           ? `Each ${each} has its own limit`
@@ -367,6 +364,9 @@ export function BudgetsTab({
                             </Typography>
                           )}
                         </Stack>
+                        <Box component="span" sx={{ ml: 1, flexShrink: 0 }}>
+                          <ManagedBadge managed={b.status?.managed} />
+                        </Box>
                       </ButtonBase>
                     </ListingTable.Cell>
                     <ListingTable.Cell>
@@ -408,21 +408,31 @@ export function BudgetsTab({
                           direction="row"
                           justifyContent="flex-end"
                         >
-                          <Tooltip title="Delete">
-                            <IconButton
-                              size="small"
-                              color="error"
-                              aria-label={`Delete ${displayName ?? b.metadata.name}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                confirmDelete(
-                                  b.metadata.name,
-                                  displayName ?? b.metadata.name,
-                                );
-                              }}
-                            >
-                              <Trash2 size={16} />
-                            </IconButton>
+                          <Tooltip
+                            title={
+                              liveGateways(b).length
+                                ? `Still on gateway ${liveGateways(b).join(", ")}`
+                                : "Delete"
+                            }
+                          >
+                            {/* A span, so the tooltip shows on a disabled button. */}
+                            <span>
+                              <IconButton
+                                size="small"
+                                color="error"
+                                aria-label={`Delete ${displayName ?? b.metadata.name}`}
+                                disabled={liveGateways(b).length > 0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  confirmDelete(
+                                    b.metadata.name,
+                                    displayName ?? b.metadata.name,
+                                  );
+                                }}
+                              >
+                                <Trash2 size={16} />
+                              </IconButton>
+                            </span>
                           </Tooltip>
                         </Stack>
                       </ListingTable.Cell>

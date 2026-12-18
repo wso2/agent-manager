@@ -376,11 +376,13 @@ function ChoiceField<T extends string>({
   value,
   options,
   onChange,
+  disabled,
 }: {
   label: string;
   value: T;
   options: { value: T; label: string; description?: string }[];
   onChange: (v: T) => void;
+  disabled?: boolean;
 }) {
   return (
     <Form.ElementWrapper label={label} name={label}>
@@ -403,6 +405,7 @@ function ChoiceField<T extends string>({
             key={o.value}
             value={o.value}
             control={<Radio size="small" />}
+            disabled={disabled}
             sx={{
               alignItems: o.description ? "flex-start" : "center",
               m: 0,
@@ -841,12 +844,14 @@ export function Labels({
   error,
   draft: { text: draft, error: draftError },
   onDraft,
+  disabled,
 }: {
   value: string[];
   onChange: (v: string[]) => void;
   error?: string;
   draft: ChipDraft;
   onDraft: (d: ChipDraft) => void;
+  disabled?: boolean;
 }) {
   // Each label is checked as it is added; the reason shows under the box.
   const accept = (entries: string[]) => {
@@ -876,6 +881,7 @@ export function Labels({
         freeSolo
         size="small"
         autoHighlight
+        disabled={disabled}
         // Any word is allowed: while typing, the typed word is offered as "Add finance".
         options={[] as string[]}
         filterOptions={() => (draft && !value.includes(draft) ? [draft] : [])}
@@ -1024,6 +1030,7 @@ export function BudgetWizard({
   const editing = !!budgetName;
   const existing = useGetBudget({ orgName, budgetName });
   // A budget created on a gateway: only its name, description and warnings change here.
+  const managed = editing && !!existing.data?.status?.managed;
   const budgets = useListAllBudgets({ orgName });
   const providers = useListAllLLMProviders({ orgName });
   const projects = useListAllProjects({ orgName });
@@ -1691,6 +1698,7 @@ export function BudgetWizard({
           error={errors.labels}
           draft={labelsDraft}
           onDraft={setLabelsDraft}
+          disabled={managed}
         />
       </Stack>
     </Section>
@@ -1768,6 +1776,7 @@ export function BudgetWizard({
                 fullWidth
                 value={e.type}
                 aria-label={`Exemption ${i + 1} type`}
+                disabled={managed}
                 sx={TOOLBAR_FIELD_SX}
                 onChange={(ev) =>
                   updateExemption(
@@ -1801,6 +1810,7 @@ export function BudgetWizard({
                   draftKey={`e${exemptionIds[i]}`}
                   separate
                   label={`Exemption ${i + 1} expressions`}
+                  disabled={managed}
                   onDraft={setDraftText}
                 />
               ) : (
@@ -1828,11 +1838,13 @@ export function BudgetWizard({
                           : projectList
                   }
                   error={errors[`exemptions.${i}`]}
+                  disabled={managed}
                 />
               )}
             </Box>
             <IconButton
               aria-label={`Remove exemption ${i + 1}`}
+              disabled={managed}
               onClick={() => {
                 if (savingRef.current) return;
                 rowIds.current.e.splice(i, 1);
@@ -1850,7 +1862,7 @@ export function BudgetWizard({
         <Box>
           <AddChip
             label="Add exemption"
-            disabled={!addableExemptionKinds.length}
+            disabled={managed || !addableExemptionKinds.length}
             onClick={(ev) => setExemptionMenu(ev.currentTarget)}
           />
           <Menu
@@ -1953,6 +1965,7 @@ export function BudgetWizard({
               size="small"
               fullWidth
               value={form.amount}
+              disabled={managed}
               onChange={(e) => set("amount", e.target.value)}
               placeholder="e.g. 1000"
               error={!!errors.amount}
@@ -1998,6 +2011,7 @@ export function BudgetWizard({
         <ChoiceField
           label="Enforcement"
           value={form.action}
+          disabled={managed}
           onChange={(v) => set("action", v)}
           options={[
             {
@@ -2018,6 +2032,7 @@ export function BudgetWizard({
             size="small"
             fullWidth
             value={form.blockAt}
+            disabled={managed}
             onChange={(e) => set("blockAt", e.target.value)}
             placeholder="e.g. 100"
             error={!!errors.blockAt}
@@ -2091,6 +2106,12 @@ export function BudgetWizard({
   // Edit shows every section on one page; create walks through them one step at a time.
   return shell(
     <Stack spacing={editing ? 5 : 3}>
+      {managed && (
+        <Alert severity="info">
+          Managed by the gateway. Only the name, description and alerts can be
+          changed here; change the rest on the gateway.
+        </Alert>
+      )}
       {editing
         ? pages.map((page, i) => <Box key={i}>{page}</Box>)
         : pages[step]}

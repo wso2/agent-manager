@@ -161,7 +161,44 @@ beforeEach(() => {
   hoisted.access = new Set(["cost_read", "budget_update", "budget_delete"]);
 });
 
+const imported = (gateways: { name: string; removed: boolean }[]) =>
+  budget(
+    {},
+    {
+      managed: {
+        manager: "ai-gateway",
+        managerDisplayName: "AI Gateway",
+        managerActive: true,
+        sourceLabel: "gw-1, gw-2",
+        editableFields: ["spec.displayName", "spec.description", "spec.warnings"],
+      },
+      gateways,
+    },
+  );
+
 describe("BudgetDetail", () => {
+  it("disables Delete while a gateway holds the budget", () => {
+    hoisted.access = new Set(["budget_update", "budget_delete"]);
+    hoisted.get.data = imported([
+      { name: "gw-1", removed: false },
+      { name: "gw-2", removed: true },
+    ]);
+    render(detail());
+    expect(screen.getByText("Gateway import")).toBeInTheDocument();
+    expect(screen.getByText("On gateways: gw-1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete budget" })).toBeDisabled();
+    expect(screen.getByText("Still on gateway gw-1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeEnabled();
+  });
+
+  it("allows Delete once every gateway has removed the budget", () => {
+    hoisted.access = new Set(["budget_update", "budget_delete"]);
+    hoisted.get.data = imported([{ name: "gw-1", removed: true }]);
+    render(detail());
+    expect(screen.getByText("Removed from its gateways")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete budget" })).toBeEnabled();
+  });
+
   it("goes back to a page that exists when the usages shrink", () => {
     const entry = (i: number) => ({
       usage: { agent: `shop/agent-${i}` },
