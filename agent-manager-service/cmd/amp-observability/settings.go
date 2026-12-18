@@ -132,7 +132,7 @@ func readSettingsFile(path string, known []backends.Setting) (map[string]string,
 		case raw[section] == nil && !strings.Contains(section, "."):
 			continue
 		case !ok || strings.Contains(section, "."):
-			return nil, fmt.Errorf("observability: settings file %s: unknown setting %q; settings are nested under their section, as query: then core_host:", path, section)
+			return nil, fmt.Errorf("observability: settings file %s: unknown setting %q; settings are nested under their section, as core_host under query", path, section)
 		}
 		for _, name := range slices.Sorted(maps.Keys(names)) {
 			k := section + "." + name

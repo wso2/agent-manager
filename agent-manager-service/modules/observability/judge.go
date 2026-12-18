@@ -260,7 +260,8 @@ func headerName(s string) bool {
 		return false
 	}
 	for _, c := range s {
-		if !(c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
+		allowed := c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+		if !allowed {
 			return false
 		}
 	}
