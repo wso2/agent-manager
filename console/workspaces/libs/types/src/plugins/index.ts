@@ -367,6 +367,10 @@ export const PLUGIN_PAGE_TABS = {
   credentials: "credentials",
   /** An organization MCP proxy's page. Props: MCPProxyTabProps. */
   mcpProxy: "mcp-proxy",
+  /** A Model's page. Props: ModelTabProps. */
+  model: "model",
+  /** A model endpoint's page. Props: ModelEndpointTabProps. */
+  modelEndpoint: "model-endpoint",
   /**
    * The Catalog's agents, after its own Managed tab, such as the unmanaged agents a
    * discovery module finds. Props: CatalogAgentsTabProps.
@@ -377,6 +381,20 @@ export const PLUGIN_PAGE_TABS = {
   /** An MCP server's page. Props: MCPServerTabProps. */
   mcpServer: "mcp-server",
 } as const;
+
+/** What a Model's contributed tabs and Overview panels receive. */
+export interface ModelTabProps {
+  orgName: string;
+  /** The Model's handle (metadata.name). */
+  modelId: string;
+}
+
+/** What a model endpoint's contributed tabs and Overview panels receive. */
+export interface ModelEndpointTabProps {
+  orgName: string;
+  /** The endpoint's handle (metadata.name). */
+  endpointId: string;
+}
 
 /** What the Catalog's contributed agent tabs receive. */
 export interface CatalogAgentsTabProps {
@@ -467,6 +485,10 @@ export const PLUGIN_MOUNT_POINTS = {
    * about the provider (e.g. where the gateway serves it). Props: LLMProviderTabProps.
    */
   llmProviderOverview: "llm-provider-overview",
+  /** A Model's Overview tab, below its own facts (e.g. where it runs). Props: ModelTabProps. */
+  modelOverview: "model-overview",
+  /** A model endpoint's Overview tab, below its own facts. Props: ModelEndpointTabProps. */
+  modelEndpointOverview: "model-endpoint-overview",
   /**
    * The Register an MCP Server page's details step, below the server's fields: what a
    * module sets up along with the server (e.g. serving it through the gateway).

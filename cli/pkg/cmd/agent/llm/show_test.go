@@ -43,7 +43,7 @@ func getResponseFixture() amsvc.AgentModelConfigDocument {
 	return amsvc.AgentModelConfigDocument{
 		Metadata: amsvc.GatewayDocumentMetadata{Name: "primary", Annotations: cmdutil.ProjectAnnotations("triage"), Uid: &uid},
 		Spec: amsvc.AgentModelConfigSpec{
-			ProviderName:         "openai",
+			Provider:             "openai",
 			Description:          &desc,
 			Configuration:        &amsvc.EnvProviderConfiguration{Policies: &policies},
 			EnvironmentVariables: &vars,
@@ -96,8 +96,8 @@ func Test_runGet_json(t *testing.T) {
 	if meta := data["metadata"].(map[string]any); meta["name"] != "primary" {
 		t.Errorf("metadata.name = %v, want primary", meta["name"])
 	}
-	if spec := data["spec"].(map[string]any); spec["providerName"] != "openai" {
-		t.Errorf("spec.providerName = %v, want openai", spec["providerName"])
+	if spec := data["spec"].(map[string]any); spec["provider"] != "openai" {
+		t.Errorf("spec.provider = %v, want openai", spec["provider"])
 	}
 }
 

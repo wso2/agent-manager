@@ -121,6 +121,8 @@ func LLMProviderGatewayConfig(p *gwmodels.LLMProvider, gateways []string) apiv1.
 		InCatalog:  &p.InCatalog,
 		Gateways:   gateways,
 	}
+	exposure := cfg.ExposureOrDefault()
+	out.Exposure = &exposure
 	if out.Context == nil {
 		root := "/"
 		out.Context = &root
@@ -155,6 +157,7 @@ func ApplyLLMProviderGatewayConfig(p *gwmodels.LLMProvider, req apiv1.LlmProvide
 	cfg := &p.Configuration
 	cfg.Context = req.Context
 	cfg.VHost = req.Vhost
+	cfg.Exposure = req.GetExposure()
 	cfg.Resilience = ConvertSpecToModelResilience(req.Resilience)
 	cfg.AccessControl, cfg.RateLimiting, cfg.Policies, cfg.Security = nil, nil, nil, nil
 	if req.AccessControl != nil {

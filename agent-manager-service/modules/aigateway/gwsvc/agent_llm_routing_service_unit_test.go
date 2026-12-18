@@ -117,7 +117,9 @@ func TestResolveRoutingRefusesWhatCannotBeRouted(t *testing.T) {
 	azure := routingProvider("azure", "azure-openai")
 	private := routingProvider("private", "openai")
 	private.InCatalog = false
-	svc := &agentConfigurationService{llmProviderRepo: providerLookup(openai, claude, azure, private)}
+	modelsOnly := routingProvider("models-only", "openai")
+	modelsOnly.Configuration.Exposure = gwmodels.LLMProviderExposureNone
+	svc := &agentConfigurationService{llmProviderRepo: providerLookup(openai, claude, azure, private, modelsOnly)}
 	to := func(handle string) *gwmodels.LLMRoutingConfig {
 		return roundRobin(gwmodels.LLMRoutingTarget{ProviderName: handle, Model: "m"})
 	}
@@ -146,6 +148,9 @@ func TestResolveRoutingRefusesWhatCannotBeRouted(t *testing.T) {
 		},
 		"a target outside the catalog": {
 			primary: openai, routing: to("private"), is: httpx.ErrInvalidInput, says: "must be in catalog",
+		},
+		"a Models-only target, which has no route to call": {
+			primary: openai, routing: to("models-only"), is: gwerr.ErrLLMProviderModelsOnly, says: "provider models-only",
 		},
 		"a target of an unsupported template": {
 			primary: openai, routing: to("azure"), is: httpx.ErrInvalidInput, says: "cannot be a routing target",

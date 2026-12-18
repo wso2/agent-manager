@@ -112,6 +112,8 @@ type APIClient struct {
 
 	MCPServersAPI *MCPServersAPIService
 
+	ModelsAPI *ModelsAPIService
+
 	MonitorsAPI *MonitorsAPIService
 
 	OAuth2KeysAPI *OAuth2KeysAPIService
@@ -175,6 +177,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.MCPProxiesAPI = (*MCPProxiesAPIService)(&c.common)
 	c.MCPProxyScopesAPI = (*MCPProxyScopesAPIService)(&c.common)
 	c.MCPServersAPI = (*MCPServersAPIService)(&c.common)
+	c.ModelsAPI = (*ModelsAPIService)(&c.common)
 	c.MonitorsAPI = (*MonitorsAPIService)(&c.common)
 	c.OAuth2KeysAPI = (*OAuth2KeysAPIService)(&c.common)
 	c.PlaneAPI = (*PlaneAPIService)(&c.common)

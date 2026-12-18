@@ -17,7 +17,8 @@
  */
 
 import { useThunderID, useUser } from "@thunderid/react";
-import type { ThunderIDUserProfile, UserInfo } from "../../types";
+import type { AuthHooks, ThunderIDUserProfile, UserInfo } from "../../types";
+import { decodeJWT } from "../../jwt";
 import {
   useCallback,
   useEffect,
@@ -34,50 +35,11 @@ import {
   subscribeBackendSessionEnded,
 } from "../backendSession";
 
-const decodeJWTPart = (part: string): Record<string, unknown> | null => {
-  try {
-    const normalized = part.replace(/-/g, "+").replace(/_/g, "/");
-    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
-    return JSON.parse(window.atob(padded)) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-};
-
-const decodeJWT = (token: string) => {
-  const [header, payload] = token.split(".");
-  if (!header || !payload) return null;
-
-  return {
-    header: decodeJWTPart(header),
-    payload: decodeJWTPart(payload),
-  };
-};
-
 // One function for every render: callers list getToken in effect dependencies, so a new
 // function per render re-runs those effects (and their fetches) on every render.
 const noBackendToken = (): Promise<string> => Promise.resolve("");
 
-export type AuthHooks = {
-  isAuthenticated: boolean;
-  userInfo: UserInfo;
-  isLoadingUserInfo: boolean;
-  isLoadingIsAuthenticated: boolean;
-  /**
-   * True until the access token's payload has settled, one way or the other.
-   *
-   * The token is decoded asynchronously after sign-in, so the claims it carries
-   * — `scope` above all — are absent from userInfo for a beat during which
-   * isLoadingUserInfo is already false. A caller reading a claim needs to tell
-   * that beat apart from a token that genuinely carries nothing, or it acts on
-   * an empty answer and then changes its mind.
-   */
-  isLoadingAccessToken: boolean;
-  getToken: () => Promise<string>;
-  login: () => void;
-  logout: () => Promise<void>;
-  trySignInSilently: () => Promise<unknown>;
-};
+
 
 export const useAuthHooks = (): AuthHooks => {
   const {
@@ -193,6 +155,7 @@ export const useAuthHooks = (): AuthHooks => {
     } as UserInfo;
   }, [profileAttributes, accessTokenPayload, isSessionEnded]);
 
+  // ThunderID's SDK returns to afterSignInUrl, so it takes no return path.
   const customLogin = () => {
     // signInOptions has to be passed explicitly. The provider prop is only
     // applied automatically by <SignInButton>; this console redirects to

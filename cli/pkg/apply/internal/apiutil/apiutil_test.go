@@ -17,6 +17,7 @@
 package apiutil
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -98,5 +99,27 @@ func TestNextPage(t *testing.T) {
 	}
 	if _, more := NextPage(100, 5, 0); more {
 		t.Error("a page with nothing new must end the list")
+	}
+}
+
+// A 409 naming Models keeps its code, message and reason, with the Models as additionalData.
+func TestConflictErr(t *testing.T) {
+	if ConflictErr(nil) != nil {
+		t.Fatal("nil conflict must stay nil, so FirstErr moves on")
+	}
+	reason := "targets"
+	c := &amsvc.ModelEndpointConflictResponse{Code: "LLM_PROVIDER_USED_BY_MODELS", Message: "used by gpt", Reason: &reason}
+	c.AdditionalData = &amsvc.EndpointModels{}
+	raw := `{"models":[{"model":"gpt"}]}`
+	if err := json.Unmarshal([]byte(raw), c.AdditionalData); err != nil {
+		t.Fatal(err)
+	}
+	e := ConflictErr(c)
+	if e.Code != c.Code || e.Message != c.Message || e.Reason != &reason {
+		t.Fatalf("got %+v", e)
+	}
+	got, _ := json.Marshal(e.AdditionalData)
+	if string(got) != raw {
+		t.Errorf("additionalData = %s, want %s", got, raw)
 	}
 }

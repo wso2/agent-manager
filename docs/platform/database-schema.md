@@ -184,6 +184,74 @@ Unique: (org_id, handle).
 
 - A create, update or delete raises `mcp_server.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `mcp_server` and releases the server's secret. The AI Gateway's hooks refuse (409) while MCP proxies front the server.
 
+## Models
+
+A Model is the model name clients send, routed to LLM providers' models; a model endpoint is the API clients call to reach Models. The built-in endpoint `openai` (context `/openai/v1`) has no row until a gateway pushes it.
+
+### models
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id; no foreign key. |
+| handle | short text (63) | no | Immutable. |
+| display_name | short text (100) | no | |
+| description | text (1000) | yes | |
+| version | short text (30) | no | Like `v1.0`. |
+| model_name | short text (256) | no | The name clients send in `model`. |
+| routing | JSON | yes | The routing policy, its version and parameters. |
+| created_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique: (org_id, handle), (org_id, model_name), (org_id, id).
+
+- A create, update or delete raises `model.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `model`.
+
+### model_targets
+
+One LLM provider of a Model, in the Model's target order.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| model_id, position | ID, integer | no | PK. FK (org_id, model_id) → `models`, cascade. |
+| org_id | ID | no | |
+| provider_id | ID | no | The provider's id; no foreign key. A provider a Model targets can't be deleted (409 `LLM_PROVIDER_USED_BY_MODELS`). |
+| upstream_name | short text (256) | no | The provider's model. |
+| alias | short text (100) | yes | How routing parameters name the target. |
+
+Index: (org_id, provider_id).
+
+### model_endpoint_refs
+
+One endpoint that serves a Model, in the Model's endpoint order.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| model_id, position | ID, integer | no | PK. FK (org_id, model_id) → `models`, cascade. |
+| org_id | ID | no | |
+| endpoint_handle | short text (63) | no | The endpoint's handle, as the built-in one has no row; no foreign key. An endpoint a Model names can't be deleted (409 `MODEL_ENDPOINT_IN_USE`). |
+
+Unique: (model_id, endpoint_handle). Index: (org_id, endpoint_handle), for the Models of an endpoint: its model count, its in-use check and the `?endpoint=` filter.
+
+### model_endpoints
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id; no foreign key. |
+| handle | short text (63) | no | Immutable. |
+| display_name | short text (100) | no | |
+| description | text (1000) | yes | |
+| version | short text (30) | no | |
+| context | short text (200) | no | The base path clients call. `/openai/v1` and the paths under it are the built-in endpoint's. |
+| inbound_format | short text (20) | no | `openai`, `anthropic` or `gemini`. |
+| created_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique: (org_id, handle), (org_id, context).
+
+- A create, update or delete raises `model_endpoint.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `model_endpoint`.
+
 ## Subscription plans
 
 ### subscription_plans
@@ -229,7 +297,7 @@ Which module manages a core row it keeps in sync with an outside system, such as
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
-| kind | short text (64) | no | The core kind: `llm_provider_template/v1`, `llm_provider/v1` or `mcp_server/v1`. |
+| kind | short text (64) | no | The core kind: `llm_provider_template/v1`, `llm_provider/v1`, `mcp_server/v1`, `model_endpoint/v1` or `model/v1`. |
 | resource_id | ID | no | The core row's id; no foreign key. |
 | org_id | ID | no | The organization's id; no foreign key. |
 | manager | short text (24) | no | The managing module, filled by the module host. |
@@ -670,7 +738,7 @@ Workload instances that heartbeated or checked in on a connection their module k
 
 ### Gateway module tables
 
-The `ai-gateway` module (`modules/aigateway`) creates its tables with its own migrations, rendered from `modules/aigateway/schema/*.yaml` by `make schema`: `mod_ai_gateway_` followed by `agent_gateway_settings`, `gateways`, `gateway_environments`, `environment_default_gateways`, `gateway_tokens`, `gateway_span_keys`, `gateway_event_states`, `gateway_events`, `artifacts`, `artifact_deployments`, `artifact_gateway_status`, `llm_provider_templates`, `llm_providers`, `llm_provider_teardowns`, `llm_proxies`, `mcp_proxies`, `mcp_proxy_mappings`, `mcp_proxy_scopes`, `mcp_proxy_scope_tools`, `mcp_proxy_endpoints`, `mcp_proxy_endpoint_environments`, `agent_model_configs`, `agent_model_config_llm`, `agent_model_config_mcp`, `agent_model_config_mcp_envs`, `agent_model_config_vars`, `ai_applications`, `api_keys`, `agent_exposures`, `agent_cards`, `a2a_proxies`, `agent_teardowns`, `locks`, `mcp_proxy_issuers`, `mcp_proxy_tool_rules`, `mcp_proxy_external_auth`, `imported_artifacts`, `import_claims` and `import_refused_templates`, and for budgets and AI cost management `budgets`, `budget_usage` and `cost_usage`, and for the model price catalog `model_prices`. Foreign keys between them stay; there are none into core tables.
+The `ai-gateway` module (`modules/aigateway`) creates its tables with its own migrations, rendered from `modules/aigateway/schema/*.yaml` by `make schema`: `mod_ai_gateway_` followed by `agent_gateway_settings`, `gateways`, `gateway_environments`, `environment_default_gateways`, `gateway_tokens`, `gateway_span_keys`, `gateway_event_states`, `gateway_events`, `artifacts`, `artifact_deployments`, `artifact_gateway_status`, `llm_provider_templates`, `llm_providers`, `llm_provider_teardowns`, `models`, `model_endpoints`, `model_teardowns`, `llm_proxies`, `mcp_proxies`, `mcp_proxy_mappings`, `mcp_proxy_scopes`, `mcp_proxy_scope_tools`, `mcp_proxy_endpoints`, `mcp_proxy_endpoint_environments`, `agent_model_configs`, `agent_model_config_llm`, `agent_model_config_mcp`, `agent_model_config_mcp_envs`, `agent_model_config_vars`, `ai_applications`, `api_keys`, `agent_exposures`, `agent_cards`, `a2a_proxies`, `agent_teardowns`, `locks`, `mcp_proxy_issuers`, `mcp_proxy_tool_rules`, `mcp_proxy_external_auth`, `imported_artifacts`, `import_claims` and `import_refused_templates`, and for budgets and AI cost management `budgets`, `budget_usage` and `cost_usage`, and for the model price catalog `model_prices`. Foreign keys between them stay; there are none into core tables.
 
 - `budgets`: one row per budget (PK id, unique (org_id, name) and (org_id, budget_key)). `budget_key` is what gateways count its spend under: the one a create request sends, else the name cut to 55 characters, `-` and 8 random hexadecimal characters; it never changes. `origin` is `control_plane` (kept for a later gateway-to-control-plane sync). There is a column for each field of the Budget kind: `display_name`, `description` and `status`, and the JSON columns `limit_config` (the limit's `amount`, `period`, `action`, `blockAt` and `splitBy`), `filters`, `exemptions`, `thresholds`, `channels` and `labels`, which are read whole and matched in code. `filters`, `exemptions` and `labels` are an empty list when not set; `description` is NULL when not set, and `thresholds` and `channels` are NULL when a budget has no warnings. A budget made on a gateway stays on that gateway and is not stored here. A budget belongs to the organization; a project is limited by a project filter in its settings. A budget created or imported in the control plane is rejected with `REFERENCE_NOT_FOUND` (400, `additionalData.field` the field path) when a filter or exemption names an LLM provider, project, agent or API key that does not exist, an API key being any permanent key, by name, of an LLM provider, LLM proxy or agent in the organization.
 - `budget_usage`: one row per budget, allowance, period and source, the spend gateways report. A source is a counter of a gateway's store (a store that lost its data is a new one); each row keeps the highest total its source reported, and the allowance's spend is the sum over its sources. A gateway that reports no source is stored as the source `-`. The spend is a decimal string in USD (a reported `spent` that is not a canonical non-negative decimal, `^(0|[1-9][0-9]*)(\.[0-9]{1,12})?$` of at most 32 characters, skips that row with a rate-limited warning). Goes with its budget; a budget's past periods are deleted by its first write in a new period. A warning threshold is crossed by the one write that takes an allowance's spend from below it to or past it, which sends the warning in that write's transaction; nothing records which warnings were sent.
@@ -688,8 +756,8 @@ Its finalize hooks do what the dropped keys did, in the core's delete transactio
 
 - **`agent_teardowns`:** one row per deleted agent whose gateway side effects are not yet undone (PK agent_id), with the last error.
 
-- **`imported_artifacts`:** one row per module artifact that a gateway push created (PK artifact_id; FK (org_id, artifact_id) → `artifacts`, cascade), with `source_label` (the gateway's name) and, when the artifact mirrors a core row, `core_kind` (`llm_provider` | `mcp_server`) and `core_id` (no key into the core). Index (org_id, core_kind, core_id).
-- **`import_claims`:** one row per core row the module applied for a pushed handle (PK org_id, kind, handle; kind `llm_provider_template` | `llm_provider` | `mcp_server`), with the core row's `core_id`. `detached` keeps later pushes of the handle answering "detached". Index (org_id, kind, core_id).
+- **`imported_artifacts`:** one row per module artifact that a gateway push created (PK artifact_id; FK (org_id, artifact_id) → `artifacts`, cascade), with `source_label` (the gateway's name) and, when the artifact mirrors a core row, `core_kind` (`llm_provider` | `mcp_server` | `model_endpoint` | `model`) and `core_id` (no key into the core). Index (org_id, core_kind, core_id).
+- **`import_claims`:** one row per core row the module applied for a pushed handle (PK org_id, kind, handle; kind `llm_provider_template` | `llm_provider` | `mcp_server` | `model_endpoint` | `model`), with the core row's `core_id`. `detached` keeps later pushes of the handle answering "detached". Index (org_id, kind, core_id).
 - **`import_refused_templates`:** a template a gateway pushed that a user's template of the same handle refused (PK org_id, gateway_id, template_handle). FK (org_id, gateway_id) → `gateways`, cascade.
 
 Organizations are not deleted in AMP 2.x.

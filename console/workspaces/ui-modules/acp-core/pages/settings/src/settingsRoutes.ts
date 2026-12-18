@@ -17,7 +17,7 @@
  */
 
 import { absoluteRouteMap } from "@agent-management-platform/types";
-import { hasIdentityProvider } from "@agent-management-platform/auth";
+import { hasIdentityAdmin } from "@agent-management-platform/auth";
 import { useFeatureManagement } from "@agent-management-platform/feature-management";
 
 /**
@@ -40,14 +40,14 @@ export function useCanReadLLMProviderTemplates(): boolean {
 
 /**
  * Which identity settings tabs the user can open, from the shared feature access. None without
- * an identity provider to hold the users, groups and roles (file sign-in).
+ * ThunderID to hold the users, groups and roles (file sign-in, or another OpenID Connect provider).
  */
 export function useIdentityVisibility(): IdentityVisibility {
   const { hasAccess } = useFeatureManagement();
   return {
-    users: hasIdentityProvider && hasAccess("member_read"),
-    roles: hasIdentityProvider && hasAccess("role_read"),
-    groups: hasIdentityProvider && hasAccess("group_read"),
+    users: hasIdentityAdmin && hasAccess("member_read"),
+    roles: hasIdentityAdmin && hasAccess("role_read"),
+    groups: hasIdentityAdmin && hasAccess("group_read"),
   };
 }
 

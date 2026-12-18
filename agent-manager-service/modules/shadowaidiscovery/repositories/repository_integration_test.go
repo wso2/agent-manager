@@ -676,8 +676,7 @@ func TestShadowScanLeaseTakeOverFencesTheOldWorker(t *testing.T) {
 	got, err = repo.GetScan(ctx, org, scan.ID)
 	require.NoError(t, err)
 	newFinish := newer
-	newFinish.Status, newFinish.FinishedAt, newFinish.Results, newFinish.FindingsCount =
-		models.ShadowScanSucceeded, &finished, got.Results, 1
+	newFinish.Status, newFinish.FinishedAt, newFinish.Results, newFinish.FindingsCount = models.ShadowScanSucceeded, &finished, got.Results, 1
 	ok, err = repo.FinishScan(ctx, &newFinish)
 	require.NoError(t, err)
 	assert.True(t, ok, "the new holder records the outcome")

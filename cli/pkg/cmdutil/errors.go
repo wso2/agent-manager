@@ -17,6 +17,7 @@
 package cmdutil
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -197,4 +198,22 @@ func ObserverErrorFromResponse(err error) clierr.CLIError {
 		Message:        msg,
 		AdditionalData: map[string]any{},
 	}
+}
+
+// ConflictError narrows a 409 that may name Models (LLM_PROVIDER_USED_BY_MODELS and the model endpoint conflicts) to the
+// generic error body, keeping its code, message and reason, and the Models as additionalData.
+func ConflictError(c *amsvc.ModelEndpointConflictResponse) *amsvc.ErrorResponse {
+	if c == nil {
+		return nil
+	}
+	e := &amsvc.ErrorResponse{Code: c.Code, Message: c.Message, Reason: c.Reason}
+	if c.AdditionalData != nil {
+		if raw, err := json.Marshal(c.AdditionalData); err == nil {
+			var data map[string]interface{}
+			if json.Unmarshal(raw, &data) == nil {
+				e.AdditionalData = &data
+			}
+		}
+	}
+	return e
 }

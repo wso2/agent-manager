@@ -2,8 +2,9 @@ import { expect, test } from '@playwright/test';
 import { LoginPage } from '../pages/LoginPage';
 import { OrgOverviewPage } from '../pages/OrgOverviewPage';
 import { Shell } from '../pages/Shell';
+import { MockOidcSignInPage } from '../pages/MockOidcSignInPage';
 import { ThunderSignInPage } from '../pages/ThunderSignInPage';
-import { adminPassword, adminUser, authMode, orgName } from '../support/env';
+import { adminPassword, adminUser, authMode, oidcURL, orgName } from '../support/env';
 
 // Signs in through the console's form, so it starts signed out (no stored
 // session). The form is file sign-in's; with an identity provider the console
@@ -70,5 +71,44 @@ test.describe('sign-in through the identity provider', () => {
     await thunder.signInAs(adminUser, 'not-the-password');
     await expect(thunder.error).toBeVisible();
     await expect(page).toHaveURL(/\/gate\/signin/);
+  });
+});
+
+// Signs in through the mock OpenID Connect provider, an identity provider that
+// isn't ThunderID, starting signed out.
+test.describe('sign-in through another OpenID Connect provider', () => {
+  test.skip(authMode !== 'oidc', 'needs the mock OpenID Connect provider (AMP_AUTH_MODE=oidc)');
+
+  test('deep link survives the provider round trip', async ({ page }) => {
+    await page.goto(`/org/${orgName}/projects`);
+    const provider = new MockOidcSignInPage(page);
+    await provider.waitFor();
+    await provider.signInAs(adminUser);
+
+    // Back on the page that was asked for, signed in to the token's organization.
+    const shell = new Shell(page);
+    await expect(page).toHaveURL(new RegExp(`/org/${orgName}/projects$`));
+    await expect(shell.org).toBeVisible();
+
+    // The session survives a reload.
+    await page.reload();
+    await expect(shell.org).toBeVisible();
+  });
+
+  test('signing out ends the session at the provider', async ({ page }) => {
+    await page.goto('/login');
+    const provider = new MockOidcSignInPage(page);
+    await provider.waitFor();
+    await provider.signInAs(adminUser);
+    await expect(new Shell(page).org).toBeVisible();
+
+    // The user menu shows the name from the ID token ("Admin User").
+    await page.getByText('AU', { exact: true }).first().click();
+    const endSession = page.waitForRequest((request) => request.url().startsWith(`${oidcURL}/endsession`));
+    await page.getByText('Sign out', { exact: true }).click();
+
+    // The provider ends its session, then the console starts sign-in again.
+    await endSession;
+    await provider.waitFor();
   });
 });

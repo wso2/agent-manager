@@ -18,3 +18,4 @@
 
 export * from "./utils";
 export { extractServerErrorMessage, MAX_SNACKBAR_REASON_LENGTH } from "./react-query-notifications";
+export * from "./model-errors";

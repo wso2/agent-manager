@@ -95,7 +95,7 @@ export function useCreateLLMProxy() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<LlmProxyDocument, unknown, LlmProxyDocument>({
-    action: { verb: 'create', target: 'llm proxy' },
+    action: { verb: 'create', target: 'LLM proxy' },
     mutationFn: (body) => createLLMProxy(body, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-proxies"] });
@@ -111,7 +111,7 @@ export function useUpdateLLMProxy() {
     unknown,
     { params: UpdateLLMProxyPathParams; body: LlmProxyDocument }
   >({
-    action: { verb: 'update', target: 'llm proxy' },
+    action: { verb: 'update', target: 'LLM proxy' },
     mutationFn: ({ params, body }) => updateLLMProxy(params, body, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-proxies"] });
@@ -124,7 +124,7 @@ export function useDeleteLLMProxy() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, DeleteLLMProxyPathParams>({
-    action: { verb: 'delete', target: 'llm proxy' },
+    action: { verb: 'delete', target: 'LLM proxy' },
     mutationFn: (params) => deleteLLMProxy(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-proxies"] });
@@ -155,7 +155,7 @@ export function useCreateLLMProxyAPIKey() {
     unknown,
     { params: CreateLLMProxyAPIKeyPathParams; body: CreateLLMAPIKeyRequest }
   >({
-    action: { verb: 'create', target: 'llm proxy api key' },
+    action: { verb: 'create', target: 'LLM proxy API key' },
     mutationFn: ({ params, body }) => createLLMProxyAPIKey(params, body, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-proxy"] });
@@ -172,7 +172,7 @@ export function useRotateLLMProxyAPIKey() {
     unknown,
     { params: RotateLLMProxyAPIKeyPathParams; body: RotateLLMAPIKeyRequest }
   >({
-    action: { verb: 'rotate', target: 'llm proxy api key' },
+    action: { verb: 'rotate', target: 'LLM proxy API key' },
     mutationFn: ({ params, body }) => rotateLLMProxyAPIKey(params, body, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-proxy-api-keys"] });
@@ -184,7 +184,7 @@ export function useRevokeLLMProxyAPIKey() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, RevokeLLMProxyAPIKeyPathParams>({
-    action: { verb: 'revoke', target: 'llm proxy api key' },
+    action: { verb: 'revoke', target: 'LLM proxy API key' },
     mutationFn: (params) => revokeLLMProxyAPIKey(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-proxy"] });

@@ -44,6 +44,8 @@ const llmProvider = resource('llm_provider');
 const llmProviderTemplate = resource('llm_provider_template');
 const llmProxy = gatewayResource('llm_proxy');
 const mcpServer = resource('mcp_server');
+const model = resource('model');
+const modelEndpoint = resource('model_endpoint');
 const mcpProxy = gatewayResource('mcp_proxy');
 // These writes also deploy to a non-production environment, so the server requires that scope too.
 const deployNonProduction = 'amp:ai_gateway:deploy:non_production';
@@ -95,6 +97,15 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   oauth2_key_update: { anyOf: ['amp:oauth2_key:update'] },
   oauth2_key_delete: { anyOf: ['amp:oauth2_key:delete'] },
   oauth2_key_token_manage: { anyOf: ['amp:oauth2_key:token_manage'] },
+  // The core owns Models and model endpoints; the AI Gateway their gateway settings and keys.
+  model_read: { anyOf: [...model.read.anyOf, ...modelEndpoint.read.anyOf] },
+  // Only Models are written from the console: an endpoint-only write scope would show Model
+  // actions the server refuses.
+  model_write: model.write,
+  model_gateway_read: { anyOf: [gatewayScope('model_gateway', 'read')] },
+  model_gateway_write: { anyOf: [gatewayScope('model_gateway', 'update')] },
+  model_deploy: { anyOf: [gatewayScope('model_gateway', 'deploy')] },
+  model_api_key_manage: { anyOf: [gatewayScope('model_gateway', 'api_key_manage')] },
   llm_provider_read: llmProvider.read,
   llm_provider_write: llmProvider.write,
   llm_provider_delete: { anyOf: ['amp:llm_provider:delete'] },

@@ -200,6 +200,16 @@ describe("PolicySelectorDrawer", () => {
     expect(screen.getByPlaceholderText("Search policies")).toBeInTheDocument();
   });
 
+  it("submits a picked policy at once, with no settings, in select-only mode", () => {
+    const { onSubmit } = renderDrawer({ selectOnly: true });
+    fireEvent.click(screen.getByText("PII Masking"));
+
+    expect(onSubmit).toHaveBeenCalledWith(inlinePolicy, {});
+    // No settings form: the list stays.
+    expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Search policies")).toBeInTheDocument();
+  });
+
   it("opens a policy without a known schema as a form with no settings and returns to the list", () => {
     renderDrawer();
     fireEvent.click(screen.getByText("word-count"));

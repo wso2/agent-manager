@@ -33,10 +33,17 @@ import {
   Skeleton,
   Stack,
 } from "@wso2/oxygen-ui";
+import { useParams } from "react-router-dom";
+import { useLLMProvidersModelsOnly } from "@agent-management-platform/api-client";
 import { FormGridSpacer, TextInput } from "@agent-management-platform/views";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
+  useFeatureAccess,
+  useResourceAccess,
+} from "@agent-management-platform/feature-management";
+import {
+  LLM_PROVIDER_API_VERSION_MAX_LENGTH,
   managedLockReason,
+  templateRequiresApiVersion,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 
@@ -85,6 +92,24 @@ export function LLMProviderConnectionTab({
     severity: "success" | "error";
   } | null>(null);
   const [endpointError, setEndpointError] = useState<string | null>(null);
+  const [apiVersion, setApiVersion] = useState("");
+
+  // Azure OpenAI needs an api-version on every request a Model makes through the provider. A
+  // provider with its own route works without one, so the field is required only while the
+  // provider is Models only, as on create. A provider that already has one keeps the field.
+  const { orgId = "" } = useParams<{ orgId: string }>();
+  const { modelsOnly } = useLLMProvidersModelsOnly(
+    { orgName: orgId },
+    { enabled: useFeatureAccess("llm_provider_gateway_read") },
+  );
+  const requiresApiVersion = templateRequiresApiVersion(providerData?.template);
+  const apiVersionRequired =
+    requiresApiVersion && !!providerData?.id && modelsOnly.has(providerData.id);
+  const showApiVersion = requiresApiVersion || !!providerData?.upstream?.main?.apiVersion;
+  const apiVersionError =
+    apiVersionRequired && !apiVersion.trim()
+      ? "API version is required while this provider serves Models only."
+      : undefined;
 
   useEffect(() => {
     if (!providerData) return;
@@ -99,6 +124,7 @@ export function LLMProviderConnectionTab({
     setCredentialValue(MASKED_CREDENTIAL_VALUE);
     setIsCredentialMasked(true);
     setEndpointError(null);
+    setApiVersion(providerData.upstream?.main?.apiVersion ?? "");
   }, [providerData]);
 
   const isDirty = useMemo(() => {
@@ -111,6 +137,7 @@ export function LLMProviderConnectionTab({
     if (providerEndpoint.trim() !== savedUrl) return true;
     if ((authenticationType || AUTH_TYPE_API_KEY) !== savedAuthType) return true;
     if (authenticationHeader.trim() !== savedAuthHeader) return true;
+    if (apiVersion.trim() !== (main?.apiVersion ?? "").trim()) return true;
 
     if (
       !isCredentialMasked &&
@@ -126,6 +153,7 @@ export function LLMProviderConnectionTab({
     authenticationHeader,
     credentialValue,
     isCredentialMasked,
+    apiVersion,
   ]);
 
   const validateEndpoint = useCallback((value: string): string | null => {
@@ -149,6 +177,7 @@ export function LLMProviderConnectionTab({
     setCredentialValue(MASKED_CREDENTIAL_VALUE);
     setIsCredentialMasked(true);
     setEndpointError(null);
+    setApiVersion(providerData.upstream?.main?.apiVersion ?? "");
     setStatus(null);
   }, [providerData]);
 
@@ -157,6 +186,10 @@ export function LLMProviderConnectionTab({
 
   const handleSave = useCallback(async () => {
     if (!providerData) return;
+    if (apiVersionError) {
+      setStatus({ message: apiVersionError, severity: "error" });
+      return;
+    }
 
     const nextUrl = providerEndpoint.trim();
     const endpointValidationError = validateEndpoint(providerEndpoint);
@@ -195,6 +228,8 @@ export function LLMProviderConnectionTab({
         upstream: {
           main: {
             url: nextUrl,
+            // The whole upstream is replaced, so an unchanged API version goes back too.
+            ...(apiVersion.trim() ? { apiVersion: apiVersion.trim() } : {}),
             auth: authPayload,
           },
         },
@@ -223,6 +258,8 @@ export function LLMProviderConnectionTab({
     isCredentialMasked,
     onUpdate,
     validateEndpoint,
+    apiVersion,
+    apiVersionError,
   ]);
 
   if (isLoading) {
@@ -275,6 +312,29 @@ export function LLMProviderConnectionTab({
             />
           </Grid>
           <FormGridSpacer />
+          {showApiVersion && (
+            <>
+              <Grid size={{ xs: 12, md: 6, xl: 4 }}>
+                <TextInput
+                  label={apiVersionRequired ? "API version" : "API version (optional)"}
+                  disabled={!canWrite}
+                  maxLength={LLM_PROVIDER_API_VERSION_MAX_LENGTH}
+                  hideCharacterCount={apiVersion.length < LLM_PROVIDER_API_VERSION_MAX_LENGTH}
+                  size="small"
+                  value={apiVersion}
+                  placeholder="e.g. 2024-10-21"
+                  onChange={(e) => setApiVersion(e.target.value)}
+                  error={!!apiVersionError && isDirty}
+                  helperText={
+                    (isDirty && apiVersionError) ||
+                    (requiresApiVersion ? "Needed by Models that use this provider. " : "") +
+                      "Sent with every request models make through this provider."
+                  }
+                />
+              </Grid>
+              <FormGridSpacer />
+            </>
+          )}
           <Grid size={{ xs: 12, md: 6, xl: 4 }}>
             <TextInput
               select
@@ -357,7 +417,8 @@ export function LLMProviderConnectionTab({
                   disabled={
                     isUpdating ||
                     !isDirty ||
-                    !!endpointError
+                    !!endpointError ||
+                    !!apiVersionError
                   }
                 >
                   {isUpdating ? "Saving..." : "Save"}

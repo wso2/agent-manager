@@ -143,3 +143,26 @@ func TestConsoleSettingsMatchTemplate(t *testing.T) {
 		}
 	}
 }
+
+// The console signs in with the client idp.provider names, unless
+// CONSOLE_AUTH_PROVIDER says otherwise.
+func TestAuthProviderFollowsIDPProvider(t *testing.T) {
+	c := config.GetConfig()
+	was := c.IdentityProvider.Provider
+	defer func() { c.IdentityProvider.Provider = was }()
+	env := map[string]string{}
+	configValue = func(k string) string { return env[k] }
+	defer func() { configValue = config.Value }()
+	r := httptest.NewRequest(http.MethodGet, "/config.js", nil)
+
+	for _, provider := range []string{config.IdentityProviderThunderID, config.IdentityProviderOIDC} {
+		c.IdentityProvider.Provider = provider
+		if got := Value("AUTH_PROVIDER", defaultValues(r)); got != provider {
+			t.Errorf("idp.provider %s: AUTH_PROVIDER %q", provider, got)
+		}
+	}
+	env["CONSOLE_AUTH_PROVIDER"] = config.IdentityProviderThunderID
+	if got := Value("AUTH_PROVIDER", defaultValues(r)); got != config.IdentityProviderThunderID {
+		t.Errorf("CONSOLE_AUTH_PROVIDER should win, got %q", got)
+	}
+}

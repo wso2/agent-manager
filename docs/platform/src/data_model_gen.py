@@ -320,6 +320,12 @@ card("ctmpl", "providers", 670, 0, 220, "LLM provider template", "llm_provider_t
      [("handle", "unique per org"), ("metadata", "endpoint, auth")],
      rel="Can't be deleted while a provider is built from it.")
 cards["ctmpl"].y = cards["cprov"].y + cards["cprov"].h + 70
+card("cmodel", "providers", 670, 0, 220, "Model", "models, model_targets, model_endpoint_refs, model_endpoints",
+     "A model name clients send, routed to LLM providers' models, and the endpoints that serve Models.",
+     [("handle", "unique per org"), ("model_name", "unique per org"), ("provider_id", "target: core provider"),
+      ("context", "endpoint: unique per org")],
+     rel="A provider can't be deleted while a Model targets it.")
+cards["cmodel"].y = cards["ctmpl"].y + cards["ctmpl"].h + 70
 card("cmanaged", "providers", 420, 0, 220, "Managed resource", "managed_resources",
      "Which module manages a core row it imports from an outside system.",
      [("kind", "+ resource_id, the row"), ("manager", "the module"), ("revision", "last applied")],
@@ -415,6 +421,10 @@ card("cost", "gateway", 1500, UY, TW, "Cost usage", "cost_usage",
      "What LLM traffic cost per month and combination, as gateways report it. Kept 3 months.",
      [("month", ""), ("cost_key", "the combination"), ("source", "a gateway's counter"),
       ("dimensions", "JSON: project, user, model"), ("cost", "USD, as text")])
+card("gmodel", "gateway", 1255, UY, TW, "Model gateway config", "models, model_endpoints, model_teardowns",
+     "How gateways serve a core Model or model endpoint: policies, security, transformers and placement.",
+     [("model_id, endpoint_id", "the core row's id"), ("configuration", "JSON")],
+     rel="A teardown holds a deleted one until its gateways drop it.")
 card("prices", "gateway", 1745, UY, 232, "Model price", "model_prices",
      "The org's catalog of model prices, filled from the price files gateways post. Read-only in the API.",
      [("model", "unique per org"), ("provider", ""), ("*_per_million", "input, output, cached input; USD")])
@@ -610,8 +620,8 @@ t_b = bbox(["project", "org", "env"])
 area_boxes["tenancy"] = [LEFT_X0, t_b[1], LEFT_X1, t_b[3] + 104]
 ag_b = bbox(["agent", "labels", "identity", "gwset", "aiapp", "exposure", "acard", "a2a", "mconf", "mlinks"])
 gw_b = bbox(["gwenv", "gateway", "gwkids", "apikeys", "artifact", "deploy", "status", "prov", "lproxy",
-             "mproxy", "mmap", "tmpl", "scopes", "endpoint", "budget", "busage", "cost", "prices"])
-p_b = bbox(["cmcp", "cprov", "ctmpl", "cplan"])
+             "mproxy", "mmap", "tmpl", "scopes", "endpoint", "budget", "busage", "cost", "prices", "gmodel"])
+p_b = bbox(["cmcp", "cprov", "ctmpl", "cplan", "cmodel"])
 MID_BOTTOM = max(p_b[3] + 70, gw_b[3]) + 70
 area_boxes["agents"] = [LEFT_X0, area_boxes["tenancy"][3] + 22, LEFT_X1, ag_b[3] + 30]
 area_boxes["providers"] = [LEFT_X0, area_boxes["agents"][3] + 22, LEFT_X1, MID_BOTTOM]

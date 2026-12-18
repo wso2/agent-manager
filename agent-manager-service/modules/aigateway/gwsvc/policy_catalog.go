@@ -80,7 +80,7 @@ func hubPolicyMatchesKind(kind gwmodels.PolicyCatalogKind, categories []string) 
 			if c == hubCategoryMCP {
 				return true
 			}
-		case gwmodels.PolicyCatalogKindLLM:
+		case gwmodels.PolicyCatalogKindLLM, gwmodels.PolicyCatalogKindModel:
 			if c == hubCategoryAI || c == hubCategoryGuardrails {
 				return true
 			}
@@ -257,9 +257,15 @@ func gatewayRowHub(kind gwmodels.PolicyCatalogKind, installed installedPolicies,
 		return described, true
 	}
 	if known {
-		return h, hubPolicyMatchesKind(kind, h.Categories)
+		return h, hubListsInKind(kind, name, h.Categories)
 	}
-	return HubPolicy{}, !hubOK || kind == gwmodels.PolicyCatalogKindLLM
+	return HubPolicy{}, !hubOK || kind == gwmodels.PolicyCatalogKindLLM || kind == gwmodels.PolicyCatalogKindModel
+}
+
+// hubListsInKind reports whether a policy the hub knows belongs in kind: by its categories, or, in the Model
+// catalog, because it is a Model rate limit, whatever category the hub files it under.
+func hubListsInKind(kind gwmodels.PolicyCatalogKind, name string, categories []string) bool {
+	return hubPolicyMatchesKind(kind, categories) || (kind == gwmodels.PolicyCatalogKindModel && modelRateLimitPolicies[name])
 }
 
 // hubRowCovers reports whether the hub row lists the name at version's major, so the gateway row is not repeated.
@@ -273,7 +279,7 @@ func hubRowCovers(kind gwmodels.PolicyCatalogKind, installed installedPolicies, 
 
 // hubRowListed reports whether the hub entry for name is listed as a row of its own in kind.
 func hubRowListed(kind gwmodels.PolicyCatalogKind, installed installedPolicies, name string, h HubPolicy) bool {
-	if installed.customAt(name, h.Version) || !hubPolicyMatchesKind(kind, h.Categories) {
+	if installed.customAt(name, h.Version) || !hubListsInKind(kind, name, h.Categories) {
 		return false
 	}
 	_, gatewayOnly := gatewayOnlyMCPPolicyFor(name, h.Version)
@@ -308,11 +314,7 @@ func buildCatalogResponse(ctx context.Context, kind gwmodels.PolicyCatalogKind, 
 	}
 	collected := collectInstalledPolicies(ctx, gateways)
 	items := buildPolicyCatalog(kind, collected, hubPolicies, hubOK)
-	// The LLM catalog is the guardrail catalog: the gateways also report auth,
-	// rate-limit, routing and MCP policies, and those are never guardrails.
-	if kind == gwmodels.PolicyCatalogKindLLM {
-		items = slices.DeleteFunc(items, func(item gwmodels.PolicyCatalogItem) bool { return !IsGuardrailPolicy(item.Name) })
-	}
+	items = keepCatalogKind(kind, items)
 	return &gwmodels.PolicyCatalogResponse{
 		Count:             int32(len(items)),
 		List:              items,
@@ -323,4 +325,20 @@ func buildCatalogResponse(ctx context.Context, kind gwmodels.PolicyCatalogKind, 
 		AvailabilityKnown:  len(collected.Reporting) > 0 && !collected.ReadFailed,
 		ManifestReadFailed: collected.ReadFailed,
 	}, nil
+}
+
+// keepCatalogKind leaves out what the gateways report that the picker does not take. The LLM catalog is the guardrail
+// catalog: the gateways also report auth, rate-limit, routing and MCP policies, and those are never guardrails. The
+// Model catalog is the guardrails and the Model rate limits.
+func keepCatalogKind(kind gwmodels.PolicyCatalogKind, items []gwmodels.PolicyCatalogItem) []gwmodels.PolicyCatalogItem {
+	var keep func(name string) bool
+	switch kind {
+	case gwmodels.PolicyCatalogKindLLM:
+		keep = IsGuardrailPolicy
+	case gwmodels.PolicyCatalogKindModel:
+		keep = IsModelPolicy
+	default:
+		return items
+	}
+	return slices.DeleteFunc(items, func(item gwmodels.PolicyCatalogItem) bool { return !keep(item.Name) })
 }

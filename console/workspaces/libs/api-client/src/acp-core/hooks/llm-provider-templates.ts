@@ -79,7 +79,7 @@ export function useCreateLLMProviderTemplate() {
     unknown,
     { params: CreateLLMProviderTemplatePathParams; body: CreateLLMProviderTemplateRequest }
   >({
-    action: { verb: 'create', target: 'llm provider template' },
+    action: { verb: 'create', target: 'LLM provider template' },
     mutationFn: async ({ params, body }) =>
       templateFromDocument(
         await createLLMProviderTemplate(params, templateDocumentFromRequest(body), getToken),
@@ -98,7 +98,7 @@ export function useUpdateLLMProviderTemplate() {
     unknown,
     { params: UpdateLLMProviderTemplatePathParams; body: CreateLLMProviderTemplateRequest }
   >({
-    action: { verb: 'update', target: 'llm provider template' },
+    action: { verb: 'update', target: 'LLM provider template' },
     mutationFn: async ({ params, body }) =>
       templateFromDocument(
         await updateLLMProviderTemplate(params, templateDocumentFromRequest(body), getToken),
@@ -114,7 +114,7 @@ export function useDeleteLLMProviderTemplate() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, DeleteLLMProviderTemplatePathParams>({
-    action: { verb: 'delete', target: 'llm provider template' },
+    action: { verb: 'delete', target: 'LLM provider template' },
     mutationFn: (params) => deleteLLMProviderTemplate(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-provider-templates"] });
@@ -127,7 +127,7 @@ export function useDetachLLMProviderTemplate() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<LLMProviderTemplateResponse, unknown, DeleteLLMProviderTemplatePathParams>({
-    action: { verb: "detach", target: "llm provider template" },
+    action: { verb: "detach", target: "LLM provider template" },
     mutationFn: (params) => detachLLMProviderTemplate(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-provider-templates"] });

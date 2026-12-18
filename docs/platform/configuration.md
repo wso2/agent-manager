@@ -104,6 +104,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
 | `IDP_ISSUER` | `idp.issuer` | `THUNDER_BASE_URL` | Issuer URL of the OpenID Connect identity provider operators sign in through, exactly as its tokens name it. Its tokens must carry ouId (a UUID) and ouHandle. Unset, it is the ThunderID THUNDER_BASE_URL names, when that is set; with neither, idp sign-in has no provider. |
+| `IDP_PROVIDER` | `idp.provider` | `thunderid` | What kind of identity provider idp sign-in uses: thunderid (ThunderID, whose admin API holds users, groups, roles and agent identities; the console signs in with its SDK) or oidc (any OpenID Connect provider; the console signs in with a standard OIDC client, and the ThunderID-only features are off). |
 | `IDP_AUDIENCE` | `idp.audience` | `the clients of the ThunderID amp init sets up` | Audiences the identity provider's tokens name for AMP, comma-separated; required when IDP_ISSUER is another identity provider. |
 | `PLATFORM_ADMIN_OU_ID` | `platform.admin_ou_id` | `DEFAULT_ORG_OU_ID (file), 01900000-0000-7000-8000-000000000001 (the ThunderID amp init sets up), none (another identity provider)` | The platform organization (its tokens' ouId); cross-organization routes accept only its tokens, and none when it is empty. |
 
@@ -192,6 +193,8 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_AUTH_CLIENT_ID` | `console.auth_client_id` | `amp-console-client` | The console's client. |
 | `CONSOLE_AUTH_MODE` | `console.auth_mode` | `AUTH_MODE` | file or idp; must match the API. |
 | `CONSOLE_AUTH_SCOPES` | `console.auth_scopes` | `every compiled-in module's scopes, on or off` | Scopes the console asks for. |
+| `CONSOLE_AUTH_PROVIDER` | `console.auth_provider` | `IDP_PROVIDER` | The client the console signs in with under idp sign-in: thunderid or oidc. |
+| `CONSOLE_AUTH_EXTRA_PARAMS` | `console.auth_extra_params` |  | Extra parameters for the OIDC client's authorize request, in query-string form, such as audience=amp for a provider that picks the API from one. |
 | `CONSOLE_AUTH_ORG_HANDLE` | `console.auth_org_handle` |  | Organization the console signs in to. |
 | `CONSOLE_AUTH_RESOURCE` | `console.auth_resource` |  | Resource the console asks tokens for. |
 | `CONSOLE_SIGN_IN_REDIRECT_URL` | `console.sign_in_redirect_url` | `SERVER_PUBLIC_URL/login` | Where sign-in returns. |

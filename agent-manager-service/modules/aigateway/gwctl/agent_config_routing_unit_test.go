@@ -30,7 +30,7 @@ import (
 
 func routedDocument(t *testing.T, kind string, routing any) []byte {
 	t.Helper()
-	spec := map[string]any{"providerName": "openai-main", "proxyName": "github-mcp"}
+	spec := map[string]any{"provider": "openai-main", "proxyName": "github-mcp"}
 	if routing != nil {
 		spec["routing"] = routing
 	}
