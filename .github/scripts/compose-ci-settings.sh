@@ -5,22 +5,34 @@
 # the e2e suites' defaults (test/e2e/framework/config.go); change both.
 #
 # Usage (from deployments/compose):
-#   bash ../../.github/scripts/compose-ci-settings.sh [file|idp] > ci-settings.yml
+#   bash ../../.github/scripts/compose-ci-settings.sh [file|idp|oidc] > ci-settings.yml
 #   COMPOSE_FILE=docker-compose.yml:ci-settings.yml docker compose up -d --wait
 #
 # With a sign-in mode, the overlay also sets AUTH_MODE; the environment wins
-# over amp.yaml. LOG_ROUTE_HITS=true in the environment turns on amp-api's
+# over amp.yaml. oidc is idp sign-in through .github/compose/oidc.yml's mock
+# provider, with the issuer, audience and organizations to match it. LOG_ROUTE_HITS=true in the environment turns on amp-api's
 # route-hit log, which the e2e job reads to report route coverage.
 # PRIVATE_EVENTS=true lets amp-api deliver events to private addresses and
 # reach the host as host.docker.internal, for the e2e webhook sink.
 set -euo pipefail
-AUTH_MODE="${1:-}"
+MODE="${1:-}"
+# oidc is idp sign-in through the mock OpenID Connect provider of
+# .github/compose/oidc.yml; the server has no oidc sign-in mode of its own.
+AUTH_MODE="$MODE"
+[ "$MODE" = "oidc" ] && AUTH_MODE=idp
+# The mock's organization, from .github/compose/oidc/config.json.
+OIDC_OU_ID=7b0d5c2e-3f41-4e8a-9c6d-2a1b8e4f5d10
 cat <<YAML
 services:
   amp-init:
     environment: &ci
 YAML
 [ -n "$AUTH_MODE" ] && echo "      AUTH_MODE: ${AUTH_MODE}"
+if [ "$MODE" = "oidc" ]; then
+  echo "      IDP_PROVIDER: oidc"
+  echo "      IDP_ISSUER: http://oidc.amp.localhost:\${OIDC_PORT:-8090}/amp"
+  echo "      IDP_AUDIENCE: amp"
+fi
 cat <<YAML
       IDP_CLIENT_SECRET: amp-api-client-secret
       AMP_CONSOLE_CLIENT_SECRET: amp-console-client-secret
@@ -40,7 +52,13 @@ echo "      <<: *ci"
 # With an identity provider the organization is the provider's (here
 # ThunderID's built-in OU, from .github/compose/thunder.yml), not file sign-in's trial one; the bundled gateway is
 # registered in the default organization, so it is set to that.
-[ "$AUTH_MODE" = "idp" ] && echo "      DEFAULT_ORG_OU_ID: 01900000-0000-7000-8000-000000000001"
+[ "$MODE" = "idp" ] && echo "      DEFAULT_ORG_OU_ID: 01900000-0000-7000-8000-000000000001"
+# The mock's organization is not ThunderID's, so the platform organization,
+# which cross-organization routes accept, is named too.
+if [ "$MODE" = "oidc" ]; then
+  echo "      DEFAULT_ORG_OU_ID: ${OIDC_OU_ID}"
+  echo "      PLATFORM_ADMIN_OU_ID: ${OIDC_OU_ID}"
+fi
 [ "${LOG_ROUTE_HITS:-false}" = "true" ] && echo '      LOG_ROUTE_HITS: "true"'
 if [ "${PRIVATE_EVENTS:-false}" = "true" ]; then
   echo '      EVENTS_ALLOW_PRIVATE_DESTINATIONS: "true"'

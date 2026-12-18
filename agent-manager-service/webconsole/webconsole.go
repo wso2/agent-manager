@@ -162,6 +162,7 @@ func defaultValues(r *http.Request) map[string]string {
 		"AUTH_BASE_URL":         cfg.IdentityProvider.Issuer,
 		"AUTH_CLIENT_ID":        "amp-console-client",
 		"AUTH_MODE":             cfg.AuthMode,
+		"AUTH_PROVIDER":         cfg.IdentityProvider.Provider,
 		"AUTH_SCOPES":           Scopes(),
 		"SIGN_IN_REDIRECT_URL":  origin + "/login",
 		"SIGN_OUT_REDIRECT_URL": origin + "/login",

@@ -139,7 +139,7 @@ Neither username nor password may contain a comma or a colon. The other two role
 
 **`idp`.** Sign-in goes to an identity provider, which is what a shared or production deployment should use: accounts, sessions and password policy are then the identity provider's rather than a file on the host. File mode is aimed at local and single-operator installs.
 
-Set `auth.mode: idp` and `idp.issuer` to sign in through an identity provider; the key set the API checks tokens against follows the mode. The bundle runs no identity provider of its own, and the console signs in only through a ThunderID for now (see [Connecting an identity provider](../deployments/compose/README.md#connecting-an-identity-provider)). `amctl` and MCP clients work in both modes; see [Connecting amctl and MCP clients](#connecting-amctl-and-mcp-clients). In file mode `amctl` signs in with a username and password instead of a browser:
+Set `auth.mode: idp` and `idp.issuer` to sign in through an identity provider; the key set the API checks tokens against follows the mode. The bundle runs no identity provider of its own. For any OpenID Connect provider other than ThunderID, also set `idp.provider: oidc`: the console then signs in with a standard OpenID Connect client, and the users, groups, roles, profile and ThunderID agent-identity pages are off, as they need ThunderID's admin API. See [Connecting an identity provider](../deployments/compose/README.md#connecting-an-identity-provider) for what to register in the provider. `amctl` and MCP clients work in both modes; see [Connecting amctl and MCP clients](#connecting-amctl-and-mcp-clients). In file mode `amctl` signs in with a username and password instead of a browser:
 
 ```bash
 amctl login --url http://localhost:9000 --name local --username admin
@@ -176,7 +176,7 @@ claude mcp add --transport http agent-manager http://localhost:9000/mcp \
 
 The token carries the signed-in user's role, so the tools it can call are that user's. It lasts `FILE_AUTH_TOKEN_TTL` (8 hours) and nothing renews it: when the MCP client starts getting `401`, sign in again, run `claude mcp remove agent-manager` (the existing registration keeps the expired token, and `claude mcp add` will not replace it), then run the `claude mcp add` command again with the new token. Use `idp` mode if you would rather not.
 
-To sign the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. Permissions are scopes: `amp:<resource>:<action>` for the core's and `amp:<module>:<resource>:<action>` (or `amp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`. See [Connecting an identity provider](../deployments/compose/README.md#connecting-an-identity-provider).
+To sign the console, the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.provider: oidc`, `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. Permissions are scopes: `amp:<resource>:<action>` for the core's and `amp:<module>:<resource>:<action>` (or `amp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`. See [Connecting an identity provider](../deployments/compose/README.md#connecting-an-identity-provider).
 
 ## Register an agent
 

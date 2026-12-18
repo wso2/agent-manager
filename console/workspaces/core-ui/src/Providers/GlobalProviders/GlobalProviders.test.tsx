@@ -43,7 +43,7 @@ vi.mock("@agent-management-platform/auth", async (importOriginal) => ({
   get authMode() {
     return mocks.authMode;
   },
-  get hasIdentityProvider() {
+  get hasIdentityAdmin() {
     return mocks.authMode === "thunder";
   },
 }));

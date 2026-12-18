@@ -226,7 +226,7 @@ func signedIn(params *wiring.AppParams, apiMux *http.ServeMux, apiMiddleware fun
 		h = apiMiddleware(apiMux)
 	}
 	// After authentication, so an unauthenticated request still gets 401 first.
-	h = middleware.RequireIdentityProvider(config.GetConfig().AuthMode)(h)
+	h = middleware.RequireIdentityProvider(config.GetConfig().AuthMode, config.GetConfig().IdentityProvider.Provider)(h)
 	h = params.AuthMiddleware(h)
 	h = logger.RequestLogger()(h)
 	h = middleware.AddCorrelationID()(h)

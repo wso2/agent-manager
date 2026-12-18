@@ -82,7 +82,7 @@ An environment variable of a setting's name still wins over `amp.yaml`, so a set
 
 `auth.mode` decides how sign-in works and ships as `file`: the API checks the password against `/amp/fileauth/users.yaml` (`file.auth_users_path`) and issues its own tokens, with no identity provider involved. `amp-init` regenerates that file on every start from the admin password and `amp.default_users`, so edit `amp.yaml` and restart rather than the file itself. Sessions last `file.auth_token_ttl` (8 hours) and are not renewed.
 
-File mode suits local and single-operator installs. It has no identity provider, so users, groups, roles, profiles and agent identities are off: the console hides them and the API answers their routes with 409 `IDENTITY_PROVIDER_REQUIRED`. For anything shared, set `auth.mode: idp` to hand sign-in to [an identity provider](#connecting-an-identity-provider); the key set the API validates tokens with follows the mode, and those features come on. The MCP endpoints need `idp` too; `amctl` signs in either way, with `amctl login --username admin` in file mode.
+File mode suits local and single-operator installs. It has no identity provider, so users, groups, roles, profiles and agent identities are off: the console hides them and the API answers their routes with 409 `IDENTITY_PROVIDER_REQUIRED`. For anything shared, set `auth.mode: idp` to hand sign-in to [an identity provider](#connecting-an-identity-provider); the key set the API validates tokens with follows the mode, and with ThunderID (`idp.provider: thunderid`, the default) those features come on. The MCP endpoints need `idp` too; `amctl` signs in either way, with `amctl login --username admin` in file mode.
 
 Agent Manager keeps no table of organizations: a request's organization is the one its token names (`ouId`, `ouHandle`). File sign-in names a trial organization, `default.org_ou_id` (`00000000-0000-0000-0000-000000000001`) with handle `default.org_handle`, and the bundled gateway is registered to it. Switching to an identity provider starts in the provider's own organization, which gets its default environment on its first request and has no gateway until one is registered for it; the trial organization's projects, agents, secrets and gateway stay in the database under the trial id and come back if `auth.mode` returns to `file`. Treat the first run as a trial. An organization's handle should not change once it is in use.
 
@@ -112,6 +112,7 @@ With `auth.mode: idp`, `idp.issuer` names the OpenID Connect provider operators 
 auth:
   mode: idp
 idp:
+  provider: oidc                               # any OpenID Connect provider; thunderid is the default
   issuer: https://idp.example.com/realms/amp   # exactly as its tokens' iss claim names it
   audience: amp-api                            # the aud its tokens name for AMP, comma-separated
 platform:
@@ -126,7 +127,13 @@ The provider's access tokens must be RS256-signed JWTs that carry:
 
 Most providers add such claims with a mapper or a post-login action; one organization can be a fixed value on the client. `platform.admin_ou_id` (`PLATFORM_ADMIN_OU_ID`) has no default with another provider: until it is set, the cross-organization routes refuse everyone. Register the bundled gateway to the same `ouId` as in [Starting with an identity provider](#starting-with-an-identity-provider).
 
-Today this covers the API, `amctl` and MCP clients. The console still signs in with the ThunderID SDK, and users, groups, roles and profiles are administered in ThunderID, so those work only with a ThunderID for now: your own, set up with the clients `amp init thunder` writes, or the overlay below. Agent identities come from an identity provider an organization registers for them, in the console.
+With `idp.provider: oidc` the console signs in through the provider with the authorization code flow and PKCE. Register in the provider:
+
+- A public client, `amp-console-client` by default (`CONSOLE_AUTH_CLIENT_ID` changes it), with redirect URI and post-logout redirect URI `<console origin>/login`, such as `http://localhost:9000/login`.
+- The scopes the console requests: `openid profile email` and every `amp:*` permission (`CONSOLE_AUTH_SCOPES` changes the list). Add `offline_access` if your provider needs it to issue refresh tokens; without them the user signs in again when the access token expires.
+- `CONSOLE_AUTH_EXTRA_PARAMS` (query-string form, such as `audience=amp-api`) for a provider that picks the API a token is for from an authorize parameter.
+
+The console shows the pages the access token's `scope` allows, and the organization its `ouHandle` names. Users, groups, roles and profiles are administered in ThunderID, so with `idp.provider: oidc` their pages and routes are off, as are ThunderID agent identities: those work only with a ThunderID (`idp.provider: thunderid`): your own, set up with the clients `amp init thunder` writes, or the overlay below. Agent Manager stops managing ThunderID agent identities once you switch an existing deployment from `thunderid` to `oidc`: deleting an agent afterwards leaves its identity and credential in ThunderID. Before you switch, revoke each such agent's credentials and check that each revocation succeeded, then delete the agents; deleting an agent removes its ThunderID identity only if ThunderID can be reached at that moment, and the agent is deleted even when it cannot. Otherwise, after you switch, remove any agent identities left in ThunderID yourself. Agent identities come from an identity provider an organization registers for them, in the console.
 
 ### ThunderID for development and CI
 

@@ -1,5 +1,5 @@
 import { request } from '@playwright/test';
-import { idpClientId, idpClientSecret, thunderURL } from './env';
+import { authMode, idpClientId, idpClientSecret, oidcURL, thunderURL } from './env';
 
 // Every scope the API checks, requested in full: ThunderID puts only the
 // requested scopes it allows into a client_credentials token, and a token
@@ -67,18 +67,22 @@ const ampScopes = [
   'amp:shadow_ai_discovery:finding:update amp:shadow_ai_discovery:finding:delete',
 ].join(' ');
 
-/** A token for the API's machine client, from ThunderID's client_credentials grant. */
+/**
+ * A token for the API's machine client, from the client_credentials grant of
+ * ThunderID or, with AMP_AUTH_MODE=oidc, of the mock OpenID Connect provider.
+ */
 export async function idpToken(): Promise<string> {
   const ctx = await request.newContext();
+  const tokenURL = authMode === 'oidc' ? `${oidcURL}/token` : `${thunderURL}/oauth2/token`;
   try {
-    const res = await ctx.post(`${thunderURL}/oauth2/token`, {
+    const res = await ctx.post(tokenURL, {
       headers: {
         Authorization: `Basic ${Buffer.from(`${idpClientId}:${idpClientSecret}`).toString('base64')}`,
       },
       form: { grant_type: 'client_credentials', scope: ampScopes },
     });
     if (!res.ok()) {
-      throw new Error(`ThunderID refused the API client's token request (${res.status()}): ${await res.text()}`);
+      throw new Error(`the identity provider refused the API client's token request (${res.status()}): ${await res.text()}`);
     }
     return (await res.json()).access_token;
   } finally {
