@@ -6088,16 +6088,16 @@ paths:
       tags:
         - LLM Providers
       summary: List available LLM guardrail policies
-      description: Returns the merged LLM guardrail policy catalog (policy hub plus gateway-reported policies, including parameter schemas) with per-gateway installation status. When providerId is given, availability is checked against the gateways that provider is currently deployed to; otherwise against the organization's active managed gateways. With for=model, the list is the policies a Model takes instead, which also include its rate limits (token-based-ratelimit and basic-ratelimit).
+      description: Returns the merged LLM guardrail policy catalog (policy hub plus gateway-reported policies, including parameter schemas) with per-gateway installation status. When providerId is given, availability is checked against the gateways that provider is currently deployed to; otherwise against the organization's active managed gateways. With for=model, the list is the policies a Model takes instead, which also include its rate limits (token-based-ratelimit and basic-ratelimit). With for=routing, the list is the policies a Model can route its requests with, which are those the policy hub files under the Routing category, plus the Model routers the gateways ship. Every row it returns carries the Routing category.
       operationId: listAvailableLLMPolicies
       parameters:
         - name: for
           in: query
           required: false
-          description: What the policies are for. model lists the policies a Model takes, its rate limits included.
+          description: What the policies are for. model lists the policies a Model takes, its rate limits included. routing lists the policies a Model routes its requests with.
           schema:
             type: string
-            enum: [model]
+            enum: [model, routing]
         - name: providerId
           in: query
           required: false
@@ -22089,14 +22089,14 @@ components:
           properties:
             name:
               type: string
-              description: Routing policy. Only the routers gateways ship at v1.
-              enum:
-                - model-round-robin
-                - model-weighted-round-robin
+              pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+              maxLength: 100
+              description: Routing policy, one the policy catalog lists for=routing. model-round-robin and model-weighted-round-robin must be at v1.
+              example: model-weighted-round-robin
             version:
               type: string
-              enum:
-                - v1
+              pattern: "^v[0-9]+$"
+              description: The routing policy's major version.
               example: v1
         params:
           type: object

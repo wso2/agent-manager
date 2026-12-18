@@ -19,6 +19,8 @@ package gwsvc
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -382,6 +384,49 @@ func TestModelPolicyCatalog(t *testing.T) {
 		assert.ElementsMatch(t, []string{"basic-ratelimit", "token-based-ratelimit", "word-count-guardrail"},
 			names(gwmodels.PolicyCatalogKindModel, hubOK), "hub available: %v", hubOK)
 		assert.Equal(t, []string{"word-count-guardrail"}, names(gwmodels.PolicyCatalogKindLLM, hubOK), "hub available: %v", hubOK)
+	}
+}
+
+// The routing catalog is the policies the hub files under Routing plus the Model routers the gateways ship, each
+// carrying the Routing category, so a picker can filter by it. Guardrails, rate limits and other non-routing policies,
+// custom ones included, stay out of it; routers stay out of the guardrail and Model catalogs.
+func TestRoutingPolicyCatalog(t *testing.T) {
+	installed := installedPolicies{ByName: map[string][]llmPolicyManifestItem{}}
+	for _, name := range []string{"model-round-robin", "model-weighted-round-robin", "model-failover", "word-count-guardrail", "basic-ratelimit"} {
+		installed.ByName[name] = []llmPolicyManifestItem{{Name: name, Version: "v1.0.0"}}
+	}
+	hub := []HubPolicy{
+		{Name: "model-weighted-round-robin", Version: "v1.0.0", Categories: []string{"AI"}},
+		{Name: "model-failover", Version: "v1.0.0", Categories: []string{HubCategoryRouting}},
+		{Name: "model-latency-router", Version: "v1.0.0", Categories: []string{HubCategoryRouting, "AI"}},
+		{Name: "word-count-guardrail", Version: "v1.0.0", Categories: []string{hubCategoryGuardrails}},
+	}
+	catalog := func(kind gwmodels.PolicyCatalogKind, hubOK bool) map[string]gwmodels.PolicyCatalogItem {
+		out := map[string]gwmodels.PolicyCatalogItem{}
+		for _, p := range keepCatalogKind(kind, buildPolicyCatalog(kind, installed, hub, hubOK)) {
+			out[p.Name] = p
+		}
+		return out
+	}
+
+	routing := catalog(gwmodels.PolicyCatalogKindRouting, true)
+	assert.ElementsMatch(t, []string{"model-round-robin", "model-weighted-round-robin", "model-failover", "model-latency-router"},
+		slices.Collect(maps.Keys(routing)))
+	for name, p := range routing {
+		assert.Contains(t, p.Categories, HubCategoryRouting, "%s carries the Routing category", name)
+	}
+	assert.Equal(t, gwmodels.PolicyCatalogStatusNotInstalled, routing["model-latency-router"].Status, "a hub router no gateway has")
+
+	// Without the hub nothing says what routes, except the Model routers the gateways ship.
+	assert.ElementsMatch(t, []string{"model-round-robin", "model-weighted-round-robin"},
+		slices.Collect(maps.Keys(catalog(gwmodels.PolicyCatalogKindRouting, false))))
+
+	for _, hubOK := range []bool{true, false} {
+		for _, kind := range []gwmodels.PolicyCatalogKind{gwmodels.PolicyCatalogKindLLM, gwmodels.PolicyCatalogKindModel} {
+			for name := range catalog(kind, hubOK) {
+				assert.False(t, modelRoutingPolicies[name], "%s lists the router %s (hub available: %v)", kind, name, hubOK)
+			}
+		}
 	}
 }
 

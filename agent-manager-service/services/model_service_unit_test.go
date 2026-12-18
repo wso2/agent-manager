@@ -118,9 +118,15 @@ func TestCreateModelChecksTheModel(t *testing.T) {
 		{"two targets and no routing", func(in *repositories.ModelInput) {
 			in.Targets = append(in.Targets, repositories.ModelTargetInput{Provider: "azure", Name: "gpt-4o", Alias: "az"})
 		}, "spec.routing is required"},
-		{"an unknown router", func(in *repositories.ModelInput) {
-			in.Routing = &models.ModelRouting{Policy: models.ModelRoutingPolicy{Name: "model-failover", Version: "v1"}}
-		}, "not a supported router"},
+		{"a router name that is not a policy name", func(in *repositories.ModelInput) {
+			in.Routing = &models.ModelRouting{Policy: models.ModelRoutingPolicy{Name: "Model Failover", Version: "v1"}}
+		}, "spec.routing.policy.name"},
+		{"a router name over 100 characters", func(in *repositories.ModelInput) {
+			in.Routing = &models.ModelRouting{Policy: models.ModelRoutingPolicy{Name: strings.Repeat("r", 101), Version: "v1"}}
+		}, "at most 100 characters"},
+		{"a router version that is not a major", func(in *repositories.ModelInput) {
+			in.Routing = &models.ModelRouting{Policy: models.ModelRoutingPolicy{Name: "model-failover", Version: "v1.0"}}
+		}, "major version"},
 		{"a router at the wrong version", func(in *repositories.ModelInput) {
 			in.Routing = &models.ModelRouting{Policy: models.ModelRoutingPolicy{Name: "model-round-robin", Version: "v0"}}
 		}, "must be v1"},
@@ -141,6 +147,35 @@ func TestCreateModelChecksTheModel(t *testing.T) {
 			assert.Empty(t, repo.CreateCalls(), "a refused Model is not written")
 		})
 	}
+}
+
+// Any routing policy the catalog offers is accepted at any major, with its own params; only the two routers the
+// gateways ship keep their one version.
+func TestCreateModelTakesAnyRoutingPolicy(t *testing.T) {
+	var got repositories.ModelInput
+	repo := &repomocks.ModelRepositoryMock{
+		CreateFunc: func(_ context.Context, _ string, in repositories.ModelInput) (*models.ModelResponse, error) {
+			got = in
+			return &models.ModelResponse{Handle: in.Handle}, nil
+		},
+	}
+	in := validModel()
+	in.Targets = append(in.Targets, repositories.ModelTargetInput{Provider: "azure", Name: "gpt-4o", Alias: "az"})
+	in.Routing = &models.ModelRouting{
+		Policy: models.ModelRoutingPolicy{Name: "model-failover", Version: "v2"},
+		Params: map[string]any{"defaultModel": "az", "retries": 2},
+	}
+
+	_, err := modelSvc(repo, nil, nil).CreateModel(context.Background(), "org", in)
+
+	require.NoError(t, err)
+	require.NotNil(t, got.Routing)
+	assert.Equal(t, models.ModelRoutingPolicy{Name: "model-failover", Version: "v2"}, got.Routing.Policy)
+	assert.Equal(t, map[string]any{"defaultModel": "az", "retries": 2}, got.Routing.Params)
+
+	in.Routing.Params = map[string]any{"defaultModel": "gpt-5"}
+	_, err = modelSvc(repo, nil, nil).CreateModel(context.Background(), "org", in)
+	assert.Contains(t, invalidReason(t, err), `name "gpt-5"`, "its params still name only targets")
 }
 
 func TestCreateModelDefaultsToTheBuiltInEndpoint(t *testing.T) {
