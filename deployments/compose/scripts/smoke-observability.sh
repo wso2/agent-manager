@@ -350,7 +350,7 @@ send() {
 read_query() {
   local auth=()
   [ "$1" != - ] && auth=(-H "@$1")
-  curl -s -o "$BODY" -w '%{http_code}' ${auth[@]+"${auth[@]}"} "$QUERY$2"
+  curl -s -o "$BODY" -w '%{http_code}' ${auth[@]+"${auth[@]}"} "$QUERY/api/v1$2"
 }
 # Whether the agent's trace list, read with HEADER_FILE (the user token by
 # default), holds TRACE, waiting up to WAIT seconds: TRACE [WAIT [HEADER_FILE]].

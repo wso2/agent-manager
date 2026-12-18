@@ -42,7 +42,7 @@ func newTraceTestClient(t *testing.T, status int, body any) (func(context.Contex
 			}
 		}
 	}))
-	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
+	client, err := observersvc.NewClient(server.URL)
 	if err != nil {
 		server.Close()
 		t.Fatalf("new client: %v", err)

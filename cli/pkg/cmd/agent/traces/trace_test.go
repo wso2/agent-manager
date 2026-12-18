@@ -121,7 +121,7 @@ func TestRunTrace_LowercasesTraceID(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
+	client, err := observersvc.NewClient(server.URL)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestRunSpanDetail_LowercasesTraceAndSpanID(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
+	client, err := observersvc.NewClient(server.URL)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}

@@ -189,7 +189,7 @@ func TestServeAgainstClickHouse(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	token := core.Sign(t, querytest.User("serve-acme", time.Now()))
-	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/traces?projectId=shop-id&agentId=bot-id&startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z", nil)
+	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/api/v1/traces?projectId=shop-id&agentId=bot-id&startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

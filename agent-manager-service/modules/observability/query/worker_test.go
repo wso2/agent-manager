@@ -809,7 +809,7 @@ func TestUserPortAndRunnerPortServeOnlyTheirOwnRoutes(t *testing.T) {
 		}
 	}
 	ids := "?projectId=" + m.ProjectID + "&agentId=" + m.AgentID
-	for _, path := range []string{"/traces" + ids, "/traces/export" + ids, "/monitors/" + m.ID + "/runs" + ids, "/healthz", obsproto.PathKeys, "/"} {
+	for _, path := range []string{apiPrefix + "/traces" + ids, apiPrefix + "/traces/export" + ids, apiPrefix + "/monitors/" + m.ID + "/runs" + ids, "/healthz", obsproto.PathKeys, "/"} {
 		for _, token := range []string{s.token, userToken} {
 			req, err := http.NewRequest(http.MethodGet, s.port.URL+path, nil)
 			require.NoError(t, err)
@@ -1083,7 +1083,7 @@ func TestALastAttemptStoppedByAnErrorFails(t *testing.T) {
 	assert.Equal(t, runFailed, run.State, deref(run.Error))
 	assert.Contains(t, deref(run.Error), errTraceStore.Error())
 	assert.Positive(t, s.scores.tried.Load(), "no batch was saved before the span read failed")
-	summary := read[MonitorScoresResponse](t, s, s.reader(t, m), "/monitors/"+m.ID+"/scores"+s.params(m))
+	summary := read[MonitorScoresResponse](t, s, s.reader(t, m), apiPrefix+"/monitors/"+m.ID+"/scores"+s.params(m))
 	require.Len(t, summary.Evaluators, 2)
 	for _, e := range summary.Evaluators {
 		assert.Equal(t, 5, e.Count, "%s shows the stopped run's totals", e.EvaluatorName)

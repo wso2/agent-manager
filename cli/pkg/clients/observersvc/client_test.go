@@ -28,28 +28,6 @@ import (
 
 func intPtr(i int) *int { return &i }
 
-func TestWithAPIPrefix(t *testing.T) {
-	for prefix, want := range map[string]string{"": "/traces/t/spans/s", "/api/v2/": "/api/v2/traces/t/spans/s"} {
-		var got string
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			got = r.URL.Path
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{}`))
-		}))
-		c, err := NewClient(srv.URL, WithAPIPrefix(prefix))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.GetSpanDetail(context.Background(), "t", "s"); err != nil {
-			t.Fatal(err)
-		}
-		srv.Close()
-		if got != want {
-			t.Errorf("prefix %q: path = %q, want %q", prefix, got, want)
-		}
-	}
-}
-
 func TestListTraces_BuildsQueryAndDecodes(t *testing.T) {
 	start := time.Date(2026, 5, 12, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 5, 13, 0, 0, 0, 0, time.UTC)
@@ -390,15 +368,15 @@ func TestTraceResponses_ReadTheQueryServicesPagination(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/traces":
+		case "/api/v1/traces":
 			if r.URL.Query().Get("cursor") == "c2" {
 				_, _ = w.Write([]byte(`{"traces":[{"traceId":"b"}],"pagination":{"limit":1}}`))
 				return
 			}
 			_, _ = w.Write([]byte(`{"traces":[{"traceId":"a"}],"pagination":{"limit":1,"total":2,"nextCursor":"c2"}}`))
-		case "/traces/export":
+		case "/api/v1/traces/export":
 			_, _ = w.Write([]byte(`{"traces":[],"pagination":{"limit":100,"total":3}}`))
-		case "/traces/a/spans":
+		case "/api/v1/traces/a/spans":
 			_, _ = w.Write([]byte(`{"spans":[],"pagination":{"limit":10,"total":4}}`))
 		default:
 			t.Errorf("path = %q", r.URL.Path)
@@ -407,7 +385,7 @@ func TestTraceResponses_ReadTheQueryServicesPagination(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(srv.URL, WithAPIPrefix(""))
+	c, err := NewClient(srv.URL)
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}

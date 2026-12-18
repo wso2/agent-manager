@@ -138,9 +138,9 @@ func (t tools) read(ctx context.Context, req *mcp.CallToolRequest, target string
 	return result(t.get(ctx, req, target))
 }
 
-// get is the body the trace route at target answers the caller.
+// get is the body the trace route at target, a path under apiPrefix, answers the caller.
 func (t tools) get(ctx context.Context, req *mcp.CallToolRequest, target string) ([]byte, error) {
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, apiPrefix+target, nil)
 	if err != nil {
 		return nil, errors.New("invalid trace or span ID")
 	}

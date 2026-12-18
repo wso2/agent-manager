@@ -76,7 +76,7 @@ const BASE_QUERY = {
 async function sentQuery(params: ObserverTraceListParams): Promise<Record<string, string>> {
   await getTraceList(params, reader);
   const { url } = sent();
-  expect(`${url.origin}${url.pathname}`).toBe(`${QUERY_URL}/traces`);
+  expect(`${url.origin}${url.pathname}`).toBe(`${QUERY_URL}/api/v1/traces`);
   return Object.fromEntries(url.searchParams);
 }
 
@@ -181,7 +181,7 @@ describe("observability-query calls", () => {
     expect(get.init.method).toBe("GET");
     expect(get.init.credentials).toBe("omit");
     expect(new Headers(get.init.headers).get("Authorization")).toBe("Bearer user-token");
-    expect(`${get.url.origin}${get.url.pathname}`).toBe(`${QUERY_URL}/monitors/m-1/runs`);
+    expect(`${get.url.origin}${get.url.pathname}`).toBe(`${QUERY_URL}/api/v1/monitors/m-1/runs`);
     expect(Object.fromEntries(get.url.searchParams)).toEqual({
       projectId: "p-1", agentId: "a-1", limit: "5",
     });
@@ -199,12 +199,12 @@ describe("observability-query calls", () => {
       { traceId: "t/1", startTime: "s", endTime: "e" },
       reader,
     );
-    expect(sent(0).url.pathname).toBe("/traces/t%2F1/spans");
+    expect(sent(0).url.pathname).toBe("/api/v1/traces/t%2F1/spans");
     expect(Object.fromEntries(sent(0).url.searchParams)).toEqual({
       projectId: "p-1", agentId: "a-1", startTime: "s", endTime: "e",
     });
     await getSpanDetail({ traceId: "t/1", spanId: "s 1" }, reader);
-    expect(sent(1).url.pathname).toBe("/traces/t%2F1/spans/s%201");
+    expect(sent(1).url.pathname).toBe("/api/v1/traces/t%2F1/spans/s%201");
     expect(sent(1).url.origin).toBe(QUERY_URL);
     expect(Object.fromEntries(sent(1).url.searchParams)).toEqual({ projectId: "p-1", agentId: "a-1" });
   });
@@ -258,7 +258,7 @@ describe("exportTraces query string", () => {
   async function sentExportQuery(params: ObserverTraceListParams): Promise<Record<string, string>> {
     await exportTraces(params, reader);
     const { url } = sent();
-    expect(`${url.origin}${url.pathname}`).toBe(`${QUERY_URL}/traces/export`);
+    expect(`${url.origin}${url.pathname}`).toBe(`${QUERY_URL}/api/v1/traces/export`);
     return Object.fromEntries(url.searchParams);
   }
 
@@ -330,7 +330,7 @@ describe("getTraceList tool and MCP server filters", () => {
       reader,
     );
     const { url } = sent();
-    expect(url.pathname).toBe("/traces/export");
+    expect(url.pathname).toBe("/api/v1/traces/export");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       ...BASE_QUERY, tool: "search_web", toolError: "true", mcpServer: "github",
     });
@@ -428,7 +428,7 @@ describe("score filter and scores", () => {
     mockFetch.mockResolvedValueOnce(new Response(JSON.stringify({ traces: [] })));
     await exportTraces({ ...BASE, filters: SCORE_FILTERS }, reader);
     const { url } = sent();
-    expect(url.pathname).toBe("/traces/export");
+    expect(url.pathname).toBe("/api/v1/traces/export");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       ...BASE_QUERY,
       minScore: "0.5",

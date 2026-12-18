@@ -351,7 +351,7 @@ func TestObservabilityUserTokens(t *testing.T) {
 			"projectId": {o.projectID}, "agentId": {o.agentID},
 			"startTime": {at.Add(-time.Minute).Format(time.RFC3339)}, "endTime": {at.Add(time.Minute).Format(time.RFC3339)},
 		}
-		code, body := w.call(t, srv, http.MethodGet, "/traces?"+q.Encode(), nil, "Authorization", "Bearer "+token)
+		code, body := w.call(t, srv, http.MethodGet, "/api/v1/traces?"+q.Encode(), nil, "Authorization", "Bearer "+token)
 		return code, string(body)
 	}
 
