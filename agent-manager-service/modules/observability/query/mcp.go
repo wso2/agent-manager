@@ -157,9 +157,9 @@ func (t tools) read(ctx context.Context, req *mcp.CallToolRequest, target string
 	return result(t.get(ctx, req, target))
 }
 
-// get is the body the trace route at target answers the caller.
+// get is the body the trace route at target, a path under apiPrefix, answers the caller.
 func (t tools) get(ctx context.Context, req *mcp.CallToolRequest, target string) ([]byte, error) {
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, apiPrefix+target, nil)
 	if err != nil {
 		return nil, errors.New("invalid trace or span ID")
 	}
@@ -169,7 +169,9 @@ func (t tools) get(ctx context.Context, req *mcp.CallToolRequest, target string)
 	w := &response{header: http.Header{}, status: http.StatusOK}
 	t.reads.ServeHTTP(w, r)
 	if w.status != http.StatusOK {
-		var e ErrorResponse
+		var e struct {
+			Message string `json:"message"`
+		}
 		_ = json.Unmarshal(w.body.Bytes(), &e)
 		return nil, errors.New(cmp.Or(e.Message, http.StatusText(w.status)))
 	}

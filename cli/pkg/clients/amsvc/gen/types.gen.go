@@ -816,63 +816,6 @@ func (e CatalogLLMProviderEntryKind) Valid() bool {
 	}
 }
 
-// Defines values for CreateEvaluatorRequestLevel.
-const (
-	CreateEvaluatorRequestLevelAgent CreateEvaluatorRequestLevel = "agent"
-	CreateEvaluatorRequestLevelLlm   CreateEvaluatorRequestLevel = "llm"
-	CreateEvaluatorRequestLevelTrace CreateEvaluatorRequestLevel = "trace"
-)
-
-// Valid indicates whether the value is a known member of the CreateEvaluatorRequestLevel enum.
-func (e CreateEvaluatorRequestLevel) Valid() bool {
-	switch e {
-	case CreateEvaluatorRequestLevelAgent:
-		return true
-	case CreateEvaluatorRequestLevelLlm:
-		return true
-	case CreateEvaluatorRequestLevelTrace:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for CreateEvaluatorRequestType.
-const (
-	CreateEvaluatorRequestTypeCode     CreateEvaluatorRequestType = "code"
-	CreateEvaluatorRequestTypeLlmJudge CreateEvaluatorRequestType = "llm_judge"
-)
-
-// Valid indicates whether the value is a known member of the CreateEvaluatorRequestType enum.
-func (e CreateEvaluatorRequestType) Valid() bool {
-	switch e {
-	case CreateEvaluatorRequestTypeCode:
-		return true
-	case CreateEvaluatorRequestTypeLlmJudge:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for CreateMonitorRequestType.
-const (
-	CreateMonitorRequestTypeFuture CreateMonitorRequestType = "future"
-	CreateMonitorRequestTypePast   CreateMonitorRequestType = "past"
-)
-
-// Valid indicates whether the value is a known member of the CreateMonitorRequestType enum.
-func (e CreateMonitorRequestType) Valid() bool {
-	switch e {
-	case CreateMonitorRequestTypeFuture:
-		return true
-	case CreateMonitorRequestTypePast:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for DeploymentDetailsResponseGatewayStatus.
 const (
 	DeploymentDetailsResponseGatewayStatusDEPLOYED    DeploymentDetailsResponseGatewayStatus = "DEPLOYED"
@@ -993,39 +936,30 @@ func (e EvaluatorConfigParamType) Valid() bool {
 	}
 }
 
-// Defines values for EvaluatorResponseLevel.
+// Defines values for EvaluatorDocumentApiVersion.
 const (
-	EvaluatorResponseLevelAgent EvaluatorResponseLevel = "agent"
-	EvaluatorResponseLevelLlm   EvaluatorResponseLevel = "llm"
-	EvaluatorResponseLevelTrace EvaluatorResponseLevel = "trace"
+	EvaluatorDocumentApiVersionAiControlPlaneChoreolabsComv1 EvaluatorDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
-// Valid indicates whether the value is a known member of the EvaluatorResponseLevel enum.
-func (e EvaluatorResponseLevel) Valid() bool {
+// Valid indicates whether the value is a known member of the EvaluatorDocumentApiVersion enum.
+func (e EvaluatorDocumentApiVersion) Valid() bool {
 	switch e {
-	case EvaluatorResponseLevelAgent:
-		return true
-	case EvaluatorResponseLevelLlm:
-		return true
-	case EvaluatorResponseLevelTrace:
+	case EvaluatorDocumentApiVersionAiControlPlaneChoreolabsComv1:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for EvaluatorResponseType.
+// Defines values for EvaluatorDocumentKind.
 const (
-	EvaluatorResponseTypeCode     EvaluatorResponseType = "code"
-	EvaluatorResponseTypeLlmJudge EvaluatorResponseType = "llm_judge"
+	Evaluator EvaluatorDocumentKind = "Evaluator"
 )
 
-// Valid indicates whether the value is a known member of the EvaluatorResponseType enum.
-func (e EvaluatorResponseType) Valid() bool {
+// Valid indicates whether the value is a known member of the EvaluatorDocumentKind enum.
+func (e EvaluatorDocumentKind) Valid() bool {
 	switch e {
-	case EvaluatorResponseTypeCode:
-		return true
-	case EvaluatorResponseTypeLlmJudge:
+	case Evaluator:
 		return true
 	default:
 		return false
@@ -1047,6 +981,45 @@ func (e EvaluatorScoreSummaryLevel) Valid() bool {
 	case EvaluatorScoreSummaryLevelLlm:
 		return true
 	case EvaluatorScoreSummaryLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EvaluatorSpecLevel.
+const (
+	EvaluatorSpecLevelAgent EvaluatorSpecLevel = "agent"
+	EvaluatorSpecLevelLlm   EvaluatorSpecLevel = "llm"
+	EvaluatorSpecLevelTrace EvaluatorSpecLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the EvaluatorSpecLevel enum.
+func (e EvaluatorSpecLevel) Valid() bool {
+	switch e {
+	case EvaluatorSpecLevelAgent:
+		return true
+	case EvaluatorSpecLevelLlm:
+		return true
+	case EvaluatorSpecLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EvaluatorSpecType.
+const (
+	EvaluatorSpecTypeCode     EvaluatorSpecType = "code"
+	EvaluatorSpecTypeLlmJudge EvaluatorSpecType = "llm_judge"
+)
+
+// Valid indicates whether the value is a known member of the EvaluatorSpecType enum.
+func (e EvaluatorSpecType) Valid() bool {
+	switch e {
+	case EvaluatorSpecTypeCode:
+		return true
+	case EvaluatorSpecTypeLlmJudge:
 		return true
 	default:
 		return false
@@ -1545,6 +1518,36 @@ func (e IdentityProviderProvisioningAuthMethod) Valid() bool {
 	case IdentityProviderProvisioningAuthMethodBasic:
 		return true
 	case IdentityProviderProvisioningAuthMethodClientCredentials:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for JudgeConnectionDocumentApiVersion.
+const (
+	JudgeConnectionDocumentApiVersionAiControlPlaneChoreolabsComv1 JudgeConnectionDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the JudgeConnectionDocumentApiVersion enum.
+func (e JudgeConnectionDocumentApiVersion) Valid() bool {
+	switch e {
+	case JudgeConnectionDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for JudgeConnectionDocumentKind.
+const (
+	JudgeConnection JudgeConnectionDocumentKind = "JudgeConnection"
+)
+
+// Valid indicates whether the value is a known member of the JudgeConnectionDocumentKind enum.
+func (e JudgeConnectionDocumentKind) Valid() bool {
+	switch e {
+	case JudgeConnection:
 		return true
 	default:
 		return false
@@ -2130,6 +2133,36 @@ func (e ModuleDisabledResponseCode) Valid() bool {
 	}
 }
 
+// Defines values for MonitorDocumentApiVersion.
+const (
+	MonitorDocumentApiVersionAiControlPlaneChoreolabsComv1 MonitorDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the MonitorDocumentApiVersion enum.
+func (e MonitorDocumentApiVersion) Valid() bool {
+	switch e {
+	case MonitorDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MonitorDocumentKind.
+const (
+	Monitor MonitorDocumentKind = "Monitor"
+)
+
+// Valid indicates whether the value is a known member of the MonitorDocumentKind enum.
+func (e MonitorDocumentKind) Valid() bool {
+	switch e {
+	case Monitor:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MonitorLatestRunStatus.
 const (
 	MonitorLatestRunStatusFailed  MonitorLatestRunStatus = "failed"
@@ -2148,42 +2181,42 @@ func (e MonitorLatestRunStatus) Valid() bool {
 	}
 }
 
-// Defines values for MonitorResponseStatus.
+// Defines values for MonitorSpecType.
 const (
-	MonitorResponseStatusActive    MonitorResponseStatus = "Active"
-	MonitorResponseStatusFailed    MonitorResponseStatus = "Failed"
-	MonitorResponseStatusSuspended MonitorResponseStatus = "Suspended"
-	MonitorResponseStatusUnknown   MonitorResponseStatus = "Unknown"
+	MonitorSpecTypeFuture MonitorSpecType = "future"
+	MonitorSpecTypePast   MonitorSpecType = "past"
 )
 
-// Valid indicates whether the value is a known member of the MonitorResponseStatus enum.
-func (e MonitorResponseStatus) Valid() bool {
+// Valid indicates whether the value is a known member of the MonitorSpecType enum.
+func (e MonitorSpecType) Valid() bool {
 	switch e {
-	case MonitorResponseStatusActive:
+	case MonitorSpecTypeFuture:
 		return true
-	case MonitorResponseStatusFailed:
-		return true
-	case MonitorResponseStatusSuspended:
-		return true
-	case MonitorResponseStatusUnknown:
+	case MonitorSpecTypePast:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for MonitorResponseType.
+// Defines values for MonitorStatusState.
 const (
-	MonitorResponseTypeFuture MonitorResponseType = "future"
-	MonitorResponseTypePast   MonitorResponseType = "past"
+	MonitorStatusStateActive    MonitorStatusState = "Active"
+	MonitorStatusStateFailed    MonitorStatusState = "Failed"
+	MonitorStatusStateSuspended MonitorStatusState = "Suspended"
+	MonitorStatusStateUnknown   MonitorStatusState = "Unknown"
 )
 
-// Valid indicates whether the value is a known member of the MonitorResponseType enum.
-func (e MonitorResponseType) Valid() bool {
+// Valid indicates whether the value is a known member of the MonitorStatusState enum.
+func (e MonitorStatusState) Valid() bool {
 	switch e {
-	case MonitorResponseTypeFuture:
+	case MonitorStatusStateActive:
 		return true
-	case MonitorResponseTypePast:
+	case MonitorStatusStateFailed:
+		return true
+	case MonitorStatusStateSuspended:
+		return true
+	case MonitorStatusStateUnknown:
 		return true
 	default:
 		return false
@@ -2214,6 +2247,36 @@ const (
 func (e OAuth2KeyDocumentKind) Valid() bool {
 	switch e {
 	case OAuth2Key:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ObservabilityPlaneDocumentApiVersion.
+const (
+	ObservabilityPlaneDocumentApiVersionAiControlPlaneChoreolabsComv1 ObservabilityPlaneDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the ObservabilityPlaneDocumentApiVersion enum.
+func (e ObservabilityPlaneDocumentApiVersion) Valid() bool {
+	switch e {
+	case ObservabilityPlaneDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ObservabilityPlaneDocumentKind.
+const (
+	ObservabilityPlane ObservabilityPlaneDocumentKind = "ObservabilityPlane"
+)
+
+// Valid indicates whether the value is a known member of the ObservabilityPlaneDocumentKind enum.
+func (e ObservabilityPlaneDocumentKind) Valid() bool {
+	switch e {
+	case ObservabilityPlane:
 		return true
 	default:
 		return false
@@ -3928,7 +3991,7 @@ type AgentSetup struct {
 	// GatewayOtlpEndpoint The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
 	// `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
 	// their spans there with their gateway key as `Authorization: Bearer`. Absent with no
-	// plane, and for the shared plane when the module's `gateway-otlp-endpoint` setting is
+	// plane, and for the shared plane when the module's `gateway_otlp_endpoint` setting is
 	// unset.
 	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
 
@@ -4596,19 +4659,6 @@ type ConfigResponse struct {
 	Modules []string `json:"modules"`
 }
 
-// ConnectObservabilityPlaneRequest defines model for ConnectObservabilityPlaneRequest.
-type ConnectObservabilityPlaneRequest struct {
-	// GatewayOtlpEndpoint The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
-	GatewayOtlpEndpoint string `json:"gatewayOtlpEndpoint"`
-	Name                string `json:"name"`
-
-	// OtlpEndpoint The plane's OTLP/HTTP base URL as agents reach it, without `/v1/traces`; no login, query or fragment.
-	OtlpEndpoint string `json:"otlpEndpoint"`
-
-	// QueryUrl The plane's observability-query URL as browsers reach it; https unless its host is this machine.
-	QueryUrl string `json:"queryUrl"`
-}
-
 // ConsoleAction One thing a user did in the console UI.
 type ConsoleAction struct {
 	// Action Action name from the console taxonomy, e.g.
@@ -4724,28 +4774,6 @@ type CreateAgentRequest struct {
 	Provisioning Provisioning `json:"provisioning"`
 }
 
-// CreateEvaluatorRequest defines model for CreateEvaluatorRequest.
-type CreateEvaluatorRequest struct {
-	ConfigSchema *[]EvaluatorConfigParam `json:"configSchema,omitempty"`
-	Description  *string                 `json:"description,omitempty"`
-	DisplayName  string                  `json:"displayName"`
-
-	// Identifier The identifier; made from the display name when left out.
-	Identifier *string                     `json:"identifier,omitempty"`
-	Level      CreateEvaluatorRequestLevel `json:"level"`
-
-	// Source The Python code or the prompt, at most 64 KiB.
-	Source string                     `json:"source"`
-	Tags   *[]string                  `json:"tags,omitempty"`
-	Type   CreateEvaluatorRequestType `json:"type"`
-}
-
-// CreateEvaluatorRequestLevel defines model for CreateEvaluatorRequest.Level.
-type CreateEvaluatorRequestLevel string
-
-// CreateEvaluatorRequestType defines model for CreateEvaluatorRequest.Type.
-type CreateEvaluatorRequestType string
-
 // CreateGroupRequest defines model for CreateGroupRequest.
 type CreateGroupRequest struct {
 	// Description Group description
@@ -4801,38 +4829,6 @@ type CreateLLMProxyRequest struct {
 	// ProviderUuid UUID of the LLM provider
 	ProviderUuid openapi_types.UUID `json:"providerUuid"`
 }
-
-// CreateMonitorRequest defines model for CreateMonitorRequest.
-type CreateMonitorRequest struct {
-	// AlertChannels The organization's notification channels, by handle, that the monitor's alerts go to.
-	// Each must be available to the monitor's project. Needed when an evaluator has
-	// alertBelow; none when left out.
-	AlertChannels *[]string          `json:"alertChannels,omitempty"`
-	Description   *string            `json:"description,omitempty"`
-	DisplayName   string             `json:"displayName"`
-	Evaluators    []MonitorEvaluator `json:"evaluators"`
-
-	// IntervalMinutes A future monitor's interval; 60 when left out.
-	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
-
-	// Name A DNS label, unique among the agent's monitors.
-	Name string `json:"name"`
-
-	// SamplingRate The share of traces scored, above 0 and at most 1; 1 when left out.
-	SamplingRate *float64 `json:"samplingRate,omitempty"`
-
-	// TraceEnd The end of a past monitor's window, not in the future.
-	TraceEnd *time.Time `json:"traceEnd,omitempty"`
-
-	// TraceStart The start of a past monitor's window, within the last 30 days.
-	TraceStart *time.Time `json:"traceStart,omitempty"`
-
-	// Type `future` runs every interval from now on; `past` runs once over a past window.
-	Type CreateMonitorRequestType `json:"type"`
-}
-
-// CreateMonitorRequestType `future` runs every interval from now on; `past` runs once over a past window.
-type CreateMonitorRequestType string
 
 // CreateProjectRequest The create input a Project document maps to.
 type CreateProjectRequest struct {
@@ -5091,52 +5087,34 @@ type EvaluatorConfigParam struct {
 // EvaluatorConfigParamType defines model for EvaluatorConfigParam.Type.
 type EvaluatorConfigParamType string
 
+// EvaluatorDocument A built-in or custom evaluator, as a document. metadata.name is the identifier monitors use for it; metadata.uid its ID, which for a built-in evaluator is the same in every organization. An evaluator belongs to the organization, so it takes no annotation. A built-in evaluator can't be changed.
+type EvaluatorDocument struct {
+	ApiVersion EvaluatorDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     EvaluatorDocumentKind   `json:"kind"`
+	Metadata GatewayDocumentMetadata `json:"metadata"`
+	Spec     EvaluatorSpec           `json:"spec"`
+
+	// Status Server-populated and ignored on input.
+	Status *EvaluatorStatus `json:"status,omitempty"`
+}
+
+// EvaluatorDocumentApiVersion defines model for EvaluatorDocument.ApiVersion.
+type EvaluatorDocumentApiVersion string
+
+// EvaluatorDocumentKind Must match the route; never ignored.
+type EvaluatorDocumentKind string
+
 // EvaluatorListResponse defines model for EvaluatorListResponse.
 type EvaluatorListResponse struct {
-	Evaluators []EvaluatorResponse `json:"evaluators"`
-	Limit      int                 `json:"limit"`
-	Offset     int                 `json:"offset"`
+	// Count Number of items in this page.
+	Count int32               `json:"count"`
+	List  []EvaluatorDocument `json:"list"`
 
-	// Total How many evaluators match the filters.
-	Total int `json:"total"`
+	// Pagination Where this page sits in the collection.
+	Pagination Pagination `json:"pagination"`
 }
-
-// EvaluatorResponse defines model for EvaluatorResponse.
-type EvaluatorResponse struct {
-	// ConfigSchema The settings a monitor may give the evaluator. A judge's starts with the settings
-	// every judge takes.
-	ConfigSchema []EvaluatorConfigParam `json:"configSchema"`
-	Description  string                 `json:"description"`
-	DisplayName  string                 `json:"displayName"`
-
-	// Id The evaluator's ID; a built-in evaluator's is the same in every organization.
-	Id string `json:"id"`
-
-	// Identifier The name monitors use for the evaluator.
-	Identifier string `json:"identifier"`
-	IsBuiltin  bool   `json:"isBuiltin"`
-
-	// Level What one score is for.
-	Level EvaluatorResponseLevel `json:"level"`
-
-	// Provider `standard` or `llm_judge` for a built-in evaluator, `custom_code` or
-	// `custom_llm_judge` for a custom one.
-	Provider string `json:"provider"`
-
-	// Source The Python code or the prompt.
-	Source *string  `json:"source,omitempty"`
-	Tags   []string `json:"tags"`
-
-	// Type Python code, or a prompt an LLM judge answers.
-	Type    *EvaluatorResponseType `json:"type,omitempty"`
-	Version string                 `json:"version"`
-}
-
-// EvaluatorResponseLevel What one score is for.
-type EvaluatorResponseLevel string
-
-// EvaluatorResponseType Python code, or a prompt an LLM judge answers.
-type EvaluatorResponseType string
 
 // EvaluatorScoreSummary defines model for EvaluatorScoreSummary.
 type EvaluatorScoreSummary struct {
@@ -5155,6 +5133,41 @@ type EvaluatorScoreSummary struct {
 
 // EvaluatorScoreSummaryLevel defines model for EvaluatorScoreSummary.Level.
 type EvaluatorScoreSummaryLevel string
+
+// EvaluatorSpec defines model for EvaluatorSpec.
+type EvaluatorSpec struct {
+	// ConfigSchema The settings a monitor may give the evaluator. A judge's, as returned, starts with the settings
+	// every judge takes; at most 50 may be set.
+	ConfigSchema *[]EvaluatorConfigParam `json:"configSchema,omitempty"`
+	Description  *string                 `json:"description,omitempty"`
+	DisplayName  string                  `json:"displayName"`
+
+	// Level What one score is for. Can't change once created.
+	Level EvaluatorSpecLevel `json:"level"`
+
+	// Source The Python code or the prompt, at most 64 KiB.
+	Source string    `json:"source"`
+	Tags   *[]string `json:"tags,omitempty"`
+
+	// Type Python code, or a prompt an LLM judge answers. Can't change once created.
+	Type EvaluatorSpecType `json:"type"`
+}
+
+// EvaluatorSpecLevel What one score is for. Can't change once created.
+type EvaluatorSpecLevel string
+
+// EvaluatorSpecType Python code, or a prompt an LLM judge answers. Can't change once created.
+type EvaluatorSpecType string
+
+// EvaluatorStatus Server-populated and ignored on input.
+type EvaluatorStatus struct {
+	Builtin bool `json:"builtin"`
+
+	// Provider `standard` or `llm_judge` for a built-in evaluator, `custom_code` or
+	// `custom_llm_judge` for a custom one.
+	Provider string `json:"provider"`
+	Version  string `json:"version"`
+}
 
 // EventDeliveryCounts defines model for EventDeliveryCounts.
 type EventDeliveryCounts struct {
@@ -5553,6 +5566,37 @@ type GatewayEnvironmentResponseIsolationTier string
 // - SELF_HOSTED: the customer runs it and connects it to the platform.
 type GatewayHosting string
 
+// GatewayKeyInfo defines model for GatewayKeyInfo.
+type GatewayKeyInfo struct {
+	// CreatedAt When the key was made
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id Gateway key ID
+	Id string `json:"id"`
+
+	// SentOverConnection True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
+	SentOverConnection bool `json:"sentOverConnection"`
+}
+
+// GatewayKeyListResponse defines model for GatewayKeyListResponse.
+type GatewayKeyListResponse struct {
+	// Count Number of keys
+	Count int              `json:"count"`
+	List  []GatewayKeyInfo `json:"list"`
+}
+
+// GatewayKeyResponse defines model for GatewayKeyResponse.
+type GatewayKeyResponse struct {
+	// CreatedAt When the key was made
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id Gateway key ID
+	Id string `json:"id"`
+
+	// Key The gateway key (only returned once)
+	Key string `json:"key"`
+}
+
 // GatewayListResponse defines model for GatewayListResponse.
 type GatewayListResponse struct {
 	// Count Number of items in this page.
@@ -5624,37 +5668,6 @@ type GatewayRegistrationSpec struct {
 	// deprecated aliases (REGULAR -> BOTH, AI -> EGRESS) so gateway charts pinned to
 	// an older version keep registering; responses always emit canonical values.
 	Type *GatewayType `json:"type,omitempty"`
-}
-
-// GatewaySpanKeyInfo defines model for GatewaySpanKeyInfo.
-type GatewaySpanKeyInfo struct {
-	// CreatedAt When the key was made
-	CreatedAt time.Time `json:"createdAt"`
-
-	// Id Gateway key ID
-	Id string `json:"id"`
-
-	// SentOverConnection True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
-	SentOverConnection bool `json:"sentOverConnection"`
-}
-
-// GatewaySpanKeyListResponse defines model for GatewaySpanKeyListResponse.
-type GatewaySpanKeyListResponse struct {
-	// Count Number of keys
-	Count int                  `json:"count"`
-	List  []GatewaySpanKeyInfo `json:"list"`
-}
-
-// GatewaySpanKeyResponse defines model for GatewaySpanKeyResponse.
-type GatewaySpanKeyResponse struct {
-	// CreatedAt When the key was made
-	CreatedAt time.Time `json:"createdAt"`
-
-	// Id Gateway key ID
-	Id string `json:"id"`
-
-	// Key The gateway key (only returned once)
-	Key string `json:"key"`
 }
 
 // GatewaySpec defines model for GatewaySpec.
@@ -6182,11 +6195,36 @@ type JoinObservabilityPlaneRequest struct {
 	Code string `json:"code"`
 }
 
-// JudgeConnectionRequest defines model for JudgeConnectionRequest.
-type JudgeConnectionRequest struct {
-	// ApiKey The key the judge sends. Left out, the stored key is kept; it must be sent again when
-	// the address moves to another scheme, host or port.
+// JudgeConnectionDocument The address, model and key the organization's LLM judges call, as a document. There is one per organization, so metadata.name is always `default`; metadata may be left out when setting it.
+type JudgeConnectionDocument struct {
+	ApiVersion JudgeConnectionDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     JudgeConnectionDocumentKind `json:"kind"`
+	Metadata *GatewayDocumentMetadata    `json:"metadata,omitempty"`
+	Spec     JudgeConnectionSpec         `json:"spec"`
+
+	// Status Server-populated and ignored on input.
+	Status *JudgeConnectionStatus `json:"status,omitempty"`
+}
+
+// JudgeConnectionDocumentApiVersion defines model for JudgeConnectionDocument.ApiVersion.
+type JudgeConnectionDocumentApiVersion string
+
+// JudgeConnectionDocumentKind Must match the route; never ignored.
+type JudgeConnectionDocumentKind string
+
+// JudgeConnectionSpec defines model for JudgeConnectionSpec.
+type JudgeConnectionSpec struct {
+	// ApiKey The key the judge sends. Never returned. Left out, the stored key is kept; it must be sent
+	// again when the address moves to another scheme, host or port.
 	ApiKey *string `json:"apiKey,omitempty"`
+
+	// ApiKeyHeader The header the key is sent in: the header the LLM proxy reads its API key from. Left out,
+	// the saved header, or `api-key` when none is saved, which the document then shows. `Authorization` sends the key as a bearer token.
+	// Not a header the HTTP client sets itself: Host, Content-Length, Content-Type,
+	// Transfer-Encoding or Connection.
+	ApiKeyHeader *string `json:"apiKeyHeader,omitempty"`
 
 	// BaseUrl The base URL of an OpenAI-style API, such as an AI gateway's proxy: http or https,
 	// with no login, query or fragment.
@@ -6196,15 +6234,12 @@ type JudgeConnectionRequest struct {
 	Model string `json:"model"`
 }
 
-// JudgeConnectionResponse defines model for JudgeConnectionResponse.
-type JudgeConnectionResponse struct {
-	BaseUrl string `json:"baseUrl"`
-
+// JudgeConnectionStatus Server-populated and ignored on input.
+type JudgeConnectionStatus struct {
 	// HasApiKey Whether a key is stored. The key itself is never returned.
-	HasApiKey bool      `json:"hasApiKey"`
-	Model     string    `json:"model"`
-	UpdatedAt time.Time `json:"updatedAt"`
-	UpdatedBy string    `json:"updatedBy"`
+	HasApiKey       bool      `json:"hasApiKey"`
+	UpdateTimestamp time.Time `json:"updateTimestamp"`
+	UpdatedBy       string    `json:"updatedBy"`
 }
 
 // LLMAccessControl defines model for LLMAccessControl.
@@ -7490,6 +7525,25 @@ type ModuleDisabledResponse struct {
 // ModuleDisabledResponseCode defines model for ModuleDisabledResponse.Code.
 type ModuleDisabledResponseCode string
 
+// MonitorDocument A monitor of an agent, as a document. metadata.name is the monitor's name, a DNS label unique among the agent's monitors; metadata.uid its ID. The `ai-control-plane.choreolabs.com/project-id` and `ai-control-plane.choreolabs.com/agent` annotations are required and must name the project query parameter and the agent in the path.
+type MonitorDocument struct {
+	ApiVersion MonitorDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     MonitorDocumentKind     `json:"kind"`
+	Metadata GatewayDocumentMetadata `json:"metadata"`
+	Spec     MonitorSpec             `json:"spec"`
+
+	// Status Server-populated and ignored on input.
+	Status *MonitorStatus `json:"status,omitempty"`
+}
+
+// MonitorDocumentApiVersion defines model for MonitorDocument.ApiVersion.
+type MonitorDocumentApiVersion string
+
+// MonitorDocumentKind Must match the route; never ignored.
+type MonitorDocumentKind string
+
 // MonitorEvaluator defines model for MonitorEvaluator.
 type MonitorEvaluator struct {
 	// AlertBelow The evaluator's alert rule: a run whose mean score for this evaluator is under it sends
@@ -7499,11 +7553,14 @@ type MonitorEvaluator struct {
 	// Config The evaluator's settings.
 	Config *map[string]interface{} `json:"config,omitempty"`
 
-	// DisplayName The name the evaluator's scores go under, unique in the monitor.
+	// DisplayName The evaluator's label in the monitor, unique in it. It may change; the scores keep their name.
 	DisplayName string `json:"displayName"`
 
 	// Identifier A built-in evaluator's or one of the organization's custom evaluators.
 	Identifier string `json:"identifier"`
+
+	// Name The evaluator's fixed key in the monitor, which its scores, totals and alert rule go under: a DNS label, unique in the monitor. Left out, the server keeps the name of the saved evaluator with the same identifier and display name, or names it after its identifier (latency-performance, then latency-performance-2). A change that keeps a name must keep its identifier.
+	Name *string `json:"name,omitempty"`
 }
 
 // MonitorLatestRun The last run of the monitor that observability-query reported, with its totals. It is
@@ -7526,51 +7583,64 @@ type MonitorLatestRunStatus string
 
 // MonitorListResponse defines model for MonitorListResponse.
 type MonitorListResponse struct {
-	Monitors []MonitorResponse `json:"monitors"`
-	Total    int               `json:"total"`
+	// Count Number of items in this page.
+	Count int32             `json:"count"`
+	List  []MonitorDocument `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination Pagination `json:"pagination"`
 }
 
-// MonitorResponse defines model for MonitorResponse.
-type MonitorResponse struct {
-	AgentId   string `json:"agentId"`
-	AgentName string `json:"agentName"`
-
-	// AlertChannels The notification channels, by handle, that the monitor's alerts go to.
-	AlertChannels []string           `json:"alertChannels"`
-	CreatedAt     time.Time          `json:"createdAt"`
-	Description   string             `json:"description"`
+// MonitorSpec defines model for MonitorSpec.
+type MonitorSpec struct {
+	// AlertChannels The organization's notification channels, by handle, that the monitor's alerts go to.
+	// Each must be available to the monitor's project. Needed when an evaluator has
+	// alertBelow; none when left out on create.
+	AlertChannels *[]string          `json:"alertChannels,omitempty"`
+	Description   *string            `json:"description,omitempty"`
 	DisplayName   string             `json:"displayName"`
 	Evaluators    []MonitorEvaluator `json:"evaluators"`
-	Id            string             `json:"id"`
 
-	// IntervalMinutes A future monitor's interval.
+	// IntervalMinutes A future monitor's interval; 60 when left out on create.
 	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
+
+	// SamplingRate The share of traces scored, above 0 and at most 1; 1 when left out on create.
+	SamplingRate *float64 `json:"samplingRate,omitempty"`
+
+	// TraceEnd The end of a past monitor's window, not in the future.
+	TraceEnd *time.Time `json:"traceEnd,omitempty"`
+
+	// TraceStart The start of a past monitor's window, within the last 30 days.
+	TraceStart *time.Time `json:"traceStart,omitempty"`
+
+	// Type `future` runs every interval from now on; `past` runs once over a past window. Can't change once created.
+	Type MonitorSpecType `json:"type"`
+}
+
+// MonitorSpecType `future` runs every interval from now on; `past` runs once over a past window. Can't change once created.
+type MonitorSpecType string
+
+// MonitorStatus Server-populated and ignored on input.
+type MonitorStatus struct {
+	// AgentId The ID of the agent the monitor is for.
+	AgentId string `json:"agentId"`
 
 	// LatestRun The last run of the monitor that observability-query reported, with its totals. It is
 	// absent until a run has ended. The monitor's other runs are read from observability-query.
 	LatestRun *MonitorLatestRun `json:"latestRun,omitempty"`
-	Name      string            `json:"name"`
 
 	// NextRunTime When a started future monitor runs next, as its plane last reported; left out
 	// while it is stopped, before its first run ends, and once that time has passed.
-	NextRunTime  *time.Time `json:"nextRunTime,omitempty"`
-	ProjectName  string     `json:"projectName"`
-	SamplingRate float64    `json:"samplingRate"`
+	NextRunTime *time.Time `json:"nextRunTime,omitempty"`
 
-	// Status A future monitor is Active while started and Suspended while stopped. A past monitor
+	// State A future monitor is Active while started and Suspended while stopped. A past monitor
 	// is Failed once the run over its window failed, and Active otherwise.
-	Status     MonitorResponseStatus `json:"status"`
-	TraceEnd   *time.Time            `json:"traceEnd,omitempty"`
-	TraceStart *time.Time            `json:"traceStart,omitempty"`
-	Type       MonitorResponseType   `json:"type"`
+	State MonitorStatusState `json:"state"`
 }
 
-// MonitorResponseStatus A future monitor is Active while started and Suspended while stopped. A past monitor
+// MonitorStatusState A future monitor is Active while started and Suspended while stopped. A past monitor
 // is Failed once the run over its window failed, and Active otherwise.
-type MonitorResponseStatus string
-
-// MonitorResponseType defines model for MonitorResponse.Type.
-type MonitorResponseType string
+type MonitorStatusState string
 
 // MonthlyCost defines model for MonthlyCost.
 type MonthlyCost struct {
@@ -7692,64 +7762,34 @@ type OAuthConfig struct {
 	Issuers *[]string `json:"issuers,omitempty"`
 }
 
-// ObservabilityErrorResponse defines model for ObservabilityErrorResponse.
-type ObservabilityErrorResponse struct {
-	Error   string `json:"error"`
-	Message string `json:"message"`
-}
-
-// ObservabilityPlane An observability plane as its page shows it. Never its credential or a join code.
-type ObservabilityPlane struct {
-	// Connected Whether the plane's channel is open now.
-	Connected   bool      `json:"connected"`
-	ConnectedAt time.Time `json:"connectedAt"`
-
-	// ConnectedBy The user who connected the plane. Only the organization that connected the plane sees it.
-	ConnectedBy *string `json:"connectedBy,omitempty"`
-
-	// CredentialId The ID of the plane's credential. Only the organization that connected the plane sees it.
-	CredentialId *openapi_types.UUID `json:"credentialId,omitempty"`
-
-	// FirstOpenedAt When the plane first opened its channel. Absent until then.
-	FirstOpenedAt *time.Time `json:"firstOpenedAt,omitempty"`
-
-	// GatewayOtlpEndpoint The plane's OTLP/gRPC address, as AI gateways reach it.
-	GatewayOtlpEndpoint string             `json:"gatewayOtlpEndpoint"`
-	Id                  openapi_types.UUID `json:"id"`
-
-	// LastSeenAt When the plane was last seen connected.
-	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
-	Name       string     `json:"name"`
-
-	// Organizations The organizations on the plane. Only the organization that connected the plane sees them.
-	Organizations *[]ObservabilityPlaneOrganization `json:"organizations,omitempty"`
-
-	// OtlpEndpoint The plane's OTLP/HTTP base URL, as agents reach it.
-	OtlpEndpoint string `json:"otlpEndpoint"`
-
-	// Owner Whether the caller's organization connected the plane, rather than joined it.
-	Owner bool `json:"owner"`
-
-	// QueryUrl The plane's observability-query URL, as browsers reach it.
-	QueryUrl string `json:"queryUrl"`
-
-	// Report The plane's newest report of its trace store's health.
-	Report *ObservabilityPlaneReport `json:"report,omitempty"`
-
-	// Serving Whether the plane serves the caller's organization now. A plane the organization
-	// connected serves it from when the plane first opens its channel.
-	Serving bool `json:"serving"`
-}
-
 // ObservabilityPlaneCredential defines model for ObservabilityPlaneCredential.
 type ObservabilityPlaneCredential struct {
 	// Credential The credential the plane's observability-query opens its channel with. Shown only
 	// now; amp-api keeps only its hash.
 	Credential string `json:"credential"`
 
-	// Plane An observability plane as its page shows it. Never its credential or a join code.
-	Plane ObservabilityPlane `json:"plane"`
+	// Plane An observability plane, as a document. metadata.name and metadata.uid are the plane's ID, which the server sets: metadata is left out when connecting one. Never its credential or a join code.
+	Plane ObservabilityPlaneDocument `json:"plane"`
 }
+
+// ObservabilityPlaneDocument An observability plane, as a document. metadata.name and metadata.uid are the plane's ID, which the server sets: metadata is left out when connecting one. Never its credential or a join code.
+type ObservabilityPlaneDocument struct {
+	ApiVersion ObservabilityPlaneDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     ObservabilityPlaneDocumentKind `json:"kind"`
+	Metadata *GatewayDocumentMetadata       `json:"metadata,omitempty"`
+	Spec     ObservabilityPlaneSpec         `json:"spec"`
+
+	// Status Server-populated and ignored on input.
+	Status *ObservabilityPlaneStatus `json:"status,omitempty"`
+}
+
+// ObservabilityPlaneDocumentApiVersion defines model for ObservabilityPlaneDocument.ApiVersion.
+type ObservabilityPlaneDocumentApiVersion string
+
+// ObservabilityPlaneDocumentKind Must match the route; never ignored.
+type ObservabilityPlaneDocumentKind string
 
 // ObservabilityPlaneJoinCode defines model for ObservabilityPlaneJoinCode.
 type ObservabilityPlaneJoinCode struct {
@@ -7782,6 +7822,50 @@ type ObservabilityPlaneReport struct {
 
 // ObservabilityPlaneReportError Why the store didn't answer.
 type ObservabilityPlaneReportError string
+
+// ObservabilityPlaneSpec defines model for ObservabilityPlaneSpec.
+type ObservabilityPlaneSpec struct {
+	// GatewayOtlpEndpoint The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
+	GatewayOtlpEndpoint string `json:"gatewayOtlpEndpoint"`
+	Name                string `json:"name"`
+
+	// OtlpEndpoint The plane's OTLP/HTTP base URL as agents reach it, without `/v1/traces`; no login, query or fragment.
+	OtlpEndpoint string `json:"otlpEndpoint"`
+
+	// QueryUrl The plane's observability-query URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
+	QueryUrl string `json:"queryUrl"`
+}
+
+// ObservabilityPlaneStatus Server-populated and ignored on input.
+type ObservabilityPlaneStatus struct {
+	// Connected Whether the plane's channel is open now.
+	Connected bool `json:"connected"`
+
+	// ConnectedBy The user who connected the plane. Only the organization that connected the plane sees it.
+	ConnectedBy *string `json:"connectedBy,omitempty"`
+
+	// CredentialId The ID of the plane's credential. Only the organization that connected the plane sees it.
+	CredentialId *openapi_types.UUID `json:"credentialId,omitempty"`
+
+	// FirstOpenedAt When the plane first opened its channel. Absent until then.
+	FirstOpenedAt *time.Time `json:"firstOpenedAt,omitempty"`
+
+	// LastSeenAt When the plane was last seen connected.
+	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
+
+	// Organizations The organizations on the plane. Only the organization that connected the plane sees them.
+	Organizations *[]ObservabilityPlaneOrganization `json:"organizations,omitempty"`
+
+	// Owner Whether the caller's organization connected the plane, rather than joined it.
+	Owner bool `json:"owner"`
+
+	// Report The plane's newest report of its trace store's health.
+	Report *ObservabilityPlaneReport `json:"report,omitempty"`
+
+	// Serving Whether the plane serves the caller's organization now. A plane the organization
+	// connected serves it from when the plane first opens its channel.
+	Serving bool `json:"serving"`
+}
 
 // OrganizationListItem defines model for OrganizationListItem.
 type OrganizationListItem struct {
@@ -9087,15 +9171,6 @@ type UpdateAgentDeploySettingsRequest struct {
 	ResilienceTimeoutSeconds *int `json:"resilienceTimeoutSeconds,omitempty"`
 }
 
-// UpdateEvaluatorRequest defines model for UpdateEvaluatorRequest.
-type UpdateEvaluatorRequest struct {
-	ConfigSchema *[]EvaluatorConfigParam `json:"configSchema,omitempty"`
-	Description  *string                 `json:"description,omitempty"`
-	DisplayName  *string                 `json:"displayName,omitempty"`
-	Source       *string                 `json:"source,omitempty"`
-	Tags         *[]string               `json:"tags,omitempty"`
-}
-
 // UpdateGroupRequest defines model for UpdateGroupRequest.
 type UpdateGroupRequest struct {
 	// Description Group description
@@ -9117,19 +9192,6 @@ type UpdateLLMProxyRequest struct {
 
 	// ProviderUuid Updated provider UUID
 	ProviderUuid *openapi_types.UUID `json:"providerUuid,omitempty"`
-}
-
-// UpdateMonitorRequest defines model for UpdateMonitorRequest.
-type UpdateMonitorRequest struct {
-	// AlertChannels Replaces the monitor's notification channels; an empty list removes them.
-	AlertChannels   *[]string           `json:"alertChannels,omitempty"`
-	Description     *string             `json:"description,omitempty"`
-	DisplayName     *string             `json:"displayName,omitempty"`
-	Evaluators      *[]MonitorEvaluator `json:"evaluators,omitempty"`
-	IntervalMinutes *int                `json:"intervalMinutes,omitempty"`
-	SamplingRate    *float64            `json:"samplingRate,omitempty"`
-	TraceEnd        *time.Time          `json:"traceEnd,omitempty"`
-	TraceStart      *time.Time          `json:"traceStart,omitempty"`
 }
 
 // UpdateProjectRequest The update input a Project document maps to.
@@ -9328,27 +9390,6 @@ type ListingChanged = PortalErrorResponse
 
 // ModuleDisabled defines model for ModuleDisabled.
 type ModuleDisabled = ModuleDisabledResponse
-
-// ObservabilityBadRequest defines model for ObservabilityBadRequest.
-type ObservabilityBadRequest = ObservabilityErrorResponse
-
-// ObservabilityConflict defines model for ObservabilityConflict.
-type ObservabilityConflict = ObservabilityErrorResponse
-
-// ObservabilityForbidden defines model for ObservabilityForbidden.
-type ObservabilityForbidden = ObservabilityErrorResponse
-
-// ObservabilityNotFound defines model for ObservabilityNotFound.
-type ObservabilityNotFound = ObservabilityErrorResponse
-
-// ObservabilityResourceNotFound defines model for ObservabilityResourceNotFound.
-type ObservabilityResourceNotFound = ObservabilityErrorResponse
-
-// ObservabilityTooLarge defines model for ObservabilityTooLarge.
-type ObservabilityTooLarge = ObservabilityErrorResponse
-
-// ObservabilityUnauthorized defines model for ObservabilityUnauthorized.
-type ObservabilityUnauthorized = ObservabilityErrorResponse
 
 // SubscriptionPlanError defines model for SubscriptionPlanError.
 type SubscriptionPlanError = SubscriptionPlanErrorResponse
@@ -10342,6 +10383,12 @@ type DeleteOAuth2KeyParams struct {
 
 // ListMonitorsParams defines parameters for ListMonitors.
 type ListMonitorsParams struct {
+	// Limit How many to return, from 1 to 100. Outside that, the request answers 400.
+	Limit *ObservabilityLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset How many to skip. Below 0, the request answers 400.
+	Offset *ObservabilityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
 	// Project The name of the agent's project.
 	Project ObservabilityProject `form:"project" json:"project"`
 }
@@ -10396,10 +10443,10 @@ type CreateSpanKeyParams struct {
 
 // ListEvaluatorsParams defines parameters for ListEvaluators.
 type ListEvaluatorsParams struct {
-	// Limit How many to return, at most 100.
+	// Limit How many to return, from 1 to 100. Outside that, the request answers 400.
 	Limit *ObservabilityLimit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Offset How many to skip.
+	// Offset How many to skip. Below 0, the request answers 400.
 	Offset *ObservabilityOffset `form:"offset,omitempty" json:"offset,omitempty"`
 
 	// Tags Comma-separated tags; an evaluator must have all of them.
@@ -10814,25 +10861,25 @@ type UpdateOAuth2KeyJSONRequestBody = OAuth2KeyDocument
 type GenerateOAuth2KeyTokenJSONRequestBody = OAuth2KeyTokenRequest
 
 // CreateMonitorJSONRequestBody defines body for CreateMonitor for application/json ContentType.
-type CreateMonitorJSONRequestBody = CreateMonitorRequest
+type CreateMonitorJSONRequestBody = MonitorDocument
 
 // UpdateMonitorJSONRequestBody defines body for UpdateMonitor for application/json ContentType.
-type UpdateMonitorJSONRequestBody = UpdateMonitorRequest
+type UpdateMonitorJSONRequestBody = MonitorDocument
 
 // CreateSpanKeyJSONRequestBody defines body for CreateSpanKey for application/json ContentType.
 type CreateSpanKeyJSONRequestBody = TokenRequest
 
 // CreateEvaluatorJSONRequestBody defines body for CreateEvaluator for application/json ContentType.
-type CreateEvaluatorJSONRequestBody = CreateEvaluatorRequest
+type CreateEvaluatorJSONRequestBody = EvaluatorDocument
 
 // UpdateEvaluatorJSONRequestBody defines body for UpdateEvaluator for application/json ContentType.
-type UpdateEvaluatorJSONRequestBody = UpdateEvaluatorRequest
+type UpdateEvaluatorJSONRequestBody = EvaluatorDocument
 
 // SetJudgeConnectionJSONRequestBody defines body for SetJudgeConnection for application/json ContentType.
-type SetJudgeConnectionJSONRequestBody = JudgeConnectionRequest
+type SetJudgeConnectionJSONRequestBody = JudgeConnectionDocument
 
 // ConnectObservabilityPlaneJSONRequestBody defines body for ConnectObservabilityPlane for application/json ContentType.
-type ConnectObservabilityPlaneJSONRequestBody = ConnectObservabilityPlaneRequest
+type ConnectObservabilityPlaneJSONRequestBody = ObservabilityPlaneDocument
 
 // JoinObservabilityPlaneJSONRequestBody defines body for JoinObservabilityPlane for application/json ContentType.
 type JoinObservabilityPlaneJSONRequestBody = JoinObservabilityPlaneRequest

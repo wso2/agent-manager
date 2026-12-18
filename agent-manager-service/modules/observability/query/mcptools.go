@@ -137,7 +137,7 @@ type monitorScoresInput struct {
 	monitorInput
 	windowInput
 	View        string   `json:"view,omitempty" jsonschema:"'summary' (the default): each evaluator's mean and counts over the window; 'timeseries': each evaluator's scores over time; 'breakdown': agent or LLM span scores by span label, which needs level."`
-	Evaluators  []string `json:"evaluators,omitempty" jsonschema:"Only these evaluators, by their display names in the monitor."`
+	Evaluators  []string `json:"evaluators,omitempty" jsonschema:"Only these evaluators, by their names in the monitor or their display names."`
 	Level       string   `json:"level,omitempty" jsonschema:"Only scores of this level: 'trace', 'agent' or 'llm'. breakdown needs 'agent' or 'llm'."`
 	Granularity string   `json:"granularity,omitempty" jsonschema:"timeseries only: 'trace', 'minute', 'hour', 'day' or 'week'; chosen from the window when unset."`
 }
@@ -366,21 +366,26 @@ func readWindowCursor(v string) (windowCursor, bool) {
 	return wc, true
 }
 
-// keepWindow puts the window from start to end in a trace list's next cursor.
+// keepWindow puts the window from start to end in a trace list's next cursor, keeping the list's other fields.
 func keepWindow(body []byte, start, end string) ([]byte, error) {
-	var list struct {
-		Traces     json.RawMessage `json:"traces"`
+	var fields map[string]json.RawMessage
+	var page struct {
 		Pagination TracePagination `json:"pagination"`
 	}
-	if err := json.Unmarshal(body, &list); err != nil {
+	if json.Unmarshal(body, &fields) != nil || json.Unmarshal(body, &page) != nil {
 		return nil, errors.New("the trace list could not be read")
 	}
-	if list.Pagination.NextCursor == "" {
+	if page.Pagination.NextCursor == "" {
 		return body, nil
 	}
-	b, _ := json.Marshal(windowCursor{Start: start, End: end, Cursor: list.Pagination.NextCursor})
-	list.Pagination.NextCursor = windowCursorTag + base64.RawURLEncoding.EncodeToString(b)
-	return json.Marshal(list)
+	b, _ := json.Marshal(windowCursor{Start: start, End: end, Cursor: page.Pagination.NextCursor})
+	page.Pagination.NextCursor = windowCursorTag + base64.RawURLEncoding.EncodeToString(b)
+	pagination, err := json.Marshal(page.Pagination)
+	if err != nil {
+		return nil, err
+	}
+	fields["pagination"] = pagination
+	return json.Marshal(fields)
 }
 
 // getTraces runs GET /traces/export.

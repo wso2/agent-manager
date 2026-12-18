@@ -19,18 +19,21 @@ var _ MappedNullable = &MonitorListResponse{}
 
 // MonitorListResponse struct for MonitorListResponse
 type MonitorListResponse struct {
-	Monitors []MonitorResponse `json:"monitors"`
-	Total    int32             `json:"total"`
+	// Number of items in this page.
+	Count      int32             `json:"count"`
+	List       []MonitorDocument `json:"list"`
+	Pagination Pagination        `json:"pagination"`
 }
 
 // NewMonitorListResponse instantiates a new MonitorListResponse object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewMonitorListResponse(monitors []MonitorResponse, total int32) *MonitorListResponse {
+func NewMonitorListResponse(count int32, list []MonitorDocument, pagination Pagination) *MonitorListResponse {
 	this := MonitorListResponse{}
-	this.Monitors = monitors
-	this.Total = total
+	this.Count = count
+	this.List = list
+	this.Pagination = pagination
 	return &this
 }
 
@@ -42,52 +45,76 @@ func NewMonitorListResponseWithDefaults() *MonitorListResponse {
 	return &this
 }
 
-// GetMonitors returns the Monitors field value
-func (o *MonitorListResponse) GetMonitors() []MonitorResponse {
-	if o == nil {
-		var ret []MonitorResponse
-		return ret
-	}
-
-	return o.Monitors
-}
-
-// GetMonitorsOk returns a tuple with the Monitors field value
-// and a boolean to check if the value has been set.
-func (o *MonitorListResponse) GetMonitorsOk() ([]MonitorResponse, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return o.Monitors, true
-}
-
-// SetMonitors sets field value
-func (o *MonitorListResponse) SetMonitors(v []MonitorResponse) {
-	o.Monitors = v
-}
-
-// GetTotal returns the Total field value
-func (o *MonitorListResponse) GetTotal() int32 {
+// GetCount returns the Count field value
+func (o *MonitorListResponse) GetCount() int32 {
 	if o == nil {
 		var ret int32
 		return ret
 	}
 
-	return o.Total
+	return o.Count
 }
 
-// GetTotalOk returns a tuple with the Total field value
+// GetCountOk returns a tuple with the Count field value
 // and a boolean to check if the value has been set.
-func (o *MonitorListResponse) GetTotalOk() (*int32, bool) {
+func (o *MonitorListResponse) GetCountOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Total, true
+	return &o.Count, true
 }
 
-// SetTotal sets field value
-func (o *MonitorListResponse) SetTotal(v int32) {
-	o.Total = v
+// SetCount sets field value
+func (o *MonitorListResponse) SetCount(v int32) {
+	o.Count = v
+}
+
+// GetList returns the List field value
+func (o *MonitorListResponse) GetList() []MonitorDocument {
+	if o == nil {
+		var ret []MonitorDocument
+		return ret
+	}
+
+	return o.List
+}
+
+// GetListOk returns a tuple with the List field value
+// and a boolean to check if the value has been set.
+func (o *MonitorListResponse) GetListOk() ([]MonitorDocument, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.List, true
+}
+
+// SetList sets field value
+func (o *MonitorListResponse) SetList(v []MonitorDocument) {
+	o.List = v
+}
+
+// GetPagination returns the Pagination field value
+func (o *MonitorListResponse) GetPagination() Pagination {
+	if o == nil {
+		var ret Pagination
+		return ret
+	}
+
+	return o.Pagination
+}
+
+// GetPaginationOk returns a tuple with the Pagination field value
+// and a boolean to check if the value has been set.
+func (o *MonitorListResponse) GetPaginationOk() (*Pagination, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.Pagination, true
+}
+
+// SetPagination sets field value
+func (o *MonitorListResponse) SetPagination(v Pagination) {
+	o.Pagination = v
 }
 
 func (o MonitorListResponse) MarshalJSON() ([]byte, error) {
@@ -100,8 +127,9 @@ func (o MonitorListResponse) MarshalJSON() ([]byte, error) {
 
 func (o MonitorListResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["monitors"] = o.Monitors
-	toSerialize["total"] = o.Total
+	toSerialize["count"] = o.Count
+	toSerialize["list"] = o.List
+	toSerialize["pagination"] = o.Pagination
 	return toSerialize, nil
 }
 

@@ -75,7 +75,7 @@ type Schema struct {
 // NewSchema returns the Schema of files for cfg. It does not connect.
 func NewSchema(cfg SchemaConfig, files fs.FS) (*Schema, error) {
 	if cfg.TTLDays < 0 {
-		return nil, fmt.Errorf("clickhouse: ttl-days must not be negative")
+		return nil, fmt.Errorf("clickhouse: clickhouse.ttl_days must not be negative")
 	}
 	cfg.Database = databaseOr(cfg.Database)
 	c, err := newClient(cfg.URL, cfg.Database, cfg.User, cfg.Password)

@@ -17,6 +17,7 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -253,6 +254,8 @@ type runEvaluator struct {
 	Source string `json:"source,omitempty"`
 	// Config is the evaluator's settings; a judge's empty model is the judge connection's.
 	Config map[string]any `json:"config"`
+	// DisplayName is the user's name for it, for the run's error; the runner doesn't get it.
+	DisplayName string `json:"-"`
 }
 
 // runnerRequest is one batch: the run's evaluators, the judge connection and the traces.
@@ -264,9 +267,10 @@ type runnerRequest struct {
 
 // runnerJudge is the judge connection as the runner takes it.
 type runnerJudge struct {
-	BaseURL string `json:"baseUrl"`
-	Model   string `json:"model"`
-	APIKey  string `json:"apiKey"`
+	BaseURL      string `json:"baseUrl"`
+	Model        string `json:"model"`
+	APIKey       string `json:"apiKey"`
+	APIKeyHeader string `json:"apiKeyHeader,omitempty"`
 }
 
 // plan is the run ready to score: its monitor's agent and sampling, and its evaluators with their source and, for LLM
@@ -311,7 +315,7 @@ func (w *RunWorker) plan(ctx context.Context, run runRow) (*runWork, error) {
 	}
 	names := map[string]bool{}
 	for _, ev := range run.Evaluators {
-		e := runEvaluator{Name: ev.DisplayName, Identifier: ev.Identifier, Config: maps.Clone(ev.Config)}
+		e := runEvaluator{Name: ev.Name, Identifier: ev.Identifier, Config: maps.Clone(ev.Config), DisplayName: ev.DisplayName}
 		if e.Config == nil {
 			e.Config = map[string]any{}
 		}
@@ -342,9 +346,9 @@ func (w *RunWorker) plan(ctx context.Context, run runRow) (*runWork, error) {
 					return nil, runFailure("the judge connection has no key: an Agent Manager Admin sets it again")
 				case !w.cfg.JudgeHosts[judgeHost(conn.BaseURL)]:
 					return nil, runFailure(fmt.Sprintf("the judge connection's host %s is not one this plane's runners may call: "+
-						"whoever runs the plane adds it to query.judge-hosts", judgeHost(conn.BaseURL)))
+						"whoever runs the plane adds it to query.judge_hosts", judgeHost(conn.BaseURL)))
 				}
-				rw.judge, rw.key = &runnerJudge{BaseURL: conn.BaseURL, Model: conn.Model, APIKey: conn.APIKey}, conn.APIKey
+				rw.judge, rw.key = &runnerJudge{BaseURL: conn.BaseURL, Model: conn.Model, APIKey: conn.APIKey, APIKeyHeader: conn.APIKeyHeader}, conn.APIKey
 			}
 			if model, _ := e.Config["model"].(string); model == "" {
 				e.Config["model"] = rw.judge.Model
@@ -804,8 +808,8 @@ func (t *runTally) batchFailed(reason string, traces []sentTrace) {
 	t.failAll(traces)
 }
 
-// end is how the run ends: its state, an error in the worker's own words with counts and the run's evaluator names
-// only, and its totals per evaluator, span label and hour.
+// end is how the run ends: its state, an error in the worker's own words with counts and the run's evaluators' display
+// names only, and its totals per evaluator, span label and hour.
 func (t *runTally) end() (state, message string, totals []runTotalRow) {
 	keys := slices.SortedFunc(maps.Keys(t.counts), func(a, b tallyKey) int {
 		if c := strings.Compare(a.evaluator, b.evaluator); c != 0 {
@@ -823,7 +827,7 @@ func (t *runTally) end() (state, message string, totals []runTotalRow) {
 	for _, key := range keys {
 		c, ev := t.counts[key], byName[key.evaluator]
 		row := runTotalRow{
-			OrgID: t.rw.run.OrgID, RunID: t.rw.run.ID, DisplayName: key.evaluator, SpanLabel: key.label, Hour: key.hour,
+			OrgID: t.rw.run.OrgID, RunID: t.rw.run.ID, Name: key.evaluator, SpanLabel: key.label, Hour: key.hour,
 			Identifier: ev.Identifier, Level: ev.Level, Total: c.scored + c.skipped + c.failed, Skipped: c.skipped, Failed: c.failed,
 		}
 		if c.scored > 0 {
@@ -846,7 +850,7 @@ func (t *runTally) end() (state, message string, totals []runTotalRow) {
 	for _, e := range byEvaluator(totals) {
 		useful += e.Total - e.Failed
 		if e.Failed > 0 {
-			parts = append(parts, fmt.Sprintf("evaluator %q failed on %d of %d", e.DisplayName, e.Failed, e.Total))
+			parts = append(parts, fmt.Sprintf("evaluator %q failed on %d of %d", cmp.Or(byName[e.Name].DisplayName, e.Name), e.Failed, e.Total))
 		}
 	}
 	if t.dropped > 0 {

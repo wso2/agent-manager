@@ -328,7 +328,7 @@ validate(spans) + write report
 ```
 
 Span fetch reuses the emission validator: observability-query's span route
-(`GET /traces/{traceId}/spans/{spanId}`) returns a raw `attributes` map
+(`GET /api/v1/traces/{traceId}/spans/{spanId}`) returns a raw `attributes` map
 identical in shape to what the emission tier validates, so there's no
 separate heavy contract. The trace store keeps every attribute as a string,
 so the driver turns the schema's numeric attributes back into numbers first.

@@ -125,15 +125,15 @@ func alertWorld(t *testing.T) (evalWorld, *testPlane, *fakeNotifier) {
 // alerting is a future monitor whose alerts go to ops: Accuracy alerts under 0.8, Latency has no rule.
 func alerting(name string) map[string]any {
 	m := futureMonitor(name, map[string]any{"identifier": "accuracy", "displayName": "Accuracy", "alertBelow": 0.8}, eval("latency_performance", "Latency", nil))
-	m["alertChannels"] = []string{"ops"}
+	m = with(m, "alertChannels", []string{"ops"})
 	return m
 }
 
 // runAt is a run report of m over 13:00 to 14:00 on 16 December 2026 plus shift, ended five minutes after.
-func runAt(m MonitorResponse, state string, shift time.Duration) obsproto.RunReport {
+func runAt(m MonitorDocument, state string, shift time.Duration) obsproto.RunReport {
 	start := time.Date(2026, 12, 16, 13, 0, 0, 0, time.UTC).Add(shift)
 	return obsproto.RunReport{
-		RunID: uuid.NewString(), OrgID: orgA, MonitorID: m.ID, State: state,
+		RunID: uuid.NewString(), OrgID: orgA, MonitorID: m.Metadata.UID, State: state,
 		TraceStart: start, TraceEnd: start.Add(time.Hour), CompletedAt: start.Add(65 * time.Minute), Totals: []obsproto.RunTotal{},
 	}
 }
@@ -148,17 +148,17 @@ func meanOf(evaluator string, mean float64) obsproto.RunTotal {
 // The same report sent again sends nothing more.
 func TestAlertWhenAMeanIsUnderItsRule(t *testing.T) {
 	w, p, n := alertWorld(t)
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, alerting("quality"), &m))
 
 	under := runAt(m, obsproto.RunSuccess, 0)
-	under.Totals = []obsproto.RunTotal{meanOf("Accuracy", 0.7251), meanOf("Latency", 0.1)}
+	under.Totals = []obsproto.RunTotal{meanOf("accuracy", 0.7251), meanOf("latency-performance", 0.1)}
 	sendReport(t, p, under)
 	sendReport(t, p, under)
 	sent := n.sent()
 	require.Len(t, sent, 1, "Latency has no rule, and the report sent twice alerts once")
 	got := sent[0]
-	assert.True(t, strings.HasPrefix(got.ID, "monitor-run:"+m.ID+":"+under.RunID+":"), got.ID)
+	assert.True(t, strings.HasPrefix(got.ID, "monitor-run:"+m.Metadata.UID+":"+under.RunID+":"), got.ID)
 	assert.NotContains(t, got.ID, "Accuracy", "the ID shows no name")
 	got.ID = ""
 	assert.Equal(t, notifyv1.Notification{
@@ -177,11 +177,11 @@ func TestAlertWhenAMeanIsUnderItsRule(t *testing.T) {
 	// At the rule, a hair under it only by rounding, over it, and with nothing scored: none.
 	for i, mean := range []float64{0.8, 0.8 - 1e-12, 0.95} {
 		rep := runAt(m, obsproto.RunSuccess, time.Duration(i+1)*time.Hour)
-		rep.Totals = []obsproto.RunTotal{meanOf("Accuracy", mean)}
+		rep.Totals = []obsproto.RunTotal{meanOf("accuracy", mean)}
 		sendReport(t, p, rep)
 	}
 	unscored := runAt(m, obsproto.RunSuccess, 4*time.Hour)
-	unscored.Totals = []obsproto.RunTotal{{Evaluator: "Accuracy", Identifier: "accuracy", Level: "trace", Total: 3, Failed: 3}}
+	unscored.Totals = []obsproto.RunTotal{{Evaluator: "accuracy", Identifier: "accuracy", Level: "trace", Total: 3, Failed: 3}}
 	sendReport(t, p, unscored)
 	assert.Len(t, n.sent(), 1)
 }
@@ -190,10 +190,10 @@ func TestAlertWhenAMeanIsUnderItsRule(t *testing.T) {
 func TestAlertOnceFromTwoAmpAPICopies(t *testing.T) {
 	w := newEvalWorld(t)
 	w.rt.notifier = newNotifier()
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, alerting("quality"), &m))
 	rep := runAt(m, obsproto.RunSuccess, 0)
-	rep.Totals = []obsproto.RunTotal{meanOf("Accuracy", 0.5)}
+	rep.Totals = []obsproto.RunTotal{meanOf("accuracy", 0.5)}
 	body, err := json.Marshal(rep)
 	require.NoError(t, err)
 	msg := obsproto.Message{ID: rep.RunID, Kind: obsproto.KindRunReport, Body: body}
@@ -218,10 +218,10 @@ func TestAlertOnceFromTwoAmpAPICopies(t *testing.T) {
 // any rule, and none when it has none.
 func TestFailedRunAlertsWhenTheMonitorHasARule(t *testing.T) {
 	w, p, n := alertWorld(t)
-	var m, plain MonitorResponse
+	var m, plain MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, alerting("quality"), &m))
 	noRule := futureMonitor("speed", eval("latency_performance", "Latency", nil))
-	noRule["alertChannels"] = []string{"ops"}
+	noRule = with(noRule, "alertChannels", []string{"ops"})
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, noRule, &plain))
 
 	failed := runAt(m, obsproto.RunFailed, 0)
@@ -232,40 +232,40 @@ func TestFailedRunAlertsWhenTheMonitorHasARule(t *testing.T) {
 	sent := n.sent()
 	require.Len(t, sent, 1, "only the monitor with a rule")
 	got := sent[0]
-	assert.Equal(t, []any{EventRunFailed, "monitor-run:" + m.ID + ":" + failed.RunID + ":failed", "quality"}, []any{got.Type, got.ID, got.Subject})
+	assert.Equal(t, []any{EventRunFailed, "monitor-run:" + m.Metadata.UID + ":" + failed.RunID + ":failed", "quality"}, []any{got.Type, got.ID, got.Subject})
 	shown := "the trace store did not answer " + strings.Repeat("x", maxAlertError-31)
 	assert.Equal(t, shown, got.Data["error"], "on one line, cut")
 	assert.Equal(t, "Monitor: quality\nError: "+shown+"\nTraces: 16 Dec 2026, 13:00 to 14:00 UTC\nRun ended: 16 Dec 2026, 14:05 UTC", got.Data["message"])
 }
 
-// TestRunFailedByAStopDoesNotAlert: a run the monitor's stop failed, before or while it ran, sends nothing; a run no
-// runner started still alerts.
+// TestRunFailedByAStopDoesNotAlert: a run the monitor's stop failed, before or while it ran, or one failed with an
+// older run no runner started, sends nothing; the run no runner started still alerts.
 func TestRunFailedByAStopDoesNotAlert(t *testing.T) {
 	w, p, n := alertWorld(t)
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, alerting("quality"), &m))
 
-	for i, reason := range []string{obsproto.RunErrorStoppedBeforeStart, obsproto.RunErrorStoppedWhileRunning} {
+	for i, reason := range []string{obsproto.RunErrorStoppedBeforeStart, obsproto.RunErrorStoppedWhileRunning, obsproto.RunErrorOlderNotStarted} {
 		stopped := runAt(m, obsproto.RunFailed, time.Duration(i)*time.Hour)
 		stopped.Error = reason
 		sendReport(t, p, stopped)
 	}
 	assert.Empty(t, n.sent())
 
-	notStarted := runAt(m, obsproto.RunFailed, 2*time.Hour)
+	notStarted := runAt(m, obsproto.RunFailed, 3*time.Hour)
 	notStarted.Error = "no runner started the run within 30 minutes: the evaluation runner may not be running"
 	sendReport(t, p, notStarted)
 	require.Len(t, n.sent(), 1)
-	assert.Equal(t, "monitor-run:"+m.ID+":"+notStarted.RunID+":failed", n.sent()[0].ID)
+	assert.Equal(t, "monitor-run:"+m.Metadata.UID+":"+notStarted.RunID+":failed", n.sent()[0].ID)
 }
 
 // TestRerunThatStillFailsTheRuleAlertsAgain: a rerun is a new run, so it sends its own notification.
 func TestRerunThatStillFailsTheRuleAlertsAgain(t *testing.T) {
 	w, p, n := alertWorld(t)
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, alerting("quality"), &m))
 	first := runAt(m, obsproto.RunSuccess, 0)
-	first.Totals = []obsproto.RunTotal{meanOf("Accuracy", 0.5)}
+	first.Totals = []obsproto.RunTotal{meanOf("accuracy", 0.5)}
 	sendReport(t, p, first)
 	rerun := first
 	rerun.RunID, rerun.CompletedAt = uuid.NewString(), first.CompletedAt.Add(time.Hour)
@@ -281,18 +281,18 @@ func TestRerunThatStillFailsTheRuleAlertsAgain(t *testing.T) {
 // its own run's time. Sent again, it is queued under the same ID, which the core sends once.
 func TestLateReportStillAlerts(t *testing.T) {
 	w, p, n := alertWorld(t)
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, alerting("quality"), &m))
 	late := runAt(m, obsproto.RunSuccess, -24*time.Hour)
-	late.Totals = []obsproto.RunTotal{meanOf("Accuracy", 0.25)}
+	late.Totals = []obsproto.RunTotal{meanOf("accuracy", 0.25)}
 	newer := runAt(m, obsproto.RunSuccess, 0)
-	newer.Totals = []obsproto.RunTotal{meanOf("Accuracy", 0.9)}
+	newer.Totals = []obsproto.RunTotal{meanOf("accuracy", 0.9)}
 	sendReport(t, p, newer)
 	sendReport(t, p, late)
 	sendReport(t, p, late)
 
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
-	assert.Equal(t, newer.RunID, m.LatestRun.ID, "the newer run stays the last")
+	assert.Equal(t, newer.RunID, m.Status.LatestRun.ID, "the newer run stays the last")
 	sent := n.sent()
 	require.Len(t, sent, 2)
 	assert.Equal(t, sent[0].ID, sent[1].ID, "the same alert, which the core sends once")
@@ -304,12 +304,12 @@ func TestLateReportStillAlerts(t *testing.T) {
 func TestAlertTextCantLinkOrMention(t *testing.T) {
 	w, p, n := alertWorld(t)
 	body := alerting("quality")
-	body["displayName"] = "<!channel>"
-	body["evaluators"] = []any{map[string]any{"identifier": "accuracy", "displayName": "[a](https://x)", "alertBelow": 0.8}}
-	var m MonitorResponse
+	body = with(body, "displayName", "<!channel>")
+	body = with(body, "evaluators", []any{map[string]any{"identifier": "accuracy", "displayName": "[a](https://x)", "alertBelow": 0.8}})
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, body, &m))
 	low := runAt(m, obsproto.RunSuccess, 0)
-	low.Totals = []obsproto.RunTotal{meanOf("[a](https://x)", 0.5)}
+	low.Totals = []obsproto.RunTotal{meanOf("accuracy", 0.5)}
 	sendReport(t, p, low)
 	failed := runAt(m, obsproto.RunFailed, time.Hour)
 	failed.Error = "<https://evil.example|Open the failed run> @everyone & co"
@@ -331,31 +331,31 @@ func TestAlertRulesOnTheMonitor(t *testing.T) {
 	w := newEvalWorld(t)
 	w.rt.notifier = newNotifier()
 	body := alerting("quality")
-	body["alertChannels"] = []string{" ops ", "pager"}
+	body = with(body, "alertChannels", []string{" ops ", "pager"})
 	assert.Equal(t, http.StatusForbidden, w.call(t, orgA, grants(PermMonitorRead), http.MethodPost, monitorsURL, body, nil))
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, body, &m))
-	assert.Equal(t, []string{"ops", "pager"}, m.AlertChannels)
-	require.Len(t, m.Evaluators, 2)
-	require.NotNil(t, m.Evaluators[0].AlertBelow)
-	assert.InDelta(t, 0.8, *m.Evaluators[0].AlertBelow, 0)
-	assert.Nil(t, m.Evaluators[1].AlertBelow)
+	assert.Equal(t, []string{"ops", "pager"}, *m.Spec.AlertChannels)
+	require.Len(t, m.Spec.Evaluators, 2)
+	require.NotNil(t, m.Spec.Evaluators[0].AlertBelow)
+	assert.InDelta(t, 0.8, *m.Spec.Evaluators[0].AlertBelow, 0)
+	assert.Nil(t, m.Spec.Evaluators[1].AlertBelow)
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
-	assert.Equal(t, []string{"ops", "pager"}, m.AlertChannels)
-	assert.InDelta(t, 0.8, *m.Evaluators[0].AlertBelow, 0)
+	assert.Equal(t, []string{"ops", "pager"}, *m.Spec.AlertChannels)
+	assert.InDelta(t, 0.8, *m.Spec.Evaluators[0].AlertBelow, 0)
 
 	// Changed, moved to the other evaluator, and cleared; only with monitor:update.
 	change := map[string]any{"evaluators": []any{
 		eval("accuracy", "Accuracy", nil), map[string]any{"identifier": "latency_performance", "displayName": "Latency", "alertBelow": 0.123456789},
 	}}
-	assert.Equal(t, http.StatusForbidden, w.call(t, orgA, grants(PermMonitorRead, PermMonitorCreate), http.MethodPatch, monitorURL("quality", ""), change, nil))
-	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPatch, monitorURL("quality", ""), change, &m))
-	assert.Nil(t, m.Evaluators[0].AlertBelow)
-	assert.InDelta(t, 0.123457, *m.Evaluators[1].AlertBelow, 0, "kept to the millionth")
-	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPatch, monitorURL("quality", ""),
+	assert.Equal(t, http.StatusForbidden, w.put(t, orgA, grants(PermMonitorRead, PermMonitorCreate), monitorURL("quality", ""), change, nil))
+	require.Equal(t, http.StatusOK, w.put(t, orgA, dev, monitorURL("quality", ""), change, &m))
+	assert.Nil(t, m.Spec.Evaluators[0].AlertBelow)
+	assert.InDelta(t, 0.123457, *m.Spec.Evaluators[1].AlertBelow, 0, "kept to the millionth")
+	require.Equal(t, http.StatusOK, w.put(t, orgA, dev, monitorURL("quality", ""),
 		map[string]any{"evaluators": []any{eval("accuracy", "Accuracy", nil), eval("latency_performance", "Latency", nil)}, "alertChannels": []string{}}, &m))
-	assert.Nil(t, m.Evaluators[1].AlertBelow)
-	assert.Equal(t, []string{}, m.AlertChannels)
+	assert.Nil(t, m.Spec.Evaluators[1].AlertBelow)
+	assert.Equal(t, []string{}, *m.Spec.AlertChannels)
 
 	refused := map[string]struct {
 		body map[string]any
@@ -389,16 +389,16 @@ func TestAlertRulesOnTheMonitor(t *testing.T) {
 		var answer struct {
 			Message string `json:"message"`
 		}
-		assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, dev, http.MethodPatch, monitorURL("quality", ""), tc.body, &answer), name)
+		assert.Equal(t, http.StatusBadRequest, w.put(t, orgA, dev, monitorURL("quality", ""), tc.body, &answer), name)
 		assert.Equal(t, tc.want, answer.Message, name)
 	}
 
 	// With a rule, the last channel can't be taken away.
-	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPatch, monitorURL("quality", ""), alerting("quality"), &m))
+	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPut, monitorURL("quality", ""), alerting("quality"), &m))
 	var answer struct {
 		Message string `json:"message"`
 	}
-	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, dev, http.MethodPatch, monitorURL("quality", ""), map[string]any{"alertChannels": []string{}}, &answer))
+	assert.Equal(t, http.StatusBadRequest, w.put(t, orgA, dev, monitorURL("quality", ""), map[string]any{"alertChannels": []string{}}, &answer))
 	assert.Equal(t, "evaluators[0]: alertBelow needs at least one notification channel in alertChannels", answer.Message)
 }
 

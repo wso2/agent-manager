@@ -111,8 +111,9 @@ func keysOn(t *testing.T, db *gorm.DB, core *fakeCore, wait time.Duration, log *
 // fakePlane stands in for observability-query: it signs what a key.sign asks for with a key of its own, as the signer does, and confirms each key.cancel.
 type fakePlane struct {
 	key *ecdsa.PrivateKey
-	// gatewayClaims, when set, changes the claims of each gateway key it signs.
+	// gatewayClaims and agentClaims, when set, change the claims of each gateway key and span key it signs.
 	gatewayClaims func(jwt.MapClaims)
+	agentClaims   func(jwt.MapClaims)
 	mu            sync.Mutex
 	signed        []string
 	asked         []string
@@ -129,12 +130,16 @@ func newFakePlane(t *testing.T) *fakePlane {
 // sign is the span key ask asks for.
 func (p *fakePlane) sign(ask obsproto.KeySign) (string, error) {
 	now := time.Now()
-	tok, err := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{
-		"iss": obsproto.AgentKeyIssuer, "sub": ask.Agent, "jti": uuid.NewString(),
+	claims := jwt.MapClaims{
+		"iss": obsproto.KeyIssuer, "aud": obsproto.AgentKeyAudience, "sub": ask.Agent, "jti": uuid.NewString(),
 		"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Duration(ask.LifetimeSeconds) * time.Second).Unix(),
-		"org_id": ask.OrgID, "project_uid": ask.ProjectID, "component_uid": ask.AgentID, "environment_uid": ask.EnvironmentID,
+		"org_id": ask.OrgID, "project_uid": ask.ProjectID, "agent_uid": ask.AgentID, "environment_uid": ask.EnvironmentID,
 		"organization": ask.Organization, "project": ask.Project, "agent": ask.Agent,
-	}).SignedString(p.key)
+	}
+	if p.agentClaims != nil {
+		p.agentClaims(claims)
+	}
+	tok, err := jwt.NewWithClaims(jwt.SigningMethodES256, claims).SignedString(p.key)
 	if err != nil {
 		return "", err
 	}
@@ -225,6 +230,23 @@ func countKeyRequests(t *testing.T, db *gorm.DB) int64 {
 	return n
 }
 
+// TestSpanKeyThatRanOutOnItsWayIsRefused: a span key whose lifetime ended before it reached the waiting call is
+// refused as too short, not returned.
+func TestSpanKeyThatRanOutOnItsWayIsRefused(t *testing.T) {
+	db := queueDB(t)
+	core := &fakeCore{}
+	k, h := keysOn(t, db, core, 5*time.Second, slog.New(slog.DiscardHandler))
+	plane := newFakePlane(t)
+	plane.agentClaims = func(c jwt.MapClaims) { c["exp"] = time.Now().Add(-time.Second).Unix() }
+	plane.serve(t, h, core.newCredential(QueryWorkload, ""))
+
+	_, err := k.AgentKey(context.Background(), spankeyv1.AgentKeyRequest{OrgID: orgA, Project: "shop", Agent: "bot", Lifetime: time.Second})
+	require.ErrorIs(t, err, spankeyv1.ErrInvalid)
+	assert.Contains(t, err.Error(), "longer lifetime")
+	require.Len(t, plane.keys(), 1)
+	nothingLeft(t, db)
+}
+
 // nothingLeft fails when a key request or a message for the plane is still in the database.
 func nothingLeft(t *testing.T, db *gorm.DB) {
 	t.Helper()
@@ -255,7 +277,7 @@ func TestSpanKeyComesBackThroughAnotherCopy(t *testing.T) {
 	_, _, err = jwt.NewParser().ParseUnverified(key.Token, claims)
 	require.NoError(t, err)
 	assert.Equal(t, orgA, claims["org_id"])
-	assert.Equal(t, agent1, claims["component_uid"])
+	assert.Equal(t, agent1, claims["agent_uid"])
 	assert.Equal(t, envA, claims["environment_uid"])
 	assert.Equal(t, "acme", claims["organization"])
 	nothingLeft(t, db)
@@ -546,7 +568,7 @@ func TestSpanKeyRoute(t *testing.T) {
 			orgA, "/observability/agents/bot/span-key?project=shop",
 			`{"org_id":"` + orgB + `"}`, http.StatusBadRequest,
 		},
-		"a body naming a claim": {orgA, "/observability/agents/bot/span-key?project=shop", `{"component_uid":"` + agent2 + `"}`, http.StatusBadRequest},
+		"a body naming a claim": {orgA, "/observability/agents/bot/span-key?project=shop", `{"agent_uid":"` + agent2 + `"}`, http.StatusBadRequest},
 		"100 years":             {orgA, "/observability/agents/bot/span-key?project=shop", `{"expires_in":"876000h"}`, http.StatusBadRequest},
 		"a bad lifetime":        {orgA, "/observability/agents/bot/span-key?project=shop", `{"expires_in":"soon"}`, http.StatusBadRequest},
 		"an unknown organization": {

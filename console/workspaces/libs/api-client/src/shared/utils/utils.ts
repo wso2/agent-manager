@@ -230,7 +230,7 @@ export async function httpGETObserver(
     const obsUrl = observerBaseUrl;
     if (!obsUrl) {
         throw new Error(
-            'Observer is not configured: this deployment does not run a trace service.'
+            'Observability is not configured: this deployment does not run a trace service.'
         );
     }
     const baseUrl = obsUrl;

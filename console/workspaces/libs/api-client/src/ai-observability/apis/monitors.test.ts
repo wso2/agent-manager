@@ -17,7 +17,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { httpDELETE, httpGET, httpPATCH, httpPOST } from "../../shared/utils";
+import { httpDELETE, httpGET, httpPOST, httpPUT } from "../../shared/utils";
 import {
   createMonitor,
   deleteMonitor,
@@ -40,7 +40,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../shared/utils")>()),
   httpGET: vi.fn(),
   httpPOST: vi.fn(),
-  httpPATCH: vi.fn(),
+  httpPUT: vi.fn(),
   httpDELETE: vi.fn(),
 }));
 vi.mock("./traces", () => ({ queryGET: vi.fn() }));
@@ -54,26 +54,58 @@ const opts = { searchParams: { project: "shop" }, token: "token" };
 const reader: TraceReader = async () => ({ queryUrl: "http://q", projectId: "p", agentId: "a", token: "t" });
 const WINDOW = { startTime: "2026-12-01T00:00:00Z", endTime: "2026-12-02T00:00:00Z" };
 
+// A monitor, a page of them and a page of runs, as the APIs answer them.
+const ANNOTATIONS = {
+  "ai-control-plane.choreolabs.com/project-id": "shop",
+  "ai-control-plane.choreolabs.com/agent": "my agent",
+};
+const DOC = {
+  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  kind: "Monitor",
+  metadata: { name: "tone", uid: "m-1", annotations: ANNOTATIONS },
+  spec: { displayName: "Tone", type: "future", evaluators: [] },
+  status: { state: "Active", agentId: "a" },
+};
+const PAGE = { count: 0, list: [], pagination: { limit: 100, offset: 0, total: 0 } };
+
 beforeEach(() => {
-  for (const fn of [httpGET, httpPOST, httpPATCH, httpDELETE, queryGET]) {
-    vi.mocked(fn).mockReset().mockImplementation(async () => ok());
+  for (const fn of [httpPOST, httpPUT, httpDELETE]) {
+    vi.mocked(fn).mockReset().mockImplementation(async () => ok(DOC));
   }
+  vi.mocked(httpGET).mockReset().mockImplementation(async (url) => ok(url === BASE ? PAGE : DOC));
+  vi.mocked(queryGET).mockReset().mockImplementation(async () => ok(PAGE));
 });
 
 describe("monitor calls to amp-api", () => {
   it("list and create an agent's monitors with the project in the query", async () => {
     await listMonitors(AGENT, getToken);
-    expect(httpGET).toHaveBeenCalledWith(BASE, opts);
+    expect(httpGET).toHaveBeenCalledWith(BASE, {
+      searchParams: { project: "shop", limit: "100", offset: "0" },
+      token: "token",
+    });
     const body = { name: "tone", displayName: "Tone", type: "future" as const, evaluators: [] };
     await createMonitor(AGENT, body, getToken);
-    expect(httpPOST).toHaveBeenCalledWith(BASE, body, opts);
+    expect(httpPOST).toHaveBeenCalledWith(
+      BASE,
+      {
+        apiVersion: DOC.apiVersion,
+        kind: "Monitor",
+        metadata: { name: "tone", annotations: ANNOTATIONS },
+        spec: { displayName: "Tone", type: "future", evaluators: [] },
+      },
+      opts,
+    );
   });
 
   it("read, change and delete one monitor", async () => {
     await getMonitor(MONITOR, getToken);
     expect(httpGET).toHaveBeenCalledWith(`${BASE}/tone`, opts);
     await updateMonitor(MONITOR, { description: "Checks tone" }, getToken);
-    expect(httpPATCH).toHaveBeenCalledWith(`${BASE}/tone`, { description: "Checks tone" }, opts);
+    expect(httpPUT).toHaveBeenCalledWith(
+      `${BASE}/tone`,
+      expect.objectContaining({ kind: "Monitor", spec: expect.objectContaining({ description: "Checks tone", type: "future" }) }),
+      opts,
+    );
     await deleteMonitor(MONITOR, getToken);
     expect(httpDELETE).toHaveBeenCalledWith(`${BASE}/tone`, opts);
   });

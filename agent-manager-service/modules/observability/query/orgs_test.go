@@ -163,16 +163,16 @@ func TestAPlaneServesOnlyItsOrganizations(t *testing.T) {
 	srv, core, _ := testServer(t)
 	srv.ServeOnly(orgs)
 	acme, other := userToken(t, core, "acme"), userToken(t, core, "other")
-	if w := get(srv, "/traces?"+bot+"&"+testWindow, acme); w.Code != http.StatusServiceUnavailable {
+	if w := get(srv, apiPrefix+"/traces?"+bot+"&"+testWindow, acme); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("before the plane knows its organizations: %d, want 503", w.Code)
 	}
 	if err := copyOrgs(ctx, orgs, 1, json.RawMessage(`{"orgs":["acme-id"]}`)); err != nil {
 		t.Fatal(err)
 	}
-	if got := listed(t, get(srv, "/traces?"+bot+"&"+testWindow, acme)); !slices.Equal(got, []string{"acme-bot"}) {
+	if got := listed(t, get(srv, apiPrefix+"/traces?"+bot+"&"+testWindow, acme)); !slices.Equal(got, []string{"acme-bot"}) {
 		t.Errorf("its organization listed %v", got)
 	}
-	if w := get(srv, "/traces?"+bot+"&"+testWindow, other); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "other-bot") {
+	if w := get(srv, apiPrefix+"/traces?"+bot+"&"+testWindow, other); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "other-bot") {
 		t.Errorf("another organization: %d %s, want 403", w.Code, w.Body.String())
 	}
 

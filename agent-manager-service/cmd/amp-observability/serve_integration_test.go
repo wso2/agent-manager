@@ -78,8 +78,8 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_RUNNER_LISTEN", runnerAddr)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_RUNNER_TOKEN_FILE", writeFile(t, "runner-token", newRunnerToken(t)+"\n"))
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", url)
-	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
-	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE", writeFile(t, "reader-password", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")))
+	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_READER_USER", "amp_reader")
+	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_READER_PASSWORD_FILE", writeFile(t, "reader-password", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")))
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER", "amp_scorer")
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE", writeFile(t, "scorer-password", os.Getenv("AMP_CLICKHOUSE_SCORER_PASSWORD")))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE", filepath.Join(t.TempDir(), "signing-key.pem"))
@@ -189,7 +189,7 @@ func TestServeAgainstClickHouse(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	token := core.Sign(t, querytest.User("serve-acme", time.Now()))
-	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/traces?projectId=shop-id&agentId=bot-id&startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z", nil)
+	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/api/v1/traces?projectId=shop-id&agentId=bot-id&startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

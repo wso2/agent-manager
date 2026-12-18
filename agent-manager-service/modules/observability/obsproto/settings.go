@@ -95,6 +95,8 @@ type Monitor struct {
 
 // MonitorEvaluator is one evaluator of a monitor, by the name it has there, with its settings.
 type MonitorEvaluator struct {
+	// Name is the evaluator's fixed key in the monitor: its scores, totals and alert rule go under it.
+	Name        string         `json:"name"`
 	Identifier  string         `json:"identifier"`
 	DisplayName string         `json:"displayName"`
 	Config      map[string]any `json:"config,omitempty"`
@@ -105,7 +107,9 @@ type JudgeConnection struct {
 	OrgID   string `json:"orgId"`
 	BaseURL string `json:"baseUrl"`
 	Model   string `json:"model"`
-	APIKey  string `json:"apiKey,omitempty"`
+	// APIKeyHeader is the header the key is sent in.
+	APIKeyHeader string `json:"apiKeyHeader,omitempty"`
+	APIKey       string `json:"apiKey,omitempty"`
 }
 
 // LogValue is the connection without its key, for slog.

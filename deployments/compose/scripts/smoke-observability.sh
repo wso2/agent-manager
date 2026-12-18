@@ -43,7 +43,8 @@
 #   - `amp module health observability` shows observability-query connected,
 #     no connected plane, the store answering and a newest span no older
 #     than this run, and names the collector and the keys' last fetch from
-#     its report;
+#     its report; with the evaluation runner's file on, it also says a runner
+#     asked for work;
 #   - the collector refuses (401) no key, a user token, a tampered key, the
 #     key amp-api's own agent key route signs, keys from other issuers or
 #     signed by another key, an expired span key and a key with an unknown kid;
@@ -171,8 +172,10 @@ else
   # Reads files from CONTAINER's volumes as root, in a throwaway container of
   # the data plane's image: CONTAINER COMMAND...
   in_volumes_of() { local c=$1; shift; docker run --rm --volumes-from "$c" --user 0:0 --network none --entrypoint "$1" "$OBS_IMAGE" "${@:2}"; }
+  # A settings file, each setting on a line as its dotted key (clickhouse.url).
+  flat_settings() { awk '/^[a-z_]+:$/{sec=substr($0, 1, length($0)-1); next} /^  [^ ]/{sub(/^  /, ""); print sec "." $0; next} {print}'; }
   # The schema step's settings, which observability-init writes.
-  MIGRATE_SETTINGS=$(in_volumes_of "$MIGRATE_C" cat /amp/migrate/settings.yaml)
+  MIGRATE_SETTINGS=$(in_volumes_of "$MIGRATE_C" cat /amp/migrate/settings.yaml | flat_settings)
   # The span table, in the database the store's settings name (clickhouse.database).
   SPAN_TABLE="$(sed -n "s/^clickhouse.database: *[\"']*\([A-Za-z0-9_]*\).*/\1/p" <<<"$MIGRATE_SETTINGS").otel_traces"
   # The compose command that started amp-api: its project, folder and files.
@@ -350,7 +353,7 @@ send() {
 read_query() {
   local auth=()
   [ "$1" != - ] && auth=(-H "@$1")
-  curl -s -o "$BODY" -w '%{http_code}' ${auth[@]+"${auth[@]}"} "$QUERY$2"
+  curl -s -o "$BODY" -w '%{http_code}' ${auth[@]+"${auth[@]}"} "$QUERY/api/v1$2"
 }
 # Whether the agent's trace list, read with HEADER_FILE (the user token by
 # default), holds TRACE, waiting up to WAIT seconds: TRACE [WAIT [HEADER_FILE]].
@@ -358,7 +361,7 @@ stored() {
   local _
   for _ in $(seq "${2:-30}"); do
     read_query "${3:-$DIR/user.h}" "$LIST&limit=1000" >/dev/null
-    jq -e --arg t "$1" '.traces | any(.traceId == $t)' "$BODY" >/dev/null 2>&1 && { echo yes; return; }
+    jq -e --arg t "$1" '.list | any(.traceId == $t)' "$BODY" >/dev/null 2>&1 && { echo yes; return; }
     sleep 1
   done
   echo no
@@ -380,7 +383,7 @@ gateway_parents() {
   local _ got=
   for _ in $(seq 30); do
     read_query "$DIR/user.h" "/traces/$1/spans?$SCOPE&$WINDOW" >/dev/null
-    got=$(jq -r '[.spans[]? | select(.source == "gateway") | .parentSpanId] | join(",")' "$BODY" 2>/dev/null)
+    got=$(jq -r '[.list[]? | select(.source == "gateway") | .parentSpanId] | join(",")' "$BODY" 2>/dev/null)
     [ -n "$got" ] && break
     sleep 1
   done
@@ -521,7 +524,7 @@ if [ "$KUBERNETES" = no ]; then
   # observability-query skips the check of amp-api's self-signed certificate
   # only because its setting says so, logged that warning once since it last
   # started, and connected without a restart.
-  check query-skips-core-cert-check-by-setting true "$(in_volumes_of "$QUERY_C" cat /amp/query/settings.yaml | sed -n 's/^query.core-insecure-skip-verify: "*\([a-z]*\)"*$/\1/p')"
+  check query-skips-core-cert-check-by-setting true "$(in_volumes_of "$QUERY_C" cat /amp/query/settings.yaml | flat_settings | sed -n 's/^query.core_insecure_skip_verify: "*\([a-z]*\)"*$/\1/p')"
   check query-warned-of-skipped-cert-check-once 1 "$(docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$QUERY_C")" "$QUERY_C" 2>&1 | grep -c "not checking amp-api's certificate (MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)")"
   check query-restarts 0 "$(docker inspect -f '{{.RestartCount}}' "$QUERY_C")"
   check query-connected-to-core yes "$(yes_no grep -q 'connected to the core' <(docker logs "$QUERY_C" 2>&1))"
@@ -538,15 +541,15 @@ if [ "$KUBERNETES" = no ]; then
   # serves its public key at the keys URL under the key's kid.
   GATEWAY_C=$(container gateway-runtime)
   if [ -n "$GATEWAY_C" ]; then
-    check span-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key)"
-    check span-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key/span-key)"
-    check gateway-runtime-reads-span-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-span-key/span-key')"
-    in_volumes_of "$API_C" cat /amp/gateway-span-key/span-key | sed 's/^.*Bearer //' > "$DIR/gateway.jwt"
-    check gateway-key-issuer agent-manager-ai-gateway "$(claims_of "$DIR/gateway.jwt" | jq -r .iss)"
+    check gateway-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-key)"
+    check gateway-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-key/key)"
+    check gateway-runtime-reads-gateway-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-key/key')"
+    in_volumes_of "$API_C" cat /amp/gateway-key/key | sed 's/^.*Bearer //' > "$DIR/gateway.jwt"
+    check gateway-key-issuer amp-obs-plane "$(claims_of "$DIR/gateway.jwt" | jq -r .iss)"
     GATEWAY_KID=$(header_of "$DIR/gateway.jwt" | jq -r '.kid // empty')
     check keys-url-serves-gateway-key yes "$(keys_url | jq -r --arg k "$GATEWAY_KID" 'if $k != "" and any(.keys[]; .kid == $k) then "yes" else "no" end')"
   else
-    for c in span-key-folder span-key-file gateway-runtime-reads-span-key gateway-key-issuer keys-url-serves-gateway-key; do
+    for c in gateway-key-folder gateway-key-file gateway-runtime-reads-gateway-key gateway-key-issuer keys-url-serves-gateway-key; do
       skip "$c" "no gateway-runtime"
     done
   fi
@@ -587,13 +590,14 @@ CREATED=yes
 if agent_key "$DIR/agent.jwt"; then check agent-key ok ok; else check agent-key ok none; exit 1; fi
 bearer "$DIR/agent.jwt" "$DIR/agent.h"
 check agent-key-issuer amp-obs-plane "$(claims_of "$DIR/agent.jwt" | jq -r .iss)"
+check agent-key-audience amp-agent-spans "$(claims_of "$DIR/agent.jwt" | jq -r '.aud | join(",")')"
 HEADER=$(header_of "$DIR/agent.jwt")
 CLAIMS=$(claims_of "$DIR/agent.jwt")
 claim() { jq -r --arg c "$1" '.[$c] // empty' <<<"$CLAIMS"; }
 # The IDs the console and amctl name the agent by are those in its key.
 PROJECT_ID=$(uid "/api/v2/projects/$P") AGENT_ID=$(uid "/api/v2/agents/$AG?project=$P")
 check project-id "$(claim project_uid)" "$PROJECT_ID"
-check agent-id "$(claim component_uid)" "$AGENT_ID"
+check agent-id "$(claim agent_uid)" "$AGENT_ID"
 T0=$(date +%s)
 WINDOW="startTime=$(iso $((T0 - 600)))&endTime=$(iso $((T0 + 3600)))"
 SCOPE="projectId=$PROJECT_ID&agentId=$AGENT_ID"
@@ -610,7 +614,7 @@ check span-read 200 "$(read_query "$DIR/user.h" "/traces/$TRACE/spans/$SPAN?$SCO
 res() { jq -r --arg k "$1" '.resource[$k] // empty' "$BODY"; }
 check span-org-from-key "$(claim org_id)" "$(res agent-manager/org-id)"
 check span-project-from-key "$(claim project_uid)" "$(res agent-manager/project-uid)"
-check span-agent-from-key "$(claim component_uid)" "$(res agent-manager/agent-uid)"
+check span-agent-from-key "$(claim agent_uid)" "$(res agent-manager/agent-uid)"
 check span-environment-from-key "$(claim environment_uid)" "$(res agent-manager/environment-uid)"
 check span-agent-version-kept smoke-1.2.3 "$(res agent-manager/agent-version)"
 check span-spoofed-org-gone no "$(yes_no grep -q spoofed-org "$BODY")"
@@ -669,6 +673,18 @@ check health-newest-span-recent yes "$(jq -r --arg t "$(iso $((T0 - 1)))" \
 # the report.
 check health-names-collector yes "$(jq -r 'if (."otel-collector" // "" | test("^newest span [0-9]+ (s|min|h) ago$")) then "yes" else "no" end' <<<"$HEALTH" 2>/dev/null)"
 check health-keys-recent yes "$(jq -r 'if (.keys // "" | test("^fetched, or observability-query started, ([0-9]+ s|[0-9] min) ago$")) then "yes" else "no" end' <<<"$HEALTH" 2>/dev/null)"
+# With docker-compose.evaluation.yml on, a runner asks observability-query
+# for work, and the next report says so.
+if [ "$KUBERNETES" = no ] && [ -n "$(container evaluation-runner)" ]; then
+  runner_line() { module_health | sed -n '/^{/,/^}/p' | jq -r '."evaluation-runner" // ""' 2>/dev/null; }
+  for _ in $(seq 25); do
+    grep -Eq '^a runner asked for work [0-9]+ s ago$' <<<"$(runner_line)" && break
+    sleep 3
+  done
+  check health-runner-asked yes "$(yes_no grep -Eq '^a runner asked for work [0-9]+ s ago$' <<<"$(runner_line)")"
+else
+  skip health-runner-asked "no evaluation runner in this stack"
+fi
 
 # --- Refused keys -------------------------------------------------------------------
 NOW=$(date +%s)
@@ -687,9 +703,9 @@ check plane-issuer-signed-by-api 401 "$(send "$DIR/issuer.h" "$(openssl rand -he
 mint "$DIR/workload.h" "$(jq -c '.typ = "amp-workload+jwt"' <<<"$(header_of "$DIR/user.jwt")")" \
   "$(jq -c '.iss = "agent-manager-service/workload" | .aud = ["amp-module:ai-gateway"]' <<<"$CLAIMS")"
 check workload-issuer 401 "$(send "$DIR/workload.h" "$(openssl rand -hex 16)")"
-# A span key that lives a second, sent once it expired.
-if agent_key "$DIR/short.jwt" '{"expires_in":"1s"}'; then
-  sleep 2
+# A 3-second span key, sent once it expired; a 1-second one can run out on the way.
+if agent_key "$DIR/short.jwt" '{"expires_in":"3s"}'; then
+  sleep 4
   bearer "$DIR/short.jwt" "$DIR/expired.h"
   check expired-key 401 "$(send "$DIR/expired.h" "$(openssl rand -hex 16)")"
 else

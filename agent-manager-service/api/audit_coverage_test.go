@@ -82,7 +82,7 @@ var gatewayControllerConstructors = []any{
 	gwctl.NewBudgetController,
 	gwctl.NewCostController,
 	gwctl.NewPricingController,
-	gwctl.NewGatewaySpanKeyController,
+	gwctl.NewGatewayKeyController,
 }
 
 // stubAppParams builds an AppParams whose controller fields are non-nil.
@@ -352,5 +352,25 @@ func TestOrdinaryReadsAreNotAudited(t *testing.T) {
 		if meta.Audited {
 			t.Errorf("ordinary read %q is audited; add it to sensitiveReadPaths or stop auditing it", meta.Pattern)
 		}
+	}
+}
+
+// TestGatewayKeyRoutesRecordTheGatewayKeyActions: a gateway's keys are served
+// under gateway-keys only, and each route records its gateway key action.
+func TestGatewayKeyRoutesRecordTheGatewayKeyActions(t *testing.T) {
+	want := map[string]string{
+		"GET /gateways/{gatewayID}/gateway-keys":            "ai_gateway:gateway_key:list",
+		"POST /gateways/{gatewayID}/gateway-keys":           "ai_gateway:gateway_key:create",
+		"DELETE /gateways/{gatewayID}/gateway-keys/{keyID}": "ai_gateway:gateway_key:cancel",
+	}
+	got := map[string]string{}
+	_, public, _ := mountedGateway(t)
+	for _, meta := range public {
+		if strings.HasPrefix(meta.Path, "/gateways/{gatewayID}/") && strings.Contains(meta.Path, "-keys") {
+			got[meta.Method+" "+meta.Path] = string(meta.Action)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("gateway key routes record %v, want %v", got, want)
 	}
 }

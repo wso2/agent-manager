@@ -51,6 +51,14 @@ check "gateway appVersion" grep -qx "appVersion: \"$gateway_tag\"" deployments/h
 check "observability chart version stamped" grep -qx "version: $version" deployments/helm/amp-observability/Chart.yaml
 check "observability chart image pinned" test "$(sed -n '/^image:/,/^[^ ]/p' deployments/helm/amp-observability/values.yaml |
 	grep -cxE "  (repository: ghcr.io/wso2/amp-observability|tag: v$version)")" = 2
+check "observability chart runner image pinned" test "$(sed -n '/^runner:/,/^[^ ]/p' deployments/helm/amp-observability/values.yaml |
+	grep -cxE "    (repository: ghcr.io/wso2/amp-evaluation-runner|tag: v$version)")" = 2
+for f in deployments/compose/.env.example deployments/compose/observability/.env.example; do
+	check "$f runner image pinned" grep -qx "AMP_EVALUATION_RUNNER_IMAGE=ghcr.io/wso2/amp-evaluation-runner:v$version" "$f"
+done
+for f in deployments/compose/docker-compose.evaluation.yml deployments/compose/observability/docker-compose.evaluation.yml; do
+	check "$f takes the runner image from .env" grep -qF "image: \${AMP_EVALUATION_RUNNER_IMAGE:-" "$f"
+done
 check "product chart's scanner image pinned" \
 	grep -qx "    scannerImage: ghcr.io/wso2/acp-agent-discovery-scanner:v$version" deployments/helm/amp/values.yaml
 check "bundle's scanner image pinned" \
@@ -75,6 +83,8 @@ if [ -f "out/amp-observability-$version.tgz" ]; then
 		test "$(helm show chart "out/amp-observability-$version.tgz" | sed -n 's/^appVersion: //p')" = "$version"
 	check "observability package runs the pinned image" \
 		grep -qx "  repository: ghcr.io/wso2/amp-observability" <<<"$(helm show values "out/amp-observability-$version.tgz")"
+	check "observability package runs the pinned runner image" \
+		grep -qx "    repository: ghcr.io/wso2/amp-evaluation-runner" <<<"$(helm show values "out/amp-observability-$version.tgz")"
 fi
 
 # Packaging again at another version (a promotion) restamps both charts.

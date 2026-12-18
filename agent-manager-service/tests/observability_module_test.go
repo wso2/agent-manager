@@ -351,7 +351,7 @@ func TestObservabilityUserTokens(t *testing.T) {
 			"projectId": {o.projectID}, "agentId": {o.agentID},
 			"startTime": {at.Add(-time.Minute).Format(time.RFC3339)}, "endTime": {at.Add(time.Minute).Format(time.RFC3339)},
 		}
-		code, body := w.call(t, srv, http.MethodGet, "/traces?"+q.Encode(), nil, "Authorization", "Bearer "+token)
+		code, body := w.call(t, srv, http.MethodGet, "/api/v1/traces?"+q.Encode(), nil, "Authorization", "Bearer "+token)
 		return code, string(body)
 	}
 
@@ -506,7 +506,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	// Its report on the channel is the module's health detail.
 	reachable := true
 	eventually(t, "the report sent", func() bool {
-		return plane.Send(obsproto.KindHealthReport, obsproto.Report{Store: "clickhouse", StoreReachable: &reachable, KeysFileAgeSeconds: 12}) == nil
+		return plane.Send(obsproto.KindHealthReport, obsproto.Report{Store: "clickhouse", StoreReachable: &reachable, KeysAgeSeconds: 12}) == nil
 	})
 	eventually(t, "the report kept", func() bool {
 		h, err = w.host.Health(ctx, observability.Name)
@@ -689,7 +689,8 @@ func verifiesAt(t *testing.T, signer *query.Signer, token string) bool {
 		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, x...), y...))
 		require.NoError(t, err)
 		_, err = jwt.Parse(token, func(*jwt.Token) (any, error) { return pub, nil },
-			jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.AgentKeyIssuer), jwt.WithExpirationRequired())
+			jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.KeyIssuer),
+			jwt.WithAudience(obsproto.AgentKeyAudience), jwt.WithExpirationRequired())
 		if err == nil {
 			return true
 		}
@@ -736,12 +737,13 @@ func TestObservabilitySpanKeys(t *testing.T) {
 	assert.Equal(t, int64(720*3600), key.ExpiresAt-key.IssuedAt)
 	assert.True(t, verifiesAt(t, signer, key.Token), "the span key doesn't verify at the keys URL")
 
-	// Its claims name the agent, under the plane's issuer.
+	// Its claims name the agent, under the plane's issuer and audience.
 	claims := claimsOf(t, key.Token)
-	assert.Equal(t, obsproto.AgentKeyIssuer, claims["iss"])
+	assert.Equal(t, obsproto.KeyIssuer, claims["iss"])
+	assert.Equal(t, []any{obsproto.AgentKeyAudience}, claims["aud"])
 	assert.Equal(t, w.a.id, claims["org_id"])
 	assert.Equal(t, w.a.projectID, claims["project_uid"])
-	assert.Equal(t, w.a.agentID, claims["component_uid"])
+	assert.Equal(t, w.a.agentID, claims["agent_uid"])
 	assert.NotEmpty(t, claims["environment_uid"])
 	assert.Equal(t, obsAgent, claims["sub"])
 	assert.Equal(t, obsAgent, claims["agent"])
@@ -838,7 +840,7 @@ func TestObservabilitySpanKeyOverMCP(t *testing.T) {
 	claims := claimsOf(t, out.TokenDetails.Token)
 	_, agentID := resolveIDs(t, w.db, w.a.id, obsProject, "withkey")
 	assert.Equal(t, w.a.id, claims["org_id"])
-	assert.Equal(t, agentID, claims["component_uid"])
+	assert.Equal(t, agentID, claims["agent_uid"])
 	assert.NotEmpty(t, claims["organization"])
 	assert.Zero(t, w.keyWorkLeft(t))
 

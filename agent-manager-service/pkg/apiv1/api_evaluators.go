@@ -23,17 +23,17 @@ import (
 type EvaluatorsAPIService service
 
 type ApiCreateEvaluatorRequest struct {
-	ctx                    context.Context
-	ApiService             *EvaluatorsAPIService
-	createEvaluatorRequest *CreateEvaluatorRequest
+	ctx               context.Context
+	ApiService        *EvaluatorsAPIService
+	evaluatorDocument *EvaluatorDocument
 }
 
-func (r ApiCreateEvaluatorRequest) CreateEvaluatorRequest(createEvaluatorRequest CreateEvaluatorRequest) ApiCreateEvaluatorRequest {
-	r.createEvaluatorRequest = &createEvaluatorRequest
+func (r ApiCreateEvaluatorRequest) EvaluatorDocument(evaluatorDocument EvaluatorDocument) ApiCreateEvaluatorRequest {
+	r.evaluatorDocument = &evaluatorDocument
 	return r
 }
 
-func (r ApiCreateEvaluatorRequest) Execute() (*EvaluatorResponse, *http.Response, error) {
+func (r ApiCreateEvaluatorRequest) Execute() (*EvaluatorDocument, *http.Response, error) {
 	return r.ApiService.CreateEvaluatorExecute(r)
 }
 
@@ -41,7 +41,8 @@ func (r ApiCreateEvaluatorRequest) Execute() (*EvaluatorResponse, *http.Response
 CreateEvaluator Create a custom evaluator
 
 Needs `observability:evaluator:create`. A `code` evaluator also needs
-`observability:evaluator:write_code`. The identifier can't be a built-in evaluator's.
+`observability:evaluator:write_code`. metadata.name, the identifier, can't be a built-in
+evaluator's.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateEvaluatorRequest
@@ -55,13 +56,13 @@ func (a *EvaluatorsAPIService) CreateEvaluator(ctx context.Context) ApiCreateEva
 
 // Execute executes the request
 //
-//	@return EvaluatorResponse
-func (a *EvaluatorsAPIService) CreateEvaluatorExecute(r ApiCreateEvaluatorRequest) (*EvaluatorResponse, *http.Response, error) {
+//	@return EvaluatorDocument
+func (a *EvaluatorsAPIService) CreateEvaluatorExecute(r ApiCreateEvaluatorRequest) (*EvaluatorDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *EvaluatorResponse
+		localVarReturnValue *EvaluatorDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "EvaluatorsAPIService.CreateEvaluator")
@@ -74,8 +75,8 @@ func (a *EvaluatorsAPIService) CreateEvaluatorExecute(r ApiCreateEvaluatorReques
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.createEvaluatorRequest == nil {
-		return localVarReturnValue, nil, reportError("createEvaluatorRequest is required and must be specified")
+	if r.evaluatorDocument == nil {
+		return localVarReturnValue, nil, reportError("evaluatorDocument is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -96,7 +97,7 @@ func (a *EvaluatorsAPIService) CreateEvaluatorExecute(r ApiCreateEvaluatorReques
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.createEvaluatorRequest
+	localVarPostBody = r.evaluatorDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -120,7 +121,7 @@ func (a *EvaluatorsAPIService) CreateEvaluatorExecute(r ApiCreateEvaluatorReques
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -131,7 +132,7 @@ func (a *EvaluatorsAPIService) CreateEvaluatorExecute(r ApiCreateEvaluatorReques
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -142,7 +143,7 @@ func (a *EvaluatorsAPIService) CreateEvaluatorExecute(r ApiCreateEvaluatorReques
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -153,7 +154,7 @@ func (a *EvaluatorsAPIService) CreateEvaluatorExecute(r ApiCreateEvaluatorReques
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -164,7 +165,7 @@ func (a *EvaluatorsAPIService) CreateEvaluatorExecute(r ApiCreateEvaluatorReques
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 413 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -288,7 +289,7 @@ func (a *EvaluatorsAPIService) DeleteEvaluatorExecute(r ApiDeleteEvaluatorReques
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -299,7 +300,7 @@ func (a *EvaluatorsAPIService) DeleteEvaluatorExecute(r ApiDeleteEvaluatorReques
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -310,7 +311,7 @@ func (a *EvaluatorsAPIService) DeleteEvaluatorExecute(r ApiDeleteEvaluatorReques
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -321,7 +322,7 @@ func (a *EvaluatorsAPIService) DeleteEvaluatorExecute(r ApiDeleteEvaluatorReques
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -353,7 +354,7 @@ type ApiGetEvaluatorRequest struct {
 	identifier string
 }
 
-func (r ApiGetEvaluatorRequest) Execute() (*EvaluatorResponse, *http.Response, error) {
+func (r ApiGetEvaluatorRequest) Execute() (*EvaluatorDocument, *http.Response, error) {
 	return r.ApiService.GetEvaluatorExecute(r)
 }
 
@@ -376,13 +377,13 @@ func (a *EvaluatorsAPIService) GetEvaluator(ctx context.Context, identifier stri
 
 // Execute executes the request
 //
-//	@return EvaluatorResponse
-func (a *EvaluatorsAPIService) GetEvaluatorExecute(r ApiGetEvaluatorRequest) (*EvaluatorResponse, *http.Response, error) {
+//	@return EvaluatorDocument
+func (a *EvaluatorsAPIService) GetEvaluatorExecute(r ApiGetEvaluatorRequest) (*EvaluatorDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *EvaluatorResponse
+		localVarReturnValue *EvaluatorDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "EvaluatorsAPIService.GetEvaluator")
@@ -437,7 +438,7 @@ func (a *EvaluatorsAPIService) GetEvaluatorExecute(r ApiGetEvaluatorRequest) (*E
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -448,7 +449,7 @@ func (a *EvaluatorsAPIService) GetEvaluatorExecute(r ApiGetEvaluatorRequest) (*E
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -459,7 +460,7 @@ func (a *EvaluatorsAPIService) GetEvaluatorExecute(r ApiGetEvaluatorRequest) (*E
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -505,13 +506,13 @@ type ApiListEvaluatorsRequest struct {
 	source     *string
 }
 
-// How many to return, at most 100.
+// How many to return, from 1 to 100. Outside that, the request answers 400.
 func (r ApiListEvaluatorsRequest) Limit(limit int32) ApiListEvaluatorsRequest {
 	r.limit = &limit
 	return r
 }
 
-// How many to skip.
+// How many to skip. Below 0, the request answers 400.
 func (r ApiListEvaluatorsRequest) Offset(offset int32) ApiListEvaluatorsRequest {
 	r.offset = &offset
 	return r
@@ -641,7 +642,7 @@ func (a *EvaluatorsAPIService) ListEvaluatorsExecute(r ApiListEvaluatorsRequest)
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -652,7 +653,7 @@ func (a *EvaluatorsAPIService) ListEvaluatorsExecute(r ApiListEvaluatorsRequest)
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -663,7 +664,7 @@ func (a *EvaluatorsAPIService) ListEvaluatorsExecute(r ApiListEvaluatorsRequest)
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -699,27 +700,29 @@ func (a *EvaluatorsAPIService) ListEvaluatorsExecute(r ApiListEvaluatorsRequest)
 }
 
 type ApiUpdateEvaluatorRequest struct {
-	ctx                    context.Context
-	ApiService             *EvaluatorsAPIService
-	identifier             string
-	updateEvaluatorRequest *UpdateEvaluatorRequest
+	ctx               context.Context
+	ApiService        *EvaluatorsAPIService
+	identifier        string
+	evaluatorDocument *EvaluatorDocument
 }
 
-func (r ApiUpdateEvaluatorRequest) UpdateEvaluatorRequest(updateEvaluatorRequest UpdateEvaluatorRequest) ApiUpdateEvaluatorRequest {
-	r.updateEvaluatorRequest = &updateEvaluatorRequest
+func (r ApiUpdateEvaluatorRequest) EvaluatorDocument(evaluatorDocument EvaluatorDocument) ApiUpdateEvaluatorRequest {
+	r.evaluatorDocument = &evaluatorDocument
 	return r
 }
 
-func (r ApiUpdateEvaluatorRequest) Execute() (*EvaluatorResponse, *http.Response, error) {
+func (r ApiUpdateEvaluatorRequest) Execute() (*EvaluatorDocument, *http.Response, error) {
 	return r.ApiService.UpdateEvaluatorExecute(r)
 }
 
 /*
 UpdateEvaluator Change a custom evaluator
 
-Changes the fields the body names. Needs `observability:evaluator:update`; a `code`
-evaluator also needs `observability:evaluator:write_code`. Built-in evaluators can't be
-changed, nor the `configSchema` of an evaluator a monitor uses.
+metadata.name must be the identifier in the path, and spec.type and spec.level the
+evaluator's. An optional spec field the body leaves out is kept. Needs
+`observability:evaluator:update`; a `code` evaluator also needs
+`observability:evaluator:write_code`. Built-in evaluators can't be changed, nor the
+`configSchema` of an evaluator a monitor uses.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param identifier The evaluator's identifier.
@@ -735,13 +738,13 @@ func (a *EvaluatorsAPIService) UpdateEvaluator(ctx context.Context, identifier s
 
 // Execute executes the request
 //
-//	@return EvaluatorResponse
-func (a *EvaluatorsAPIService) UpdateEvaluatorExecute(r ApiUpdateEvaluatorRequest) (*EvaluatorResponse, *http.Response, error) {
+//	@return EvaluatorDocument
+func (a *EvaluatorsAPIService) UpdateEvaluatorExecute(r ApiUpdateEvaluatorRequest) (*EvaluatorDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *EvaluatorResponse
+		localVarReturnValue *EvaluatorDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "EvaluatorsAPIService.UpdateEvaluator")
@@ -755,8 +758,8 @@ func (a *EvaluatorsAPIService) UpdateEvaluatorExecute(r ApiUpdateEvaluatorReques
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.updateEvaluatorRequest == nil {
-		return localVarReturnValue, nil, reportError("updateEvaluatorRequest is required and must be specified")
+	if r.evaluatorDocument == nil {
+		return localVarReturnValue, nil, reportError("evaluatorDocument is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -777,7 +780,7 @@ func (a *EvaluatorsAPIService) UpdateEvaluatorExecute(r ApiUpdateEvaluatorReques
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.updateEvaluatorRequest
+	localVarPostBody = r.evaluatorDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -801,7 +804,7 @@ func (a *EvaluatorsAPIService) UpdateEvaluatorExecute(r ApiUpdateEvaluatorReques
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -812,7 +815,7 @@ func (a *EvaluatorsAPIService) UpdateEvaluatorExecute(r ApiUpdateEvaluatorReques
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -823,7 +826,7 @@ func (a *EvaluatorsAPIService) UpdateEvaluatorExecute(r ApiUpdateEvaluatorReques
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -834,7 +837,7 @@ func (a *EvaluatorsAPIService) UpdateEvaluatorExecute(r ApiUpdateEvaluatorReques
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -845,7 +848,7 @@ func (a *EvaluatorsAPIService) UpdateEvaluatorExecute(r ApiUpdateEvaluatorReques
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -856,7 +859,7 @@ func (a *EvaluatorsAPIService) UpdateEvaluatorExecute(r ApiUpdateEvaluatorReques
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 413 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()

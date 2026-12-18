@@ -18,9 +18,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwkey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
@@ -139,8 +139,8 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	budgetController := gwctl.NewBudgetController(budgetService)
 	costController := gwctl.NewCostController(costService, coreAPI)
 	pricingController := gwctl.NewPricingController(pricingService)
-	service := ProvideSpanKeys(db, settings, coreAPI, logger)
-	gatewaySpanKeyController := gwctl.NewGatewaySpanKeyController(service)
+	service := ProvideGatewayKeys(db, settings, coreAPI, logger)
+	gatewayKeyController := gwctl.NewGatewayKeyController(service)
 	modelRepo := gwrepo.NewModelRepo(db, coreAPI)
 	modelDeploymentService := gwsvc.NewModelDeploymentService(modelRepo, deploymentRepository, gatewayRepository, txRunner, core)
 	modelGatewayService := ProvideModelGatewayService(modelRepo, modelDeploymentService, gatewayRepository, deploymentRepository, core, txRunner, importGuard)
@@ -175,7 +175,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 		BudgetController:             budgetController,
 		CostController:               costController,
 		PricingController:            pricingController,
-		GatewaySpanKeyController:     gatewaySpanKeyController,
+		GatewayKeyController:         gatewayKeyController,
 		ModelController:              modelController,
 		A2ACardReconciler:            a2ACardReconcilerService,
 		DeploymentTimeoutSweeper:     deploymentTimeoutSweeper,
@@ -197,7 +197,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 		SubscriptionPlans:            subscriptionPlans,
 		Permissions:                  permissions,
 		Secrets:                      store,
-		SpanKeys:                     service,
+		GatewayKeys:                  service,
 		ModelGatewayService:          modelGatewayService,
 		ModelChecker:                 modelChecker,
 		ModelTargetKeys:              modelTargetKeys,
@@ -238,11 +238,11 @@ var serviceProviderSet = wire.NewSet(gwsvc.NewA2ACardFetcher, gwsvc.NewA2ACardRe
 	ProvideArtifactImportService, gwsvc.NewBudgetService, gwsvc.NewBudgetGateways, wire.Bind(new(gwsvc.BudgetGatewaySender), new(*gwsvc.BudgetGateways)), gwsvc.NewBudgetWarningService, gwsvc.NewCostService, wire.Bind(new(gwsvc.CostRecorder), new(gwsvc.CostService)), gwsvc.NewPricingService, gwrepo.NewModelRepo, gwsvc.NewModelDeploymentService, ProvideModelGatewayService, gwsvc.NewModelEndpointAPIKeyService, gwsvc.NewModelChecker, ProvideModelTargetKeys,
 )
 
-var controllerProviderSet = wire.NewSet(gwctl.NewGatewayController, gwctl.NewLLMController, gwctl.NewLLMDeploymentController, gwctl.NewLLMProviderAPIKeyController, gwctl.NewLLMProxyAPIKeyController, gwctl.NewAgentAPIKeyController, gwctl.NewA2AAgentCardController, gwctl.NewA2AProxyController, gwctl.NewLLMProxyDeploymentController, gwctl.NewMCPProxyController, ProvideWebSocketController, gwctl.NewGatewayInternalController, gwctl.NewCatalogController, gwctl.NewAgentConfigurationController, gwctl.NewMCPProxyScopeController, gwctl.NewMCPProxyIssuerController, gwctl.NewAgentIdentityController, gwctl.NewAgentGatewayController, gwctl.NewBudgetController, gwctl.NewCostController, gwctl.NewPricingController, gwctl.NewGatewaySpanKeyController, gwctl.NewModelController, ProvideSpanKeys, wire.Bind(new(gwctl.GatewaySpanKeyService), new(*gwspankey.Service)))
+var controllerProviderSet = wire.NewSet(gwctl.NewGatewayController, gwctl.NewLLMController, gwctl.NewLLMDeploymentController, gwctl.NewLLMProviderAPIKeyController, gwctl.NewLLMProxyAPIKeyController, gwctl.NewAgentAPIKeyController, gwctl.NewA2AAgentCardController, gwctl.NewA2AProxyController, gwctl.NewLLMProxyDeploymentController, gwctl.NewMCPProxyController, ProvideWebSocketController, gwctl.NewGatewayInternalController, gwctl.NewCatalogController, gwctl.NewAgentConfigurationController, gwctl.NewMCPProxyScopeController, gwctl.NewMCPProxyIssuerController, gwctl.NewAgentIdentityController, gwctl.NewAgentGatewayController, gwctl.NewBudgetController, gwctl.NewCostController, gwctl.NewPricingController, gwctl.NewGatewayKeyController, gwctl.NewModelController, ProvideGatewayKeys, wire.Bind(new(gwctl.GatewayKeyService), new(*gwkey.Service)))
 
-// ProvideSpanKeys builds the gateway key service of the module's settings.
-func ProvideSpanKeys(db *gorm.DB, s gwconfig.Settings, core modkit.CoreAPI, logger *slog.Logger) *gwspankey.Service {
-	return gwspankey.NewService(db, s, core, logger)
+// ProvideGatewayKeys builds the gateway key service of the module's settings.
+func ProvideGatewayKeys(db *gorm.DB, s gwconfig.Settings, core modkit.CoreAPI, logger *slog.Logger) *gwkey.Service {
+	return gwkey.NewService(db, s, core, logger)
 }
 
 // ProvideManagedResources is the module's managed-resources API, which the core binds to the module.

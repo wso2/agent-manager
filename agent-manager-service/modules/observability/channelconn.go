@@ -18,6 +18,8 @@ package observability
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -37,8 +39,10 @@ const (
 	writeWait = 10 * time.Second
 	// maxInbound caps a message a plane sends.
 	maxInbound = obsproto.MaxPlaneMessageBytes
-	// connectsPerMinute caps how often one plane may open the channel.
+	// connectsPerMinute caps how often one credential may open the channel.
 	connectsPerMinute = 30
+	// maxCountedCredentials is how many credentials' tries the hub counts before it forgets the idle ones.
+	maxCountedCredentials = 10000
 	// connsPerPlane caps a plane's open connections to one amp-api copy, so one plane can't fill the hub.
 	connsPerPlane = 8
 	// WebSocket close codes the hub uses.
@@ -119,6 +123,12 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "invalid_request", "the "+obsproto.HeaderProtocol+" header is required")
 		return
 	}
+	// Counted before the check-in, which records the instance, so too many opens write nothing.
+	if !h.mayConnect(credentialKey(in.Credential)) {
+		w.Header().Set("Retry-After", "60")
+		refuse(w, http.StatusTooManyRequests, "rate_limited", "the plane opened the channel too often; retry in a minute")
+		return
+	}
 	wl, err := h.checkIn(ctx, in)
 	plane, known := "", false
 	if err == nil {
@@ -137,11 +147,6 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		h.log.ErrorContext(ctx, "observability: checking a plane's connection failed", "error", err)
 		refuse(w, http.StatusServiceUnavailable, "unavailable", "the connection could not be checked; retry")
-		return
-	}
-	if !h.mayConnect(plane) {
-		w.Header().Set("Retry-After", "60")
-		refuse(w, http.StatusTooManyRequests, "rate_limited", "the plane opened the channel too often; retry in a minute")
 		return
 	}
 	if !h.reserve(plane, wl.Instance) {
@@ -198,23 +203,40 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 	h.log.InfoContext(ctx, "observability: a plane disconnected", "plane", plane, "instance", c.instance)
 }
 
-// mayConnect counts a connection of plane and reports whether it is within connectsPerMinute.
-func (h *hub) mayConnect(plane string) bool {
+// mayConnect counts a connection with the credential key and reports whether it is within connectsPerMinute.
+func (h *hub) mayConnect(key string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := time.Now()
-	recent := h.tries[plane][:0]
-	for _, at := range h.tries[plane] {
+	if len(h.tries) >= maxCountedCredentials {
+		for k, at := range h.tries {
+			if len(at) == 0 || now.Sub(at[len(at)-1]) >= time.Minute {
+				delete(h.tries, k)
+			}
+		}
+		// Opens with made-up credentials can fill it within a minute, so then it forgets them all.
+		if len(h.tries) >= maxCountedCredentials {
+			clear(h.tries)
+		}
+	}
+	recent := h.tries[key][:0]
+	for _, at := range h.tries[key] {
 		if now.Sub(at) < time.Minute {
 			recent = append(recent, at)
 		}
 	}
 	if len(recent) >= connectsPerMinute {
-		h.tries[plane] = recent
+		h.tries[key] = recent
 		return false
 	}
-	h.tries[plane] = append(recent, now)
+	h.tries[key] = append(recent, now)
 	return true
+}
+
+// credentialKey is a credential as mayConnect counts it, which keeps no credential in memory.
+func credentialKey(credential string) string {
+	sum := sha256.Sum256([]byte(credential))
+	return hex.EncodeToString(sum[:])
 }
 
 // reserve holds one of plane's connsPerPlane places on this copy for a connection being opened; one that replaces an

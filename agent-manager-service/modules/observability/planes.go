@@ -196,6 +196,21 @@ func (h *hub) move(ctx context.Context, tx *gorm.DB, orgID, handle, to string) e
 	if err != nil {
 		return err
 	}
+	// Both planes' rows are locked in ID order, so moves in opposite directions wait for each other, not deadlock.
+	target := to
+	if target == "" && h.shared {
+		target = obsproto.SharedPlane
+	}
+	both := []string{from, target}
+	slices.Sort(both)
+	for _, p := range slices.Compact(both) {
+		if p == "" {
+			continue
+		}
+		if err := lockPlane(ctx, tx, p); err != nil {
+			return fmt.Errorf("moving an organization: %w", err)
+		}
+	}
 	db := tx.WithContext(ctx)
 	if err := db.Where("org_id = ?", org).Delete(&planeOrg{}).Error; err != nil {
 		return fmt.Errorf("moving an organization: %w", err)

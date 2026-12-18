@@ -197,7 +197,7 @@ reg("o_coll", 1700, 650, 280, 120)
 comp("o_ch", 1400, 800, 580, 74, BLUE, "ClickHouse · trace store",
      "", logos=[DB_ICON], logo_size=22, title_size=13)
 text("o_ch_t", 1640, 808, 330, 60,
-     "bundled (BUNDLED_CLICKHOUSE=0 for your own); "
+     "your own, or bundled for a trial (BUNDLED_CLICKHOUSE=1); "
      "only on internal networks, never reached by amp-api", size=11, valign="middle")
 reg("o_ch", 1400, 800, 580, 74)
 text("obs_helpers", 1400, 886, 580, 76,

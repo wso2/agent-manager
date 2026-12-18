@@ -81,11 +81,11 @@ func TestReadsAreRefusedWhileTheModuleIsOff(t *testing.T) {
 	token := userToken(t, signer, "acme")
 
 	module.turn(true)
-	if w := get(srv, "/traces?"+bot+"&"+testWindow, token); w.Code != http.StatusServiceUnavailable {
+	if w := get(srv, apiPrefix+"/traces?"+bot+"&"+testWindow, token); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("read while off = %d %s, want 503", w.Code, w.Body.String())
 	}
 	module.turn(false)
-	if w := get(srv, "/traces?"+bot+"&"+testWindow, token); w.Code != http.StatusOK {
+	if w := get(srv, apiPrefix+"/traces?"+bot+"&"+testWindow, token); w.Code != http.StatusOK {
 		t.Errorf("read while on = %d %s, want 200", w.Code, w.Body.String())
 	}
 }

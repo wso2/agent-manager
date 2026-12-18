@@ -38,11 +38,11 @@ import (
 const planeRoute = "/api/v2/observability/plane"
 
 // planeBody connects a plane named after o.
-func planeBody(o obsOrg) map[string]string {
-	return map[string]string{
+func planeBody(o obsOrg) map[string]any {
+	return map[string]any{"apiVersion": obsAPIVersion, "kind": "ObservabilityPlane", "spec": map[string]string{
 		"name": "plane of " + o.handle, "otlpEndpoint": "https://otel." + o.handle + ".example.com",
 		"gatewayOtlpEndpoint": "https://gateway-otel." + o.handle + ".example.com:4319", "queryUrl": "https://traces." + o.handle + ".example.com",
-	}
+	}}
 }
 
 // runPlane runs a connected plane's observability-query channel with credential: it keeps its organization list in
@@ -69,7 +69,7 @@ func (w obsWorld) setupOf(t *testing.T, o obsOrg) map[string]string {
 	return setup
 }
 
-// TestObservabilityWithNoSharedPlane: with otlp-endpoint and query-url unset the module is on and healthy with no
+// TestObservabilityWithNoSharedPlane: with otlp_endpoint and query_url unset the module is on and healthy with no
 // shared plane: the setup says none, span keys get one clear answer and the shared plane's credential opens nothing.
 // An admin connects the organization's own plane from the API; once it opens its channel it serves that organization,
 // and only it, and the module's health still shows no shared plane.
@@ -101,14 +101,18 @@ func TestObservabilityWithNoSharedPlane(t *testing.T) {
 	require.Equal(t, http.StatusCreated, code, string(body))
 	var made struct {
 		Plane struct {
-			ID      string `json:"id"`
-			Serving bool   `json:"serving"`
+			Metadata struct {
+				UID string `json:"uid"`
+			} `json:"metadata"`
+			Status struct {
+				Serving bool `json:"serving"`
+			} `json:"status"`
 		} `json:"plane"`
 		Credential string `json:"credential"`
 	}
 	require.NoError(t, json.Unmarshal(body, &made))
 	require.NotEmpty(t, made.Credential)
-	assert.False(t, made.Plane.Serving)
+	assert.False(t, made.Plane.Status.Serving)
 	assert.Equal(t, map[string]string{"plane": "none"}, w.setupOf(t, w.a), "nothing moves before the plane opens")
 
 	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)

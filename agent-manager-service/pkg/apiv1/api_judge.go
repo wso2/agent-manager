@@ -26,7 +26,7 @@ type ApiGetJudgeConnectionRequest struct {
 	ApiService *JudgeAPIService
 }
 
-func (r ApiGetJudgeConnectionRequest) Execute() (*JudgeConnectionResponse, *http.Response, error) {
+func (r ApiGetJudgeConnectionRequest) Execute() (*JudgeConnectionDocument, *http.Response, error) {
 	return r.ApiService.GetJudgeConnectionExecute(r)
 }
 
@@ -49,13 +49,13 @@ func (a *JudgeAPIService) GetJudgeConnection(ctx context.Context) ApiGetJudgeCon
 
 // Execute executes the request
 //
-//	@return JudgeConnectionResponse
-func (a *JudgeAPIService) GetJudgeConnectionExecute(r ApiGetJudgeConnectionRequest) (*JudgeConnectionResponse, *http.Response, error) {
+//	@return JudgeConnectionDocument
+func (a *JudgeAPIService) GetJudgeConnectionExecute(r ApiGetJudgeConnectionRequest) (*JudgeConnectionDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *JudgeConnectionResponse
+		localVarReturnValue *JudgeConnectionDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JudgeAPIService.GetJudgeConnection")
@@ -109,7 +109,7 @@ func (a *JudgeAPIService) GetJudgeConnectionExecute(r ApiGetJudgeConnectionReque
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -120,7 +120,7 @@ func (a *JudgeAPIService) GetJudgeConnectionExecute(r ApiGetJudgeConnectionReque
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -131,7 +131,7 @@ func (a *JudgeAPIService) GetJudgeConnectionExecute(r ApiGetJudgeConnectionReque
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -167,17 +167,17 @@ func (a *JudgeAPIService) GetJudgeConnectionExecute(r ApiGetJudgeConnectionReque
 }
 
 type ApiSetJudgeConnectionRequest struct {
-	ctx                    context.Context
-	ApiService             *JudgeAPIService
-	judgeConnectionRequest *JudgeConnectionRequest
+	ctx                     context.Context
+	ApiService              *JudgeAPIService
+	judgeConnectionDocument *JudgeConnectionDocument
 }
 
-func (r ApiSetJudgeConnectionRequest) JudgeConnectionRequest(judgeConnectionRequest JudgeConnectionRequest) ApiSetJudgeConnectionRequest {
-	r.judgeConnectionRequest = &judgeConnectionRequest
+func (r ApiSetJudgeConnectionRequest) JudgeConnectionDocument(judgeConnectionDocument JudgeConnectionDocument) ApiSetJudgeConnectionRequest {
+	r.judgeConnectionDocument = &judgeConnectionDocument
 	return r
 }
 
-func (r ApiSetJudgeConnectionRequest) Execute() (*JudgeConnectionResponse, *http.Response, error) {
+func (r ApiSetJudgeConnectionRequest) Execute() (*JudgeConnectionDocument, *http.Response, error) {
 	return r.ApiService.SetJudgeConnectionExecute(r)
 }
 
@@ -202,13 +202,13 @@ func (a *JudgeAPIService) SetJudgeConnection(ctx context.Context) ApiSetJudgeCon
 
 // Execute executes the request
 //
-//	@return JudgeConnectionResponse
-func (a *JudgeAPIService) SetJudgeConnectionExecute(r ApiSetJudgeConnectionRequest) (*JudgeConnectionResponse, *http.Response, error) {
+//	@return JudgeConnectionDocument
+func (a *JudgeAPIService) SetJudgeConnectionExecute(r ApiSetJudgeConnectionRequest) (*JudgeConnectionDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *JudgeConnectionResponse
+		localVarReturnValue *JudgeConnectionDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "JudgeAPIService.SetJudgeConnection")
@@ -221,8 +221,8 @@ func (a *JudgeAPIService) SetJudgeConnectionExecute(r ApiSetJudgeConnectionReque
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.judgeConnectionRequest == nil {
-		return localVarReturnValue, nil, reportError("judgeConnectionRequest is required and must be specified")
+	if r.judgeConnectionDocument == nil {
+		return localVarReturnValue, nil, reportError("judgeConnectionDocument is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -243,7 +243,7 @@ func (a *JudgeAPIService) SetJudgeConnectionExecute(r ApiSetJudgeConnectionReque
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.judgeConnectionRequest
+	localVarPostBody = r.judgeConnectionDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -267,7 +267,7 @@ func (a *JudgeAPIService) SetJudgeConnectionExecute(r ApiSetJudgeConnectionReque
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -278,7 +278,7 @@ func (a *JudgeAPIService) SetJudgeConnectionExecute(r ApiSetJudgeConnectionReque
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -289,7 +289,7 @@ func (a *JudgeAPIService) SetJudgeConnectionExecute(r ApiSetJudgeConnectionReque
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -300,7 +300,7 @@ func (a *JudgeAPIService) SetJudgeConnectionExecute(r ApiSetJudgeConnectionReque
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 413 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()

@@ -34,6 +34,7 @@ const save = vi.fn();
 const STORED = {
   baseUrl: "http://gateway.example/judge",
   model: "gpt-4o-mini",
+  apiKeyHeader: "api-key",
   hasApiKey: true,
   updatedBy: "admin",
   updatedAt: "2026-12-01T00:00:00Z",
@@ -96,6 +97,7 @@ describe("JudgeConnectionDrawer", () => {
     expect(JSON.parse(JSON.stringify(save.mock.calls[0][0]))).toEqual({
       baseUrl: STORED.baseUrl,
       model: "gpt-4o",
+      apiKeyHeader: "api-key",
     });
   });
 

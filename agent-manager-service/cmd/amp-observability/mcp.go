@@ -25,12 +25,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
 )
 
-// mcpSettings are query.public-url, with no trailing slash, and
-// query.mcp-authorization-server: each https, or http on this machine, with
+// mcpSettings are query.public_url, with no trailing slash, and
+// query.mcp_authorization_server: each https, or http on this machine, with
 // no login, query or fragment, and the public URL with no path. The
 // authorization server needs the public URL.
 func mcpSettings(config func(string) string) (publicURL, authorizationServer string, err error) {
-	const publicKey, serverKey = "query.public-url", "query.mcp-authorization-server"
+	const publicKey, serverKey = "query.public_url", "query.mcp_authorization_server"
 	publicURL, authorizationServer = strings.TrimRight(config(publicKey), "/"), config(serverKey)
 	if publicURL != "" && !secureURL(publicURL, true) {
 		return "", "", fmt.Errorf("observability: %s must be https://host[:port], or http on localhost, with no path", backends.EnvName(publicKey))

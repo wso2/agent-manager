@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -161,16 +162,21 @@ func TestObservabilitySettingsReachThePlane(t *testing.T) {
 		for _, e := range evals {
 			list = append(list, map[string]any{"identifier": e, "displayName": e})
 		}
-		return map[string]any{"name": name, "displayName": name, "type": "future", "evaluators": list}
+		return monitorDoc(name, map[string]any{"displayName": name, "type": "future", "evaluators": list})
+	}
+	// with is doc with more set in its spec.
+	with := func(doc, more map[string]any) map[string]any {
+		maps.Copy(doc["spec"].(map[string]any), more)
+		return doc
 	}
 	monitorPath := func(name, suffix string) string { return evalMonitors + "/" + name + suffix + evalProject }
 
 	// Created.
-	post(a, http.MethodPost, evaluators, map[string]any{"displayName": "Polite", "type": "llm_judge", "level": "trace", "source": "Is it polite? {trace.output}"}, http.StatusCreated)
-	quality := post(a, http.MethodPost, evalMonitors+evalProject, monitor("quality", "polite", "accuracy"), http.StatusCreated)["id"].(string)
-	other := post(b, http.MethodPost, evalMonitors+evalProject, monitor("quality", "accuracy"), http.StatusCreated)["id"].(string)
+	post(a, http.MethodPost, evaluators, evaluatorDoc("polite", map[string]any{"displayName": "Polite", "type": "llm_judge", "level": "trace", "source": "Is it polite? {trace.output}"}), http.StatusCreated)
+	quality := post(a, http.MethodPost, evalMonitors+evalProject, monitor("quality", "polite", "accuracy"), http.StatusCreated)["metadata"].(map[string]any)["uid"].(string)
+	other := post(b, http.MethodPost, evalMonitors+evalProject, monitor("quality", "accuracy"), http.StatusCreated)["metadata"].(map[string]any)["uid"].(string)
 	key := "judge-" + uuid.NewString()
-	post(a, http.MethodPut, "/api/v2/observability/judge-connection", map[string]any{"baseUrl": "https://llm.example.com/v1", "model": "gpt-4o-mini", "apiKey": key}, http.StatusOK)
+	post(a, http.MethodPut, "/api/v2/observability/judge-connection", judgeDoc(map[string]any{"baseUrl": "https://llm.example.com/v1", "model": "gpt-4o-mini", "apiKey": key}), http.StatusOK)
 	eventually(t, "the plane's copy of what was created", func() bool {
 		return len(p.copied(t, planeEvaluators, w.a.id)) == 1 && len(p.copied(t, planeMonitors, w.a.id)) == 1 &&
 			len(p.copied(t, planeMonitors, w.b.id)) == 1 && len(p.copied(t, planeJudges, w.a.id)) == 1
@@ -197,8 +203,8 @@ func TestObservabilitySettingsReachThePlane(t *testing.T) {
 	assert.Empty(t, p.copied(t, planeEvaluators, w.b.id), "another organization's copy holds only its own")
 
 	// Edited and stopped.
-	post(a, http.MethodPut, evaluators+"/polite", map[string]any{"source": "Is it very polite? {trace.output}"}, http.StatusOK)
-	post(a, http.MethodPatch, monitorPath("quality", ""), map[string]any{"intervalMinutes": 15, "samplingRate": 0.5}, http.StatusOK)
+	post(a, http.MethodPut, evaluators+"/polite", evaluatorDoc("polite", map[string]any{"displayName": "Polite", "type": "llm_judge", "level": "trace", "source": "Is it very polite? {trace.output}"}), http.StatusOK)
+	post(a, http.MethodPut, monitorPath("quality", ""), with(monitor("quality", "polite", "accuracy"), map[string]any{"intervalMinutes": 15, "samplingRate": 0.5}), http.StatusOK)
 	post(a, http.MethodPost, monitorPath("quality", "/stop"), nil, http.StatusOK)
 	eventually(t, "the plane's copy of what was edited", func() bool {
 		m := p.copied(t, planeMonitors, w.a.id)[quality]
@@ -214,9 +220,9 @@ func TestObservabilitySettingsReachThePlane(t *testing.T) {
 	stop()
 	post(a, http.MethodDelete, monitorPath("quality", ""), nil, http.StatusNoContent)
 	post(a, http.MethodDelete, evaluators+"/polite", nil, http.StatusNoContent)
-	post(a, http.MethodPost, evaluators, map[string]any{"displayName": "Kind", "type": "llm_judge", "level": "trace", "source": "Is it kind? {trace.output}"}, http.StatusCreated)
-	speed := post(a, http.MethodPost, evalMonitors+evalProject, monitor("speed", "kind"), http.StatusCreated)["id"].(string)
-	post(b, http.MethodPatch, monitorPath("quality", ""), map[string]any{"intervalMinutes": 30}, http.StatusOK)
+	post(a, http.MethodPost, evaluators, evaluatorDoc("kind", map[string]any{"displayName": "Kind", "type": "llm_judge", "level": "trace", "source": "Is it kind? {trace.output}"}), http.StatusCreated)
+	speed := post(a, http.MethodPost, evalMonitors+evalProject, monitor("speed", "kind"), http.StatusCreated)["metadata"].(map[string]any)["uid"].(string)
+	post(b, http.MethodPut, monitorPath("quality", ""), with(monitor("quality", "accuracy"), map[string]any{"intervalMinutes": 30}), http.StatusOK)
 	assert.Equal(t, int64(5), w.planeMessages(t, obsproto.KindSettingChanged), "each change waits for the plane")
 	var waiting []string
 	require.NoError(t, w.db.Table("mod_observability_plane_messages").Pluck("body", &waiting).Error)
@@ -252,7 +258,7 @@ func TestObservabilityLargeSettingsReachThePlane(t *testing.T) {
 	a, b := w.as(w.a, evaluationScopes...), w.as(w.b, evaluationScopes...)
 	create := func(h http.Handler, name, source string) {
 		t.Helper()
-		body := map[string]any{"displayName": name, "type": "llm_judge", "level": "trace", "source": source}
+		body := evaluatorDoc(strings.ToLower(strings.ReplaceAll(name, " ", "-")), map[string]any{"displayName": name, "type": "llm_judge", "level": "trace", "source": source})
 		code, raw := w.call(t, h, http.MethodPost, "/api/v2/observability/evaluators", body)
 		require.Equal(t, http.StatusCreated, code, "%s", raw)
 	}
@@ -293,17 +299,17 @@ func TestObservabilityPlaneRunsFromItsCopy(t *testing.T) {
 	a, b := w.as(w.a, evaluationScopes...), w.as(w.b, evaluationScopes...)
 	p := newObsPlane(t)
 	stop := p.start(t, w)
-	monitor := map[string]any{
-		"name": "quality", "displayName": "Quality", "type": "future",
+	monitor := monitorDoc("quality", map[string]any{
+		"displayName": "Quality", "type": "future",
 		"evaluators": []any{map[string]any{"identifier": "accuracy", "displayName": "Accuracy"}},
-	}
+	})
 	ids := map[string]string{}
 	for org, h := range map[string]http.Handler{w.a.id: a, w.b.id: b} {
 		code, raw := w.call(t, h, http.MethodPost, evalMonitors+evalProject, monitor)
 		require.Equal(t, http.StatusCreated, code, string(raw))
 		var made map[string]any
 		require.NoError(t, json.Unmarshal(raw, &made))
-		ids[org] = made["id"].(string)
+		ids[org] = made["metadata"].(map[string]any)["uid"].(string)
 	}
 	mine, theirs := ids[w.a.id], ids[w.b.id]
 	eventually(t, "both monitors in the plane's copy", func() bool {
@@ -357,19 +363,23 @@ func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 	p := newObsPlane(t)
 	stop := p.start(t, w)
 	ctx := context.Background()
-	code, raw := w.call(t, a, http.MethodPost, evalMonitors+evalProject, map[string]any{
-		"name": "quality", "displayName": "Quality", "type": "future",
+	code, raw := w.call(t, a, http.MethodPost, evalMonitors+evalProject, monitorDoc("quality", map[string]any{
+		"displayName": "Quality", "type": "future",
 		"evaluators": []any{map[string]any{"identifier": "accuracy", "displayName": "Accuracy"}},
-	})
+	}))
 	require.Equal(t, http.StatusCreated, code, string(raw))
 	var made struct {
-		ID        string         `json:"id"`
-		LatestRun map[string]any `json:"latestRun"`
+		Metadata struct {
+			UID string `json:"uid"`
+		} `json:"metadata"`
+		Status struct {
+			LatestRun map[string]any `json:"latestRun"`
+		} `json:"status"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &made))
 	eventually(t, "the monitor in the plane's copy", func() bool { return len(p.copied(t, planeMonitors, w.a.id)) == 1 })
 	p.tick(t)
-	runs := p.planeRuns(t, made.ID)
+	runs := p.planeRuns(t, made.Metadata.UID)
 	require.Len(t, runs, 1)
 	run := runs[0]["id"].(string)
 
@@ -377,7 +387,7 @@ func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 	stop()
 	require.NoError(t, p.db.Table("mod_observability_runs").Where("id = ?", run).Update("created_at", time.Now().UTC().Add(-31*time.Minute)).Error)
 	p.tick(t)
-	require.Equal(t, "failed", p.planeRuns(t, made.ID)[0]["state"])
+	require.Equal(t, "failed", p.planeRuns(t, made.Metadata.UID)[0]["state"])
 	require.Error(t, p.reports.Send(ctx), "no channel to send the report on")
 	lastRuns := func() []map[string]any {
 		var rows []map[string]any
@@ -400,7 +410,7 @@ func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 	})
 	kept := lastRuns()
 	require.Len(t, kept, 1)
-	assert.Equal(t, []any{made.ID, run, "failed"}, []any{kept[0]["monitor_id"], kept[0]["run_id"], kept[0]["state"]})
+	assert.Equal(t, []any{made.Metadata.UID, run, "failed"}, []any{kept[0]["monitor_id"], kept[0]["run_id"], kept[0]["state"]})
 	require.NoError(t, p.reports.Send(ctx))
 	require.NoError(t, p.reports.Send(ctx))
 	assert.Equal(t, kept, lastRuns(), "the report arrived once")
@@ -408,27 +418,29 @@ func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 	code, raw = w.call(t, a, http.MethodGet, evalMonitors+evalProject, nil)
 	require.Equal(t, http.StatusOK, code, string(raw))
 	var list struct {
-		Monitors []struct {
-			Status    string `json:"status"`
-			LatestRun struct {
-				ID           string    `json:"id"`
-				Status       string    `json:"status"`
-				ErrorMessage string    `json:"errorMessage"`
-				TraceEnd     time.Time `json:"traceEnd"`
-			} `json:"latestRun"`
-			NextRunTime *time.Time `json:"nextRunTime"`
-		} `json:"monitors"`
+		List []struct {
+			Status struct {
+				State     string `json:"state"`
+				LatestRun struct {
+					ID           string    `json:"id"`
+					Status       string    `json:"status"`
+					ErrorMessage string    `json:"errorMessage"`
+					TraceEnd     time.Time `json:"traceEnd"`
+				} `json:"latestRun"`
+				NextRunTime *time.Time `json:"nextRunTime"`
+			} `json:"status"`
+		} `json:"list"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &list))
-	require.Len(t, list.Monitors, 1)
-	last := list.Monitors[0].LatestRun
-	assert.Equal(t, []any{run, "failed", "Active"}, []any{last.ID, last.Status, list.Monitors[0].Status})
+	require.Len(t, list.List, 1)
+	last := list.List[0].Status.LatestRun
+	assert.Equal(t, []any{run, "failed", "Active"}, []any{last.ID, last.Status, list.List[0].Status.State})
 	assert.Contains(t, last.ErrorMessage, "no runner started the run")
 	assert.False(t, last.TraceEnd.IsZero(), "the report holds the run's window")
 	var planeNext []time.Time
-	require.NoError(t, p.db.Table(planeMonitors).Where("id = ?", made.ID).Pluck("next_run_at", &planeNext).Error)
+	require.NoError(t, p.db.Table(planeMonitors).Where("id = ?", made.Metadata.UID).Pluck("next_run_at", &planeNext).Error)
 	require.Len(t, planeNext, 1)
-	if next := list.Monitors[0].NextRunTime; assert.NotNil(t, next) {
+	if next := list.List[0].Status.NextRunTime; assert.NotNil(t, next) {
 		assert.True(t, next.Equal(planeNext[0]), "the next run the report carried, the plane's: %s, want %s", next, planeNext[0])
 	}
 
@@ -440,7 +452,7 @@ func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 	users := query.UserTokens{Keys: keys, Issuers: []string{"amp-file-auth"}, Audiences: []string{"urn:wso2:amp"}}
 	srv := query.NewServer(memory.New(), users, nil, slog.New(slog.DiscardHandler)).ServeRuns(p.db, memory.New()).Handler()
 	runsPath := func(o obsOrg, suffix string) string {
-		return "/monitors/" + made.ID + "/runs" + suffix + "?projectId=" + o.projectID + "&agentId=" + o.agentID
+		return "/api/v1/monitors/" + made.Metadata.UID + "/runs" + suffix + "?projectId=" + o.projectID + "&agentId=" + o.agentID
 	}
 	mine, theirs := "Bearer "+signIn(t, w.a), "Bearer "+signIn(t, w.b)
 	code, raw = w.call(t, srv, http.MethodGet, runsPath(w.a, ""), nil, "Authorization", mine)
@@ -453,8 +465,8 @@ func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, code, "another organization's monitor: "+string(raw))
 	code, raw = w.call(t, a, http.MethodPost, rerun, nil)
 	require.Equal(t, http.StatusAccepted, code, string(raw))
-	eventually(t, "the rerun made by the plane", func() bool { return len(p.planeRuns(t, made.ID)) == 2 })
-	runs = p.planeRuns(t, made.ID)
+	eventually(t, "the rerun made by the plane", func() bool { return len(p.planeRuns(t, made.Metadata.UID)) == 2 })
+	runs = p.planeRuns(t, made.Metadata.UID)
 	assert.Equal(t, []any{"pending", runs[0]["trace_start"], runs[0]["trace_end"]}, []any{runs[1]["state"], runs[1]["trace_start"], runs[1]["trace_end"]})
 
 	// The rerun ends too: its report replaces the first as the monitor's last run.

@@ -17,6 +17,7 @@
 package observability
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -78,8 +79,8 @@ type EvaluatorScoreSummary struct {
 	Aggregations  map[string]any `json:"aggregations"`
 }
 
-// response is the last run as the monitor routes return it.
-func (row lastRunRow) response() *LatestRun {
+// response is the last run as the monitor routes return it, each evaluator shown by its display name in labels.
+func (row lastRunRow) response(labels map[string]string) *LatestRun {
 	out := &LatestRun{
 		ID: row.RunID, TraceStart: row.TraceStart.UTC(), TraceEnd: row.TraceEnd.UTC(), StartedAt: row.StartedAt, CompletedAt: row.CompletedAt.UTC(),
 		Status: row.State, ErrorMessage: row.Error, Scores: make([]EvaluatorScoreSummary, 0, len(row.Totals)),
@@ -90,7 +91,7 @@ func (row lastRunRow) response() *LatestRun {
 			mean = *t.Mean
 		}
 		out.Scores = append(out.Scores, EvaluatorScoreSummary{
-			EvaluatorName: t.Evaluator, Level: t.Level, Count: t.Total, SkippedCount: t.Skipped, FailedCount: t.Failed,
+			EvaluatorName: cmp.Or(labels[t.Evaluator], t.Evaluator), Level: t.Level, Count: t.Total, SkippedCount: t.Skipped, FailedCount: t.Failed,
 			Aggregations: map[string]any{"mean": mean},
 		})
 	}

@@ -146,17 +146,17 @@ func TestMCPToolsAreTheirRoutes(t *testing.T) {
 		args   map[string]any
 		target string
 	}{
-		{"list_traces", args(nil), "/traces?" + bot + "&" + testWindow},
+		{"list_traces", args(nil), apiPrefix + "/traces?" + bot + "&" + testWindow},
 		{
 			"list_traces", args(map[string]any{"status": "ok", "missing": []string{"conversation_id"}, "limit": 5, "min_span_count": 1}),
-			"/traces?" + bot + "&" + testWindow + "&status=ok&missing=conversationId&limit=5&minSpanCount=1",
+			apiPrefix + "/traces?" + bot + "&" + testWindow + "&status=ok&missing=conversationId&limit=5&minSpanCount=1",
 		},
-		{"get_traces", args(nil), "/traces/export?" + bot + "&" + testWindow},
-		{"get_trace_details", args(map[string]any{"trace_id": "acme-bot"}), "/traces/acme-bot/spans?" + bot + "&" + testWindow + "&limit=1000"},
+		{"get_traces", args(nil), apiPrefix + "/traces/export?" + bot + "&" + testWindow},
+		{"get_trace_details", args(map[string]any{"trace_id": "acme-bot"}), apiPrefix + "/traces/acme-bot/spans?" + bot + "&" + testWindow + "&limit=1000"},
 		{
 			"get_span_details",
 			map[string]any{"project_name": "shop", "agent_name": "bot", "trace_id": "acme-bot", "span_id": "acme-bot-span"},
-			"/traces/acme-bot/spans/acme-bot-span?" + bot,
+			apiPrefix + "/traces/acme-bot/spans/acme-bot-span?" + bot,
 		},
 	} {
 		rest := get(srv, c.target, token)
@@ -225,7 +225,7 @@ func TestMCPReadsOnlyTheTokensOrganization(t *testing.T) {
 
 	res := callTool(t, base, token, "list_traces", args(nil))
 	var list TraceListResponse
-	if err := json.Unmarshal([]byte(toolText(res)), &list); err != nil || len(list.Traces) != 1 || list.Traces[0].TraceID != "other-bot" {
+	if err := json.Unmarshal([]byte(toolText(res)), &list); err != nil || len(list.List) != 1 || list.List[0].TraceID != "other-bot" {
 		t.Errorf("list_traces = %s, want only other-bot", toolText(res))
 	}
 	for _, ask := range amp.asked {
@@ -344,7 +344,7 @@ func TestMCPToolCallsAreLogged(t *testing.T) {
 		if json.Unmarshal([]byte(line), &e) != nil || e["msg"] != "observability-query: request" {
 			continue
 		}
-		read = read || e["route"] == "GET /traces" && e["org"] == "acme-id" && e["agent"] == "bot-id" && e["status"] == float64(200)
+		read = read || e["route"] == "GET "+apiPrefix+"/traces" && e["org"] == "acme-id" && e["agent"] == "bot-id" && e["status"] == float64(200)
 		post = post || e["route"] == mcpPath && e["org"] == "acme-id"
 	}
 	if !read || !post {
@@ -438,13 +438,13 @@ func TestMCPListPagesKeepTheirWindow(t *testing.T) {
 	}
 
 	first := page(nil)
-	if len(first.Traces) != 1 || first.Traces[0].TraceID != "acme-bot-new" || !strings.HasPrefix(first.Pagination.NextCursor, windowCursorTag) {
+	if len(first.List) != 1 || first.List[0].TraceID != "acme-bot-new" || !strings.HasPrefix(first.Pagination.NextCursor, windowCursorTag) {
 		t.Fatalf("first page = %+v, want acme-bot-new and a cursor that keeps the window", first)
 	}
 	later.Store(true)
 	second := page(map[string]any{"cursor": first.Pagination.NextCursor})
-	if len(second.Traces) != 1 || second.Traces[0].TraceID != "acme-bot-edge" {
-		t.Errorf("second page an hour on = %+v, want acme-bot-edge from the first page's window", second.Traces)
+	if len(second.List) != 1 || second.List[0].TraceID != "acme-bot-edge" {
+		t.Errorf("second page an hour on = %+v, want acme-bot-edge from the first page's window", second.List)
 	}
 }
 
@@ -585,7 +585,7 @@ func TestMCPScoreToolsAreTheirRoutes(t *testing.T) {
 			mon + "/scores/breakdown" + s.params(s.m, "level", "llm"),
 		},
 	} {
-		rest := send(s.srv, http.MethodGet, c.target, token)
+		rest := send(s.srv, http.MethodGet, apiPrefix+c.target, token)
 		if rest.Code != http.StatusOK {
 			t.Fatalf("%s = %d %s", c.target, rest.Code, rest.Body.String())
 		}
@@ -667,7 +667,7 @@ func TestMCPScoreToolErrors(t *testing.T) {
 	}
 	res := callTool(t, s.base, noScores, "list_monitor_runs", s.toolArgs(true, false, nil))
 	var runs RunListResponse
-	if res.IsError || json.Unmarshal([]byte(toolText(res)), &runs) != nil || len(runs.Runs) != 1 || len(runs.Runs[0].Scores) != 0 {
+	if res.IsError || json.Unmarshal([]byte(toolText(res)), &runs) != nil || len(runs.List) != 1 || len(runs.List[0].Scores) != 0 {
 		t.Errorf("runs without score:read = %s, want the run without its means", toolText(res))
 	}
 	// Another organization's user finds neither the agent nor the monitor.

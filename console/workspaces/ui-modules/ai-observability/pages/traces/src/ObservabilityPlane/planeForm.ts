@@ -132,7 +132,7 @@ export function composeBundle(version: string): { url: string; dir: string } {
   };
 }
 
-/** Agent Manager's host name, as the plane's query.core-host names it. */
+/** Agent Manager's host name, as the plane's query.core_host names it. */
 export function agentManagerHost(): string {
   try {
     return new URL(getAgentManagerUrl()).hostname;
@@ -144,22 +144,25 @@ export function agentManagerHost(): string {
 export const CREDENTIAL_ENV = "OBSERVABILITY_QUERY_CREDENTIAL";
 export const CREDENTIAL_PLACEHOLDER = "<the credential above>";
 
-/** The commands and lines of the connect steps; credential is what the .env line copies. */
-export function planeCommands(credential: string) {
+/** The commands and lines of the connect steps. */
+export function planeCommands() {
   const bundle = composeBundle(globalConfig.ampVersion ?? "");
   return {
     download: [
       `curl -fsSL ${shellQuote(bundle.url)} | tar -xz`,
       `cd ${bundle.dir}/observability`,
     ].join("\n"),
-    env: `cp .env.example .env\necho "${CREDENTIAL_ENV}=${credential}" >> .env`,
+    env: "cp .env.example .env",
     yaml: [
-      `query.core-host: ${agentManagerHost()}`,
-      "clickhouse.url: <your ClickHouse's https URL>",
+      "clickhouse:",
+      "  url: <your ClickHouse's https URL>",
+      "query:",
+      `  core_host: ${agentManagerHost()}`,
     ].join("\n"),
     idp: [
-      "query.key-manager-issuer: <your identity provider's issuer>",
-      "query.key-manager-audience: <the audiences Agent Manager accepts from it>",
+      "query:",
+      "  key_manager_issuer: <your identity provider's issuer>",
+      "  key_manager_audience: <the audiences Agent Manager accepts from it>",
     ].join("\n"),
     setupSql: [
       "docker compose run --rm observability-setup-sql > observability-setup.sql",

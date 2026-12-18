@@ -135,7 +135,7 @@ func (c hookCapture) OnDelete(resource string, phase modkit.Phase, h modkit.Hook
 // TestAgentDeleteHookDeletesItsMonitors: the agent's Finalize hook deletes its monitors, with their evaluators; other agents' stay.
 func TestAgentDeleteHookDeletesItsMonitors(t *testing.T) {
 	w := newEvalWorld(t)
-	var b MonitorResponse
+	var b MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), nil))
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("speed", eval("latency_performance", "Latency", nil)), nil))
 	require.Equal(t, http.StatusCreated, w.call(t, orgB, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &b))
@@ -154,9 +154,9 @@ func TestAgentDeleteHookDeletesItsMonitors(t *testing.T) {
 	assert.Zero(t, n, "both of the agent's monitors are gone")
 	require.NoError(t, w.db.Table(monitorEvaluatorsTable).Where("org_id = ?", orgA).Count(&n).Error)
 	assert.Zero(t, n)
-	require.NoError(t, w.db.Table(monitorsTable).Where("id = ?", b.ID).Count(&n).Error)
+	require.NoError(t, w.db.Table(monitorsTable).Where("id = ?", b.Metadata.UID).Count(&n).Error)
 	assert.Equal(t, int64(1), n, "orgB's agent keeps its monitor")
-	require.NoError(t, w.db.Table(monitorEvaluatorsTable).Where("monitor_id = ?", b.ID).Count(&n).Error)
+	require.NoError(t, w.db.Table(monitorEvaluatorsTable).Where("monitor_id = ?", b.Metadata.UID).Count(&n).Error)
 	assert.Equal(t, int64(1), n)
 	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, admin, http.MethodGet, monitorURL("quality", ""), nil, nil))
 }

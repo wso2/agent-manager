@@ -128,8 +128,8 @@ func TestOffModuleConfigIsIgnored(t *testing.T) {
   - name: ai-gateway
   - name: observability
     config:
-      otlp-endpoint: http://localhost:4318
-      query-url: http://localhost:9098
+      otlp_endpoint: http://localhost:4318
+      query_url: http://localhost:9098
 `)
 	t.Setenv(ModulesEnv, "ai-gateway")
 	on, err := ModulesOn(nil, knownModules)
@@ -153,9 +153,9 @@ var composeStack = []struct{ env, key, def, set string }{
 	{"STACK_INTERNAL_URL", "CONSOLE_GATEWAY_CONTROL_PLANE_URL", "https://localhost:9243", "https://localhost:9244"},
 	{"STACK_INTERNAL_URL", "CONSOLE_PORTAL_CONTROL_PLANE_URL", "https://localhost:9243", "https://localhost:9244"},
 	{"STACK_GATEWAY_VHOST", ModuleConfigKey("ai-gateway", "default_gateway_vhost"), "http://default-default.gateway.localhost:19080", "http://gw.example.localhost:19081"},
-	{"STACK_OTLP_URL", ModuleConfigKey("observability", "otlp-endpoint"), "http://localhost:4318", "http://localhost:4319"},
-	{"STACK_QUERY_URL", ModuleConfigKey("observability", "query-url"), "http://localhost:9098", "http://localhost:9099"},
-	{"STACK_GATEWAY_SPAN_KEY_FILE", ModuleConfigKey("ai-gateway", "default_gateway_span_key_file"), "", "/amp/gateway-span-key/span-key"},
+	{"STACK_OTLP_URL", ModuleConfigKey("observability", "otlp_endpoint"), "http://localhost:4318", "http://localhost:4319"},
+	{"STACK_QUERY_URL", ModuleConfigKey("observability", "query_url"), "http://localhost:9098", "http://localhost:9099"},
+	{"STACK_GATEWAY_KEY_FILE", ModuleConfigKey("ai-gateway", "default_gateway_key_file"), "", "/amp/gateway-key/key"},
 	{"STACK_SHADOW_SCANNER_IMAGE", ModuleConfigKey("shadow-ai-discovery", "scanner_image"), "acp-agent-discovery-scanner:dev", "registry.example.com/scanner:1.0.0"},
 }
 

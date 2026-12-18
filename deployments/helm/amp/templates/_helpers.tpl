@@ -67,9 +67,9 @@ modules list holds every module's settings; AMP_MODULES decides which are on.
 {{- $_ := set $aiGateway "a2a_card_fetch_dial_addr" (include "amp.gatewayRuntimeAddr" .) -}}
 {{- end -}}
 {{- $observability := dict -}}
-{{- with $obs.otlpUrl }}{{ $_ := set $observability "otlp-endpoint" . }}{{ end -}}
-{{- with $obs.queryUrl }}{{ $_ := set $observability "query-url" . }}{{ end -}}
-{{- with $obs.gatewayOtlpUrl }}{{ $_ := set $observability "gateway-otlp-endpoint" . }}{{ end -}}
+{{- with $obs.otlpEndpoint }}{{ $_ := set $observability "otlp_endpoint" . }}{{ end -}}
+{{- with $obs.queryUrl }}{{ $_ := set $observability "query_url" . }}{{ end -}}
+{{- with $obs.gatewayOtlpEndpoint }}{{ $_ := set $observability "gateway_otlp_endpoint" . }}{{ end -}}
 {{- $modules := list (dict "name" "ai-gateway" "config" $aiGateway) -}}
 {{- if $observability -}}
 {{- $modules = append $modules (dict "name" "observability" "config" $observability) -}}

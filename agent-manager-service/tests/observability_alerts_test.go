@@ -50,41 +50,46 @@ func TestObservabilityAlertWaitsForAmpAPI(t *testing.T) {
 	require.Equal(t, http.StatusCreated, code, string(raw))
 
 	a := w.as(w.a, evaluationScopes...)
-	code, raw = w.call(t, a, http.MethodPost, evalMonitors+evalProject, map[string]any{
-		"name": "quality", "displayName": "Quality", "type": "future", "alertChannels": []string{"alerts"},
+	code, raw = w.call(t, a, http.MethodPost, evalMonitors+evalProject, monitorDoc("quality", map[string]any{
+		"displayName": "Quality", "type": "future", "alertChannels": []string{"alerts"},
 		"evaluators": []any{map[string]any{"identifier": "accuracy", "displayName": "Accuracy", "alertBelow": 0.9}},
-	})
+	}))
 	require.Equal(t, http.StatusCreated, code, string(raw))
 	var made struct {
-		ID string `json:"id"`
+		Metadata struct {
+			UID string `json:"uid"`
+		} `json:"metadata"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &made))
 	created := w.audit.outcomes(observability.MonitorCreate)
 	require.NotEmpty(t, created)
 	assert.Equal(t, []string{"alerts"}, created[len(created)-1].Details["alertChannels"])
-	assert.Equal(t, []string{"Accuracy below 0.9"}, created[len(created)-1].Details["alertRules"])
+	assert.Equal(t, []string{"accuracy below 0.9"}, created[len(created)-1].Details["alertRules"])
 
-	stricter := map[string]any{"evaluators": []any{map[string]any{"identifier": "accuracy", "displayName": "Accuracy", "alertBelow": 0.95}}}
-	code, raw = w.call(t, w.as(w.a, "amp:"+observability.MonitorRead, "amp:"+observability.MonitorCreate), http.MethodPatch, evalMonitor(""), stricter)
+	stricter := monitorDoc("quality", map[string]any{
+		"type": "future", "displayName": "Quality",
+		"evaluators": []any{map[string]any{"identifier": "accuracy", "displayName": "Accuracy", "alertBelow": 0.95}},
+	})
+	code, raw = w.call(t, w.as(w.a, "amp:"+observability.MonitorRead, "amp:"+observability.MonitorCreate), http.MethodPut, evalMonitor(""), stricter)
 	assert.Equal(t, http.StatusForbidden, code, string(raw))
-	code, raw = w.call(t, a, http.MethodPatch, evalMonitor(""), stricter)
+	code, raw = w.call(t, a, http.MethodPut, evalMonitor(""), stricter)
 	require.Equal(t, http.StatusOK, code, string(raw))
 	updated := w.audit.outcomes(observability.MonitorUpdate)
 	require.NotEmpty(t, updated)
-	assert.Equal(t, []string{"Accuracy below 0.95"}, updated[len(updated)-1].Details["alertRules"])
+	assert.Equal(t, []string{"accuracy below 0.95"}, updated[len(updated)-1].Details["alertRules"])
 
 	// The run fails while amp-api is away, as in TestObservabilityRunReportWaitsForAmpAPI.
 	p := newObsPlane(t)
 	stop := p.start(t, w)
 	eventually(t, "the monitor in the plane's copy", func() bool { return len(p.copied(t, planeMonitors, w.a.id)) == 1 })
 	p.tick(t)
-	runs := p.planeRuns(t, made.ID)
+	runs := p.planeRuns(t, made.Metadata.UID)
 	require.Len(t, runs, 1)
 	run := runs[0]["id"].(string)
 	stop()
 	require.NoError(t, p.db.Table("mod_observability_runs").Where("id = ?", run).Update("created_at", time.Now().UTC().Add(-31*time.Minute)).Error)
 	p.tick(t)
-	require.Equal(t, "failed", p.planeRuns(t, made.ID)[0]["state"])
+	require.Equal(t, "failed", p.planeRuns(t, made.Metadata.UID)[0]["state"])
 	outbox := func() []map[string]any {
 		var rows []struct{ Body string }
 		require.NoError(t, w.db.Table("event_outbox").Select("body").Where("org_id = ?", w.a.id).Find(&rows).Error)
@@ -106,7 +111,7 @@ func TestObservabilityAlertWaitsForAmpAPI(t *testing.T) {
 	require.Len(t, events, 1, "one alert for the failed run")
 	event := events[0]
 	assert.Equal(t, "com.choreo.agentmanager."+observability.EventRunFailed, event["type"])
-	assert.Equal(t, "monitor-run:"+made.ID+":"+run+":failed", event["id"])
+	assert.Equal(t, "monitor-run:"+made.Metadata.UID+":"+run+":failed", event["id"])
 	data, _ := event["data"].(map[string]any)
 	message, _ := data["message"].(string)
 	assert.Contains(t, message, "Monitor: Quality\nError: ")
@@ -115,16 +120,18 @@ func TestObservabilityAlertWaitsForAmpAPI(t *testing.T) {
 	code, raw = w.call(t, a, http.MethodGet, evalMonitor(""), nil)
 	require.Equal(t, http.StatusOK, code, string(raw))
 	var shown struct {
-		LatestRun struct {
-			ID          string    `json:"id"`
-			TraceStart  time.Time `json:"traceStart"`
-			TraceEnd    time.Time `json:"traceEnd"`
-			CompletedAt time.Time `json:"completedAt"`
-		} `json:"latestRun"`
+		Status struct {
+			LatestRun struct {
+				ID          string    `json:"id"`
+				TraceStart  time.Time `json:"traceStart"`
+				TraceEnd    time.Time `json:"traceEnd"`
+				CompletedAt time.Time `json:"completedAt"`
+			} `json:"latestRun"`
+		} `json:"status"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &shown))
-	require.Equal(t, run, shown.LatestRun.ID)
-	start, end, ended := shown.LatestRun.TraceStart.UTC(), shown.LatestRun.TraceEnd.UTC(), shown.LatestRun.CompletedAt.UTC()
+	require.Equal(t, run, shown.Status.LatestRun.ID)
+	start, end, ended := shown.Status.LatestRun.TraceStart.UTC(), shown.Status.LatestRun.TraceEnd.UTC(), shown.Status.LatestRun.CompletedAt.UTC()
 	endLayout := "15:04"
 	if start.Format(time.DateOnly) != end.Format(time.DateOnly) {
 		endLayout = "2 Jan 2006, 15:04"

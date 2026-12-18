@@ -19,23 +19,21 @@ var _ MappedNullable = &EvaluatorListResponse{}
 
 // EvaluatorListResponse struct for EvaluatorListResponse
 type EvaluatorListResponse struct {
-	Evaluators []EvaluatorResponse `json:"evaluators"`
-	// How many evaluators match the filters.
-	Total  int32 `json:"total"`
-	Limit  int32 `json:"limit"`
-	Offset int32 `json:"offset"`
+	// Number of items in this page.
+	Count      int32               `json:"count"`
+	List       []EvaluatorDocument `json:"list"`
+	Pagination Pagination          `json:"pagination"`
 }
 
 // NewEvaluatorListResponse instantiates a new EvaluatorListResponse object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewEvaluatorListResponse(evaluators []EvaluatorResponse, total int32, limit int32, offset int32) *EvaluatorListResponse {
+func NewEvaluatorListResponse(count int32, list []EvaluatorDocument, pagination Pagination) *EvaluatorListResponse {
 	this := EvaluatorListResponse{}
-	this.Evaluators = evaluators
-	this.Total = total
-	this.Limit = limit
-	this.Offset = offset
+	this.Count = count
+	this.List = list
+	this.Pagination = pagination
 	return &this
 }
 
@@ -47,100 +45,76 @@ func NewEvaluatorListResponseWithDefaults() *EvaluatorListResponse {
 	return &this
 }
 
-// GetEvaluators returns the Evaluators field value
-func (o *EvaluatorListResponse) GetEvaluators() []EvaluatorResponse {
-	if o == nil {
-		var ret []EvaluatorResponse
-		return ret
-	}
-
-	return o.Evaluators
-}
-
-// GetEvaluatorsOk returns a tuple with the Evaluators field value
-// and a boolean to check if the value has been set.
-func (o *EvaluatorListResponse) GetEvaluatorsOk() ([]EvaluatorResponse, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return o.Evaluators, true
-}
-
-// SetEvaluators sets field value
-func (o *EvaluatorListResponse) SetEvaluators(v []EvaluatorResponse) {
-	o.Evaluators = v
-}
-
-// GetTotal returns the Total field value
-func (o *EvaluatorListResponse) GetTotal() int32 {
+// GetCount returns the Count field value
+func (o *EvaluatorListResponse) GetCount() int32 {
 	if o == nil {
 		var ret int32
 		return ret
 	}
 
-	return o.Total
+	return o.Count
 }
 
-// GetTotalOk returns a tuple with the Total field value
+// GetCountOk returns a tuple with the Count field value
 // and a boolean to check if the value has been set.
-func (o *EvaluatorListResponse) GetTotalOk() (*int32, bool) {
+func (o *EvaluatorListResponse) GetCountOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Total, true
+	return &o.Count, true
 }
 
-// SetTotal sets field value
-func (o *EvaluatorListResponse) SetTotal(v int32) {
-	o.Total = v
+// SetCount sets field value
+func (o *EvaluatorListResponse) SetCount(v int32) {
+	o.Count = v
 }
 
-// GetLimit returns the Limit field value
-func (o *EvaluatorListResponse) GetLimit() int32 {
+// GetList returns the List field value
+func (o *EvaluatorListResponse) GetList() []EvaluatorDocument {
 	if o == nil {
-		var ret int32
+		var ret []EvaluatorDocument
 		return ret
 	}
 
-	return o.Limit
+	return o.List
 }
 
-// GetLimitOk returns a tuple with the Limit field value
+// GetListOk returns a tuple with the List field value
 // and a boolean to check if the value has been set.
-func (o *EvaluatorListResponse) GetLimitOk() (*int32, bool) {
+func (o *EvaluatorListResponse) GetListOk() ([]EvaluatorDocument, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Limit, true
+	return o.List, true
 }
 
-// SetLimit sets field value
-func (o *EvaluatorListResponse) SetLimit(v int32) {
-	o.Limit = v
+// SetList sets field value
+func (o *EvaluatorListResponse) SetList(v []EvaluatorDocument) {
+	o.List = v
 }
 
-// GetOffset returns the Offset field value
-func (o *EvaluatorListResponse) GetOffset() int32 {
+// GetPagination returns the Pagination field value
+func (o *EvaluatorListResponse) GetPagination() Pagination {
 	if o == nil {
-		var ret int32
+		var ret Pagination
 		return ret
 	}
 
-	return o.Offset
+	return o.Pagination
 }
 
-// GetOffsetOk returns a tuple with the Offset field value
+// GetPaginationOk returns a tuple with the Pagination field value
 // and a boolean to check if the value has been set.
-func (o *EvaluatorListResponse) GetOffsetOk() (*int32, bool) {
+func (o *EvaluatorListResponse) GetPaginationOk() (*Pagination, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Offset, true
+	return &o.Pagination, true
 }
 
-// SetOffset sets field value
-func (o *EvaluatorListResponse) SetOffset(v int32) {
-	o.Offset = v
+// SetPagination sets field value
+func (o *EvaluatorListResponse) SetPagination(v Pagination) {
+	o.Pagination = v
 }
 
 func (o EvaluatorListResponse) MarshalJSON() ([]byte, error) {
@@ -153,10 +127,9 @@ func (o EvaluatorListResponse) MarshalJSON() ([]byte, error) {
 
 func (o EvaluatorListResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["evaluators"] = o.Evaluators
-	toSerialize["total"] = o.Total
-	toSerialize["limit"] = o.Limit
-	toSerialize["offset"] = o.Offset
+	toSerialize["count"] = o.Count
+	toSerialize["list"] = o.List
+	toSerialize["pagination"] = o.Pagination
 	return toSerialize, nil
 }
 

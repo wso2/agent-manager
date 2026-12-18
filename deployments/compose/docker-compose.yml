@@ -21,9 +21,9 @@
 # - .env (optional): what Compose runs. COMPOSE_PROFILES names the optional
 #   modules (observability, ai-hub, shadow-ai-discovery; the AI Gateway is
 #   always on), which both starts their containers and turns the modules on.
-#   BUNDLED_GATEWAY and BUNDLED_CLICKHOUSE set to 0 leave out the bundled
-#   gateway and ClickHouse when you bring your own. Also images, host ports
-#   and host names.
+#   BUNDLED_GATEWAY set to 0 leaves out the bundled gateway when you bring
+#   your own, and BUNDLED_CLICKHOUSE set to 1 adds the bundled ClickHouse
+#   for a trial. Also images, host ports and host names.
 # - observability.yaml: the observability data plane (its trace store, and
 #   who may read traces).
 # - gateway/: the bundled gateway's own configuration templates.
@@ -84,7 +84,7 @@ services:
       - amp-secrets:/var/lib/agent-manager/secrets
       - gateway-config:/out/gateway
       # The bundled gateway's key folder, which it gives to amp-api.
-      - gateway-span-key:/out/gateway/gateway-span-key
+      - gateway-key:/out/gateway/gateway-key
       - fileauth-config:/out/fileauth
     networks: [amp]
 
@@ -116,14 +116,14 @@ services:
       STACK_QUERY_URL: http://localhost:${AMP_QUERY_PORT:-9098}
       # Where the AI Gateway module writes the bundled gateway's key, which
       # gateway-runtime reads.
-      STACK_GATEWAY_SPAN_KEY_FILE: /amp/gateway-span-key/span-key
+      STACK_GATEWAY_KEY_FILE: /amp/gateway-key/key
     volumes:
       - ./amp.yaml:/etc/amp/amp.yaml:ro
       - ./secrets:/run/secrets:ro
       - amp-data:/var/lib/agent-manager
       - amp-secrets:/var/lib/agent-manager/secrets
       - gateway-config:/amp/gw:ro
-      - gateway-span-key:/amp/gateway-span-key
+      - gateway-key:/amp/gateway-key
       - fileauth-config:/amp/fileauth:ro
       # AMP_INTERNAL_TLS_DIR, a folder with cert.pem and key.pem; unset, an
       # empty volume that nothing reads.
@@ -221,12 +221,12 @@ services:
         case ",$$(echo "$$AMP_PROFILES" | tr -d ' ')," in
           *,observability,*)
             i=0
-            while [ ! -s /amp/gateway-span-key/span-key ] && [ $$i -lt 60 ]; do i=$$((i+1)); sleep 1; done
-            if key="$$(cat /amp/gateway-span-key/span-key 2>/dev/null)" && [ -n "$$key" ]; then
+            while [ ! -s /amp/gateway-key/key ] && [ $$i -lt 60 ]; do i=$$((i+1)); sleep 1; done
+            if key="$$(cat /amp/gateway-key/key 2>/dev/null)" && [ -n "$$key" ]; then
               export OTEL_EXPORTER_OTLP_TRACES_HEADERS="$$key"
               set -- --pol.config /amp/gw/gateway-runtime.toml
             else
-              echo "gateway-runtime: no gateway key in /amp/gateway-span-key/span-key, so gateway spans are off until gateway-runtime is restarted" >&2
+              echo "gateway-runtime: no gateway key in /amp/gateway-key/key, so gateway spans are off until gateway-runtime is restarted" >&2
             fi
             ;;
         esac
@@ -246,7 +246,7 @@ services:
       AMP_PROFILES: ${COMPOSE_PROFILES:-}
     volumes:
       - gateway-config:/amp/gw:ro
-      - gateway-span-key:/amp/gateway-span-key:ro
+      - gateway-key:/amp/gateway-key:ro
       - ./gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
     depends_on:
       gateway-controller:
@@ -266,8 +266,8 @@ services:
   # store, and observability-query serves them to signed-in users. amp-api
   # keeps only the control part: it tells agents where to send spans and
   # tells observability-query of a deleted agent, and never opens the trace store.
-  # Its settings are in observability.yaml; the bundled ClickHouse runs unless
-  # BUNDLED_CLICKHOUSE=0, for your own ClickHouse.
+  # Its settings are in observability.yaml, which names your ClickHouse; for a
+  # trial, BUNDLED_CLICKHOUSE=1 runs the bundled one.
   #
   # observability-init runs `amp-observability init`, which writes each
   # reader's files into a folder of its own; each folder is a volume that only
@@ -311,7 +311,7 @@ services:
       - observability-collector-files:/out/collector
     network_mode: none
 
-  # The bundled trace store, left out with BUNDLED_CLICKHOUSE=0. It starts
+  # The bundled trace store, for a trial: off unless BUNDLED_CLICKHOUSE=1. It starts
   # with the users file observability-init writes, with password hashes, and
   # is reachable only on internal networks: from the schema step and
   # observability-query on one, and from the collector on another. amp-api
@@ -320,7 +320,7 @@ services:
     image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:25.8.33.6}
     profiles: [observability]
     deploy:
-      replicas: ${BUNDLED_CLICKHOUSE:-1}
+      replicas: ${BUNDLED_CLICKHOUSE:-0}
     volumes:
       - clickhouse-data:/var/lib/clickhouse
       # The users file observability-init writes, as one file: the image
@@ -408,7 +408,7 @@ services:
     user: *query-user
     command: ["serve", "--config", "/amp/query/settings.yaml"]
     environment:
-      MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE: /amp/query/reader-password
+      MODULE_OBSERVABILITY_CLICKHOUSE_READER_PASSWORD_FILE: /amp/query/reader-password
       MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE: /amp/query/cleaner-password
       MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE: /amp/query/scorer-password
     ports:
@@ -421,7 +421,7 @@ services:
       # Its signing key folder: the image makes it 0700 for its user, and no
       # other container mounts it.
       - observability-signing:/amp/signing
-      # Its own database, a SQLite file unless query.database-url names a
+      # Its own database, a SQLite file unless query.database_url names a
       # PostgreSQL one: the copy of the evaluation settings, the schedule and
       # the runs. No other container mounts it. Back it up.
       - observability-data:/amp/data
@@ -475,7 +475,7 @@ volumes:
   amp-secrets:
   gateway-config:
   gateway-data:
-  gateway-span-key:
+  gateway-key:
   fileauth-config:
   amp-internal-tls:
   observability-query-credential:

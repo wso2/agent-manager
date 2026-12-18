@@ -17,9 +17,11 @@
 package observability
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -50,37 +52,56 @@ const (
 	maxJudgeURL   = 2048
 	maxJudgeModel = 255
 	maxJudgeKey   = 4096
+	// maxJudgeHeader is the longest header name the runner takes.
+	maxJudgeHeader = 64
 )
 
+// defaultJudgeHeader is the header the judge key is sent in when none is set: the AI Gateway's LLM proxies read it.
+const defaultJudgeHeader = "api-key"
+
+// clientHeaders are headers the runner's HTTP client sets itself, so the key can't go in them.
+var clientHeaders = []string{"host", "content-length", "content-type", "transfer-encoding", "connection"}
+
 // judgeAuditDetails are what a judge change records: never the key, only whether it changed.
-var judgeAuditDetails = map[string]string{"baseUrl": "url", "model": "name", "apiKeyChanged": "flag"}
+var judgeAuditDetails = map[string]string{"baseUrl": "url", "model": "name", "apiKeyHeader": "name", "apiKeyChanged": "flag"}
 
 // judgeConnectionRow is an organization's judge connection, without its key.
 type judgeConnectionRow struct {
-	OrgID     string    `gorm:"column:org_id;primaryKey"`
-	BaseURL   string    `gorm:"column:base_url"`
-	Model     string    `gorm:"column:model"`
-	HasAPIKey bool      `gorm:"column:has_api_key"`
-	UpdatedBy string    `gorm:"column:updated_by"`
-	UpdatedAt time.Time `gorm:"column:updated_at"`
+	OrgID        string    `gorm:"column:org_id;primaryKey"`
+	BaseURL      string    `gorm:"column:base_url"`
+	Model        string    `gorm:"column:model"`
+	APIKeyHeader string    `gorm:"column:api_key_header"`
+	HasAPIKey    bool      `gorm:"column:has_api_key"`
+	UpdatedBy    string    `gorm:"column:updated_by"`
+	UpdatedAt    time.Time `gorm:"column:updated_at"`
 }
 
 func (judgeConnectionRow) TableName() string { return judgeConnectionsTable }
 
-// JudgeConnectionRequest sets the judge connection; an absent apiKey keeps the stored key.
-type JudgeConnectionRequest struct {
-	BaseURL string  `json:"baseUrl"`
-	Model   string  `json:"model"`
-	APIKey  *string `json:"apiKey"`
+// JudgeConnectionDocument is the organization's judge connection as a document; it has only one, named
+// singletonName. The key is never returned.
+type JudgeConnectionDocument struct {
+	APIVersion string                 `json:"apiVersion"`
+	Kind       string                 `json:"kind"`
+	Metadata   *DocumentMetadata      `json:"metadata,omitempty"`
+	Spec       JudgeConnectionSpec    `json:"spec"`
+	Status     *JudgeConnectionStatus `json:"status,omitempty"`
 }
 
-// JudgeConnectionResponse is the judge connection; the key is never returned.
-type JudgeConnectionResponse struct {
-	BaseURL   string    `json:"baseUrl"`
-	Model     string    `json:"model"`
-	HasAPIKey bool      `json:"hasApiKey"`
-	UpdatedBy string    `json:"updatedBy"`
-	UpdatedAt time.Time `json:"updatedAt"`
+// JudgeConnectionSpec is the address and model LLM judges call, and the header their key goes in (api-key when
+// left out); an absent apiKey keeps the stored key.
+type JudgeConnectionSpec struct {
+	BaseURL      string  `json:"baseUrl"`
+	Model        string  `json:"model"`
+	APIKeyHeader string  `json:"apiKeyHeader,omitempty"`
+	APIKey       *string `json:"apiKey,omitempty"`
+}
+
+// JudgeConnectionStatus is what the server sets on the judge connection.
+type JudgeConnectionStatus struct {
+	HasAPIKey       bool      `json:"hasApiKey"`
+	UpdatedBy       string    `json:"updatedBy"`
+	UpdateTimestamp time.Time `json:"updateTimestamp"`
 }
 
 // getJudge serves GET /judge-connection: the caller's organization's judge connection, without its key.
@@ -94,30 +115,44 @@ func (e evaluation) getJudge(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		e.fail(w, r, "reading the judge connection", err)
 	default:
-		writeJSON(w, http.StatusOK, row.response())
+		writeJSON(w, http.StatusOK, row.document())
 	}
 }
 
-// putJudge serves PUT /judge-connection: sets the address and model, and the key when one is sent.
+// putJudge serves PUT /judge-connection: sets the address and model, and the key and its header when sent.
 func (e evaluation) putJudge(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var req JudgeConnectionRequest
-	if !decodeBody(w, r, &req) {
+	var doc JudgeConnectionDocument
+	if !decodeBody(w, r, &doc) {
 		return
 	}
-	if e.refused(w, r, "setting the judge connection", checkJudge(req)) {
+	err := checkEnvelope(doc.APIVersion, doc.Kind, kindJudgeConnection)
+	if err == nil {
+		err = checkSingleton(doc.Metadata)
+	}
+	if err == nil {
+		err = checkJudge(doc.Spec)
+	}
+	if e.refused(w, r, "setting the judge connection", err) {
 		return
 	}
+	req := doc.Spec
 	orgID := modkit.OrgID(ctx)
 	if _, err := e.core().EnsureOrg(ctx, orgID); err != nil {
 		e.fail(w, r, "setting the judge connection", err)
 		return
 	}
 	row := judgeConnectionRow{
-		OrgID: orgID, BaseURL: strings.TrimRight(req.BaseURL, "/"), Model: req.Model,
+		OrgID: orgID, BaseURL: strings.TrimRight(req.BaseURL, "/"), Model: req.Model, APIKeyHeader: cmp.Or(req.APIKeyHeader, defaultJudgeHeader),
 		HasAPIKey: req.APIKey != nil, UpdatedBy: createdBy(ctx), UpdatedAt: dbx.Now(),
 	}
-	fields := map[string]any{"base_url": row.BaseURL, "model": row.Model, "updated_by": row.UpdatedBy, "updated_at": row.UpdatedAt}
+	fields := map[string]any{
+		"base_url": row.BaseURL, "model": row.Model, "updated_by": row.UpdatedBy, "updated_at": row.UpdatedAt,
+	}
+	// A header left out keeps the saved one; a new connection starts on api-key.
+	if req.APIKeyHeader != "" {
+		fields["api_key_header"] = req.APIKeyHeader
+	}
 	if req.APIKey != nil {
 		// Staged outside the transaction, as an external vault needs.
 		staged, err := e.secrets().Prepare(ctx, orgID, judgeKeyPath, *req.APIKey)
@@ -126,7 +161,7 @@ func (e evaluation) putJudge(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx = staged
 	}
-	err := e.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = e.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if req.APIKey != nil {
 			fields["has_api_key"] = true
 			if err := e.secrets().In(tx).Put(ctx, orgID, judgeKeyPath, *req.APIKey); err != nil {
@@ -156,8 +191,9 @@ func (e evaluation) putJudge(w http.ResponseWriter, r *http.Request) {
 	modkit.AuditResource(ctx, "judge_connection", orgID, "judge connection")
 	modkit.AuditDetail(ctx, "baseUrl", row.BaseURL)
 	modkit.AuditDetail(ctx, "model", row.Model)
+	modkit.AuditDetail(ctx, "apiKeyHeader", row.APIKeyHeader)
 	modkit.AuditDetail(ctx, "apiKeyChanged", req.APIKey != nil)
-	writeJSON(w, http.StatusOK, row.response())
+	writeJSON(w, http.StatusOK, row.document())
 }
 
 // keyStaysWithItsHost refuses to keep the stored key for an address on another scheme, host or port.
@@ -175,7 +211,7 @@ func keyStaysWithItsHost(tx *gorm.DB, orgID, baseURL string) error {
 		return err
 	}
 	if old.HasAPIKey && origin(old.BaseURL) != origin(baseURL) {
-		return badRequest("apiKey is required when the address's scheme, host or port changes")
+		return badRequest("spec.apiKey is required when the address's scheme, host or port changes")
 	}
 	return nil
 }
@@ -193,24 +229,44 @@ func origin(raw string) string {
 	return scheme + "://" + strings.ToLower(u.Hostname()) + ":" + port
 }
 
-// response is the row's response.
-func (row judgeConnectionRow) response() JudgeConnectionResponse {
-	return JudgeConnectionResponse{BaseURL: row.BaseURL, Model: row.Model, HasAPIKey: row.HasAPIKey, UpdatedBy: row.UpdatedBy, UpdatedAt: row.UpdatedAt}
+// document is the row as a document, without the key.
+func (row judgeConnectionRow) document() JudgeConnectionDocument {
+	return JudgeConnectionDocument{
+		APIVersion: apiVersion, Kind: kindJudgeConnection, Metadata: &DocumentMetadata{Name: singletonName},
+		Spec:   JudgeConnectionSpec{BaseURL: row.BaseURL, Model: row.Model, APIKeyHeader: cmp.Or(row.APIKeyHeader, defaultJudgeHeader)},
+		Status: &JudgeConnectionStatus{HasAPIKey: row.HasAPIKey, UpdatedBy: row.UpdatedBy, UpdateTimestamp: row.UpdatedAt},
+	}
 }
 
 // checkJudge checks a judge connection; no message ever repeats the key.
-func checkJudge(req JudgeConnectionRequest) error {
+func checkJudge(req JudgeConnectionSpec) error {
 	u, err := url.Parse(req.BaseURL)
 	switch {
 	case len(req.BaseURL) > maxJudgeURL || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
 		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
-		return badRequest("baseUrl must be an http(s) URL of at most 2048 characters, with no login, query or fragment")
+		return badRequest("spec.baseUrl must be an http(s) URL of at most 2048 characters, with no login, query or fragment")
 	case !lengthOK(req.Model, 1, maxJudgeModel) || strings.TrimSpace(req.Model) != req.Model || hasControl(req.Model):
-		return badRequest("model must have 1 to 255 characters, with no control characters or spaces around it")
+		return badRequest("spec.model must have 1 to 255 characters, with no control characters or spaces around it")
+	case req.APIKeyHeader != "" && !headerName(req.APIKeyHeader):
+		return badRequest("spec.apiKeyHeader must be a header name of 1 to 64 letters, digits and hyphens, and not one the HTTP client sets: Host, Content-Length, Content-Type, Transfer-Encoding or Connection")
 	case req.APIKey != nil && (len(*req.APIKey) == 0 || len(*req.APIKey) > maxJudgeKey || strings.IndexFunc(*req.APIKey, unicode.IsSpace) >= 0 || hasControl(*req.APIKey)):
-		return badRequest("apiKey must have 1 to 4096 characters, with no spaces or control characters")
+		return badRequest("spec.apiKey must have 1 to 4096 characters, with no spaces or control characters")
 	}
 	return nil
+}
+
+// headerName reports whether s can carry the judge key: a header name the runner takes, not one its client sets.
+func headerName(s string) bool {
+	if len(s) > maxJudgeHeader || slices.Contains(clientHeaders, strings.ToLower(s)) {
+		return false
+	}
+	for _, c := range s {
+		allowed := c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+		if !allowed {
+			return false
+		}
+	}
+	return s != ""
 }
 
 // hasControl reports whether s holds a control character.

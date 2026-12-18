@@ -85,7 +85,7 @@ func spanKeyError(resp *amsvc.CreateSpanKeyResp) error {
 	if resp.HTTPResponse != nil {
 		status = resp.HTTPResponse.StatusCode
 	}
-	for _, body := range []*amsvc.ObservabilityErrorResponse{resp.JSON400, resp.JSON404, resp.JSON429, resp.JSON503} {
+	for _, body := range []*amsvc.ErrorResponse{resp.JSON400, resp.JSON404, resp.JSON429, resp.JSON503} {
 		if body == nil {
 			continue
 		}

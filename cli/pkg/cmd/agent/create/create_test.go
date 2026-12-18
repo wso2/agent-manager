@@ -664,7 +664,7 @@ func TestCreate_External_TokenFailure_WarnsAndSucceeds(t *testing.T) {
 	routes := map[string]routeResponse{
 		"/observability/agents/testing/span-key": {
 			Status: 503,
-			Body:   amsvc.ObservabilityErrorResponse{Error: "unavailable", Message: "the observability data plane didn't answer"},
+			Body:   amsvc.ErrorResponse{Code: "SERVICE_UNAVAILABLE", Message: "the observability data plane didn't answer"},
 		},
 		"/agents": {
 			Status: 202,
@@ -711,7 +711,7 @@ func TestCreate_External_TokenFailure_TextMode(t *testing.T) {
 	routes := map[string]routeResponse{
 		"/observability/agents/testing/span-key": {
 			Status: 503,
-			Body:   amsvc.ObservabilityErrorResponse{Error: "unavailable", Message: "the observability data plane didn't answer"},
+			Body:   amsvc.ErrorResponse{Code: "SERVICE_UNAVAILABLE", Message: "the observability data plane didn't answer"},
 		},
 		"/agents": {
 			Status: 202,
@@ -1002,7 +1002,7 @@ func testAgentDoc(name, displayName, description string, agentType amsvc.AgentTy
 
 // spanKeyError keeps the observability module's reason and status.
 func TestSpanKeyError(t *testing.T) {
-	body := &amsvc.ObservabilityErrorResponse{Error: "e", Message: "why"}
+	body := &amsvc.ErrorResponse{Code: "BAD_REQUEST", Message: "why"}
 	for _, tc := range []struct {
 		status int
 		resp   amsvc.CreateSpanKeyResp

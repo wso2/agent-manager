@@ -20,14 +20,9 @@ import (
 	"time"
 )
 
-// A trace or span has the Agent Manager Observer's shape; a list holds its
-// items and its paging state in pagination.
-
-// ErrorResponse is the error body of every route.
-type ErrorResponse struct {
-	Error   string `json:"error"`
-	Message string `json:"message"`
-}
+// A trace or span has the Agent Manager Observer's shape. A list is the
+// core's: count, the items in list, and its paging state in pagination. An
+// error is the core's too: message and code.
 
 // Pagination is a span list page's size and total.
 type Pagination struct {
@@ -45,7 +40,8 @@ type TracePagination struct {
 
 // TraceListResponse is the body of the trace list.
 type TraceListResponse struct {
-	Traces     []TraceOverview `json:"traces"`
+	Count      int             `json:"count"`
+	List       []TraceOverview `json:"list"`
 	Pagination TracePagination `json:"pagination"`
 }
 
@@ -75,7 +71,8 @@ type TraceOverview struct {
 
 // TraceExportResponse is the body of the trace export.
 type TraceExportResponse struct {
-	Traces         []FullTrace     `json:"traces"`
+	Count          int             `json:"count"`
+	List           []FullTrace     `json:"list"`
 	Pagination     TracePagination `json:"pagination"`
 	SpansTruncated bool            `json:"spansTruncated"`
 	FailedTraceIDs []string        `json:"failedTraceIds,omitempty"`
@@ -102,7 +99,8 @@ type TraceStatus struct {
 
 // SpanListResponse is the body of a trace's span list, with the trace's scores when asked for.
 type SpanListResponse struct {
-	Spans      []SpanSummary        `json:"spans"`
+	Count      int                  `json:"count"`
+	List       []SpanSummary        `json:"list"`
 	Pagination Pagination           `json:"pagination"`
 	Scores     *TraceScoresResponse `json:"scores,omitempty"`
 }

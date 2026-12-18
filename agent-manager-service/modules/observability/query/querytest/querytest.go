@@ -90,7 +90,7 @@ func User(org string, now time.Time) jwt.MapClaims {
 func AgentKey(org, project, agent string, now time.Time) jwt.MapClaims {
 	return jwt.MapClaims{
 		"iss": "agent-manager-service", "sub": agent + "-id", "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Hour).Unix(),
-		"org_id": org + "-id", "project_uid": project + "-id", "component_uid": agent + "-id", "environment_uid": "env-id",
+		"org_id": org + "-id", "project_uid": project + "-id", "agent_uid": agent + "-id", "environment_uid": "env-id",
 		"organization": org, "project": project, "agent": agent,
 	}
 }

@@ -52,9 +52,9 @@ func newCapturingTraceClient(t *testing.T, body any) (func(context.Context, stri
 		captured.path = r.URL.Path
 		captured.query = r.URL.Query()
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(body)
+		_ = json.NewEncoder(w).Encode(wire(body))
 	}))
-	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
+	client, err := observersvc.NewClient(server.URL)
 	if err != nil {
 		server.Close()
 		t.Fatalf("new client: %v", err)
@@ -121,8 +121,8 @@ func TestTracesCmd_FilterFlagsReachTheServer(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if captured.path != "/traces" {
-				t.Errorf("path = %q, want /traces", captured.path)
+			if captured.path != "/api/v1/traces" {
+				t.Errorf("path = %q, want /api/v1/traces", captured.path)
 			}
 			assertFilterQuery(t, captured.query, tc.want)
 		})
@@ -179,7 +179,7 @@ func TestTracesCmd_ConditionMapsToServerFilter(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if captured.calls != 1 || captured.path != "/traces" {
+			if captured.calls != 1 || captured.path != "/api/v1/traces" {
 				t.Errorf("calls = %d, path = %q; want one list call", captured.calls, captured.path)
 			}
 			assertFilterQuery(t, captured.query, tc.want)
@@ -192,7 +192,7 @@ func TestTracesCmd_ToolCallFailsStaysClientSide(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if captured.path != "/traces/export" {
+	if captured.path != "/api/v1/traces/export" {
 		t.Errorf("path = %q, want the export endpoint", captured.path)
 	}
 	assertFilterQuery(t, captured.query, map[string]string{"status": "error"})
