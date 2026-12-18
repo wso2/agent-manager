@@ -317,6 +317,17 @@ func (a *BudgetsAPIService) DeleteBudgetExecute(r ApiDeleteBudgetRequest) (*http
 			newErr.model = v
 			return localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 409 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 500 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -1144,6 +1155,12 @@ Replaces the budget with the Budget kind sent (JSON or YAML); also disables and 
 (spec.status). metadata.name must be the path's budget. The period, limit.splitBy and
 filters are fixed after creation and must be sent unchanged
 (VALIDATION_ERROR otherwise): create a new budget instead.
+
+On a budget imported from gateways only spec.displayName, spec.description and
+spec.warnings can change. The other fields the gateways own (spec.status, the limit's
+amount, action and blockAt, spec.exemptions and metadata.labels) are refused with 403
+(ARTIFACT_READ_ONLY) naming the field. The key, period, limit.splitBy and filters stay
+fixed as on any budget (400).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param budgetName Budget name

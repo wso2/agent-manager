@@ -116,8 +116,8 @@ func WithWarnings(status *apiv1.ResourceStatus, warnings []string) *apiv1.Resour
 	return status
 }
 
-// managedDisplayName is how the module names itself in status.managed.
-const managedDisplayName = "AI Gateway"
+// ManagedDisplayName is how the module names itself in status.managed.
+const ManagedDisplayName = "AI Gateway"
 
 // importEditable is what Agent Control Plane may still change on an imported proxy.
 var importEditable = []string{"description"}
@@ -132,7 +132,7 @@ func withManaged(status *apiv1.ResourceStatus, mark *gwmodels.ImportedArtifact, 
 		status = &apiv1.ResourceStatus{}
 	}
 	status.Managed = &apiv1.ManagedStatus{
-		Manager: gwperm.Module, ManagerDisplayName: managedDisplayName, ManagerActive: true,
+		Manager: gwperm.Module, ManagerDisplayName: ManagedDisplayName, ManagerActive: true,
 		SourceLabel: mark.SourceLabel, EditableFields: slices.Clone(editable),
 	}
 	return status

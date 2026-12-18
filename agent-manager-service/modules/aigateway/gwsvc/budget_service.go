@@ -632,6 +632,9 @@ func (s *budgetService) responses(ctx context.Context, ouID string, budgets []*g
 		out[i].Status.CurrentPeriod = current
 		spends[i] = spent
 	}
+	if err := s.fillImported(ctx, ouID, budgets, out); err != nil {
+		return nil, nil, err
+	}
 	return out, spends, nil
 }
 
