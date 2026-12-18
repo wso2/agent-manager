@@ -48,7 +48,7 @@ var _ = Describe("Own observability plane", Label("observability", "plane"), Ord
 
 	It("connects a plane and shows its credential once", func() {
 		made := framework.CallObj(Default, Client, http.MethodPost, plane, framework.Obj{
-			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "ObservabilityPlane",
+			"apiVersion": "acp.choreolabs.com/v1", "kind": "ObservabilityPlane",
 			"spec": framework.Obj{
 				"name":                "E2E plane",
 				"otlpEndpoint":        "https://otel.e2e.example.com",

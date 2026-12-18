@@ -34,7 +34,7 @@ import (
 	agentops "github.com/wso2/agent-manager/test/e2e/operations/agent"
 )
 
-const apiVersion = "ai-control-plane.choreolabs.com/v1"
+const apiVersion = "acp.choreolabs.com/v1"
 
 func evaluators(f string, a ...any) string {
 	return framework.API(nil, "/observability/evaluators"+f, a...)
@@ -109,7 +109,7 @@ var _ = Describe("Evaluation settings", Label("observability", "evaluation"), Or
 		doc := framework.Obj{
 			"apiVersion": apiVersion, "kind": "Monitor",
 			"metadata": framework.Obj{"name": monitor, "annotations": framework.Obj{
-				framework.AnnotationProjectID: proj, "ai-control-plane.choreolabs.com/agent": agentName,
+				framework.AnnotationProjectID: proj, framework.AnnotationAgent: agentName,
 			}},
 			"spec": framework.Obj{"displayName": "E2E quality", "type": "future", "evaluators": []any{
 				framework.Obj{"identifier": evaluator, "displayName": "Short answer"},

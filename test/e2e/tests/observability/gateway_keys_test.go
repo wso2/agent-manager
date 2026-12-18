@@ -45,7 +45,7 @@ var _ = Describe("Gateway keys", Label("observability"), Ordered, func() {
 		queryURL = setup.QueryURL
 		gateway = "e2e-test-obsgw-" + uuid.NewString()[:8]
 		framework.CallObj(Default, Client, http.MethodPost, framework.AIGW("/gateways"), framework.Obj{
-			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Gateway",
+			"apiVersion": "acp.choreolabs.com/v1", "kind": "Gateway",
 			"metadata": framework.Obj{"name": gateway},
 			"spec": framework.Obj{
 				"displayName": "E2E gateway keys", "hosting": "SELF_HOSTED", "type": "EGRESS",
