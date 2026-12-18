@@ -70,7 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetApiState();
   resetAccessState();
-  // A single environment: no tab bar.
+  // A single environment.
   apiState.queries.useListEnvironments = { data: [{ name: "dev" }] };
 });
 
@@ -87,7 +87,12 @@ describe("RolesPage", () => {
     expect(screen.getByText("admin")).toBeInTheDocument();
     expect(screen.getByText("Full access")).toBeInTheDocument();
     expect(screen.getByText("viewer")).toBeInTheDocument();
-    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    // The Roles | Groups tabs, Roles selected; Groups keeps the environment.
+    expect(screen.getByRole("tab", { name: "Roles" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Groups" })).toHaveAttribute(
+      "href",
+      "/org/acme/thunder-instances/groups?envName=dev",
+    );
     expect(apiState.calls.useListAgentIdentityRoles?.[0]).toEqual([
       { orgName: "acme", envName: "dev" },
       { offset: 0, limit: 10 },

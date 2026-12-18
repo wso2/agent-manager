@@ -9,6 +9,10 @@
       "name": "amp-observability",
       "dir": "agent-manager-service/cmd/amp-observability",
       "context": "./agent-manager-service"
+    },
+    {
+      "name": "acp-agent-discovery-scanner",
+      "dir": "shadow-agent-runner"
     }
   ]
 }

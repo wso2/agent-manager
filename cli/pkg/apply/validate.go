@@ -23,13 +23,20 @@ import (
 )
 
 // kindOrder lists kinds in apply order: referenced resources before the
-// resources that reference them. Delete walks it in reverse.
+// resources that reference them. Delete walks it in reverse. A Model names its
+// providers and endpoints, and is placed only on gateways that already serve
+// them, so it and its gateway config follow both and their gateway configs;
+// on delete, Models go before the endpoints and providers they name.
 var kindOrder = []string{
 	KindMcpServer,
 	KindLlmProvider,
+	KindModelEndpoint,
 	KindMcpProxy,
 	KindMcpProxyScope,
 	KindLlmProviderGatewayConfig,
+	KindModelEndpointGatewayConfig,
+	KindModel,
+	KindModelGatewayConfig,
 	KindAgent,
 	KindAgentGatewaySettings,
 	KindAgentA2A,
@@ -92,7 +99,8 @@ func ValidateIdentity(docs []Doc) error { return validateIdentity(docs, false) }
 // project annotation they carry.
 func orgLevel(kind string) bool {
 	switch kind {
-	case KindLlmProvider, KindLlmProviderGatewayConfig, KindMcpServer, KindMcpProxy, KindMcpProxyScope:
+	case KindLlmProvider, KindLlmProviderGatewayConfig, KindMcpServer, KindMcpProxy, KindMcpProxyScope,
+		KindModel, KindModelGatewayConfig, KindModelEndpoint, KindModelEndpointGatewayConfig:
 		return true
 	}
 	return false
@@ -108,6 +116,11 @@ func validateIdentity(docs []Doc, spec bool) error {
 		}
 		if d.Name == "" {
 			errs = append(errs, fmt.Errorf("%s: %s has no metadata.name", d.File, d.Kind))
+			continue
+		}
+		if (d.Kind == KindModelEndpoint || d.Kind == KindModelEndpointGatewayConfig) && d.Name == BuiltInModelEndpoint {
+			errs = append(errs, fmt.Errorf("%s: ModelEndpoint %q is the built-in endpoint, which each gateway that serves Models provisions; "+
+				"it cannot be created, changed or deleted, so leave it out (Models use it when spec.endpoints is omitted)", d.File, d.Name))
 			continue
 		}
 		if spec && d.Kind == KindMcpProxy {

@@ -104,15 +104,26 @@ beforeEach(() => {
 });
 
 describe("ThunderInstancesOrganization", () => {
-  it("lands on the groups page in the first environment", async () => {
+  it("lands on the Roles tab of Agent identities in the first environment", async () => {
     renderModule("/org/acme/thunder-instances");
 
     await waitFor(() =>
-      expect(currentUrl()).toBe("/org/acme/thunder-instances/groups?envName=dev"),
+      expect(currentUrl()).toBe("/org/acme/thunder-instances/roles?envName=dev"),
     );
-    expect(
-      screen.getByText("Groups available in the selected environment's identity provider."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Agent identities")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Roles" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("admin")).toBeInTheDocument();
+  });
+
+  it("switches to the Groups tab, keeping the environment", async () => {
+    renderModule("/org/acme/thunder-instances/roles?envName=prod");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Groups" }));
+
+    await waitFor(() =>
+      expect(currentUrl()).toBe("/org/acme/thunder-instances/groups?envName=prod"),
+    );
+    expect(screen.getByRole("tab", { name: "Groups" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("on-call")).toBeInTheDocument();
   });
 
@@ -138,7 +149,7 @@ describe("ThunderInstancesOrganization", () => {
     renderModule("/org/acme/thunder-instances/roles?envName=dev");
 
     expect(
-      screen.getByText("Roles available in the selected environment's identity provider."),
+      screen.getByText("Roles and groups available in the selected environment's identity provider."),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create role" })).toHaveAttribute(
       "href",
@@ -182,17 +193,24 @@ describe("ThunderInstancesOrganization", () => {
     expect(screen.getByText("admin role")).toBeInTheDocument();
   });
 
-  it("lists agents and switches environment from the selector", async () => {
-    renderModule("/org/acme/thunder-instances/agents?envName=dev");
+  it("switches environment from the header selector", async () => {
+    renderModule("/org/acme/thunder-instances/roles?envName=dev");
 
-    expect(screen.getByText("support-bot label")).toBeInTheDocument();
     expect(screen.getByText("Development Environment")).toBeInTheDocument();
 
     fireEvent.mouseDown(screen.getByRole("combobox"));
     fireEvent.click(await screen.findByRole("option", { name: "Production" }));
 
     await waitFor(() =>
-      expect(currentUrl()).toBe("/org/acme/thunder-instances/agents?envName=prod"),
+      expect(currentUrl()).toBe("/org/acme/thunder-instances/roles?envName=prod"),
+    );
+  });
+
+  it("opens the Agent identities page from the old agents list address", async () => {
+    renderModule("/org/acme/thunder-instances/agents?envName=prod");
+
+    await waitFor(() =>
+      expect(currentUrl()).toBe("/org/acme/thunder-instances/roles?envName=prod"),
     );
   });
 
@@ -222,7 +240,7 @@ describe("ThunderInstancesOrganization", () => {
     );
   });
 
-  it("redirects unknown sub-paths back to the section", async () => {
+  it("redirects unknown agent sub-paths to the Agent identities page", async () => {
     // The console's BrowserRouter resolves "." against the parent route (no
     // v7_relativeSplatPath), which is what this redirect relies on.
     renderModule("/org/acme/thunder-instances/agents/a/b/c?envName=dev", {
@@ -230,7 +248,7 @@ describe("ThunderInstancesOrganization", () => {
     });
 
     await waitFor(() =>
-      expect(currentUrl()).toBe("/org/acme/thunder-instances/agents?envName=dev"),
+      expect(currentUrl()).toBe("/org/acme/thunder-instances/roles?envName=dev"),
     );
   });
 
@@ -241,11 +259,11 @@ describe("ThunderInstancesOrganization", () => {
     ],
     [
       "/org/acme/thunder-instances/view/prod/agents",
-      "/org/acme/thunder-instances/agents?envName=prod",
+      "/org/acme/thunder-instances/roles?envName=prod",
     ],
     [
       "/org/acme/thunder-instances/view/prod/settings",
-      "/org/acme/thunder-instances/groups?envName=prod",
+      "/org/acme/thunder-instances/roles?envName=prod",
     ],
   ])("redirects the legacy link %s", async (legacy, target) => {
     renderModule(legacy);
@@ -275,10 +293,10 @@ describe("ThunderInstancesOrganization", () => {
 
   it("waits for environments before choosing one", () => {
     apiState.queries.useListEnvironments = { isLoading: true };
-    renderModule("/org/acme/thunder-instances/agents");
+    renderModule("/org/acme/thunder-instances/roles");
 
-    expect(currentUrl()).toBe("/org/acme/thunder-instances/agents");
+    expect(currentUrl()).toBe("/org/acme/thunder-instances/roles");
     expect(screen.queryByText("No environments yet")).not.toBeInTheDocument();
-    expect(screen.queryByText("support-bot label")).not.toBeInTheDocument();
+    expect(screen.queryByText("admin")).not.toBeInTheDocument();
   });
 });

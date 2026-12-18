@@ -21,6 +21,7 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -400,7 +401,13 @@ func TestLLMConfig_ExternalAgentProxyUpdateOnSelfHostedPlacement(t *testing.T) {
 		f.svc.llmProxyService = &LLMProxyService{proxyRepo: &gwrepomocks.LLMProxyRepositoryMock{
 			GetByIDFunc: func(string, string) (*gwmodels.LLMProxy, error) { return nil, errReachedProxyWrite },
 			MarkDroppedProvidersFunc: func(context.Context, string, uuid.UUID) ([]gwmodels.LLMProxyProvider, error) {
-				return nil, nil
+				return []gwmodels.LLMProxyProvider{}, nil
+			},
+			PendingKeyRevocationsFunc: func(context.Context, string) ([]gwmodels.PendingKeyRevocation, error) {
+				return []gwmodels.PendingKeyRevocation{}, nil
+			},
+			RetirementsFunc: func(context.Context, string, time.Time) ([]gwmodels.LLMProxyRetirement, error) {
+				return []gwmodels.LLMProxyRetirement{}, nil
 			},
 		}}
 		return f, &gwmodels.EnvAgentModelMapping{EnvironmentUUID: f.env("dev"), LLMProxy: proxy}

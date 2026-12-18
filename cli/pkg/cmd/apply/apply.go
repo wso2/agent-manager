@@ -76,7 +76,8 @@ func NewApplyCmd(f *cmdutil.Factory) *cobra.Command {
 			"they are not printed at all, and --json marks each \"withheld\": true.\n\n" +
 			"--env-file may be repeated; only its CHOREO_AM_ lines are read, a variable already in the environment wins over every file, " +
 			"and the same name with different values in two files is an error.\n\n" +
-			"An Agent's gateway parts go in its spec (settings, modelConfigs, mcpConfigs, a2a) and an LlmProvider's in spec.gatewayConfig.\n\n" +
+			"An Agent's gateway parts go in its spec (settings, modelConfigs, mcpConfigs, a2a) and those of an LlmProvider, ModelEndpoint or Model in its spec.gatewayConfig. " +
+			"The built-in model endpoint openai cannot be applied.\n\n" +
 			"With --json the data holds rows and keys, plus \"failed\": true when any document failed; the exit status is then non-zero.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

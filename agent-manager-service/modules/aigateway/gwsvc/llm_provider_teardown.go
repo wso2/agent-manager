@@ -118,6 +118,10 @@ func (s *LLMProviderDeploymentService) TeardownLLMProvider(ctx context.Context, 
 		if err := events.Publish(ctx, tx); err != nil {
 			return err
 		}
+		// Keys still pending revocation on the provider go with it.
+		if err := tx.Delete(&gwmodels.PendingKeyRevocation{}, "provider_id = ?", td.ProviderID).Error; err != nil {
+			return err
+		}
 		return tx.Delete(&LLMProviderTeardown{}, "provider_id = ?", td.ProviderID).Error
 	})
 	if err != nil {

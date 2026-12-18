@@ -1193,6 +1193,22 @@ CREATE TABLE mod_ai_gateway_llm_proxy_providers (
     CONSTRAINT fk_mod_ai_gateway_llm_proxy_providers_org_id_proxy_id FOREIGN KEY (org_id, proxy_id) REFERENCES mod_ai_gateway_llm_proxies (org_id, id) ON DELETE CASCADE
 );
 CREATE INDEX idx_mod_ai_gateway_llm_proxy_providers_provider_id ON mod_ai_gateway_llm_proxy_providers (provider_id);
+CREATE TABLE mod_ai_gateway_llm_provider_key_revocations (
+    org_id UUID NOT NULL,
+    provider_id UUID NOT NULL,
+    key_name VARCHAR(255) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_provider_key_revocations PRIMARY KEY (provider_id, key_name)
+);
+CREATE INDEX idx_mod_ai_gateway_llm_provider_key_revocations_org_id ON mod_ai_gateway_llm_provider_key_revocations (org_id);
+CREATE TABLE mod_ai_gateway_llm_proxy_retirements (
+    proxy_id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    proxy_handle VARCHAR(255) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_proxy_retirements PRIMARY KEY (proxy_id)
+);
+CREATE INDEX idx_mod_ai_gateway_llm_proxy_retirements_org_id ON mod_ai_gateway_llm_proxy_retirements (org_id);
 
 -- module ai-gateway 004_mcp_proxy_external_auth
 CREATE TABLE mod_ai_gateway_mcp_proxy_external_auth (
@@ -1609,7 +1625,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     PRIMARY KEY (component, version)
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '85358c0825dd45f0c1c1f1f340017873774a233b47bfcc5ff0e9c9fa8f9cc72f', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '1a8d76d93191a94a3540a197afde3a1d59c97264d09b07a643ff92de5a5683bb', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '6a3ce7cab02f3eccf2fd1b84e40139ed16bdb9535425d1af397f5593a56ec321', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '004_mcp_proxy_external_auth', '0df8dd48affae318aeca91ba3a8080bcdc6519a0fbe8604c6368aea4933106bc', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'b4f7c7166a948ce9b28724554a0f6e266083f468b76f642eaaffa2225a89a9db', CURRENT_TIMESTAMP);

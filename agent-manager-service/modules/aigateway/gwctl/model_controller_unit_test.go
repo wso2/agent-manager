@@ -178,6 +178,25 @@ func TestWriteModelGatewayError(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "boom", "an unexpected error is not shown")
 }
 
+// A refusal for providers or an endpoint missing on a gateway carries them and the gateway as additionalData, so a
+// client can say what to deploy where; its message is unchanged.
+func TestPrerequisiteRefusalNamesWhatToDeploy(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeModelGatewayError(rec, context.Background(), "op",
+		&gwerr.PrerequisiteError{Providers: []string{"openai-backup", "openai-main"}, Gateway: "default"})
+	assert.Equal(t, http.StatusConflict, rec.Code)
+	assert.JSONEq(t, `{
+		"message": "the gateway lacks something the model needs: providers openai-backup, openai-main are not deployed on gateway default; deploy them first",
+		"code": "PREREQUISITE_NOT_DEPLOYED",
+		"additionalData": {"gateway": "default", "providers": ["openai-backup", "openai-main"]}
+	}`, rec.Body.String())
+
+	rec = httptest.NewRecorder()
+	writeModelGatewayError(rec, context.Background(), "op",
+		&gwerr.PrerequisiteError{Endpoints: []string{"partners"}, Gateway: "edge"})
+	assert.Contains(t, rec.Body.String(), `"additionalData":{"endpoints":["partners"],"gateway":"edge"}`)
+}
+
 // A PUT that saved but could not deploy to or remove from some gateways says which, by name.
 func TestPlacementWarningsNameTheGateways(t *testing.T) {
 	dev := namedGateway("dev")

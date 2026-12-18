@@ -125,7 +125,10 @@ export function RoutingSection({
       {!primaryOk && (
         <Alert severity="info" sx={{ mt: 1 }}>
           The agent calls the primary provider with the OpenAI API, so routing needs an
-          OpenAI-compatible primary provider. Choose one, and add this provider as a target.
+          OpenAI-compatible primary provider.
+          {canBeRoutingTarget(primary.template)
+            ? " Choose one, and add this provider as a target."
+            : " Routing does not support this provider."}
         </Alert>
       )}
 

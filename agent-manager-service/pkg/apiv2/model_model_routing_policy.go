@@ -19,8 +19,9 @@ var _ MappedNullable = &ModelRoutingPolicy{}
 
 // ModelRoutingPolicy struct for ModelRoutingPolicy
 type ModelRoutingPolicy struct {
-	// Routing policy. Only the routers gateways ship at v1.
-	Name    string `json:"name"`
+	// Routing policy, one the policy catalog lists for=routing. Required. A name the gateway doesn't have fails when the Model is deployed. model-round-robin and model-weighted-round-robin must be at v1.
+	Name string `json:"name"`
+	// The routing policy's major version, such as v1 (v followed by digits).
 	Version string `json:"version"`
 }
 

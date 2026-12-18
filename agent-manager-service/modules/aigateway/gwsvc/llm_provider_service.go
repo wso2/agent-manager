@@ -214,6 +214,12 @@ func (s *LLMProviderService) ListAvailableModelPolicies(ctx context.Context, ouI
 	return buildCatalogResponse(ctx, gwmodels.PolicyCatalogKindModel, s.gatewayRepo, s.deploymentRepo, s.policyHub, ouID, nil)
 }
 
+// ListAvailableRoutingPolicies is the routing policy catalog of Models: the policies filed under Routing on the
+// organization's active managed gateways, merged with the policy hub.
+func (s *LLMProviderService) ListAvailableRoutingPolicies(ctx context.Context, ouID string) (*gwmodels.PolicyCatalogResponse, error) {
+	return buildCatalogResponse(ctx, gwmodels.PolicyCatalogKindRouting, s.gatewayRepo, s.deploymentRepo, s.policyHub, ouID, nil)
+}
+
 // policyProvider resolves the provider a policy catalog is scoped to.
 func (s *LLMProviderService) policyProvider(ctx context.Context, providerID, ouID string) (*gwmodels.LLMProvider, error) {
 	provider, err := s.resolveProvider(ctx, providerID, ouID)

@@ -23,6 +23,7 @@ import {
   useGetAgentCard,
   useListAllAgentMCPConfigs,
   useListAllAgentModelConfigs,
+  useListAllCatalogLLMProviders,
   useListCatalogLLMProviders,
   useListLLMProviderTemplates,
   useListIdentityProviders,
@@ -122,8 +123,11 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   const cardLoading = isA2A && cardData === undefined && !cardFailed;
   // The provider's logo: the catalog entry (providerName is its handle) names a template,
   // whose metadata carries the logo, as on the LLM provider's own page. One request each,
-  // shared by every provider.
-  const { data: providerCatalog } = useListCatalogLLMProviders({ orgName: orgId }, { limit: 50 });
+  // shared by every provider. Every page: a provider the agent routes to can be anywhere in it.
+  // The first page alone still names most providers when a later page fails to load.
+  const { data: wholeCatalog } = useListAllCatalogLLMProviders({ orgName: orgId });
+  const { data: firstCatalogPage } = useListCatalogLLMProviders({ orgName: orgId }, { limit: 50 });
+  const providerCatalog = wholeCatalog ?? firstCatalogPage;
   const { data: templatesData } = useListLLMProviderTemplates({ orgName: orgId });
 
   // Built from the two config lists alone: each list document already says what the

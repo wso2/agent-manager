@@ -82,6 +82,17 @@ var modelRateLimitPolicies = map[string]bool{
 	"basic-ratelimit":       true,
 }
 
+// modelRoutingPolicies are the Model routers the gateways ship. The routing catalog lists them even when the hub is
+// unreachable or files them under another category; any other routing policy is listed by its Routing category.
+// builtInRouterVersion is the only major version a Model names the Model
+// routers by; the core refuses the others.
+const builtInRouterVersion = "v1"
+
+var modelRoutingPolicies = map[string]bool{
+	"model-round-robin":          true,
+	"model-weighted-round-robin": true,
+}
+
 // IsModelPolicy reports whether a gateway policy is one a Model takes: a guardrail or a Model rate limit.
 func IsModelPolicy(name string) bool {
 	return modelRateLimitPolicies[name] || IsGuardrailPolicy(name)

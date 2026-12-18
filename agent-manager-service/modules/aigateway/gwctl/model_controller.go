@@ -73,6 +73,7 @@ func NewModelController(
 func writeModelGatewayError(w http.ResponseWriter, ctx context.Context, op string, err error) {
 	var models *gwerr.EndpointModelsError
 	var bound *gwerr.BoundAgentsError
+	var missing *gwerr.PrerequisiteError
 	switch {
 	case writeArtifactGuardError(w, err):
 	case errors.As(err, &models):
@@ -105,6 +106,8 @@ func writeModelGatewayError(w http.ResponseWriter, ctx context.Context, op strin
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, err.Error(), "", httpx.ErrCodeValidation)
 	case errors.Is(err, httpx.ErrInvalidInput), errors.Is(err, httpx.ErrBadRequest):
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, err.Error(), "", httpx.ErrCodeValidation)
+	case errors.As(err, &missing):
+		httpx.WriteErrorResponseWithData(w, http.StatusConflict, err.Error(), "", "PREREQUISITE_NOT_DEPLOYED", missing.Data())
 	case errors.Is(err, gwerr.ErrModelNotOnGateway):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PREREQUISITE_NOT_DEPLOYED")
 	case errors.Is(err, gwerr.ErrModelProviderRouteClosed):

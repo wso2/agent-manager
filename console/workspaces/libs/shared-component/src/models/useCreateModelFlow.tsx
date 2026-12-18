@@ -21,6 +21,7 @@ import { useCreateModel, useUpdateModelGatewayConfig } from "@agent-management-p
 import type { ModelDocument, ModelGatewayConfig } from "@agent-management-platform/types";
 import { Alert, Button, Stack } from "@wso2/oxygen-ui";
 import { getErrorMessage } from "../utils/errorHelpers";
+import { prerequisiteAction } from "./utils/refusals";
 
 /** A Model that was created but whose gateway settings could not be saved. */
 export interface NotDeployedModel {
@@ -138,6 +139,11 @@ export function ModelNotDeployedAlert({
         <>
           The model {notDeployed.model.spec.displayName} was created and its gateway settings were
           saved, but these gateways could not be updated: {notDeployed.warnings.join(", ")}.
+        </>
+      ) : prerequisiteAction(notDeployed.error) ? (
+        <>
+          Model {notDeployed.model.spec.displayName} was created successfully, but its gateway
+          settings could not be saved. {prerequisiteAction(notDeployed.error)}
         </>
       ) : (
         <>

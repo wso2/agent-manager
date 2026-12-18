@@ -22,8 +22,8 @@ import (
 )
 
 // Expand turns each Agent document's spec.settings, spec.modelConfigs,
-// spec.mcpConfigs and spec.a2a, each LlmProvider document's
-// spec.gatewayConfig, and each McpServer document's spec.mcpProxy, into the internal documents the per-kind handlers
+// spec.mcpConfigs and spec.a2a, the spec.gatewayConfig of each LlmProvider,
+// ModelEndpoint and Model document, and each McpServer document's spec.mcpProxy, into the internal documents the per-kind handlers
 // serve, so an agent or provider stays one document for the user. Those keys
 // are removed from the body, which is all the server's resource API sees.
 // It runs after Resolve and before Validate, copies rather than mutates its
@@ -45,8 +45,8 @@ func expand(docs []Doc, identity bool) ([]Doc, error) {
 		switch d.Kind {
 		case KindAgent:
 			expanded, err = expandAgent(d, identity)
-		case KindLlmProvider:
-			expanded, err = expandProvider(d, identity)
+		case KindLlmProvider, KindModelEndpoint, KindModel:
+			expanded, err = expandGatewayConfig(d, identity)
 		case KindMcpServer:
 			expanded, err = expandServer(d, identity)
 		default:
@@ -209,22 +209,32 @@ func a2aProxySpec(d Doc, raw any) (map[string]any, error) {
 	return out, nil
 }
 
-// expandProvider moves spec.gatewayConfig out of an LlmProvider into its own
-// internal document, because the server serves it from a separate route.
-// Absent leaves the provider's gateway settings alone; null or a non-mapping
-// is refused so a typo cannot silently skip or wipe them.
-func expandProvider(d Doc, identity bool) ([]Doc, error) {
+// GatewayConfigKinds maps each kind whose AI Gateway settings sit in its
+// spec.gatewayConfig to the internal kind Expand moves them into.
+var GatewayConfigKinds = map[string]string{
+	KindLlmProvider:   KindLlmProviderGatewayConfig,
+	KindModelEndpoint: KindModelEndpointGatewayConfig,
+	KindModel:         KindModelGatewayConfig,
+}
+
+// expandGatewayConfig moves spec.gatewayConfig out of an LlmProvider,
+// ModelEndpoint or Model into its own internal document, because the server
+// serves it from a separate route. Absent leaves the resource's gateway
+// settings alone; null or a non-mapping is refused so a typo cannot silently
+// skip or wipe them.
+func expandGatewayConfig(d Doc, identity bool) ([]Doc, error) {
+	gcKind := GatewayConfigKinds[d.Kind]
 	spec, _ := d.Body["spec"].(map[string]any)
 	raw, ok := spec["gatewayConfig"]
 	if _, isMap := raw.(map[string]any); !ok || (identity && !isMap) {
 		return []Doc{d}, nil
 	}
 	if raw == nil {
-		return nil, fmt.Errorf("%s: LlmProvider %q: spec.gatewayConfig is empty (null); give its settings, or leave the key out", d.File, d.Name)
+		return nil, fmt.Errorf("%s: %s %q: spec.gatewayConfig is empty (null); give its settings, or leave the key out", d.File, d.Kind, d.Name)
 	}
 	cfg, ok := raw.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("%s: LlmProvider %q: spec.gatewayConfig must be a mapping", d.File, d.Name)
+		return nil, fmt.Errorf("%s: %s %q: spec.gatewayConfig must be a mapping", d.File, d.Kind, d.Name)
 	}
 	strippedSpec := make(map[string]any, len(spec))
 	for k, v := range spec {
@@ -238,9 +248,9 @@ func expandProvider(d Doc, identity bool) ([]Doc, error) {
 		stripped.Body[k] = v
 	}
 	stripped.Body["spec"] = strippedSpec
-	gc := Doc{Kind: KindLlmProviderGatewayConfig, Name: d.Name, Project: d.Project, File: d.File, Index: d.Index,
+	gc := Doc{Kind: gcKind, Name: d.Name, Project: d.Project, File: d.File, Index: d.Index,
 		Body: map[string]any{
-			"apiVersion": APIVersion, "kind": KindLlmProviderGatewayConfig,
+			"apiVersion": APIVersion, "kind": gcKind,
 			"metadata": map[string]any{"name": d.Name}, "spec": deepCopy(cfg),
 		}}
 	return []Doc{stripped, gc}, nil

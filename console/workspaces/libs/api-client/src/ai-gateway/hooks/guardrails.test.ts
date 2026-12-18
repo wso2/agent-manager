@@ -36,8 +36,11 @@ import type { PolicyCatalogResponse } from "@agent-management-platform/types";
 import { listAvailableLLMPolicies } from "../apis/llm-provider-gateway";
 import { cleanupHooks, flush, renderHook } from "../../test-utils/query-hooks";
 import {
+  filterRoutingPolicies,
   useLLMPoliciesCatalog,
   useModelPoliciesCatalog,
+  useModelRoutingPoliciesCatalog,
+  type GuardrailDefinition,
   type GuardrailsCatalogResponse,
 } from "./guardrails";
 
@@ -127,5 +130,31 @@ describe("useModelPoliciesCatalog", () => {
     expect(listAvailableLLMPolicies).toHaveBeenCalledWith({ orgName: "o" }, { for: "model" }, expect.any(Function));
     const data = qc.getQueryData<GuardrailsCatalogResponse>(["LLM gateway policies catalog", "o", undefined, "model"]);
     expect(data?.data.map((p) => p.name)).toEqual(["token-based-ratelimit"]);
+  });
+});
+
+describe("useModelRoutingPoliciesCatalog", () => {
+  it("asks for the routing catalog under its own key", async () => {
+    vi.mocked(listAvailableLLMPolicies).mockResolvedValue({
+      count: 1, hubAvailable: true, availabilityScope: "org_managed", availabilityKnown: true,
+      list: [{ name: "model-round-robin", version: "1.0.0", source: "hub", status: "installed", categories: ["Routing"] }],
+    });
+    const { qc } = await settle(() => useModelRoutingPoliciesCatalog("o"));
+
+    expect(listAvailableLLMPolicies).toHaveBeenCalledWith(
+      { orgName: "o" }, { for: "routing" }, expect.any(Function),
+    );
+    const data = qc.getQueryData<GuardrailsCatalogResponse>(["LLM gateway policies catalog", "o", undefined, "routing"]);
+    expect(data?.data.map((p) => p.name)).toEqual(["model-round-robin"]);
+  });
+});
+
+describe("filterRoutingPolicies", () => {
+  it("keeps only the rows filed under Routing", () => {
+    const row = (name: string, categories: string[]) =>
+      ({ name, categories }) as GuardrailDefinition;
+    expect(
+      filterRoutingPolicies([row("a", ["Routing", "AI"]), row("b", ["Guardrails"]), row("c", [])]).map((p) => p.name),
+    ).toEqual(["a"]);
   });
 });

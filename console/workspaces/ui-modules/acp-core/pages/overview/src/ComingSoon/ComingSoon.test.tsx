@@ -56,7 +56,14 @@ describe("coming-soon pages", () => {
   it("registers a route and a sidebar item for each upcoming page", () => {
     const navItems = overviewPlugin.contributions.filter(
       (c) => c.type === "nav-item" && c.level === "org",
-    ) as { id: string; label: string; section?: string; locked?: boolean }[];
+    ) as {
+      id: string;
+      label: string;
+      section?: string;
+      order?: number;
+      dividerBefore?: boolean;
+      locked?: boolean;
+    }[];
     const byLabel = Object.fromEntries(navItems.map((item) => [item.label, item]));
     expect(Object.keys(byLabel)).toEqual(
       expect.arrayContaining([
@@ -73,11 +80,12 @@ describe("coming-soon pages", () => {
     expect(byLabel["Price catalog"]).toBeUndefined();
     // Items of optional modules come from the modules' own plugins, locked while off.
     for (const label of [
-      "Agent identities", "Groups", "Roles", "Evaluators", "Traces", "Logs", "Metrics", "Monitors",
+      "Agent identities", "Evaluators", "Traces", "Logs", "Metrics", "Monitors",
     ]) {
       expect(byLabel[label]).toBeUndefined();
     }
-    expect(byLabel.Analytics.section).toBe("observability");
+    // Analytics stands on its own beside Events, not in a section.
+    expect(byLabel.Analytics).toMatchObject({ section: "footer", order: 5, dividerBefore: true });
 
     const routeIds = overviewPlugin.contributions
       .filter((c) => c.type === "route")

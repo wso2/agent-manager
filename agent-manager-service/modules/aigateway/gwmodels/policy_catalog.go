@@ -26,6 +26,8 @@ const (
 	PolicyCatalogKindMCP PolicyCatalogKind = "mcp"
 	// PolicyCatalogKindModel is the Model policy picker catalog: the LLM guardrails and the Model rate limits.
 	PolicyCatalogKindModel PolicyCatalogKind = "model"
+	// PolicyCatalogKindRouting is the Model routing policy picker catalog: the policies filed under Routing.
+	PolicyCatalogKindRouting PolicyCatalogKind = "routing"
 )
 
 // PolicyAvailabilityScope says which gateways availability was checked against.

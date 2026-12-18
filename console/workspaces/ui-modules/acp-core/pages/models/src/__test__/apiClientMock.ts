@@ -35,6 +35,7 @@ export const api = {
   modelGateway: query({}),
   keys: query({ keys: [] }),
   transformers: query({ count: 0, data: [] }),
+  routingPolicies: query({ count: 0, data: [] }),
   /** The policy hub's catalog URL; "" means no hub is configured. */
   hubUrl: "https://hub.example/policies?categories=LLM+Transformation",
   createModel: mutation(),
@@ -70,6 +71,7 @@ export function resetApi() {
     modelGateway: query({}),
     keys: query({ keys: [] }),
     transformers: query({ count: 0, data: [] }),
+    routingPolicies: query({ count: 0, data: [] }),
     hubUrl: "https://hub.example/policies?categories=LLM+Transformation",
     createModel: mutation(),
     updateModelGateway: mutation(),
@@ -165,6 +167,11 @@ export function apiClientMock() {
     useRotateModelEndpointAPIKey: () => api.rotateKey,
     useRevokeModelEndpointAPIKey: () => api.revokeKey,
     useModelPoliciesCatalog: () => query({ count: 0, data: [] }),
+    useModelRoutingPoliciesCatalog: () => api.routingPolicies,
+    // The policy drawer's own catalog, which it leaves disabled when handed one.
+    useLLMPoliciesCatalog: () => query(),
+    filterRoutingPolicies: (policies: { categories: string[] }[]) =>
+      policies.filter((p) => p.categories.includes("Routing")),
     filterGuardrailPolicies: (policies: unknown[]) => policies,
     useTransformerPoliciesCatalog: () => api.transformers,
     getTransformerPoliciesCatalogUrl: () => api.hubUrl,

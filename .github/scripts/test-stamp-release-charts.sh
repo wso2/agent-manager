@@ -51,6 +51,10 @@ check "gateway appVersion" grep -qx "appVersion: \"$gateway_tag\"" deployments/h
 check "observability chart version stamped" grep -qx "version: $version" deployments/helm/amp-observability/Chart.yaml
 check "observability chart image pinned" test "$(sed -n '/^image:/,/^[^ ]/p' deployments/helm/amp-observability/values.yaml |
 	grep -cxE "  (repository: ghcr.io/wso2/amp-observability|tag: v$version)")" = 2
+check "product chart's scanner image pinned" \
+	grep -qx "    scannerImage: ghcr.io/wso2/acp-agent-discovery-scanner:v$version" deployments/helm/amp/values.yaml
+check "bundle's scanner image pinned" \
+	grep -qx "ACP_AGENT_DISCOVERY_SCANNER_IMAGE=ghcr.io/wso2/acp-agent-discovery-scanner:v$version" deployments/compose/.env.example
 # The release commit's chart builds as the docs say: no stale lock to refuse it.
 check "product chart builds at the release version" helm dependency build deployments/helm/amp >/dev/null
 

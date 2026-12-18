@@ -57,9 +57,10 @@ export const credentialsPlugin: PluginManifest = {
       type: "nav-item",
       id: "nav",
       level: "org",
-      // First in Identity & Access, ahead of Agent identities (5).
-      section: "agent-identities",
-      order: 1,
+      // A standalone item before Analytics (5) and Events (10), not in a section.
+      section: "footer",
+      order: 3,
+      dividerBefore: true,
       label: "Credentials",
       icon: KeyRound,
       route: absoluteRouteMap.children.org.children.credentials,

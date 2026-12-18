@@ -185,10 +185,15 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 	h.release(plane)
 	reserved = false
 	h.log.InfoContext(ctx, "observability: a plane connected", "plane", plane, "instance", c.instance)
-	stop := make(chan struct{})
-	go h.keepAlive(ctx, c, in, stop)
+	stop, kept := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(kept)
+		h.keepAlive(ctx, c, in, stop)
+	}()
 	h.read(ctx, c)
 	close(stop)
+	// keepAlive may be recording the plane as seen; the connection is over once that is done.
+	<-kept
 	h.unregister(c)
 	h.log.InfoContext(ctx, "observability: a plane disconnected", "plane", plane, "instance", c.instance)
 }

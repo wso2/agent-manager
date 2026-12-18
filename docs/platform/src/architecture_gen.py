@@ -147,7 +147,7 @@ MODS = (
      "<i>provides observability.{span,gateway}-keys/v1 · never opens the trace store</i>"),
     ("mod_shadow", 756, "<b>shadow-ai-discovery</b> · on when COMPOSE_PROFILES names it<br/>"
      "finds agents run outside Agent Manager in AI platforms and GitHub repositories and onboards them as "
-     "external agents; an admin runs the source code scan with the <b>amp-agent-discovery-scanner</b> image"),
+     "external agents; an admin runs the source code scan with the <b>acp-agent-discovery-scanner</b> image"),
 )
 for mid, my, mval in MODS:
     mh = 104 if mid == "mod_gw" else 68 if mid == "mod_shadow" else 76

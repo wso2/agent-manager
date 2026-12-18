@@ -35,7 +35,7 @@ import { isListEmpty, ListingSkeletonRows, useConfirmationDialog } from "@agent-
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { absoluteRouteMap, type ThunderRole } from "@agent-management-platform/types";
 import { withSearchParams } from "../../utils/withSearchParams";
-import { AgentIdentityEnvironmentTabs } from "./AgentIdentityEnvironmentTabs";
+import { AgentIdentitySectionTabs } from "./AgentIdentitySectionTabs";
 
 const AVATAR_SX = { width: 28, height: 28, fontSize: 12 } as const;
 
@@ -124,7 +124,7 @@ export const RolesPage: React.FC<RolesPageProps> = ({ createAction }) => {
 
       <ListingTable.Provider searchValue={search} onSearchChange={setSearch}>
         <ListingTable.Container>
-          <AgentIdentityEnvironmentTabs action={isEmpty ? undefined : createAction} />
+          <AgentIdentitySectionTabs action={isEmpty ? undefined : createAction} />
           {!isEmpty && (
             <ListingTable.Toolbar showSearch searchPlaceholder="Search roles" />
           )}

@@ -90,7 +90,7 @@ export const resourceListingPlugin: PluginManifest = {
       // In the fixed org menu: the agents of the project in scope; outside any project,
       // every project's agents.
       level: "org",
-      section: "resources",
+      section: "agents",
       order: 10,
       fallbackPath: orgNav.orgAgents.path,
       label: "Agents",

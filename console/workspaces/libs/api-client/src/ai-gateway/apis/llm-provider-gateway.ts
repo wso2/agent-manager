@@ -125,8 +125,9 @@ export async function updateLLMProviderTemplateGatewayConfig(
 
 export async function listAvailableLLMPolicies(
   _params: ListAvailableLLMPoliciesPathParams,
-  // for: "model" lists the policies a Model takes, its rate limits included.
-  query?: { providerId?: string; for?: "model" },
+  // for: "model" lists the policies a Model takes, its rate limits included; "routing" the
+  // policies a Model routes its requests with.
+  query?: { providerId?: string; for?: "model" | "routing" },
   getToken?: () => Promise<string>,
 ): Promise<PolicyCatalogResponse> {
   const token = getToken ? await getToken() : undefined;
