@@ -10,7 +10,7 @@ AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. En
 
 ## Decisions that shape the schema
 
-- AMP 2.x only connects external agents. Agent runtime (builds, deployments, env vars, resources, git credentials, agent kinds) are deferred; if they come back, they come as modules with their own tables. Evaluation's settings (evaluators, monitors and the judge connection) are the observability module's tables; its runs and scores are not kept in this database, and alerts are not part of AMP 2.x.
+- AMP 2.x only connects external agents. Agent runtime (builds, deployments, env vars, resources, git credentials, agent kinds) are deferred; if they come back, they come as modules with their own tables. Evaluation's settings (evaluators, monitors and the judge connection) are the observability module's tables; its runs and scores are kept by the observability data plane, not in this database. A monitor's alert rules are in the module's tables too, and its alerts go out through the core's notifications.
 - The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 40 tables are listed under [Gateway module tables](#gateway-module-tables), the AI Hub's seven under [AI Hub module tables](#ai-hub-module-tables) and the observability module's eleven under [Observability module tables](#observability-module-tables); `amp-core` (no modules) doesn't have them.
 - Multi-tenant, with the organization taken from the caller's token. No table holds organizations: every tenant-owned row carries its `org_id`, and an organization exists in the database through its `default` environment, created on its first request.
 - Environments are kept for a later version but hidden in AMP 2.x. Every org gets one `default` environment. AMP 2.x's API and console never show or accept an environment; the service always uses the org's default. Tables that are per-environment today keep an `environment_id`, so adding more environments later needs no table changes. No deployment pipeline or promotion.
@@ -74,7 +74,7 @@ Every table a worker claims rows from carries `claimed_by` (short text (255), nu
 
 ### Organizations
 
-There is no organizations table. An organization is the caller's token's: its id is the token's `ouId` and its handle the token's `ouHandle`, which is also how the API and modules name it (`GET /orgs` answers with the request's organization). A handle is expected not to change once in use: observability finds an organization's traces by it. The database knows an organization only through its rows, first of all its `default` environment; `EnsureOrg` creates that environment on the organization's first request, and a module's `Core().GetOrg` answers not found until it exists.
+There is no organizations table. An organization is the caller's token's: its id is the token's `ouId` and its handle the token's `ouHandle`, which is also how the API and modules name it (`GET /orgs` answers with the request's organization). A handle is expected not to change once in use. Observability reads find an organization's traces by its id; the handle is only a label on each span, from the span key. The database knows an organization only through its rows, first of all its `default` environment; `EnsureOrg` creates that environment on the organization's first request, and a module's `Core().GetOrg` answers not found until it exists.
 
 ### projects
 
@@ -594,7 +594,7 @@ One row per agent per environment each, unique (agent_id, environment_id), remov
 
 ### Deferred
 
-- Evaluation runs, scores and alerts are not in this database. Its settings are the observability module's tables ([Observability module tables](#observability-module-tables)); monitors would pick up `environment_id` with more environments.
+- Evaluation runs and scores are not in this database: the observability data plane keeps them. Its settings and each monitor's alert rules are the observability module's tables ([Observability module tables](#observability-module-tables)), and its alerts go out through the core's notifications; monitors would pick up `environment_id` with more environments.
 
 ## Events, audit log and console usage
 

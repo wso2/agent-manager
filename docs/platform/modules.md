@@ -47,9 +47,9 @@ Today there is one, `ai-gateway`. At release, `.github/scripts/stamp-product.sh`
 | Core | Modules |
 |---|---|
 | Organizations (the token's; the core keeps only their rows, and sets up the trial org at startup with file sign-in), projects, environments, the agent registry, LLM providers and their templates, MCP servers, subscription plans | The AI Gateway (`ai-gateway`): gateways, LLM and MCP proxies, A2A, agent API keys, agent identity pages |
-| Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans and people read them, the channel that tells its data plane of deleted agents and changed settings) and the evaluation settings (evaluators, monitors, the judge connection, and each monitor's last run report); its data plane, which schedules and keeps monitor runs, runs outside the binary |
+| Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans and people read them, the channel that tells its data plane of deleted agents and changed settings) and the evaluation settings (evaluators, monitors, the judge connection, and each monitor's last run report); its data plane, which schedules and keeps monitor runs and whose evaluation runners score them, runs outside the binary |
 | Audit log, settings, secrets and JWKS | The AI Hub (`ai-hub`, optional): the subscriptions made in a developer portal, synced to the gateways, and the portal's plans, copied into the core; the developer-portal webhook receiver and its secrets, the API portal registry, and publishing MCP proxies and A2A agents to portals |
-| HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: scoring monitor runs (with the observability data plane), agent identity, A2A and other product areas as they are split out |
+| HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: agent identity, A2A and other product areas as they are split out |
 
 Before putting something in the core, ask:
 
@@ -496,7 +496,7 @@ The `observability` module is split as the AI Gateway is: the binary holds only 
 
 It opens no store and holds no store setting or password: its settings are `otlp-endpoint`, `query-url` and `gateway-otlp-endpoint`. A test fails the build if `cmd/amp` or `cmd/amp-core` links the trace store, the query service or the data plane's init, or if `cmd/amp-observability` links the control part or the core.
 
-Other modules will read traces through observability-query's HTTP API as the `traces.read/v1` capability. That needs workload tokens that can name another module's audience, which the core doesn't mint yet; until then observability-query accepts only user tokens. The evaluation module adds it.
+No other module reads traces. Evaluation is part of this module: observability-query reads the traces a monitor run scores itself and hands them to the evaluation runners. observability-query accepts only user tokens on its read API, and no `traces.read/v1` capability is built.
 
 ### Modules and vaults
 
