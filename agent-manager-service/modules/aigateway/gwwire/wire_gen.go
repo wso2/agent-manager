@@ -113,7 +113,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	costUsageRepository := gwrepo.NewCostUsageRepository(db)
 	costService := gwsvc.NewCostService(costUsageRepository, apiKeyRepository, coreAPI, permissions)
 	notifications := gwsvc.NewNotifications()
-	budgetWarningService := gwsvc.NewBudgetWarningService(budgetRepository, budgetUsageRepository, gatewayRepository, costService, notifications, settings)
+	budgetWarningService := gwsvc.NewBudgetWarningService(budgetRepository, budgetUsageRepository, gatewayRepository, gatewayImportRepository, costService, notifications, settings)
 	deploymentAckHandler := ProvideDeploymentAckHandler(deploymentRepository, core, budgetWarningService)
 	webSocketController := ProvideWebSocketController(manager, eventHub, platformGatewayService, deploymentAckHandler, settings)
 	gatewayInternalAPIService := gwsvc.NewGatewayInternalAPIService(db, llmProviderRepository, llmProxyRepository, deploymentRepository, artifactRepository, gatewayRepository, coreAPI, store, core)

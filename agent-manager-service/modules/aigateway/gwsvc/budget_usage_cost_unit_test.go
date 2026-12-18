@@ -72,6 +72,10 @@ type warningsEnv struct {
 	rows      map[uuid.UUID]gwmodels.BudgetUsage
 	published []notifyv1.Notification
 	usage     *gwrepomocks.BudgetUsageRepositoryMock
+	imports   *gwrepomocks.GatewayImportRepositoryMock
+	// copies and refused are what the import repository holds, by budget ID and by name.
+	copies  map[uuid.UUID][]gwmodels.ImportedBudgetCopy
+	refused map[string][]uuid.UUID
 	// publishErr, when set, fails the publisher: the spend is stored and the warnings are kept to be sent again.
 	publishErr error
 }
@@ -155,7 +159,15 @@ func newWarningsEnv(t *testing.T) *warningsEnv {
 		GetByUUIDFunc: func(string) (*gwmodels.Gateway, error) { return &gwmodels.Gateway{OUID: budgetTestOrg}, nil },
 	}
 	env.usage = usage
-	env.svc = NewBudgetWarningService(budgets, usage, gateways, nil, &failingNotifier{env: env}, gwconfig.Settings{})
+	env.imports = &gwrepomocks.GatewayImportRepositoryMock{
+		BudgetCopiesFunc: func(context.Context, *gorm.DB, string, []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error) {
+			return env.copies, nil
+		},
+		RefusedBudgetGatewaysFunc: func(context.Context, string, []string) (map[string][]uuid.UUID, error) {
+			return env.refused, nil
+		},
+	}
+	env.svc = NewBudgetWarningService(budgets, usage, gateways, env.imports, nil, &failingNotifier{env: env}, gwconfig.Settings{})
 	env.svc.now = func() time.Time { return budgetTestNow }
 	return env
 }

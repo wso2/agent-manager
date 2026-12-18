@@ -64,6 +64,9 @@ type GatewayUsageEntry struct {
 	Usage            map[string]string `json:"usage"`
 	Spent            string            `json:"spent"`
 	UnpricedRequests int64             `json:"unpricedRequests"`
+
+	// gateway is the reporting gateway, set on receipt and never serialized.
+	gateway string
 }
 
 // BudgetWarningService keeps the spend gateways report for each budget usage and
@@ -74,6 +77,7 @@ type BudgetWarningService struct {
 	budgets  gwrepo.BudgetRepository
 	usage    gwrepo.BudgetUsageRepository
 	gateways gwrepo.GatewayRepository
+	imports  gwrepo.GatewayImportRepository
 	costs    CostRecorder
 	// disabled is COST_MANAGEMENT_ENABLED false: nothing gateways report is kept.
 	disabled bool
@@ -116,7 +120,7 @@ type pendingUsage struct {
 	usages map[usageEntryKey]GatewayUsageEntry
 }
 
-type usageEntryKey struct{ budget, usage, period, source string }
+type usageEntryKey struct{ gateway, budget, usage, period, source string }
 
 // defaultUsageFlush is the flush interval when the settings give none.
 const defaultUsageFlush = 5 * time.Second
@@ -126,6 +130,7 @@ func NewBudgetWarningService(
 	budgets gwrepo.BudgetRepository,
 	usage gwrepo.BudgetUsageRepository,
 	gateways gwrepo.GatewayRepository,
+	imports gwrepo.GatewayImportRepository,
 	costs CostRecorder,
 	notifier notifyv1.Notifier,
 	settings gwconfig.Settings,
@@ -135,7 +140,7 @@ func NewBudgetWarningService(
 		flush = defaultUsageFlush
 	}
 	return &BudgetWarningService{
-		budgets: budgets, usage: usage, gateways: gateways, costs: costs, notifier: notifier, disabled: settings.CostManagementDisabled,
+		budgets: budgets, usage: usage, gateways: gateways, imports: imports, costs: costs, notifier: notifier, disabled: settings.CostManagementDisabled,
 		pending: map[string]*pendingUsage{}, flush: flush, stopCh: make(chan struct{}),
 		keptFrom: map[uuid.UUID]time.Time{}, now: time.Now,
 	}
@@ -243,6 +248,9 @@ func (s *BudgetWarningService) parseUsage(gatewayID string, payload json.RawMess
 		log.Error("Failed to parse budget usage", "error", err)
 		return "", msg, log, false
 	}
+	for i := range msg.Usages {
+		msg.Usages[i].gateway = gatewayID
+	}
 	ouID, ok := s.orgOf(gatewayID, log)
 	return ouID, msg, log, ok
 }
@@ -272,7 +280,7 @@ func (s *BudgetWarningService) coalesce(ouID string, msg GatewayUsageMessage) {
 		if a.Source == "" {
 			a.Source = gwmodels.BudgetUsageNoSource
 		}
-		k := usageEntryKey{a.Budget, a.UsageUUID, a.PeriodStart, a.Source}
+		k := usageEntryKey{a.gateway, a.Budget, a.UsageUUID, a.PeriodStart, a.Source}
 		if old, seen := p.usages[k]; seen {
 			if !gwutil.DecimalGreater(a.Spent, old.Spent) {
 				a.Spent = old.Spent
@@ -338,7 +346,7 @@ func (s *BudgetWarningService) recordForOrg(ctx context.Context, ouID string, ms
 	var result usageWriteResult
 	budgets := map[string]*gwmodels.Budget{}
 	byID := map[uuid.UUID]*gwmodels.Budget{}
-	rows := make([]gwmodels.BudgetUsage, 0, len(msg.Usages))
+	cands := make([]usageCandidate, 0, len(msg.Usages))
 	now := s.now()
 	for _, a := range msg.Usages {
 		if gwutil.HasUnstorableText(a.Budget) {
@@ -377,12 +385,100 @@ func (s *BudgetWarningService) recordForOrg(ctx context.Context, ouID string, ms
 				"budget", a.Budget, "usageUuid", a.UsageUUID, "reason", "periodStart is not a period of the budget")
 			continue
 		}
-		rows = append(rows, usage)
+		cands = append(cands, usageCandidate{row: usage, gateway: a.gateway, budget: b})
+	}
+	rows, ok := s.countedUsages(ctx, ouID, cands, log)
+	if !ok {
+		result.heldUsages = msg.Usages
+		return result
 	}
 	if !s.record(ctx, byID, rows, log) {
 		result.heldUsages = msg.Usages
 	}
 	return result
+}
+
+// usageCandidate is a valid usage row with the gateway that reported it and its budget.
+type usageCandidate struct {
+	row     gwmodels.BudgetUsage
+	gateway string
+	budget  *gwmodels.Budget
+}
+
+type usageRowKey struct {
+	budget, usage uuid.UUID
+	period        time.Time
+	source        string
+}
+
+// countedUsages keeps the rows from gateways that count for their budget: an imported
+// budget's live copies, and any gateway not refused for a console budget's name. The rest
+// are dropped, and what remains is merged per usage, keeping the highest total, so gateways
+// sharing a counter give one row. False when a lookup failed and the batch is to be held.
+func (s *BudgetWarningService) countedUsages(ctx context.Context, ouID string, cands []usageCandidate,
+	log *slog.Logger,
+) ([]gwmodels.BudgetUsage, bool) {
+	var importedIDs []uuid.UUID
+	var names []string
+	seen := map[uuid.UUID]bool{}
+	for _, c := range cands {
+		if seen[c.budget.ID] {
+			continue
+		}
+		seen[c.budget.ID] = true
+		if c.budget.Origin == gwmodels.BudgetOriginGateway {
+			importedIDs = append(importedIDs, c.budget.ID)
+		} else {
+			names = append(names, c.budget.Name)
+		}
+	}
+	var copies map[uuid.UUID][]gwmodels.ImportedBudgetCopy
+	var refused map[string][]uuid.UUID
+	var err error
+	if len(importedIDs) > 0 {
+		if copies, err = s.imports.BudgetCopies(ctx, nil, ouID, importedIDs); err != nil {
+			log.Error("Failed to load the gateways holding budgets for their usage", "error", err)
+			return nil, false
+		}
+	}
+	if len(names) > 0 {
+		if refused, err = s.imports.RefusedBudgetGateways(ctx, ouID, names); err != nil {
+			log.Error("Failed to load the gateways refused for budgets for their usage", "error", err)
+			return nil, false
+		}
+	}
+	merged := map[usageRowKey]int{}
+	rows := make([]gwmodels.BudgetUsage, 0, len(cands))
+	dropped := 0
+	for _, c := range cands {
+		var counts bool
+		if c.budget.Origin == gwmodels.BudgetOriginGateway {
+			counts = slices.ContainsFunc(copies[c.budget.ID], func(cp gwmodels.ImportedBudgetCopy) bool {
+				return cp.RemovedAt == nil && strings.EqualFold(cp.GatewayID.String(), c.gateway)
+			})
+		} else {
+			counts = !slices.ContainsFunc(refused[c.budget.Name], func(g uuid.UUID) bool { return strings.EqualFold(g.String(), c.gateway) })
+		}
+		if !counts {
+			dropped++
+			continue
+		}
+		k := usageRowKey{c.row.BudgetID, c.row.BudgetUsageID, c.row.PeriodStart, c.row.Source}
+		i, dup := merged[k]
+		if !dup {
+			merged[k] = len(rows)
+			rows = append(rows, c.row)
+			continue
+		}
+		if gwutil.DecimalGreater(c.row.Spent, rows[i].Spent) {
+			rows[i].Spent = c.row.Spent
+		}
+		rows[i].UnpricedRequests = max(rows[i].UnpricedRequests, c.row.UnpricedRequests)
+	}
+	if dropped > 0 {
+		log.Debug("Usage from gateways that do not hold the budget ignored", "usages", dropped)
+	}
+	return rows, true
 }
 
 // usageWriteResult says which of an organization's totals were not written; the caller
