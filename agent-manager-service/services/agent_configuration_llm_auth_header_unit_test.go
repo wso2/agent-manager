@@ -18,12 +18,15 @@ package services
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
@@ -747,5 +750,116 @@ func TestValidateProxyAPIKeyLocation(t *testing.T) {
 			require.Error(t, err)
 			require.ErrorIs(t, err, utils.ErrInvalidInput)
 		})
+	}
+}
+
+func TestMonitorProxyIngressSecurity(t *testing.T) {
+	provider := llmProviderWith("custom", enabledAPIKeySecurity("X-API-Key", "header"))
+	monitor := proxyIngressForConsumer(provider, true)
+	require.True(t, monitor.RequiresAPIKey())
+	require.Equal(t, models.DefaultLLMProxyAPIKeyHeader, monitor.APIKey.Key)
+	require.Equal(t, "header", monitor.APIKey.In)
+	agent := proxyIngressForConsumer(provider, false)
+	require.Equal(t, "X-API-Key", agent.APIKey.Key)
+	require.Equal(t, "X-API-Key", providerUpstreamAPIKeyHeader(provider))
+	require.False(t, proxyIngressForConsumer(nil, true).RequiresAPIKey())
+}
+
+
+func TestSyncProxyAuthHeader_MonitorIngressBeforeMapping(t *testing.T) {
+	provider := llmProviderWith("custom", enabledAPIKeySecurity("X-Upstream-Key", "header"))
+	upstreamHeader := providerUpstreamAPIKeyHeader(provider)
+	credential := "synthetic-test-value"
+	makeProxy := func(marker, monitor bool) *models.LLMProxy {
+		return &models.LLMProxy{
+			UUID: uuid.New(),
+			Configuration: models.LLMProxyConfig{
+				MonitorIngress: marker,
+				Security:       proxyIngressForConsumer(provider, monitor),
+				UpstreamAuth: &models.UpstreamAuth{
+					Header: &upstreamHeader,
+					Value:  &credential,
+				},
+			},
+		}
+	}
+	t.Run("new monitor is recognized before mapping exists", func(t *testing.T) {
+		proxy := makeProxy(true, true)
+		// The JSON configuration is the stored representation.
+		data, err := json.Marshal(proxy.Configuration)
+		require.NoError(t, err)
+		proxy.Configuration = models.LLMProxyConfig{}
+		require.NoError(t, json.Unmarshal(data, &proxy.Configuration))
+		require.True(t, proxy.Configuration.MonitorIngress)
+
+		// No mapping is visible yet; the durable marker is enough.
+		mappingRepo := &repomocks.MonitorLLMMappingRepositoryMock{
+			ListMonitorConsumersByProxyUUIDsFunc: func(context.Context, []uuid.UUID) ([]repositories.MonitorConsumer, error) {
+				return nil, nil
+			},
+		}
+		svc := &LLMProviderService{monitorMappingRepo: mappingRepo}
+		changed, err := svc.syncProxyAuthHeader(context.Background(), proxy, "ou", provider, upstreamHeader, nil, nil)
+		require.NoError(t, err)
+		require.False(t, changed)
+		require.Empty(t, mappingRepo.ListMonitorConsumersByProxyUUIDsCalls())
+		require.Equal(t, models.DefaultLLMProxyAPIKeyHeader, proxy.Configuration.Security.APIKey.Key)
+	})
+	t.Run("legacy monitors use committed mapping", func(t *testing.T) {
+		proxy := makeProxy(false, true)
+		svc := &LLMProviderService{monitorMappingRepo: &repomocks.MonitorLLMMappingRepositoryMock{
+			ListMonitorConsumersByProxyUUIDsFunc: func(context.Context, []uuid.UUID) ([]repositories.MonitorConsumer, error) {
+				return []repositories.MonitorConsumer{{}}, nil
+			},
+		}}
+		changed, err := svc.syncProxyAuthHeader(context.Background(), proxy, "ou", provider, upstreamHeader, nil, nil)
+		require.NoError(t, err)
+		require.False(t, changed)
+	})
+	t.Run("agent keeps provider header", func(t *testing.T) {
+		proxy := makeProxy(false, false)
+		svc := &LLMProviderService{monitorMappingRepo: &repomocks.MonitorLLMMappingRepositoryMock{
+			ListMonitorConsumersByProxyUUIDsFunc: func(context.Context, []uuid.UUID) ([]repositories.MonitorConsumer, error) {
+				return nil, nil
+			},
+		}}
+		changed, err := svc.syncProxyAuthHeader(context.Background(), proxy, "ou", provider, upstreamHeader, nil, nil)
+		require.NoError(t, err)
+		require.False(t, changed)
+		require.Equal(t, "X-Upstream-Key", proxy.Configuration.Security.APIKey.Key)
+	})
+	t.Run("unknown legacy kind fails on lookup error", func(t *testing.T) {
+		proxy := makeProxy(false, false)
+		svc := &LLMProviderService{monitorMappingRepo: &repomocks.MonitorLLMMappingRepositoryMock{
+			ListMonitorConsumersByProxyUUIDsFunc: func(context.Context, []uuid.UUID) ([]repositories.MonitorConsumer, error) {
+				return nil, errors.New("lookup unavailable")
+			},
+		}}
+		changed, err := svc.syncProxyAuthHeader(context.Background(), proxy, "ou", provider, upstreamHeader, nil, nil)
+		require.ErrorContains(t, err, "lookup unavailable")
+		require.False(t, changed)
+	})
+}
+
+
+func TestLLMProxyUpdatePreservesMonitorIngress(t *testing.T) {
+	for _, marker := range []bool{true, false} {
+		existing := &models.LLMProxy{
+			Configuration: models.LLMProxyConfig{MonitorIngress: marker},
+		}
+		updates := &models.LLMProxy{
+			Configuration: models.LLMProxyConfig{MonitorIngress: !marker},
+		}
+		repo := &repomocks.LLMProxyRepositoryMock{
+			GetByIDFunc: func(string, string) (*models.LLMProxy, error) { return existing, nil },
+			UpdateFunc: func(proxy *models.LLMProxy, _, _ string) error {
+				require.Equal(t, marker, proxy.Configuration.MonitorIngress)
+				return nil
+			},
+		}
+		svc := NewLLMProxyService(repo, nil, nil)
+		_, err := svc.Update("proxy", "ou", updates)
+		require.NoError(t, err)
+		require.Len(t, repo.UpdateCalls(), 1)
 	}
 }

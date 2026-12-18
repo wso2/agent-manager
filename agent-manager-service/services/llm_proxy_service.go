@@ -249,6 +249,9 @@ func (s *LLMProxyService) Update(proxyID, ouID string, updates *models.LLMProxy)
 		updates.Configuration.UpstreamAuth,
 	)
 
+	// Monitor ingress is set at provisioning time, not by proxy edits.
+	updates.Configuration.MonitorIngress = existing.Configuration.MonitorIngress
+
 	// Rollout bookkeeping, not caller-supplied config. The repository replaces the whole
 	// configuration document, so without this any unrelated proxy edit would clear a
 	// partial rollout and make it read as converged again. nil means "not specified";

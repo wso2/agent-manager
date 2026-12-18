@@ -1585,6 +1585,7 @@ func (s *monitorManagerService) provisionLLMProxy(
 		EnvironmentUUID: monitorEnvironmentOf(monitor),
 		Description:     fmt.Sprintf("LLM proxy for monitor %s", monitor.Name),
 		SkipKVSecret:    true, // monitors store the key in their own composite secret
+		MonitorIngress:  true,
 	})
 	if err != nil {
 		return nil, ProxyRollbackState{}, "", fmt.Errorf("failed to provision LLM proxy: %w", err)
