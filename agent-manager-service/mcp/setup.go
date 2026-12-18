@@ -33,23 +33,36 @@ type Dependencies struct {
 	EnvironmentService   services.EnvironmentService
 	LLMProviderService   services.LLMProviderService
 	MCPServerService     services.MCPServerService
+	// LLMProviderTemplateService, if set, serves the LLM provider template tools.
+	LLMProviderTemplateService services.LLMProviderTemplateService
+	// SubscriptionPlanService, if set, serves the subscription plan tools.
+	SubscriptionPlanService services.SubscriptionPlanService
+	// EventsCleaner, if set, drops a deleted project's or agent's event subscriptions, as the REST routes do.
+	EventsCleaner services.EventsCleaner
 	// ModuleTools, if set, lists the active modules' tools.
 	ModuleTools tools.ModuleToolSource
 }
 
 // RegisterRoute builds the MCP HTTP handler, wraps it with the standard middleware chain,
 // and registers it on the given mux at /mcp. The core's toolsets (projects, agents,
-// environments, LLM providers and MCP servers) are always registered; the active
+// environments, LLM providers and MCP servers) are always registered, the LLM provider template tools when
+// deps.LLMProviderTemplateService is set, and the subscription plan tools when deps.SubscriptionPlanService is set; the active
 // modules add theirs, such as the AI Gateway's guardrail, MCP proxy, agent
 // configuration and deployment tools.
 func RegisterRoute(mux *http.ServeMux, deps Dependencies, authMiddleware func(http.Handler) http.Handler) {
 	toolsets := &tools.Toolsets{
-		ProjectToolset:     handlers.NewProjectHandler(deps.InfraResourceManager),
-		AgentToolset:       handlers.NewAgentHandler(deps.AgentManagerService),
+		ProjectToolset:     handlers.NewProjectHandler(deps.InfraResourceManager, deps.EventsCleaner),
+		AgentToolset:       handlers.NewAgentHandler(deps.AgentManagerService, deps.EventsCleaner),
 		EnvironmentToolset: handlers.NewEnvironmentHandler(deps.EnvironmentService),
 		LLMProviderToolset: handlers.NewLLMProviderHandler(deps.LLMProviderService),
 		MCPServerToolset:   handlers.NewMCPServerHandler(deps.MCPServerService),
 		Modules:            deps.ModuleTools,
+	}
+	if deps.LLMProviderTemplateService != nil {
+		toolsets.LLMProviderTemplateToolset = handlers.NewLLMProviderTemplateHandler(deps.LLMProviderTemplateService)
+	}
+	if deps.SubscriptionPlanService != nil {
+		toolsets.SubscriptionPlanToolset = handlers.NewSubscriptionPlanHandler(deps.SubscriptionPlanService)
 	}
 
 	handler := NewHTTPServer(toolsets)

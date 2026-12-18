@@ -45,15 +45,26 @@ func MainMCPScopes() []string {
 	permissions := []Permission{
 		ProjectRead,
 		ProjectCreate,
+		ProjectUpdate,
+		ProjectDelete,
 		AgentRead,
 		AgentCreate,
 		AgentTokenManage,
 		AgentBuild,
 		AgentSuspend,
 		AgentUpdate,
+		AgentDelete,
 		EnvironmentRead,
 		LLMProviderRead,
+		LLMProviderCreate,
+		LLMProviderUpdate,
+		LLMProviderDelete,
+		LLMProviderTemplateRead,
 		MCPServerRead,
+		MCPServerCreate,
+		MCPServerUpdate,
+		MCPServerDelete,
+		SubscriptionPlanRead,
 	}
 	scopes := make([]string, 0, len(permissions))
 	for _, permission := range permissions {

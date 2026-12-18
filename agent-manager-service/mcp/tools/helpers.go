@@ -32,6 +32,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	reqlogger "github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
+	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -114,6 +117,29 @@ func arrayProperty(description string, itemSchema map[string]any) map[string]any
 	}
 }
 
+// routeAction is the audit action the REST route pattern, gated by perms, derives. A tool whose operation has no
+// declared action constant uses it, so it records the same action as its route and one query finds both.
+func routeAction(pattern string, perms ...rbac.Permission) audit.Action {
+	return audit.NewRouteMeta(pattern, nil, perms).Action
+}
+
+// readOnlyTool marks a tool that changes nothing.
+func readOnlyTool() *gomcp.ToolAnnotations {
+	return &gomcp.ToolAnnotations{ReadOnlyHint: true}
+}
+
+// writeTool marks a tool that creates or changes a resource but deletes nothing.
+func writeTool() *gomcp.ToolAnnotations {
+	destructive := false
+	return &gomcp.ToolAnnotations{DestructiveHint: &destructive}
+}
+
+// destructiveTool marks a tool that deletes a resource.
+func destructiveTool() *gomcp.ToolAnnotations {
+	destructive := true
+	return &gomcp.ToolAnnotations{DestructiveHint: &destructive}
+}
+
 // shared hint for org-not-found errors, used by both classification branches below
 const orgNotFoundHint = "the organization on your token was not found. Re-authenticate and try again"
 
@@ -133,8 +159,30 @@ func wrapToolError(toolName string, err error) error {
 		return fmt.Errorf("%s: invalid environment name. Call list_environments to see valid environments", toolName)
 	case errors.Is(err, utils.ErrLLMProviderNotFound):
 		return fmt.Errorf("%s: LLM provider not found. Call list_llm_providers to see valid providers", toolName)
+	case errors.Is(err, utils.ErrLLMProviderExists):
+		return fmt.Errorf("%s: an LLM provider with this provider_id already exists. Choose another provider_id, or call get_llm_provider to see the existing one", toolName)
+	case errors.Is(err, utils.ErrLLMProviderTemplateNotFound):
+		return fmt.Errorf("%s: LLM provider template not found. Call list_llm_provider_templates to see valid templates", toolName)
 	case errors.Is(err, utils.ErrMCPServerNotFound):
 		return fmt.Errorf("%s: MCP server not found. Call list_mcp_servers to see valid servers", toolName)
+	case errors.Is(err, utils.ErrMCPServerExists):
+		return fmt.Errorf("%s: an MCP server with this server_id already exists. Choose another server_id, or call get_mcp_server to see the existing one", toolName)
+	case errors.Is(err, utils.ErrMCPServerUnauthorized):
+		return fmt.Errorf("%s: the MCP server refused the call without a credential. This tool does not accept credentials; register or update the server in the Agent Manager console, where one can be set", toolName)
+	case errors.Is(err, utils.ErrMCPServerUnreachable):
+		return fmt.Errorf("%s: the MCP server URL is unreachable. Check the URL and call fetch_mcp_server_info to try it", toolName)
+	case errors.Is(err, ssrf.ErrInvalidURL):
+		return fmt.Errorf("%s: the URL is not a publicly reachable http(s) URL: %w", toolName, err)
+	case errors.Is(err, utils.ErrTooManyMCPServerProbes):
+		return fmt.Errorf("%s: too many MCP server probes are in progress. Try again shortly", toolName)
+	case errors.Is(err, utils.ErrManagedFieldLocked), errors.Is(err, utils.ErrManagedByModule):
+		return fmt.Errorf("%s: a module manages this resource, so it cannot be changed or deleted here: %w", toolName, err)
+	case errors.Is(err, utils.ErrProjectHasAssociatedAgents):
+		return fmt.Errorf("%s: the project still has agents. Call list_agents to see them and delete_agent to remove them first", toolName)
+	case errors.Is(err, utils.ErrProjectAlreadyExists):
+		return fmt.Errorf("%s: a project with this name already exists. Call list_projects to see existing projects", toolName)
+	case errors.Is(err, subscriptionplan.ErrNotFound):
+		return fmt.Errorf("%s: subscription plan not found. Call list_subscription_plans to see valid plans", toolName)
 	case errors.Is(err, httpx.ErrNotFound):
 		msg := strings.ToLower(err.Error())
 		switch {

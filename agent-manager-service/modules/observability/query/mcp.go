@@ -82,7 +82,9 @@ func (s *Server) ServeMCP(names *Names, publicURL, authorizationServer string) *
 			Resource:               base + mcpPath,
 			AuthorizationServers:   []string{authorizationServer},
 			BearerMethodsSupported: []string{"header"},
-			ScopesSupported:        []string{obsproto.UserTracesScope, projectRead, agentRead},
+			ScopesSupported: []string{
+				obsproto.UserTracesScope, projectRead, agentRead, obsproto.UserScoresScope, obsproto.UserMonitorReadScope,
+			},
 		}
 		s.mcp.metadataURL = base + metadataPath
 	}
@@ -90,12 +92,17 @@ func (s *Server) ServeMCP(names *Names, publicURL, authorizationServer string) *
 }
 
 // mcpRoutes serves /mcp, stateless, to the trace routes' user tokens, with
-// tools that read through reads; and the metadata, when there is a sign-in
-// server to name.
+// tools that read through reads, and the score and run tools when the server
+// serves runs and scores; and the metadata, when there is a sign-in server to
+// name.
 func (s *Server) mcpRoutes(mux *http.ServeMux, reads http.Handler) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "observability-query", Version: "1.0.0"},
 		&mcp.ServerOptions{Instructions: untrustedNotice})
-	tools{reads: reads, names: s.mcp.names, now: s.now}.register(server)
+	t := tools{reads: reads, names: s.mcp.names, now: s.now}
+	if s.runs != nil && s.scores != nil {
+		t.monitors = s.runs
+	}
+	t.register(server)
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	mux.Handle(mcpPath, s.mcpSignIn(h))

@@ -174,6 +174,10 @@ func MakeHTTPHandlerWithModules(params *wiring.AppParams, extraAPIRoutes func(*h
 		EnvironmentService:   params.EnvironmentService,
 		LLMProviderService:   params.LLMProviderService,
 		MCPServerService:     params.MCPServerService,
+		// The plan tools and the delete tools' event cleanup, as the REST routes have them.
+		SubscriptionPlanService:    params.SubscriptionPlanService,
+		LLMProviderTemplateService: params.LLMProviderTemplateService,
+		EventsCleaner:              params.EventsCleaner,
 	}
 	if modules != nil {
 		mcpDeps.ModuleTools = moduleTools{modules}

@@ -217,8 +217,8 @@ func TestAttachRejectsUndeclaredArguments(t *testing.T) {
 // Every tool's input schema refuses properties it does not declare.
 func TestEveryToolSchemaRefusesUndeclaredProperties(t *testing.T) {
 	session, _ := setupTestServer(t)
-	if len(session.tools) != 10 {
-		t.Fatalf("registered %d tools, want 10", len(session.tools))
+	if len(session.tools) != len(allToolSpecs) {
+		t.Fatalf("registered %d tools, want %d", len(session.tools), len(allToolSpecs))
 	}
 	for name, tool := range session.tools {
 		var schema map[string]any

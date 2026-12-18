@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"strings"
 
@@ -32,6 +33,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -51,11 +54,33 @@ type LLMProviderToolsetHandler interface {
 	// UpdateLLMProviderGuardrails reads the provider once, saves change(its guardrails) and redeploys it. An
 	// error from change is returned as is, and nothing is saved.
 	UpdateLLMProviderGuardrails(ctx context.Context, ouID string, providerID string, change func([]gwmodels.LLMPolicy) ([]gwmodels.LLMPolicy, error)) (*gwmodels.LLMProvider, []gwmodels.GatewayDeploymentResult, error)
+	// DeployLLMProvider sets the gateways the provider is placed on, by handle, and redeploys it. allowChange is
+	// called when the list differs from the current placement; its error is returned as is, and nothing is saved.
+	DeployLLMProvider(ctx context.Context, ouID string, providerID string, gateways []string, allowChange func() error) (*LLMProviderPlacement, error)
+	GetLLMProviderDeployments(ctx context.Context, ouID string, providerID string, gatewayID *string, status *string) ([]*gwmodels.Deployment, error)
+	RestoreLLMProviderDeployment(ctx context.Context, ouID string, providerID string, deploymentID string, gatewayID string) (*gwmodels.Deployment, error)
+	ListLLMProviderConsumers(ctx context.Context, ouID string, providerID string) ([]gwsvc.LLMProviderConsumer, error)
+}
+
+// LLMProviderPlacement is a provider after its gateways were set.
+type LLMProviderPlacement struct {
+	Provider      *gwmodels.LLMProvider
+	Gateways      []string
+	Deployments   []gwmodels.GatewayDeploymentResult
+	Undeployments []gwmodels.GatewayDeploymentResult
 }
 
 type MCPProxyToolsetHandler interface {
 	ListMCPProxies(ctx context.Context, ouID string, limit int, offset int) (*gwmodels.MCPProxyListResponse, error)
 	GetMCPProxy(ctx context.Context, ouID string, proxyID string) (*gwmodels.MCPProxyDTO, error)
+	ListMCPPolicies(ctx context.Context, ouID string, proxyID string) (*gwmodels.PolicyCatalogResponse, error)
+	CreateMCPProxy(ctx context.Context, ouID string, req *gwmodels.MCPProxyDTO) (*gwmodels.MCPProxyDTO, error)
+	// UpdateMCPProxy reads the proxy, applies change to it and saves it; an error from change is returned as is.
+	UpdateMCPProxy(ctx context.Context, ouID string, proxyID string, change func(*gwmodels.MCPProxyDTO) error) (*gwmodels.MCPProxyDTO, error)
+	DeleteMCPProxy(ctx context.Context, ouID string, proxyID string) error
+	ListMCPProxyScopes(ctx context.Context, ouID string, proxyID string) (*gwmodels.MCPProxyScopesResult, error)
+	ListMCPProxyIssuers(ctx context.Context, ouID string, proxyID string) ([]gwmodels.MCPProxyIssuerView, error)
+	GetMCPProxyIssuer(ctx context.Context, ouID string, proxyID string, issuerID string) (*gwmodels.MCPProxyIssuerView, error)
 }
 
 type AgentConfigToolsetHandler interface {
@@ -64,6 +89,64 @@ type AgentConfigToolsetHandler interface {
 	ProviderEnvironments(ctx context.Context, ouID string, projectName string, agentName string, providerHandle string) ([]string, error)
 	// RevokeConfigAPIKeys revokes the API keys of an external agent's configuration in one environment.
 	RevokeConfigAPIKeys(ctx context.Context, ouID, projectName, agentName, configType, configID, envName string) error
+	// ListAgentConfigs reads every configuration of configType on one page in full.
+	ListAgentConfigs(ctx context.Context, ouID, projectName, agentName, configType string, limit, offset int) ([]*gwmodels.AgentModelConfigResponse, gwmodels.PaginationInfo, error)
+	// GetAgentConfig reads a configuration; one of the other type is not found.
+	GetAgentConfig(ctx context.Context, ouID, projectName, agentName, configType, configID string) (*gwmodels.AgentModelConfigResponse, error)
+	UpdateAgentConfig(ctx context.Context, ouID, projectName, agentName, configID string, req gwmodels.UpdateAgentModelConfigRequest) (*gwmodels.AgentModelConfigResponse, error)
+	// DeleteAgentConfig deletes a configuration of configType, revoking its keys and undeploying its proxies.
+	DeleteAgentConfig(ctx context.Context, ouID, projectName, agentName, configType, configID string) error
+}
+
+type GatewayToolsetHandler interface {
+	ListGateways(ctx context.Context, ouID string, filters *gwsvc.GatewayListFilters, limit, offset int) (*gwsvc.GatewayListResponse, error)
+	GetGateway(ctx context.Context, ouID string, gatewayID string) (*gwsvc.GatewayResponse, error)
+	GetGatewayStatus(ctx context.Context, ouID string, gatewayID *string) (*gwsvc.GatewayStatusListResponse, error)
+}
+
+// CostToolsetHandler reads costs and model prices and manages budgets.
+type CostToolsetHandler interface {
+	Costs(ctx context.Context, ouID, groupBy string, filters []string) (*apiv1.CostReport, error)
+	ListBudgets(ctx context.Context, ouID string, filters, labels []string, search, status string, limit, offset int32) (*apiv1.BudgetListResponse, error)
+	GetBudget(ctx context.Context, ouID, name string) (*apiv1.Budget, error)
+	BudgetUsage(ctx context.Context, ouID, name string, limit, offset int32) (*apiv1.BudgetUsageListResponse, error)
+	CreateBudget(ctx context.Context, ouID string, budget apiv1.Budget) (*apiv1.Budget, error)
+	UpdateBudget(ctx context.Context, ouID, name string, budget apiv1.Budget) (*apiv1.Budget, error)
+	DeleteBudget(ctx context.Context, ouID, name string) error
+	ModelPrices(ctx context.Context, ouID string, q gwsvc.PricingQuery) (*apiv1.ModelPriceList, error)
+}
+
+// AgentSettingsToolsetHandler reads and changes an agent's gateway settings and A2A card in the default environment.
+type AgentSettingsToolsetHandler interface {
+	AgentConfigurations(ctx context.Context, ouID, projectName, agentName string) (*apiv1.AgentConfigurationResponse, error)
+	UpdateAgentDeploySettings(ctx context.Context, ouID, projectName, agentName string, req *apiv1.UpdateAgentDeploySettingsRequest) error
+	GetAgentCard(ctx context.Context, ouID, projectName, agentName string) (*gwmodels.A2AAgentCard, error)
+	RefreshAgentCard(ctx context.Context, ouID, projectName, agentName string) error
+}
+
+// LLMProxyToolsetHandler reads a project's LLM proxies.
+type LLMProxyToolsetHandler interface {
+	ListLLMProxies(ctx context.Context, ouID, projectName string, limit, offset int) ([]LLMProxyView, int, error)
+	GetLLMProxy(ctx context.Context, ouID, projectName, proxyID string) (*LLMProxyView, error)
+	GetLLMProxyDeployments(ctx context.Context, ouID, projectName, proxyID string, gatewayID, status *string) ([]*gwmodels.Deployment, error)
+}
+
+// LLMProxyView is an LLM proxy with its provider and gateways by handle.
+type LLMProxyView struct {
+	Proxy    *gwmodels.LLMProxy
+	Provider string
+	Gateways []string
+}
+
+type CatalogToolsetHandler interface {
+	ListCatalog(ctx context.Context, ouID, kind string, limit, offset int) ([]gwmodels.CatalogEntry, int64, error)
+	ListCatalogLLMProviders(ctx context.Context, filters *gwmodels.CatalogListFilters) ([]gwmodels.CatalogLLMProviderEntry, int64, error)
+}
+
+// A2AProxyToolsetHandler reads a project's A2A proxies in the default environment.
+type A2AProxyToolsetHandler interface {
+	ListA2AProxies(ctx context.Context, ouID, projectName string, limit, offset int) ([]gwmodels.A2AProxyStatus, int, error)
+	GetA2AProxy(ctx context.Context, ouID, projectName, agentName string) (*gwmodels.A2AProxyStatus, error)
 }
 
 // CoreReader is what the tools read from the core: rt.Core() is one.
@@ -83,7 +166,14 @@ type Tools struct {
 	LLMProviders LLMProviderToolsetHandler
 	MCPProxies   MCPProxyToolsetHandler
 	AgentConfigs AgentConfigToolsetHandler
-	Core         CoreReader
+	Gateways     GatewayToolsetHandler
+	// Costs is nil when cost management is off, as the cost routes then answer 404.
+	Costs         CostToolsetHandler
+	AgentSettings AgentSettingsToolsetHandler
+	LLMProxies    LLMProxyToolsetHandler
+	Catalog       CatalogToolsetHandler
+	A2AProxies    A2AProxyToolsetHandler
+	Core          CoreReader
 	// Can reports whether the caller holds a permission: rt.Can.
 	Can func(ctx context.Context, perm string) bool
 }
@@ -95,12 +185,33 @@ func (t *Tools) Register(reg Registrar) {
 	}
 	if t.LLMProviders != nil {
 		t.registerLLMProviderTools(reg)
+		t.registerLLMProviderDeployTools(reg)
 	}
 	if t.MCPProxies != nil {
 		t.registerMCPProxyTools(reg)
+		t.registerMCPProxyManageTools(reg)
 	}
 	if t.AgentConfigs != nil {
 		t.registerAgentConfigTools(reg)
+		t.registerAgentConfigManageTools(reg)
+	}
+	if t.Gateways != nil {
+		t.registerGatewayTools(reg)
+	}
+	if t.Costs != nil {
+		t.registerCostTools(reg)
+	}
+	if t.AgentSettings != nil {
+		t.registerAgentSettingsTools(reg)
+	}
+	if t.LLMProxies != nil {
+		t.registerLLMProxyTools(reg)
+	}
+	if t.Catalog != nil {
+		t.registerCatalogTools(reg)
+	}
+	if t.A2AProxies != nil {
+		t.registerA2AProxyTools(reg)
 	}
 }
 
@@ -109,20 +220,23 @@ type toolDef struct {
 	Name        string
 	Description string
 	InputSchema map[string]any
+	// Destructive marks a tool that deletes or detaches something.
+	Destructive bool
 }
 
 // addTool registers a typed tool. Arguments are decoded strictly, so a
 // misspelled property is refused rather than dropped and defaulted. Every
 // error the handler returns is shown to the caller, as the tool's own
 // messages tell the model how to correct the call. A tool whose action is a
-// read is not audited; any other is recorded under its action.
+// read, or empty as for a REST read that names none, is not audited; any other
+// is recorded under its action.
 func addTool[T any](reg Registrar, def toolDef, action gwaudit.Action, h func(ctx context.Context, in T) (any, error), perm string) {
 	schema, err := json.Marshal(def.InputSchema)
 	if err != nil {
 		panic(fmt.Sprintf("mcp tool %s: %v", def.Name, err))
 	}
-	read := isRead(action)
-	tool := modkit.MCPTool{Name: def.Name, Description: def.Description, InputSchema: schema, ReadOnly: read}
+	read := action == "" || isRead(action)
+	tool := modkit.MCPTool{Name: def.Name, Description: def.Description, InputSchema: schema, ReadOnly: read, Destructive: def.Destructive}
 	var opts []modkit.RouteOption
 	if !read {
 		opts = append(opts, modkit.Audit(short(action)))
@@ -146,6 +260,11 @@ func addTool[T any](reg Registrar, def toolDef, action gwaudit.Action, h func(ct
 // as the Runtime takes it; a core permission is kept as is.
 func short[S ~string](s S) string {
 	return strings.TrimPrefix(string(s), gwperm.Namespace+":")
+}
+
+// auditAction is one of the module's audit actions, by the name gwaudit lists it under.
+func auditAction(name string) gwaudit.Action {
+	return gwaudit.Action(gwperm.Namespace + ":" + name)
 }
 
 func isRead[S ~string](action S) bool {
@@ -210,6 +329,7 @@ func wrapToolError(toolName string, err error) error {
 	if err == nil {
 		return nil
 	}
+	var budgetErr *gwsvc.BudgetError
 	switch {
 	case errors.Is(err, gwerr.ErrOrganizationNotFound):
 		return fmt.Errorf("%s: the organization on your token was not found. Re-authenticate and try again", toolName)
@@ -225,6 +345,37 @@ func wrapToolError(toolName string, err error) error {
 		return fmt.Errorf("%s: MCP proxy not found. Call list_mcp_proxies to see valid proxies", toolName)
 	case errors.Is(err, gwerr.ErrAgentConfigAlreadyExists):
 		return fmt.Errorf("%s: the agent already has a configuration with this name. Pass a different config_name", toolName)
+	case errors.Is(err, gwerr.ErrAgentConfigNotFound):
+		return fmt.Errorf("%s: configuration not found. Call list_agent_llm_configs or list_agent_mcp_configs for valid config_id values", toolName)
+	case errors.Is(err, gwerr.ErrGatewayNotFound):
+		return fmt.Errorf("%s: gateway not found. Call list_gateways to see valid gateways", toolName)
+	case errors.Is(err, gwerr.ErrDeploymentNotFound):
+		return fmt.Errorf("%s: deployment not found. Call get_llm_provider_deployments to see valid deployments", toolName)
+	case errors.Is(err, gwerr.ErrDeploymentAlreadyDeployed):
+		return fmt.Errorf("%s: the gateway is already deploying or serving that deployment; nothing to restore", toolName)
+	case errors.Is(err, gwerr.ErrGatewayIDMismatch):
+		return fmt.Errorf("%s: the deployment is bound to a different gateway. Pass the gateway_id get_llm_provider_deployments shows for it", toolName)
+	case errors.Is(err, gwerr.ErrInvalidDeploymentStatus):
+		return fmt.Errorf("%s: invalid status filter", toolName)
+	case errors.Is(err, gwerr.ErrLLMProxyNotFound):
+		return fmt.Errorf("%s: LLM proxy not found. Call list_llm_proxies to see the project's proxies", toolName)
+	case errors.Is(err, gwerr.ErrMCPProxyIssuerNotFound):
+		return fmt.Errorf("%s: issuer not found. Call list_mcp_proxy_issuers to see the proxy's issuers", toolName)
+	case errors.Is(err, gwerr.ErrBudgetNotFound):
+		return fmt.Errorf("%s: budget not found. Call list_budgets to see valid budgets", toolName)
+	case errors.Is(err, gwerr.ErrAgentCardNotFound):
+		return fmt.Errorf("%s: the agent has no stored agent card yet. Call refresh_agent_card, or check the agent is an A2A agent", toolName)
+	case errors.Is(err, gwerr.ErrAgentNotDeployedInEnvironment):
+		return fmt.Errorf("%s: the agent is not deployed in the default environment. Deploy it first", toolName)
+	case errors.Is(err, gwerr.ErrEnvironmentNotProxied):
+		return fmt.Errorf("%s: %w. Call list_a2a_proxies to see the project's A2A proxies", toolName, err)
+	case errors.Is(err, gwsvc.ErrAllGatewayDeploymentsFailed):
+		slog.Error("MCP tool deployment failed", "tool", toolName, "error", err)
+		return fmt.Errorf("%s: the change was saved, but deploying to every gateway failed. Call get_gateway_status to check the gateways, then retry", toolName)
+	case errors.Is(err, httpx.ErrNotImplemented):
+		return fmt.Errorf("%s: not supported for this agent: %w", toolName, err)
+	case errors.As(err, &budgetErr) && budgetErr.Field != "":
+		return fmt.Errorf("%s: %s (field %s)", toolName, budgetErr.Message, budgetErr.Field)
 	case errors.Is(err, httpx.ErrNotFound):
 		msg := strings.ToLower(err.Error())
 		switch {
@@ -235,6 +386,9 @@ func wrapToolError(toolName string, err error) error {
 		case strings.Contains(msg, "agent not found") || strings.Contains(msg, "component not found"):
 			return fmt.Errorf("%s: invalid agent name. Call list_agents or list_project_agent_pairs to see valid agents", toolName)
 		}
+	}
+	if !isClientError(err) {
+		return internalToolError(toolName, err)
 	}
 	return fmt.Errorf("%s: %w", toolName, err)
 }

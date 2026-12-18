@@ -188,6 +188,16 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 		Permissions:                  permissions,
 		Secrets:                      store,
 		SpanKeys:                     service,
+		LLMProxyService:              llmProxyService,
+		LLMProxyDeploymentService:    llmProxyDeploymentService,
+		CatalogService:               catalogService,
+		BudgetService:                budgetService,
+		CostService:                  costService,
+		PricingService:               pricingService,
+		MCPProxyScopeService:         mcpProxyScopeService,
+		MCPProxyIssuerService:        mcpProxyIssuerService,
+		A2AAgentCardService:          a2AAgentCardService,
+		A2AProxyService:              a2AProxyService,
 	}
 	return gateway, nil
 }

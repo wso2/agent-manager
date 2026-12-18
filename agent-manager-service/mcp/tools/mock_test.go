@@ -24,6 +24,8 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -31,11 +33,19 @@ import (
 type MockToolsetHandler struct {
 	calls          map[string][]interface{}
 	createAgentErr error
+	// errs makes the named method fail with the error.
+	errs map[string]error
+	// agent and mcpServer, when set, are what GetAgent and GetMCPServer return.
+	agent     *models.AgentResponse
+	mcpServer *models.MCPServerResponse
+	// llmProvider, when set, is what GetLLMProvider returns.
+	llmProvider *models.LLMProviderResponse
 }
 
 func NewMockToolsetHandler() *MockToolsetHandler {
 	return &MockToolsetHandler{
 		calls: make(map[string][]interface{}),
+		errs:  make(map[string]error),
 	}
 }
 
@@ -76,7 +86,13 @@ func (m *MockToolsetHandler) GetAgent(
 	ctx context.Context, ouID string, projectName string, agentName string,
 ) (*models.AgentResponse, error) {
 	m.recordCall("GetAgent", ouID, projectName, agentName)
-	return &models.AgentResponse{Name: agentName, Provisioning: models.Provisioning{Type: string(utils.InternalAgent)}}, nil
+	if err := m.errs["GetAgent"]; err != nil {
+		return nil, err
+	}
+	if m.agent != nil {
+		return m.agent, nil
+	}
+	return &models.AgentResponse{Name: agentName, DisplayName: "Stored Agent", Provisioning: models.Provisioning{Type: string(utils.InternalAgent)}}, nil
 }
 
 func (m *MockToolsetHandler) CreateAgent(
@@ -133,10 +149,86 @@ func (m *MockToolsetHandler) ListLLMProviders(ctx context.Context, ouID string, 
 
 func (m *MockToolsetHandler) GetLLMProvider(ctx context.Context, ouID, handle string) (*models.LLMProviderResponse, error) {
 	m.recordCall("GetLLMProvider", ouID, handle)
+	if err := m.errs["GetLLMProvider"]; err != nil {
+		return nil, err
+	}
 	if handle != testProviderID {
 		return nil, utils.ErrLLMProviderNotFound
 	}
+	if m.llmProvider != nil {
+		return m.llmProvider, nil
+	}
 	return testLLMProvider(), nil
+}
+
+// llmProviderFrom is the provider the service would return for in.
+func llmProviderFrom(in repositories.LLMProviderInput) *models.LLMProviderResponse {
+	return &models.LLMProviderResponse{
+		Handle: in.Handle, DisplayName: in.DisplayName, Description: in.Description, Template: in.Template,
+		Upstream: in.Upstream, ModelProviders: in.ModelProviders, OpenAPI: in.OpenAPI,
+	}
+}
+
+func (m *MockToolsetHandler) CreateLLMProvider(ctx context.Context, ouID string, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+	m.recordCall("CreateLLMProvider", ouID, in)
+	if err := m.errs["CreateLLMProvider"]; err != nil {
+		return nil, err
+	}
+	// As the service does: the template's URL and auth block, with no value, so no credential.
+	out := llmProviderFrom(in)
+	if out.Upstream.Main == nil {
+		out.Upstream.Main = &models.LLMProviderEndpoint{URL: "https://api.openai.com/v1"}
+	} else {
+		main := *out.Upstream.Main
+		out.Upstream.Main = &main
+	}
+	if out.Upstream.Main.Auth == nil {
+		out.Upstream.Main.Auth = &models.LLMProviderEndpointAuth{Type: "api-key", Header: "Authorization"}
+	}
+	return out, nil
+}
+
+func (m *MockToolsetHandler) UpdateLLMProvider(ctx context.Context, ouID string, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+	m.recordCall("UpdateLLMProvider", ouID, in)
+	if err := m.errs["UpdateLLMProvider"]; err != nil {
+		return nil, err
+	}
+	return llmProviderFrom(in), nil
+}
+
+func (m *MockToolsetHandler) DeleteLLMProvider(ctx context.Context, ouID, handle string) error {
+	m.recordCall("DeleteLLMProvider", ouID, handle)
+	return m.errs["DeleteLLMProvider"]
+}
+
+// LLM Provider Template Toolset Handler
+
+func testLLMProviderTemplate() *models.LLMProviderTemplateResponse {
+	return &models.LLMProviderTemplateResponse{
+		UUID: "00000000-0000-0000-0000-0000000000c1", Handle: testTemplateID, DisplayName: "OpenAI", BuiltIn: true,
+		Metadata: &models.LLMProviderTemplateMetadata{
+			EndpointURL:    "https://api.openai.com/v1",
+			Auth:           &models.LLMProviderTemplateAuth{Type: "api-key", Header: "Authorization", ValuePrefix: "Bearer "},
+			OpenapiSpecURL: "https://example.com/openai.yaml?token=must-never-be-returned",
+			OpenAPISpec:    "openapi: 3.0.0",
+		},
+	}
+}
+
+func (m *MockToolsetHandler) ListLLMProviderTemplates(ctx context.Context, ouID string, limit, offset int32) ([]*models.LLMProviderTemplateResponse, int32, error) {
+	m.recordCall("ListLLMProviderTemplates", ouID, limit, offset)
+	if err := m.errs["ListLLMProviderTemplates"]; err != nil {
+		return nil, 0, err
+	}
+	return []*models.LLMProviderTemplateResponse{testLLMProviderTemplate()}, 1, nil
+}
+
+func (m *MockToolsetHandler) GetLLMProviderTemplate(ctx context.Context, ouID, handle string) (*models.LLMProviderTemplateResponse, error) {
+	m.recordCall("GetLLMProviderTemplate", ouID, handle)
+	if handle != testTemplateID {
+		return nil, utils.ErrLLMProviderTemplateNotFound
+	}
+	return testLLMProviderTemplate(), nil
 }
 
 // MCP Server Toolset Handler
@@ -164,5 +256,115 @@ func (m *MockToolsetHandler) GetMCPServer(ctx context.Context, ouID, handle stri
 	if handle != testMCPServerID {
 		return nil, utils.ErrMCPServerNotFound
 	}
+	if m.mcpServer != nil {
+		return m.mcpServer, nil
+	}
 	return testMCPServer(), nil
+}
+
+func (m *MockToolsetHandler) CreateMCPServer(ctx context.Context, ouID string, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+	m.recordCall("CreateMCPServer", ouID, in)
+	if err := m.errs["CreateMCPServer"]; err != nil {
+		return nil, err
+	}
+	return &models.MCPServerResponse{Handle: in.Handle, DisplayName: in.DisplayName, Tools: in.Tools}, nil
+}
+
+func (m *MockToolsetHandler) UpdateMCPServer(ctx context.Context, ouID string, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+	m.recordCall("UpdateMCPServer", ouID, in)
+	if err := m.errs["UpdateMCPServer"]; err != nil {
+		return nil, err
+	}
+	return &models.MCPServerResponse{Handle: in.Handle, DisplayName: in.DisplayName, Tools: in.Tools}, nil
+}
+
+func (m *MockToolsetHandler) DeleteMCPServer(ctx context.Context, ouID, handle string) error {
+	m.recordCall("DeleteMCPServer", ouID, handle)
+	return m.errs["DeleteMCPServer"]
+}
+
+func testMCPServerInfo() *models.MCPServerInfo {
+	return &models.MCPServerInfo{
+		Tools:             []map[string]any{{"name": "search", "description": "Search the docs"}},
+		Prompts:           []map[string]any{{"name": "summarize"}},
+		Resources:         []map[string]any{{"uri": "docs://index"}},
+		ServerInfo:        map[string]any{"name": "docs-server", "version": "1.2.0"},
+		SupportedVersions: []string{"2025-06-18"},
+		Listed:            models.MCPServerListed{Tools: true, Prompts: true, Resources: true},
+	}
+}
+
+func (m *MockToolsetHandler) FetchMCPServerInfo(ctx context.Context, ouID, url string) (*models.MCPServerInfo, error) {
+	m.recordCall("FetchMCPServerInfo", ouID, url)
+	if err := m.errs["FetchMCPServerInfo"]; err != nil {
+		return nil, err
+	}
+	return testMCPServerInfo(), nil
+}
+
+// Project lifecycle
+
+func (m *MockToolsetHandler) GetProject(ctx context.Context, ouID string, projectName string) (*models.ProjectResponse, error) {
+	m.recordCall("GetProject", ouID, projectName)
+	if err := m.errs["GetProject"]; err != nil {
+		return nil, err
+	}
+	return &models.ProjectResponse{Name: projectName, DisplayName: "Stored Project", Description: "stored description"}, nil
+}
+
+func (m *MockToolsetHandler) UpdateProject(ctx context.Context, ouID string, projectName string, payload apiv1.UpdateProjectRequest) (*models.ProjectResponse, error) {
+	m.recordCall("UpdateProject", ouID, projectName, payload)
+	if err := m.errs["UpdateProject"]; err != nil {
+		return nil, err
+	}
+	return &models.ProjectResponse{Name: projectName, DisplayName: payload.DisplayName, Description: utils.StrPointerAsStr(payload.Description, "")}, nil
+}
+
+func (m *MockToolsetHandler) DeleteProject(ctx context.Context, ouID string, projectName string) error {
+	m.recordCall("DeleteProject", ouID, projectName)
+	return m.errs["DeleteProject"]
+}
+
+// Agent lifecycle
+
+func (m *MockToolsetHandler) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv1.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
+	m.recordCall("UpdateAgentBasicInfo", ouID, projectName, agentName, req)
+	if err := m.errs["UpdateAgentBasicInfo"]; err != nil {
+		return nil, err
+	}
+	out := &models.AgentResponse{Name: agentName, ProjectName: projectName, DisplayName: req.DisplayName, Description: req.Description}
+	if req.Labels != nil {
+		out.Labels = *req.Labels
+	}
+	return out, nil
+}
+
+func (m *MockToolsetHandler) DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) error {
+	m.recordCall("DeleteAgent", ouID, projectName, agentName)
+	return m.errs["DeleteAgent"]
+}
+
+// Subscription Plan Toolset Handler
+
+func testSubscriptionPlan() *models.SubscriptionPlan {
+	return &models.SubscriptionPlan{
+		Handle: testPlanID, Name: "Gold", Description: "For partners", Status: subscriptionplan.StatusActive,
+		Conditions: []subscriptionplan.Condition{{ID: "c1", Type: "request-count", Params: []byte(`{"limits":[{"count":100}]}`)}},
+	}
+}
+
+func (m *MockToolsetHandler) ListSubscriptionPlans(ctx context.Context, ouID string, opts models.SubscriptionPlanListOptions) ([]*models.SubscriptionPlan, int, error) {
+	m.recordCall("ListSubscriptionPlans", ouID, opts)
+	if err := m.errs["ListSubscriptionPlans"]; err != nil {
+		return nil, 0, err
+	}
+	return []*models.SubscriptionPlan{testSubscriptionPlan()}, 1, nil
+}
+
+func (m *MockToolsetHandler) GetSubscriptionPlan(ctx context.Context, ouID, handle string) (*models.SubscriptionPlan, *models.SubscriptionPlanUsage, error) {
+	m.recordCall("GetSubscriptionPlan", ouID, handle)
+	if handle != testPlanID {
+		return nil, nil, subscriptionplan.ErrNotFound
+	}
+	return testSubscriptionPlan(), &models.SubscriptionPlanUsage{MCPProxies: 2, Subscriptions: 5}, nil
 }

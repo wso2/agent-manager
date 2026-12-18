@@ -19,6 +19,7 @@ package tools
 import (
 	"testing"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
@@ -30,6 +31,7 @@ func environmentToolSpecs() []toolTestSpec {
 			name:                "list_environments",
 			toolset:             "environment",
 			permissions:         []rbac.Permission{rbac.EnvironmentRead},
+			action:              audit.ActionEnvironmentRead,
 			descriptionKeywords: []string{"list", "environment"},
 			descriptionMinLen:   20,
 			requiredParams:      nil,

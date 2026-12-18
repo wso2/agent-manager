@@ -41,6 +41,21 @@ type createProjectInput struct {
 	Description *string `json:"description"`
 }
 
+type projectNameInput struct {
+	ProjectName string `json:"project_name"`
+}
+
+type updateProjectInput struct {
+	ProjectName string  `json:"project_name"`
+	DisplayName *string `json:"display_name,omitempty"`
+	Description *string `json:"description,omitempty"`
+}
+
+type deletedProjectOutput struct {
+	ProjectName string `json:"project_name"`
+	Deleted     bool   `json:"deleted"`
+}
+
 type listProjectItem struct {
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -89,6 +104,114 @@ func (t *Toolsets) registerProjectTools(server *gomcp.Server, reg *toolRegistry)
 			"description":  stringProperty("Optional. Project description."),
 		}, []string{"project_name", "display_name"}),
 	}, audit.ActionProjectCreate, createProject(t.ProjectToolset), rbac.ProjectCreate)
+
+	addTool(reg, server, &gomcp.Tool{
+		Name: "get_project",
+		Description: "Get one project of your organization: its display name, description and when it was created. " +
+			"Call list_projects to see valid project names.",
+		Annotations: readOnlyTool(),
+		InputSchema: createSchema(map[string]any{
+			"project_name": stringProperty("Required. Project name from list_projects."),
+		}, []string{"project_name"}),
+	}, audit.ActionProjectRead, getProject(t.ProjectToolset), rbac.ProjectRead)
+
+	addTool(reg, server, &gomcp.Tool{
+		Name: "update_project",
+		Description: "Change a project's display name or description. A field left out keeps its current value; " +
+			"the project name itself cannot change.",
+		Annotations: writeTool(),
+		InputSchema: createSchema(map[string]any{
+			"project_name": stringProperty("Required. Name of the project to change, from list_projects."),
+			"display_name": stringProperty("Optional. New display name."),
+			"description":  stringProperty("Optional. New description; an empty string clears it."),
+		}, []string{"project_name"}),
+	}, routeAction("PUT /projects/{projName}", rbac.ProjectUpdate), updateProject(t.ProjectToolset), rbac.ProjectUpdate)
+
+	addTool(reg, server, &gomcp.Tool{
+		Name: "delete_project",
+		Description: "Delete a project of your organization. Refused while the project still has agents: delete them first " +
+			"with delete_agent. This cannot be undone.",
+		Annotations: destructiveTool(),
+		InputSchema: createSchema(map[string]any{
+			"project_name": stringProperty("Required. Name of the project to delete, from list_projects."),
+		}, []string{"project_name"}),
+	}, audit.ActionProjectDelete, deleteProject(t.ProjectToolset), rbac.ProjectDelete)
+}
+
+// requireProjectName is the trimmed project name, or an error naming the tool that lists them.
+func requireProjectName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("project_name is required. Call list_projects to see valid projects")
+	}
+	return name, nil
+}
+
+func getProject(handler ProjectToolsetHandler) func(context.Context, *gomcp.CallToolRequest, projectNameInput) (*gomcp.CallToolResult, any, error) {
+	return func(ctx context.Context, _ *gomcp.CallToolRequest, input projectNameInput) (*gomcp.CallToolResult, any, error) {
+		projectName, err := requireProjectName(input.ProjectName)
+		if err != nil {
+			return nil, nil, err
+		}
+		project, err := handler.GetProject(ctx, resolveOUID(ctx), projectName)
+		if err != nil {
+			return nil, nil, wrapToolError("get_project", err)
+		}
+		if project == nil {
+			return nil, nil, fmt.Errorf("get_project: project service returned an empty response")
+		}
+		return handleToolResult(map[string]any{"project": projectOutput(project)}, nil)
+	}
+}
+
+func updateProject(handler ProjectToolsetHandler) func(context.Context, *gomcp.CallToolRequest, updateProjectInput) (*gomcp.CallToolResult, any, error) {
+	return func(ctx context.Context, _ *gomcp.CallToolRequest, input updateProjectInput) (*gomcp.CallToolResult, any, error) {
+		projectName, err := requireProjectName(input.ProjectName)
+		if err != nil {
+			return nil, nil, err
+		}
+		if input.DisplayName == nil && input.Description == nil {
+			return nil, nil, fmt.Errorf("give display_name or description to change")
+		}
+		ouID := resolveOUID(ctx)
+		// The update replaces the display name, so an omitted one is the stored one.
+		stored, err := handler.GetProject(ctx, ouID, projectName)
+		if err != nil {
+			return nil, nil, wrapToolError("update_project", err)
+		}
+		if stored == nil {
+			return nil, nil, fmt.Errorf("update_project: project service returned an empty response")
+		}
+		req := apiv1.UpdateProjectRequest{DisplayName: stored.DisplayName}
+		if input.DisplayName != nil {
+			req.DisplayName = strings.TrimSpace(*input.DisplayName)
+		}
+		if input.Description != nil {
+			description := strings.TrimSpace(*input.Description)
+			req.Description = &description
+		}
+		if err := utils.ValidateProjectUpdatePayload(req); err != nil {
+			return nil, nil, err
+		}
+		project, err := handler.UpdateProject(ctx, ouID, projectName, req)
+		if err != nil {
+			return nil, nil, wrapToolError("update_project", err)
+		}
+		return handleToolResult(map[string]any{"project": projectOutput(project)}, nil)
+	}
+}
+
+func deleteProject(handler ProjectToolsetHandler) func(context.Context, *gomcp.CallToolRequest, projectNameInput) (*gomcp.CallToolResult, any, error) {
+	return func(ctx context.Context, _ *gomcp.CallToolRequest, input projectNameInput) (*gomcp.CallToolResult, any, error) {
+		projectName, err := requireProjectName(input.ProjectName)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := handler.DeleteProject(ctx, resolveOUID(ctx), projectName); err != nil {
+			return nil, nil, wrapToolError("delete_project", err)
+		}
+		return handleToolResult(deletedProjectOutput{ProjectName: projectName, Deleted: true}, nil)
+	}
 }
 
 func listProjects(handler ProjectToolsetHandler) func(context.Context, *gomcp.CallToolRequest, listProjectsInput) (*gomcp.CallToolResult, any, error) {

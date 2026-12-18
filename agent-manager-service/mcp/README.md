@@ -78,6 +78,8 @@ claude mcp add --transport http agent-manager http://localhost:9000/mcp \
 | --- | --- |
 | `list_projects` | Paginated list of projects within the caller's organization |
 | `create_project` | Create a new project |
+| `get_project`, `update_project` | One project's details, and change its display name or description |
+| `delete_project` | Delete a project that has no agents left |
 | `list_project_agent_pairs` | All `(project, agent)` pairs across the org with optional substring filters |
 
 ### Agents
@@ -85,6 +87,8 @@ claude mcp add --transport http agent-manager http://localhost:9000/mcp \
 | Tool | Purpose |
 | --- | --- |
 | `list_agents` | Paginated list of agents within a project |
+| `get_agent` | One agent's details: status, provisioning, repository, labels and which security features are on. Never its environment variables or secret references |
+| `update_agent`, `delete_agent` | Change an agent's display name, description or labels, and delete an agent |
 | `create_external_agent` | Register an externally-hosted agent. Returns the agent identity and a span key, signed by the observability data plane, valid for a year (the optional `environment` defaults to the org's only environment, required when several exist). With observability off, or no answer from its data plane within 5 seconds, the agent is created without a key and a note says how to get one later |
 
 ### Environments
@@ -98,7 +102,17 @@ claude mcp add --transport http agent-manager http://localhost:9000/mcp \
 | Tool | Purpose |
 | --- | --- |
 | `list_llm_providers`, `get_llm_provider` | The organization's LLM providers and one provider's details (upstream URL, whether a credential is set, models) |
+| `create_llm_provider`, `update_llm_provider`, `delete_llm_provider` | Add, change and delete an LLM provider. They take no credential: a new provider that needs a key says to add it in the console, and an update keeps the stored credential and refuses to move it to a new URL |
+| `list_llm_provider_templates`, `get_llm_provider_template` | The templates a provider is created from |
 | `list_mcp_servers`, `get_mcp_server` | The organization's MCP servers and one server's details (upstream URL, whether a credential is set, MCP versions, tools, prompts and resources) |
+| `fetch_mcp_server_info` | Preview a server's tools, prompts and resources before adding it. It probes without credentials |
+| `create_mcp_server`, `update_mcp_server`, `delete_mcp_server` | Add, change and delete an MCP server. They take no credential: a server that needs one is set up in the console, and an update keeps the stored credential and refuses to move it to a new URL |
+
+### Subscription plans
+
+| Tool | Purpose |
+| --- | --- |
+| `list_subscription_plans`, `get_subscription_plan` | The organization's subscription plans and one plan's limits and usage |
 
 ### AI Gateway (`amp` only)
 
@@ -112,6 +126,41 @@ The `ai-gateway` module adds these tools with `rt.MCPTool` while it is active. `
 | `list_mcp_proxies`, `get_mcp_proxy` | MCP proxies that publish registered MCP servers through the gateway, and the server each fronts |
 | `attach_llm_provider_to_agent`, `attach_mcp_proxy_to_agent` | Give an agent access to an LLM provider or an MCP proxy's tools |
 | `list_deployments` | Where an agent is reached and its gateway deployment status |
+| `list_agent_llm_configs`, `get_agent_llm_config`, `update_agent_llm_config`, `detach_llm_provider_from_agent` | An agent's LLM configs: list, read, change and detach. Detaching revokes the keys of an external agent |
+| `list_agent_mcp_configs`, `get_agent_mcp_config`, `update_agent_mcp_config`, `detach_mcp_proxy_from_agent` | The same for an agent's MCP configs |
+| `get_agent_configurations`, `set_agent_deploy_settings` | An agent's gateway settings in the default environment (auto-instrumentation, API key or OAuth security), and change them |
+| `get_agent_card`, `refresh_agent_card` | An agent's A2A card, and fetch it again from its source |
+| `list_a2a_proxies`, `get_a2a_proxy` | A2A proxies |
+| `list_gateways`, `get_gateway`, `get_gateway_health`, `get_gateway_status` | The organization's gateways, one gateway's health, and status across all of them. Never a gateway token |
+| `deploy_llm_provider`, `get_llm_provider_deployments`, `restore_llm_provider_deployment` | Choose the gateways a provider is deployed to, see where it is deployed, and restore a deployment. The stored credential is kept |
+| `list_llm_provider_consumers` | Which agents use a provider |
+| `list_llm_proxies`, `get_llm_proxy`, `get_llm_proxy_deployments` | A project's LLM proxies and where each is deployed |
+| `list_catalog` | What the organization publishes in its catalog: LLM providers, agents, MCP servers and MCP proxies |
+| `list_mcp_policies`, `list_mcp_proxy_scopes`, `list_mcp_proxy_issuers` | The policies MCP proxies can use, and a proxy's scopes and token issuers |
+| `create_mcp_proxy`, `update_mcp_proxy`, `delete_mcp_proxy` | Add, change and delete an MCP proxy. They take no credential, refuse an upstream URL that carries one, and an update keeps the stored credential |
+| `get_costs`, `list_model_prices` | LLM spend for the last 3 months, grouped by project, agent, provider, user or model, and the model prices it is worked out from. Only when cost management is on |
+| `list_budgets`, `get_budget`, `get_budget_usage`, `create_budget`, `update_budget`, `delete_budget` | Budgets and how much of each is used. Only when cost management is on |
+
+### AI Hub (`amp` only)
+
+The `ai-hub` module adds these while it is active. No tool takes or returns an AI Hub's shared key, so adding or changing a hub stays in the console.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_ai_hubs`, `get_ai_hub` | The organization's AI Hubs |
+| `list_publications`, `get_publication` | Where an agent or an MCP proxy is published, and one listing's status |
+| `publish_agent`, `unpublish_agent`, `deprecate_agent` | Change an agent's listing on an AI Hub |
+| `publish_mcp_proxy`, `unpublish_mcp_proxy`, `deprecate_mcp_proxy` | Change an MCP proxy's listing on an AI Hub |
+
+### Observability (`amp` only)
+
+The `observability` module adds these while it is active. Traces and scores are read from observability-query's own `/mcp` (`list_traces`, `get_traces`, `get_trace_details`, `get_span_details`, `get_trace_scores`, `list_monitor_runs`, `get_monitor_scores`); see [Observability](../../docs/platform/observability.md#from-an-mcp-client).
+
+| Tool | Purpose |
+| --- | --- |
+| `list_evaluators`, `get_evaluator` | The evaluators monitors can run |
+| `list_monitors`, `get_monitor` | An agent's monitors |
+| `start_monitor`, `stop_monitor` | Start or stop a monitor |
 
 ## Configuration
 

@@ -141,6 +141,10 @@ func callModuleTool(ctx context.Context, call *gomcp.CallToolRequest, t ModuleTo
 	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
 	}
+	// /mcp is not mounted through the route registrar, so the call gets its own
+	// audit scope here: what the tool adds with modkit.AuditDetail,
+	// AuditResource and the rest lands on the record written below.
+	ctx, _ = audit.NewRequestScope(ctx)
 	toolCtx := modkit.WithOrgID(ctx, resolveOUID(ctx))
 	if c := jwtassertion.GetTokenClaims(ctx); c != nil {
 		toolCtx = modkit.WithPrincipal(toolCtx, modkit.Principal{User: c.Sub, ClientID: c.ClientID})

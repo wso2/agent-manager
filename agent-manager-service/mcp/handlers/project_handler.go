@@ -27,10 +27,13 @@ import (
 // ProjectHandler bridges MCP project tools to the infra resource manager service.
 type ProjectHandler struct {
 	infraSvc services.InfraResourceManager
+	// events, when set, drops a deleted project's event subscriptions, as the REST route does.
+	events services.EventsCleaner
 }
 
-func NewProjectHandler(infraSvc services.InfraResourceManager) *ProjectHandler {
-	return &ProjectHandler{infraSvc: infraSvc}
+// NewProjectHandler returns the project handler; events may be nil.
+func NewProjectHandler(infraSvc services.InfraResourceManager, events services.EventsCleaner) *ProjectHandler {
+	return &ProjectHandler{infraSvc: infraSvc, events: events}
 }
 
 func (h *ProjectHandler) ListProjects(ctx context.Context, ouID string, limit int, offset int) ([]*models.ProjectResponse, int32, error) {
@@ -39,4 +42,22 @@ func (h *ProjectHandler) ListProjects(ctx context.Context, ouID string, limit in
 
 func (h *ProjectHandler) CreateProject(ctx context.Context, ouID string, payload apiv1.CreateProjectRequest) (*models.ProjectResponse, error) {
 	return h.infraSvc.CreateProject(ctx, ouID, payload)
+}
+
+func (h *ProjectHandler) GetProject(ctx context.Context, ouID string, projectName string) (*models.ProjectResponse, error) {
+	return h.infraSvc.GetProject(ctx, ouID, projectName)
+}
+
+func (h *ProjectHandler) UpdateProject(ctx context.Context, ouID string, projectName string, payload apiv1.UpdateProjectRequest) (*models.ProjectResponse, error) {
+	return h.infraSvc.UpdateProject(ctx, ouID, projectName, payload)
+}
+
+func (h *ProjectHandler) DeleteProject(ctx context.Context, ouID string, projectName string) error {
+	if err := h.infraSvc.DeleteProject(ctx, ouID, projectName); err != nil {
+		return err
+	}
+	if h.events != nil {
+		h.events.RemoveForProject(ctx, ouID, projectName)
+	}
+	return nil
 }

@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	neturl "net/url"
 	"strings"
 
 	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -27,6 +28,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -37,6 +39,43 @@ type listMCPServersInput struct {
 
 type getMCPServerInput struct {
 	ServerID string `json:"server_id"`
+}
+
+type fetchMCPServerInfoInput struct {
+	URL string `json:"url"`
+}
+
+type createMCPServerInput struct {
+	ServerID    string  `json:"server_id"`
+	DisplayName string  `json:"display_name"`
+	URL         string  `json:"url"`
+	Description *string `json:"description,omitempty"`
+	ProjectName string  `json:"project_name,omitempty"`
+}
+
+type updateMCPServerInput struct {
+	ServerID    string  `json:"server_id"`
+	DisplayName *string `json:"display_name,omitempty"`
+	Description *string `json:"description,omitempty"`
+	URL         *string `json:"url,omitempty"`
+}
+
+type mcpServerIDInput struct {
+	ServerID string `json:"server_id"`
+}
+
+type fetchMCPServerInfoOutput struct {
+	ServerName        string        `json:"server_name,omitempty"`
+	ServerVersion     string        `json:"server_version,omitempty"`
+	SupportedVersions []string      `json:"mcp_spec_versions,omitempty"`
+	Tools             []mcpToolItem `json:"tools"`
+	Prompts           []string      `json:"prompts,omitempty"`
+	Resources         []string      `json:"resources,omitempty"`
+}
+
+type deletedMCPServerOutput struct {
+	ID      string `json:"id"`
+	Deleted bool   `json:"deleted"`
 }
 
 // mcpServerItem carries the server's id, its handle.
@@ -87,6 +126,312 @@ func (t *Toolsets) registerMCPServerTools(server *gomcp.Server, reg *toolRegistr
 			"server_id": stringProperty("Required. MCP server id from list_mcp_servers."),
 		}, []string{"server_id"}),
 	}, audit.ActionMCPServerRead, getMCPServer(t.MCPServerToolset), rbac.MCPServerRead)
+
+	urlProperty := stringProperty("Required. The MCP server's public http(s) URL, without credentials.")
+	addTool(reg, server, &gomcp.Tool{
+		Name: "fetch_mcp_server_info",
+		Description: "Preview what an MCP server offers before adding it: connect to its URL and list its tools, prompts, " +
+			"resources and supported MCP versions. Nothing is stored. Credentials are not accepted, so a server that " +
+			"needs one must be added in the Agent Manager console.",
+		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(true)},
+		InputSchema: createSchema(map[string]any{"url": urlProperty}, []string{"url"}),
+	}, routeAction("POST /mcp-servers/fetch-server-info", rbac.MCPServerCreate), fetchMCPServerInfo(t.MCPServerToolset), rbac.MCPServerCreate)
+
+	addTool(reg, server, &gomcp.Tool{
+		Name: "create_mcp_server",
+		Description: "Add an MCP server to your organization, or to one project. The server is asked what it offers, " +
+			"as fetch_mcp_server_info does, and its tools, prompts and resources are stored with it. " +
+			"Credentials are not accepted: a server that needs one must be added in the Agent Manager console.",
+		Annotations: writeTool(),
+		InputSchema: createSchema(map[string]any{
+			"server_id":    stringProperty("Required. Unique id for the server: lowercase letters, digits and '-', starting with a letter."),
+			"display_name": stringProperty("Required. Human-readable name."),
+			"url":          urlProperty,
+			"description":  stringProperty("Optional. What the server is for."),
+			"project_name": stringProperty("Optional. Project the server belongs to, from list_projects; left out, it belongs to the organization. It cannot change later."),
+		}, []string{"server_id", "display_name", "url"}),
+	}, audit.ActionMCPServerCreate, createMCPServer(t.MCPServerToolset), rbac.MCPServerCreate)
+
+	addTool(reg, server, &gomcp.Tool{
+		Name: "update_mcp_server",
+		Description: "Change an MCP server's display name, description or URL. A field left out keeps its current value, " +
+			"and a stored credential is kept untouched. A new URL is asked what it offers and the stored tools are refreshed; " +
+			"the URL of a server with a stored credential can only be changed in the Agent Manager console.",
+		Annotations: writeTool(),
+		InputSchema: createSchema(map[string]any{
+			"server_id":    stringProperty("Required. MCP server id from list_mcp_servers."),
+			"display_name": stringProperty("Optional. New display name."),
+			"description":  stringProperty("Optional. New description; an empty string clears it."),
+			"url":          stringProperty("Optional. New public http(s) URL, without credentials."),
+		}, []string{"server_id"}),
+	}, audit.ActionMCPServerUpdate, updateMCPServer(t.MCPServerToolset), rbac.MCPServerUpdate)
+
+	addTool(reg, server, &gomcp.Tool{
+		Name:        "delete_mcp_server",
+		Description: "Delete an MCP server and its stored credential. Refused while something still uses it. This cannot be undone.",
+		Annotations: destructiveTool(),
+		InputSchema: createSchema(map[string]any{
+			"server_id": stringProperty("Required. MCP server id from list_mcp_servers."),
+		}, []string{"server_id"}),
+	}, routeAction("DELETE /mcp-servers/{mcpServerId}", rbac.MCPServerDelete), deleteMCPServer(t.MCPServerToolset), rbac.MCPServerDelete)
+}
+
+func boolPtr(b bool) *bool { return &b }
+
+// requireUpstreamURL is the trimmed URL, refused when it carries what could be a credential: this surface never takes
+// one, and a URL is stored and shown as given.
+func requireUpstreamURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", fmt.Errorf("url is required")
+	}
+	if urlCarriesCredential(raw) {
+		return "", fmt.Errorf("url must not carry credentials (user info, a key or token query parameter, or a fragment). " +
+			"Add a server that needs a credential in the Agent Manager console")
+	}
+	return raw, nil
+}
+
+// urlCarriesCredential reports whether raw has user info, a fragment or a credential-named query parameter, which
+// redactURL would take out. A URL that does not parse is left to the service to refuse.
+func urlCarriesCredential(raw string) bool {
+	u, err := neturl.Parse(raw)
+	if err != nil {
+		return false
+	}
+	if u.User != nil || u.Fragment != "" {
+		return true
+	}
+	for name := range u.Query() {
+		lower := strings.ToLower(name)
+		for _, hint := range credentialQueryHints {
+			if strings.Contains(lower, hint) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func toFetchMCPServerInfoOutput(info *models.MCPServerInfo) fetchMCPServerInfoOutput {
+	out := fetchMCPServerInfoOutput{SupportedVersions: info.SupportedVersions, Tools: []mcpToolItem{}}
+	out.ServerName, _ = info.ServerInfo["name"].(string)
+	out.ServerVersion, _ = info.ServerInfo["version"].(string)
+	for _, tool := range info.Tools {
+		name, _ := tool["name"].(string)
+		description, _ := tool["description"].(string)
+		out.Tools = append(out.Tools, mcpToolItem{Name: name, Description: description})
+	}
+	out.Prompts = namesOf(info.Prompts)
+	out.Resources = namesOf(info.Resources)
+	return out
+}
+
+// namesOf are the names of prompts or resources: a resource is named by its name, or else its URI.
+func namesOf(entries []map[string]any) []string {
+	var out []string
+	for _, e := range entries {
+		for _, key := range []string{"name", "uri"} {
+			if v, ok := e[key].(string); ok && v != "" {
+				out = append(out, v)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// probeMCPServer asks the server at url what it offers, for a create or update that stores it, and records the
+// probe beside the request's own record, as the REST flow records fetch-server-info before the write.
+func probeMCPServer(ctx context.Context, handler MCPServerToolsetHandler, toolName, ouID, url string) (*models.MCPServerInfo, error) {
+	info, err := handler.FetchMCPServerInfo(ctx, ouID, url)
+	audit.RecordAncillary(ctx, routeAction("POST /mcp-servers/fetch-server-info", rbac.MCPServerCreate),
+		audit.SurfaceOpt(audit.SurfaceMCP),
+		audit.Detail("tool", toolName),
+		audit.Detail("url", redactURL(url)),
+		audit.Result(err),
+	)
+	if err != nil {
+		return nil, err
+	}
+	if info == nil {
+		return nil, fmt.Errorf("the MCP server service returned an empty response")
+	}
+	return info, nil
+}
+
+// applyMCPServerInfo stores what a server reported it offers on in. A list the server did not answer is stored empty.
+func applyMCPServerInfo(in *repositories.MCPServerInput, info *models.MCPServerInfo) error {
+	in.SpecVersions = info.SupportedVersions
+	in.Tools, in.Prompts, in.Resources, in.ServerInfo = nil, nil, nil, nil
+	for _, f := range []struct {
+		dst  *json.RawMessage
+		list []map[string]any
+	}{{&in.Tools, info.Tools}, {&in.Prompts, info.Prompts}, {&in.Resources, info.Resources}} {
+		if f.list == nil {
+			continue
+		}
+		raw, err := json.Marshal(f.list)
+		if err != nil {
+			return err
+		}
+		*f.dst = raw
+	}
+	if len(info.ServerInfo) > 0 {
+		raw, err := json.Marshal(info.ServerInfo)
+		if err != nil {
+			return err
+		}
+		in.ServerInfo = raw
+	}
+	return nil
+}
+
+func fetchMCPServerInfo(handler MCPServerToolsetHandler) func(context.Context, *gomcp.CallToolRequest, fetchMCPServerInfoInput) (*gomcp.CallToolResult, any, error) {
+	return func(ctx context.Context, _ *gomcp.CallToolRequest, input fetchMCPServerInfoInput) (*gomcp.CallToolResult, any, error) {
+		url, err := requireUpstreamURL(input.URL)
+		if err != nil {
+			return nil, nil, err
+		}
+		info, err := handler.FetchMCPServerInfo(ctx, resolveOUID(ctx), url)
+		if err != nil {
+			return nil, nil, wrapToolError("fetch_mcp_server_info", err)
+		}
+		if info == nil {
+			return nil, nil, fmt.Errorf("fetch_mcp_server_info: MCP server service returned an empty response")
+		}
+		return handleToolResult(toFetchMCPServerInfoOutput(info), nil)
+	}
+}
+
+func createMCPServer(handler MCPServerToolsetHandler) func(context.Context, *gomcp.CallToolRequest, createMCPServerInput) (*gomcp.CallToolResult, any, error) {
+	return func(ctx context.Context, _ *gomcp.CallToolRequest, input createMCPServerInput) (*gomcp.CallToolResult, any, error) {
+		serverID := strings.TrimSpace(input.ServerID)
+		if serverID == "" {
+			return nil, nil, fmt.Errorf("server_id is required")
+		}
+		if err := utils.ValidateResourceName(serverID, "MCP server"); err != nil {
+			return nil, nil, err
+		}
+		displayName := strings.TrimSpace(input.DisplayName)
+		if displayName == "" {
+			return nil, nil, fmt.Errorf("display_name is required")
+		}
+		url, err := requireUpstreamURL(input.URL)
+		if err != nil {
+			return nil, nil, err
+		}
+		in := repositories.MCPServerInput{
+			Handle: serverID, Project: strings.TrimSpace(input.ProjectName), DisplayName: displayName,
+			Upstream: models.MCPServerUpstream{URL: url},
+		}
+		if d := normalizeOptionalString(input.Description); d != nil {
+			in.Description = *d
+		}
+		ouID := resolveOUID(ctx)
+		info, err := probeMCPServer(ctx, handler, "create_mcp_server", ouID, url)
+		if err != nil {
+			return nil, nil, wrapToolError("create_mcp_server", err)
+		}
+		if err := applyMCPServerInfo(&in, info); err != nil {
+			return nil, nil, fmt.Errorf("create_mcp_server: %w", err)
+		}
+		s, err := handler.CreateMCPServer(ctx, ouID, in)
+		if err != nil {
+			return nil, nil, wrapToolError("create_mcp_server", err)
+		}
+		if s == nil {
+			return nil, nil, fmt.Errorf("create_mcp_server: MCP server service returned an empty response")
+		}
+		return handleToolResult(map[string]any{"server": toMCPServerItem(s)}, nil)
+	}
+}
+
+// hasStoredCredential reports whether the server sends a stored credential upstream.
+func hasStoredCredential(s *models.MCPServerResponse) bool {
+	return s.Upstream.Auth != nil && s.Upstream.Auth.SecretID != nil
+}
+
+func updateMCPServer(handler MCPServerToolsetHandler) func(context.Context, *gomcp.CallToolRequest, updateMCPServerInput) (*gomcp.CallToolResult, any, error) {
+	return func(ctx context.Context, _ *gomcp.CallToolRequest, input updateMCPServerInput) (*gomcp.CallToolResult, any, error) {
+		serverID := strings.TrimSpace(input.ServerID)
+		if serverID == "" {
+			return nil, nil, fmt.Errorf("server_id is required. Call list_mcp_servers to see valid servers")
+		}
+		if input.DisplayName == nil && input.Description == nil && input.URL == nil {
+			return nil, nil, fmt.Errorf("give display_name, description or url to change")
+		}
+		ouID := resolveOUID(ctx)
+		// The update replaces the whole server, so it starts from the stored one. Its auth is kept as stored,
+		// with no value, which keeps the stored credential.
+		stored, err := handler.GetMCPServer(ctx, ouID, serverID)
+		if err != nil {
+			return nil, nil, wrapToolError("update_mcp_server", err)
+		}
+		if stored == nil {
+			return nil, nil, fmt.Errorf("update_mcp_server: MCP server service returned an empty response")
+		}
+		in := repositories.MCPServerInput{
+			Handle: stored.Handle, Project: stored.ProjectName, DisplayName: stored.DisplayName,
+			Description: stored.Description, Upstream: stored.Upstream, SpecVersions: stored.SpecVersions,
+			Tools: stored.Tools, Prompts: stored.Prompts, Resources: stored.Resources, ServerInfo: stored.ServerInfo,
+		}
+		if a := stored.Upstream.Auth; a != nil {
+			in.Upstream.Auth = &models.MCPServerAuth{Type: a.Type, Header: a.Header, SecretID: a.SecretID}
+		}
+		if input.DisplayName != nil {
+			in.DisplayName = strings.TrimSpace(*input.DisplayName)
+			if in.DisplayName == "" {
+				return nil, nil, fmt.Errorf("display_name cannot be empty")
+			}
+		}
+		if input.Description != nil {
+			in.Description = strings.TrimSpace(*input.Description)
+		}
+		if input.URL != nil {
+			url, err := requireUpstreamURL(*input.URL)
+			if err != nil {
+				return nil, nil, err
+			}
+			if url != stored.Upstream.URL {
+				// The stored credential would be sent to the new URL, so only the console, where the credential
+				// can be re-entered, may move it.
+				if hasStoredCredential(stored) {
+					return nil, nil, fmt.Errorf("update_mcp_server: this server has a stored credential, which would be sent to the new URL. " +
+						"Change its URL in the Agent Manager console")
+				}
+				info, err := probeMCPServer(ctx, handler, "update_mcp_server", ouID, url)
+				if err != nil {
+					return nil, nil, wrapToolError("update_mcp_server", err)
+				}
+				if err := applyMCPServerInfo(&in, info); err != nil {
+					return nil, nil, fmt.Errorf("update_mcp_server: %w", err)
+				}
+				in.Upstream.URL = url
+			}
+		}
+		s, err := handler.UpdateMCPServer(ctx, ouID, in)
+		if err != nil {
+			return nil, nil, wrapToolError("update_mcp_server", err)
+		}
+		if s == nil {
+			return nil, nil, fmt.Errorf("update_mcp_server: MCP server service returned an empty response")
+		}
+		return handleToolResult(map[string]any{"server": toMCPServerItem(s)}, nil)
+	}
+}
+
+func deleteMCPServer(handler MCPServerToolsetHandler) func(context.Context, *gomcp.CallToolRequest, mcpServerIDInput) (*gomcp.CallToolResult, any, error) {
+	return func(ctx context.Context, _ *gomcp.CallToolRequest, input mcpServerIDInput) (*gomcp.CallToolResult, any, error) {
+		serverID := strings.TrimSpace(input.ServerID)
+		if serverID == "" {
+			return nil, nil, fmt.Errorf("server_id is required. Call list_mcp_servers to see valid servers")
+		}
+		if err := handler.DeleteMCPServer(ctx, resolveOUID(ctx), serverID); err != nil {
+			return nil, nil, wrapToolError("delete_mcp_server", err)
+		}
+		return handleToolResult(deletedMCPServerOutput{ID: serverID, Deleted: true}, nil)
+	}
 }
 
 // mcpEntries decodes a server's tools, prompts or resources list.
