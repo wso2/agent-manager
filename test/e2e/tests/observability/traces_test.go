@@ -43,7 +43,7 @@ var _ = Describe("Agent traces", Label("observability"), Ordered, func() {
 
 	// listed reports whether the agent's trace list holds the trace.
 	listed := func(g Gomega) bool {
-		for _, t := range obs.ListTraces(g, setup.QueryURL, Client.Token(), scope).List {
+		for _, t := range obs.ListTraces(g, setup.ControllerURL, Client.Token(), scope).List {
 			if t.TraceID == trace {
 				return true
 			}
@@ -79,10 +79,10 @@ var _ = Describe("Agent traces", Label("observability"), Ordered, func() {
 		obs.SendSpan(Default, setup.OtlpEndpoint, key, trace, spanName)
 
 		Eventually(listed).WithTimeout(60 * time.Second).WithPolling(2 * time.Second).Should(BeTrue())
-		list := obs.ListTraces(Default, setup.QueryURL, Client.Token(), scope)
+		list := obs.ListTraces(Default, setup.ControllerURL, Client.Token(), scope)
 		Expect(list.Count).To(Equal(len(list.List)))
 		Expect(list.Pagination).NotTo(BeNil())
-		spans := obs.ListTraceSpans(Default, setup.QueryURL, Client.Token(), trace, scope)
+		spans := obs.ListTraceSpans(Default, setup.ControllerURL, Client.Token(), trace, scope)
 		Expect(spans.Count).To(Equal(1))
 		Expect(spans.Pagination).NotTo(BeNil())
 		Expect(spans.List[0].SpanName).To(Equal(spanName))

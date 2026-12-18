@@ -40,9 +40,9 @@ import (
 
 // Setup is where the organization's agents send spans and where traces are read.
 type Setup struct {
-	Plane        string `json:"plane"`
-	OtlpEndpoint string `json:"otlpEndpoint"`
-	QueryURL     string `json:"queryUrl"`
+	Plane         string `json:"plane"`
+	OtlpEndpoint  string `json:"otlpEndpoint"`
+	ControllerURL string `json:"controllerUrl"`
 }
 
 // TraceList is the plane service's page of traces.
@@ -142,17 +142,17 @@ func SendSpan(g Gomega, otlpEndpoint, key, trace, name string) {
 }
 
 // ListTraces reads an agent's traces from the plane service with a user token.
-func ListTraces(g Gomega, queryURL, token string, s Scope) TraceList {
-	return readPlane[TraceList](g, queryURL, token, "/traces?"+s.query().Encode())
+func ListTraces(g Gomega, controllerURL, token string, s Scope) TraceList {
+	return readPlane[TraceList](g, controllerURL, token, "/traces?"+s.query().Encode())
 }
 
 // ListTraceSpans reads a trace's spans from the plane service with a user token.
-func ListTraceSpans(g Gomega, queryURL, token, trace string, s Scope) SpanList {
-	return readPlane[SpanList](g, queryURL, token, "/traces/"+url.PathEscape(trace)+"/spans?"+s.query().Encode())
+func ListTraceSpans(g Gomega, controllerURL, token, trace string, s Scope) SpanList {
+	return readPlane[SpanList](g, controllerURL, token, "/traces/"+url.PathEscape(trace)+"/spans?"+s.query().Encode())
 }
 
-func readPlane[T any](g Gomega, queryURL, token, path string) T {
-	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(queryURL, "/")+"/api/v1"+path, nil)
+func readPlane[T any](g Gomega, controllerURL, token, path string) T {
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(controllerURL, "/")+"/api/v1"+path, nil)
 	g.Expect(err).NotTo(HaveOccurred())
 	req.Header.Set("Authorization", "Bearer "+token)
 	status, text := do(g, req)
@@ -163,8 +163,8 @@ func readPlane[T any](g Gomega, queryURL, token, path string) T {
 }
 
 // KeyIDs reads the kid of every public key the plane serves at its keys URL.
-func KeyIDs(g Gomega, queryURL string) []string {
-	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(queryURL, "/")+"/keys", nil)
+func KeyIDs(g Gomega, controllerURL string) []string {
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(controllerURL, "/")+"/keys", nil)
 	g.Expect(err).NotTo(HaveOccurred())
 	status, text := do(g, req)
 	g.Expect(status).To(Equal(http.StatusOK), "GET /keys: %s", text)

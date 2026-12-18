@@ -294,7 +294,7 @@ func TestObservabilitySetup(t *testing.T) {
 		require.Equal(t, http.StatusOK, code, string(body))
 		var setup map[string]string
 		require.NoError(t, json.Unmarshal(body, &setup))
-		assert.Equal(t, map[string]string{"plane": "shared", "otlpEndpoint": "https://otel.example.com", "queryUrl": "https://traces.example.com"}, setup)
+		assert.Equal(t, map[string]string{"plane": "shared", "otlpEndpoint": "https://otel.example.com", "controllerUrl": "https://traces.example.com"}, setup)
 	}
 
 	w = w.restart()

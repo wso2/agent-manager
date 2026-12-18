@@ -42,7 +42,7 @@ func (f *Factory) traces(ctx context.Context, project, agent string) (*observers
 	if err != nil {
 		return nil, err
 	}
-	queryURL, err := traceQueryURL(ctx, client)
+	controllerURL, err := traceControllerURL(ctx, client)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +54,7 @@ func (f *Factory) traces(ctx context.Context, project, agent string) (*observers
 	// observability-controller's URL.
 	hc := *f.HTTPClient()
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return observersvc.NewClient(queryURL,
+	return observersvc.NewClient(controllerURL,
 		observersvc.WithHTTPClient(&hc),
 		observersvc.WithAgent(projectID, agentID),
 		observersvc.WithRequestEditor(func(_ context.Context, req *http.Request) error {
@@ -64,8 +64,8 @@ func (f *Factory) traces(ctx context.Context, project, agent string) (*observers
 	)
 }
 
-// traceQueryURL asks the observability module for the URL of the plane serving the organization; a 501 says the module is off.
-func traceQueryURL(ctx context.Context, client *amsvc.ClientWithResponses) (string, error) {
+// traceControllerURL asks the observability module for the URL of the plane serving the organization; a 501 says the module is off.
+func traceControllerURL(ctx context.Context, client *amsvc.ClientWithResponses) (string, error) {
 	resp, err := client.GetAgentSetupWithResponse(ctx)
 	if err != nil {
 		return "", clierr.Newf(clierr.Transport, "%v", err)
@@ -73,11 +73,11 @@ func traceQueryURL(ctx context.Context, client *amsvc.ClientWithResponses) (stri
 	if resp.JSON200 == nil {
 		return "", ErrorFromServer[amsvc.ErrorResponse](resp.HTTPResponse, nil)
 	}
-	if resp.JSON200.QueryUrl == nil || *resp.JSON200.QueryUrl == "" {
+	if resp.JSON200.ControllerUrl == nil || *resp.JSON200.ControllerUrl == "" {
 		return "", clierr.New(clierr.FeatureUnavailable,
 			"no observability plane serves this organization: connect one on the Observability plane page in the console")
 	}
-	return *resp.JSON200.QueryUrl, nil
+	return *resp.JSON200.ControllerUrl, nil
 }
 
 // traceIDs looks up the IDs of the project and the agent, which observability-controller takes.

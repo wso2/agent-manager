@@ -3988,6 +3988,9 @@ type AgentRevokeSecretResponse struct {
 
 // AgentSetup defines model for AgentSetup.
 type AgentSetup struct {
+	// ControllerUrl observability-controller's URL, where traces are read with the sign-in token. Absent with no plane.
+	ControllerUrl *string `json:"controllerUrl,omitempty"`
+
 	// GatewayOtlpEndpoint The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
 	// `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
 	// their spans there with their gateway key as `Authorization: Bearer`. Absent with no
@@ -4003,9 +4006,6 @@ type AgentSetup struct {
 	// `shared` for the install's, `none` for neither. With `none` the addresses are
 	// absent and traces can't be sent or read.
 	Plane AgentSetupPlane `json:"plane"`
-
-	// QueryUrl observability-controller's URL, where traces are read with the sign-in token. Absent with no plane.
-	QueryUrl *string `json:"queryUrl,omitempty"`
 }
 
 // AgentSetupPlane The plane that serves the organization: `own` for one it connected or joined,
@@ -7825,15 +7825,15 @@ type ObservabilityPlaneReportError string
 
 // ObservabilityPlaneSpec defines model for ObservabilityPlaneSpec.
 type ObservabilityPlaneSpec struct {
+	// ControllerUrl The plane's observability-controller URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
+	ControllerUrl string `json:"controllerUrl"`
+
 	// GatewayOtlpEndpoint The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
 	GatewayOtlpEndpoint string `json:"gatewayOtlpEndpoint"`
 	Name                string `json:"name"`
 
 	// OtlpEndpoint The plane's OTLP/HTTP base URL as agents reach it, without `/v1/traces`; no login, query or fragment.
 	OtlpEndpoint string `json:"otlpEndpoint"`
-
-	// QueryUrl The plane's observability-controller URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
-	QueryUrl string `json:"queryUrl"`
 }
 
 // ObservabilityPlaneStatus Server-populated and ignored on input.

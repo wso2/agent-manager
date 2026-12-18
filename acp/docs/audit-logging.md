@@ -529,7 +529,7 @@ Observability actions (`modules/observability/observability.go`), all the module
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
 | `observability:span_key:create` | credential | 4 critical | `agentName`, `expiresIn` |
-| `observability:plane:connect` | credential | 4 critical | `planeName`, `otlpEndpoint`, `gatewayOtlpEndpoint`, `queryUrl`, `credentialId` |
+| `observability:plane:connect` | credential | 4 critical | `planeName`, `otlpEndpoint`, `gatewayOtlpEndpoint`, `controllerUrl`, `credentialId` |
 | `observability:plane:new_credential` | credential | 4 critical | `credentialId`, `revokedCredentialId` |
 | `observability:plane:make_join_code` | credential | 4 critical | `expiresIn` |
 | `observability:plane:join` | config | 3 warning | `ownerOrgId` |

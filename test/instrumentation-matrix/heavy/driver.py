@@ -122,7 +122,7 @@ def main() -> int:
             password=_env("ACP_ADMIN_PASSWORD"),
         ),
     )
-    otlp_endpoint, query_url = client.observability_setup()
+    otlp_endpoint, controller_url = client.observability_setup()
     agent_env = {k: os.environ[k] for k in _AGENT_SECRET_ENV_KEYS if os.environ.get(k)}
 
     reports_dir = HERE / "reports" / "heavy"
@@ -133,7 +133,7 @@ def main() -> int:
     for idx, cell in enumerate(cells, 1):
         _log(f"[{idx}/{total}] {cell.id}")
         try:
-            result = _run_cell(cell, client, otlp_endpoint, query_url, agent_env, reports_dir)
+            result = _run_cell(cell, client, otlp_endpoint, controller_url, agent_env, reports_dir)
         except Exception as e:  # noqa: BLE001 - one cell's failure must not abort the rest
             # deploy/invoke/poll raise (AcpError, TimeoutError, transport) —
             # record the cell as a pipeline failure and keep going so the
@@ -180,7 +180,7 @@ def main() -> int:
 
 
 def _run_cell(
-    cell: Cell, client: AcpClient, otlp_endpoint: str, query_url: str,
+    cell: Cell, client: AcpClient, otlp_endpoint: str, controller_url: str,
     agent_env: dict[str, str], reports_dir: Path,
 ) -> CellResult:
     expected = _expected_kinds(cell)
@@ -209,7 +209,7 @@ def _run_cell(
     try:
         client.register_external_agent(client.org, name)
         token = client.span_key(name)
-        scope = TraceScope(query_url, *client.resource_ids(name, name))
+        scope = TraceScope(controller_url, *client.resource_ids(name, name))
         _log(f"      running locally (instr {cell.instrumentation_version}, py{cell.python})…")
         try:
             with run_local_agent(

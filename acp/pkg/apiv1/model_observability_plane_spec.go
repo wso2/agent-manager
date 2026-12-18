@@ -25,19 +25,19 @@ type ObservabilityPlaneSpec struct {
 	// The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
 	GatewayOtlpEndpoint string `json:"gatewayOtlpEndpoint"`
 	// The plane's observability-controller URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
-	QueryUrl string `json:"queryUrl"`
+	ControllerUrl string `json:"controllerUrl"`
 }
 
 // NewObservabilityPlaneSpec instantiates a new ObservabilityPlaneSpec object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewObservabilityPlaneSpec(name string, otlpEndpoint string, gatewayOtlpEndpoint string, queryUrl string) *ObservabilityPlaneSpec {
+func NewObservabilityPlaneSpec(name string, otlpEndpoint string, gatewayOtlpEndpoint string, controllerUrl string) *ObservabilityPlaneSpec {
 	this := ObservabilityPlaneSpec{}
 	this.Name = name
 	this.OtlpEndpoint = otlpEndpoint
 	this.GatewayOtlpEndpoint = gatewayOtlpEndpoint
-	this.QueryUrl = queryUrl
+	this.ControllerUrl = controllerUrl
 	return &this
 }
 
@@ -121,28 +121,28 @@ func (o *ObservabilityPlaneSpec) SetGatewayOtlpEndpoint(v string) {
 	o.GatewayOtlpEndpoint = v
 }
 
-// GetQueryUrl returns the QueryUrl field value
-func (o *ObservabilityPlaneSpec) GetQueryUrl() string {
+// GetControllerUrl returns the ControllerUrl field value
+func (o *ObservabilityPlaneSpec) GetControllerUrl() string {
 	if o == nil {
 		var ret string
 		return ret
 	}
 
-	return o.QueryUrl
+	return o.ControllerUrl
 }
 
-// GetQueryUrlOk returns a tuple with the QueryUrl field value
+// GetControllerUrlOk returns a tuple with the ControllerUrl field value
 // and a boolean to check if the value has been set.
-func (o *ObservabilityPlaneSpec) GetQueryUrlOk() (*string, bool) {
+func (o *ObservabilityPlaneSpec) GetControllerUrlOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.QueryUrl, true
+	return &o.ControllerUrl, true
 }
 
-// SetQueryUrl sets field value
-func (o *ObservabilityPlaneSpec) SetQueryUrl(v string) {
-	o.QueryUrl = v
+// SetControllerUrl sets field value
+func (o *ObservabilityPlaneSpec) SetControllerUrl(v string) {
+	o.ControllerUrl = v
 }
 
 func (o ObservabilityPlaneSpec) MarshalJSON() ([]byte, error) {
@@ -158,7 +158,7 @@ func (o ObservabilityPlaneSpec) ToMap() (map[string]interface{}, error) {
 	toSerialize["name"] = o.Name
 	toSerialize["otlpEndpoint"] = o.OtlpEndpoint
 	toSerialize["gatewayOtlpEndpoint"] = o.GatewayOtlpEndpoint
-	toSerialize["queryUrl"] = o.QueryUrl
+	toSerialize["controllerUrl"] = o.ControllerUrl
 	return toSerialize, nil
 }
 

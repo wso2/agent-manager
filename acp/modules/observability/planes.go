@@ -43,7 +43,7 @@ type plane struct {
 	OwnerOrgID          string     `gorm:"column:owner_org_id"`
 	OTLPEndpoint        string     `gorm:"column:otlp_endpoint"`
 	GatewayOTLPEndpoint string     `gorm:"column:gateway_otlp_endpoint"`
-	QueryURL            string     `gorm:"column:query_url"`
+	ControllerURL       string     `gorm:"column:controller_url"`
 	CredentialID        string     `gorm:"column:credential_id"`
 	Subject             string     `gorm:"column:subject"`
 	ConnectedBy         *string    `gorm:"column:connected_by"`

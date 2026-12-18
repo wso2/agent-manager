@@ -227,7 +227,7 @@ class AcpClient:
         traces are read (observability-controller's URL). 501 means the
         observability module is off."""
         body = self._request("GET", "/api/v2/observability/setup", expect=(200,)).json()
-        return body["otlpEndpoint"], body["queryUrl"]
+        return body["otlpEndpoint"], body["controllerUrl"]
 
     def resource_ids(self, project: str, agent: str) -> tuple[str, str]:
         """Return the IDs of the project and the agent, which

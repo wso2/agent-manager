@@ -41,7 +41,7 @@ const planeRoute = "/api/v2/observability/plane"
 func planeBody(o obsOrg) map[string]any {
 	return map[string]any{"apiVersion": obsAPIVersion, "kind": "ObservabilityPlane", "spec": map[string]string{
 		"name": "plane of " + o.handle, "otlpEndpoint": "https://otel." + o.handle + ".example.com",
-		"gatewayOtlpEndpoint": "https://gateway-otel." + o.handle + ".example.com:4319", "queryUrl": "https://traces." + o.handle + ".example.com",
+		"gatewayOtlpEndpoint": "https://gateway-otel." + o.handle + ".example.com:4319", "controllerUrl": "https://traces." + o.handle + ".example.com",
 	}}
 }
 
@@ -121,7 +121,7 @@ func TestObservabilityWithNoSharedPlane(t *testing.T) {
 	eventually(t, "the plane serving its organization", func() bool { return w.setupOf(t, w.a)["plane"] == "own" })
 	assert.Equal(t, map[string]string{
 		"plane": "own", "otlpEndpoint": "https://otel." + w.a.handle + ".example.com",
-		"gatewayOtlpEndpoint": "https://gateway-otel." + w.a.handle + ".example.com:4319", "queryUrl": "https://traces." + w.a.handle + ".example.com",
+		"gatewayOtlpEndpoint": "https://gateway-otel." + w.a.handle + ".example.com:4319", "controllerUrl": "https://traces." + w.a.handle + ".example.com",
 	}, w.setupOf(t, w.a))
 	assert.Equal(t, map[string]string{"plane": "none"}, w.setupOf(t, w.b), "another organization still has none")
 	eventually(t, "the plane told of its organization", func() bool { return orgs.Serves(w.a.id) })

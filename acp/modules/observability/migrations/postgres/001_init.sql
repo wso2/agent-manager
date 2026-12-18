@@ -144,7 +144,7 @@ CREATE TABLE mod_observability_planes (
     owner_org_id UUID NOT NULL,
     otlp_endpoint VARCHAR(2048) NOT NULL,
     gateway_otlp_endpoint VARCHAR(2048) NOT NULL,
-    query_url VARCHAR(2048) NOT NULL,
+    controller_url VARCHAR(2048) NOT NULL,
     credential_id UUID NOT NULL,
     subject VARCHAR(255) NOT NULL,
     connected_by VARCHAR(255),

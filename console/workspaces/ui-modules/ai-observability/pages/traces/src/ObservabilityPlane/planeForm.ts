@@ -37,7 +37,7 @@ export function useCanManagePlane(): boolean {
 export const PLANE_NAME_MAX_LENGTH = 128;
 export const PLANE_ADDRESS_MAX_LENGTH = 2048;
 
-export type PlaneAddressField = "otlpEndpoint" | "gatewayOtlpEndpoint" | "queryUrl";
+export type PlaneAddressField = "otlpEndpoint" | "gatewayOtlpEndpoint" | "controllerUrl";
 
 /** What each address is for, in the form and on the page. */
 export const PLANE_FIELDS: Record<
@@ -54,7 +54,7 @@ export const PLANE_FIELDS: Record<
     placeholder: "e.g. https://gateway-otel.example.com:4319",
     hint: "The collector's OTLP/gRPC address (port 4319), as your AI gateways reach it: http(s)://host:port, with no path.",
   },
-  queryUrl: {
+  controllerUrl: {
     label: "The console reads traces from",
     placeholder: "e.g. https://traces.example.com",
     hint: "observability-controller's address (port 9098, behind HTTPS), as browsers reach it.",
@@ -64,14 +64,14 @@ export const PLANE_FIELDS: Record<
 export const PLANE_FIELD_ORDER: PlaneAddressField[] = [
   "otlpEndpoint",
   "gatewayOtlpEndpoint",
-  "queryUrl",
+  "controllerUrl",
 ];
 
 export const EMPTY_PLANE: ConnectObservabilityPlaneRequest = {
   name: "",
   otlpEndpoint: "",
   gatewayOtlpEndpoint: "",
-  queryUrl: "",
+  controllerUrl: "",
 };
 
 /** What an admin must know before and after the organization moves to another plane. */
@@ -103,7 +103,7 @@ export const planeSchema = z.object({
     .max(PLANE_NAME_MAX_LENGTH, `Use at most ${PLANE_NAME_MAX_LENGTH} characters.`),
   otlpEndpoint: address(true),
   gatewayOtlpEndpoint: address(false),
-  queryUrl: address(true),
+  controllerUrl: address(true),
 });
 
 /** The request as sent: trimmed, the addresses with no trailing slash. */
@@ -115,7 +115,7 @@ export function cleanPlane(
     name: values.name.trim(),
     otlpEndpoint: clean(values.otlpEndpoint),
     gatewayOtlpEndpoint: clean(values.gatewayOtlpEndpoint),
-    queryUrl: clean(values.queryUrl),
+    controllerUrl: clean(values.controllerUrl),
   };
 }
 

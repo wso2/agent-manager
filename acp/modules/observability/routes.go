@@ -137,7 +137,7 @@ const (
 type AgentSetup struct {
 	Plane               string `json:"plane"`
 	OTLPEndpoint        string `json:"otlpEndpoint,omitempty"`
-	QueryURL            string `json:"queryUrl,omitempty"`
+	ControllerURL       string `json:"controllerUrl,omitempty"`
 	GatewayOTLPEndpoint string `json:"gatewayOtlpEndpoint,omitempty"`
 }
 
@@ -166,7 +166,7 @@ func agentSetup(config func(string) string) (AgentSetup, error) {
 		return AgentSetup{}, fmt.Errorf("observability: set both %s and %s for a shared plane, or neither for none",
 			envName("otlp_endpoint"), envName("controller_url"))
 	}
-	return AgentSetup{Plane: setupShared, OTLPEndpoint: otlp, QueryURL: controller, GatewayOTLPEndpoint: gateway}, nil
+	return AgentSetup{Plane: setupShared, OTLPEndpoint: otlp, ControllerURL: controller, GatewayOTLPEndpoint: gateway}, nil
 }
 
 // observabilityControlRoutes mounts the module's routes for signed-in users.
@@ -214,7 +214,7 @@ func (s setupRoute) of(ctx context.Context, org string) (AgentSetup, error) {
 	if err := s.db().WithContext(ctx).Where("id = ?", id).Take(&row).Error; err != nil {
 		return AgentSetup{}, fmt.Errorf("reading the organization's plane: %w", err)
 	}
-	return AgentSetup{Plane: setupOwn, OTLPEndpoint: row.OTLPEndpoint, QueryURL: row.QueryURL, GatewayOTLPEndpoint: row.GatewayOTLPEndpoint}, nil
+	return AgentSetup{Plane: setupOwn, OTLPEndpoint: row.OTLPEndpoint, ControllerURL: row.ControllerURL, GatewayOTLPEndpoint: row.GatewayOTLPEndpoint}, nil
 }
 
 // writeJSON writes v with status.
