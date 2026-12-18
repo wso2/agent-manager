@@ -137,3 +137,50 @@ func viaJSON(t *testing.T, v any) any {
 	}
 	return out
 }
+
+// --target replaces the targets but keeps the routing, so a target the Model
+// already has keeps the alias the routing names it by, and a target whose model
+// name is already routed by gets an alias, as `amctl model init` gives one.
+func TestKeepAliases(t *testing.T) {
+	alias := func(s string) *string { return &s }
+	old := []amsvc.ModelTarget{
+		{Provider: "openai-main", Name: "gpt-4o", Alias: alias("primary")},
+		{Provider: "azure", Name: "gpt-4o", Alias: alias("backup")},
+	}
+	aliases := func(ts []amsvc.ModelTarget) []string {
+		var out []string
+		for _, tg := range ts {
+			a := ""
+			if tg.Alias != nil {
+				a = *tg.Alias
+			}
+			out = append(out, tg.Provider+":"+tg.Name+"="+a)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name    string
+		targets []amsvc.ModelTarget
+		want    []string
+	}{
+		{"kept targets keep their aliases; a new name needs none",
+			[]amsvc.ModelTarget{{Provider: "openai-main", Name: "gpt-4o"}, {Provider: "azure", Name: "gpt-4o"}, {Provider: "openai-main", Name: "gpt-4o-mini"}},
+			[]string{"openai-main:gpt-4o=primary", "azure:gpt-4o=backup", "openai-main:gpt-4o-mini="}},
+		{"a new target whose name is taken gets one",
+			[]amsvc.ModelTarget{{Provider: "openai-main", Name: "gpt-4o"}, {Provider: "my.vertex", Name: "gpt-4o"}, {Provider: "q", Name: "gpt-4o"}},
+			[]string{"openai-main:gpt-4o=primary", "my.vertex:gpt-4o=", "q:gpt-4o=q-gpt-4o"}},
+		{"a new target named like a kept alias gets one",
+			[]amsvc.ModelTarget{{Provider: "x", Name: "primary"}, {Provider: "openai-main", Name: "gpt-4o"}},
+			[]string{"x:primary=x-primary", "openai-main:gpt-4o=primary"}},
+		{"no aliases on the Model leaves distinct names alone",
+			[]amsvc.ModelTarget{{Provider: "a", Name: "m"}, {Provider: "b", Name: "n"}},
+			[]string{"a:m=", "b:n="}},
+	} {
+		if got := aliases(keepAliases(old, tc.targets)); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	if got := aliases(keepAliases(nil, []amsvc.ModelTarget{{Provider: "a", Name: "m"}, {Provider: "b.c", Name: "m"}})); !reflect.DeepEqual(got, []string{"a:m=", "b.c:m=b-c-m"}) {
+		t.Errorf("no old targets: %v", got)
+	}
+}

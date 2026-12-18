@@ -73,8 +73,9 @@ func Model(ctx context.Context, c *amsvc.ClientWithResponses, handle string) (Re
 // its AI Gateway settings (security, transformers, policies, placement) in
 // spec.gatewayConfig. The built-in `openai` endpoint is refused: every gateway
 // that serves Models provisions it, and apply refuses a document naming it.
-// API keys are not exported: the server returns them masked, and a key is
-// created with `amctl model-endpoint api-key create`.
+// API keys are not exported: the server returns them masked. A key is created
+// on the endpoint's API keys tab in the console, or through the REST API, as
+// `amctl api -X POST /model-endpoints/<name>/api-keys -f name=<key name>`.
 func ModelEndpoint(ctx context.Context, c *amsvc.ClientWithResponses, handle string) (Result, error) {
 	resp, err := c.GetModelEndpointWithResponse(ctx, handle)
 	if err != nil {

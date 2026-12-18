@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/wso2/agent-manager/cli/pkg/apply/scaffold"
+
 	"github.com/spf13/cobra"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
@@ -62,7 +64,8 @@ func modelWriteFlags(cmd *cobra.Command, o *ModelWriteOptions) {
 	cmd.Flags().StringVar(&o.ModelName, "model-name", "", "The name clients send in `model`; unique in the organization")
 	cmd.Flags().StringVar(&o.Version, "version", "", "Version, such as v1.0")
 	cmd.Flags().StringArrayVar(&o.Targets, "target", nil,
-		"LLM provider and the model name it knows, as <provider>:<model>; repeatable, the first is the default")
+		"LLM provider and the model name it knows, as <provider>:<model>; repeatable, the first is the default. "+
+			"A target the Model already has keeps its alias; one whose model name another target routes by gets one")
 	cmd.Flags().StringSliceVar(&o.Endpoints, "endpoints", nil, "Model endpoints that serve the Model (default: the built-in openai)")
 }
 
@@ -200,7 +203,7 @@ func applyModelFlags(o *ModelWriteOptions, spec *amsvc.ModelSpec, targets []amsv
 		spec.Version = o.Version
 	}
 	if o.TargetsSet {
-		spec.Targets = targets
+		spec.Targets = keepAliases(spec.Targets, targets)
 	}
 	if o.EndpointsSet {
 		eps := splitList(o.Endpoints)
@@ -210,6 +213,48 @@ func applyModelFlags(o *ModelWriteOptions, spec *amsvc.ModelSpec, targets []amsv
 		return cmdutil.FlagErrorf("%s", needsRouting)
 	}
 	return nil
+}
+
+// keepAliases gives the new targets the aliases the kept routing may name: a
+// target whose provider and model the Model already has keeps that target's
+// alias, and a target whose model name is already used to route by gets an
+// alias made from its provider and name, as `amctl model init` makes one.
+func keepAliases(old, targets []amsvc.ModelTarget) []amsvc.ModelTarget {
+	aliasOf := map[[2]string]string{}
+	for _, t := range old {
+		if t.Alias != nil && *t.Alias != "" {
+			aliasOf[[2]string{t.Provider, t.Name}] = *t.Alias
+		}
+	}
+	out := make([]amsvc.ModelTarget, len(targets))
+	routed := map[string]bool{} // names the targets are routed by
+	for i, t := range targets {
+		if a, ok := aliasOf[[2]string{t.Provider, t.Name}]; ok {
+			t.Alias = &a
+			routed[a] = true
+		}
+		out[i] = t
+	}
+	used := map[string]bool{}
+	for _, t := range out {
+		used[t.Name] = true
+	}
+	for a := range routed {
+		used[a] = true
+	}
+	for i := range out {
+		if out[i].Alias != nil {
+			continue
+		}
+		if routed[out[i].Name] {
+			a := scaffold.TargetAlias(out[i].Provider, out[i].Name, used)
+			out[i].Alias = &a
+			routed[a] = true
+			continue
+		}
+		routed[out[i].Name] = true
+	}
+	return out
 }
 
 func runModelCreate(ctx context.Context, o *ModelWriteOptions) error {
