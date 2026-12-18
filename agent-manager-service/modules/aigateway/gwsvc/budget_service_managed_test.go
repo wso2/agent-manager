@@ -96,7 +96,7 @@ func TestImportedBudgetStatus(t *testing.T) {
 	}
 
 	// One gateway deletes its copy; it stays listed, flagged.
-	_, err = f.imports.RemoveBudgetCopy(context.Background(), nil, f.ouID, id, gw2.UUID, at.Add(time.Minute))
+	_, err = f.imports.RemoveBudgetCopy(context.Background(), nil, f.ouID, id, gw2.UUID, at.UnixMicro(), at.Add(time.Minute))
 	require.NoError(t, err)
 	got, err = f.svc.Get(context.Background(), f.ouID, "team-a")
 	require.NoError(t, err)
@@ -108,7 +108,7 @@ func TestImportedBudgetStatus(t *testing.T) {
 	assert.Equal(t, map[string]bool{f.gateway.Name: false, gw2.Name: true}, removed)
 
 	// Once none holds a copy, the label is the gateway whose copy went last.
-	_, err = f.imports.RemoveBudgetCopy(context.Background(), nil, f.ouID, id, f.gateway.UUID, at.Add(2*time.Minute))
+	_, err = f.imports.RemoveBudgetCopy(context.Background(), nil, f.ouID, id, f.gateway.UUID, at.UnixMicro(), at.Add(2*time.Minute))
 	require.NoError(t, err)
 	got, err = f.svc.Get(context.Background(), f.ouID, "team-a")
 	require.NoError(t, err)

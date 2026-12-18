@@ -304,7 +304,7 @@ func TestImportedBudgetDeleteAfterRemoval(t *testing.T) {
 		BudgetID: b.ID, GatewayID: second.UUID, OrgID: f.ouID, DPID: uuid.NewString(), Revision: 1,
 	}))
 	// One copy is removed by its gateway, the other goes with its gateway.
-	removed, err := f.imports.RemoveBudgetCopy(context.Background(), nil, f.ouID, b.ID, f.gateway.UUID, budgetImportTime())
+	removed, err := f.imports.RemoveBudgetCopy(context.Background(), nil, f.ouID, b.ID, f.gateway.UUID, 1, budgetImportTime())
 	require.NoError(t, err)
 	require.True(t, removed)
 	require.NoError(t, gwrepo.NewGatewayRepo(db.GetDB()).Delete(second.UUID.String(), f.ouID))

@@ -429,6 +429,91 @@ func TestBudgetImportOrdersRemovalsByRevision(t *testing.T) {
 	assert.NotNil(t, f.copies(t, id)[f.gateway.UUID].RemovedAt, "a removal without a time is not stale")
 }
 
+// A delete push has the revision of the update before it, so that update arriving late is stale.
+func TestBudgetImportLateUpdateAfterRemovalStaysRemoved(t *testing.T) {
+	f := newImportedGuardFixture(t)
+	t1 := budgetImportTime()
+	t2 := t1.Add(time.Minute)
+	first := budgetImportItem(t, "team-a", t1, nil)
+	id := uuid.MustParse(requireBudgetImported(t, f.run(first), first))
+	update := budgetImportItem(t, "team-a", t2, withBudgetAmount("400"))
+	removal := update
+	removal.Status = ImportStatusUndeployed
+	requireBudgetImported(t, f.run(removal), removal)
+	removedAt := f.copies(t, id)[f.gateway.UUID].RemovedAt
+	require.NotNil(t, removedAt)
+
+	requireBudgetImported(t, f.run(update), update)
+
+	c := f.copies(t, id)[f.gateway.UUID]
+	assert.NotNil(t, c.RemovedAt, "the late update doesn't bring the copy back")
+	assert.Equal(t, t2.UnixMicro(), c.Revision, "the removal records its revision")
+	assert.Equal(t, "500", f.budget(t, "team-a").Configuration.Limit.Amount)
+
+	again := budgetImportItem(t, "team-a", t2.Add(time.Minute), nil)
+	again.Status = ImportStatusUndeployed
+	requireBudgetImported(t, f.run(again), again)
+	c = f.copies(t, id)[f.gateway.UUID]
+	require.NotNil(t, c.RemovedAt)
+	assert.True(t, removedAt.Equal(*c.RemovedAt), "a repeated removal keeps the first time")
+	assert.Equal(t, t2.Add(time.Minute).UnixMicro(), c.Revision, "and records the newer revision")
+
+	require.NoError(t, f.svc.Delete(context.Background(), f.ouID, "team-a"), "no gateway holds the budget")
+	assert.Equal(t, 0, f.count(t))
+}
+
+// A gateway's removal of a budget it has no copy of is recorded, so its create arriving late stays removed.
+func TestBudgetImportCreateAfterItsDeleteLeavesTombstone(t *testing.T) {
+	f := newBudgetImportFixture(t)
+	gw2 := f.otherGateway(t)
+	at := budgetImportTime()
+	held := budgetImportItem(t, "team-a", at, nil)
+	id := uuid.MustParse(requireBudgetImported(t, f.run(held), held))
+	create := budgetImportItem(t, "team-a", at.Add(time.Minute), nil)
+	removal := create
+	removal.Status = ImportStatusUndeployed
+
+	assert.Equal(t, id.String(), requireBudgetImported(t, f.runOn(gw2, removal), removal))
+	requireBudgetImported(t, f.runOn(gw2, create), create)
+
+	copies := f.copies(t, id)
+	c, ok := copies[gw2.UUID]
+	require.True(t, ok, "the removal is recorded")
+	assert.NotNil(t, c.RemovedAt, "the late create doesn't make a live copy")
+	assert.Equal(t, at.Add(time.Minute).UnixMicro(), c.Revision)
+	assert.Nil(t, copies[f.gateway.UUID].RemovedAt, "the other gateway still holds the budget")
+}
+
+func TestBudgetImportRecreateAfterRemovalRevives(t *testing.T) {
+	f := newBudgetImportFixture(t)
+	gw2 := f.otherGateway(t)
+	t1 := budgetImportTime()
+	t2, t3 := t1.Add(time.Minute), t1.Add(2*time.Minute)
+	first := budgetImportItem(t, "team-a", t1, nil)
+	id := uuid.MustParse(requireBudgetImported(t, f.run(first), first))
+	for _, gw := range []*gwmodels.Gateway{f.gateway, gw2} {
+		removal := budgetImportItem(t, "team-a", t2, nil)
+		removal.Status = ImportStatusUndeployed
+		requireBudgetImported(t, f.runOn(gw, removal), removal)
+	}
+	for gw, c := range f.copies(t, id) {
+		require.NotNil(t, c.RemovedAt, "gateway %s", gw)
+	}
+
+	for _, gw := range []*gwmodels.Gateway{f.gateway, gw2} {
+		recreated := budgetImportItem(t, "team-a", t3, withBudgetAmount("400"))
+		requireBudgetImported(t, f.runOn(gw, recreated), recreated)
+	}
+
+	copies := f.copies(t, id)
+	require.Len(t, copies, 2)
+	for gw, c := range copies {
+		assert.Nil(t, c.RemovedAt, "a newer push revives gateway %s's copy", gw)
+		assert.Equal(t, t3.UnixMicro(), c.Revision)
+	}
+	assert.Equal(t, "400", f.budget(t, "team-a").Configuration.Limit.Amount)
+}
+
 func TestBudgetImportConsoleNameRefused(t *testing.T) {
 	ctx := context.Background()
 	f := newBudgetImportFixture(t)

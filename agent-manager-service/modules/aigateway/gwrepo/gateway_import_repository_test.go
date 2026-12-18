@@ -281,7 +281,7 @@ func TestBudgetCopyPutAndList(t *testing.T) {
 	assert.Nil(t, byGateway[gw1.UUID].RemovedAt)
 
 	// A later put updates the copy in place and brings back a removed one.
-	removed, err := repo.RemoveBudgetCopy(ctx, nil, ouID, budgetID, gw1.UUID, time.Now().UTC())
+	removed, err := repo.RemoveBudgetCopy(ctx, nil, ouID, budgetID, gw1.UUID, 5, time.Now().UTC())
 	require.NoError(t, err)
 	require.True(t, removed)
 	require.NoError(t, repo.PutBudgetCopy(ctx, nil, gwmodels.ImportedBudgetCopy{
@@ -310,7 +310,7 @@ func TestBudgetCopyRemoveKeepsBudget(t *testing.T) {
 	}))
 
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	removed, err := repo.RemoveBudgetCopy(ctx, nil, ouID, budgetID, gw.UUID, at)
+	removed, err := repo.RemoveBudgetCopy(ctx, nil, ouID, budgetID, gw.UUID, 3, at)
 	require.NoError(t, err)
 	assert.True(t, removed)
 	copies, err := repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{budgetID})
@@ -318,14 +318,59 @@ func TestBudgetCopyRemoveKeepsBudget(t *testing.T) {
 	require.Len(t, copies[budgetID], 1)
 	require.NotNil(t, copies[budgetID][0].RemovedAt)
 	assert.WithinDuration(t, at, *copies[budgetID][0].RemovedAt, time.Second)
+	assert.Equal(t, int64(3), copies[budgetID][0].Revision)
 
 	_, err = newBudgetRepo(gdb).Get(ctx, ouID, "team-a")
 	assert.NoError(t, err, "the budget stays")
 
-	// A gateway with no copy has nothing to remove.
-	removed, err = repo.RemoveBudgetCopy(ctx, nil, ouID, budgetID, uuid.New(), at)
+	// Removed again, the copy takes the revision and keeps its first time.
+	removed, err = repo.RemoveBudgetCopy(ctx, nil, ouID, budgetID, gw.UUID, 4, at.Add(time.Hour))
+	require.NoError(t, err)
+	assert.True(t, removed)
+	copies, err = repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{budgetID})
+	require.NoError(t, err)
+	require.NotNil(t, copies[budgetID][0].RemovedAt)
+	assert.WithinDuration(t, at, *copies[budgetID][0].RemovedAt, time.Second)
+	assert.Equal(t, int64(4), copies[budgetID][0].Revision)
+
+	// Another org's removal reaches nothing.
+	removed, err = repo.RemoveBudgetCopy(ctx, nil, uuid.NewString(), budgetID, gw.UUID, 5, at)
 	require.NoError(t, err)
 	assert.False(t, removed)
+
+	// A gateway with no copy has nothing to remove.
+	removed, err = repo.RemoveBudgetCopy(ctx, nil, ouID, budgetID, uuid.New(), 5, at)
+	require.NoError(t, err)
+	assert.False(t, removed)
+}
+
+func TestBudgetCopyPutRemoved(t *testing.T) {
+	gdb := db.GetDB()
+	repo := NewGatewayImportRepo(gdb)
+	ctx := context.Background()
+	ouID := testOrg(t)
+	budgetID := createBudget(t, gdb, ouID, "team-a")
+	gw := gwtest.Gateway(t, gdb, ouID, gwmodels.GatewayRoleIngress)
+	at := time.Now().UTC().Truncate(time.Microsecond)
+
+	require.NoError(t, repo.PutBudgetCopy(ctx, nil, gwmodels.ImportedBudgetCopy{
+		OrgID: ouID, BudgetID: budgetID, GatewayID: gw.UUID, DPID: "dp", Revision: 6, RemovedAt: &at,
+	}))
+
+	copies, err := repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{budgetID})
+	require.NoError(t, err)
+	require.Len(t, copies[budgetID], 1)
+	c := copies[budgetID][0]
+	require.NotNil(t, c.RemovedAt, "a copy put with a removal time is recorded removed")
+	assert.WithinDuration(t, at, *c.RemovedAt, time.Second)
+	assert.Equal(t, int64(6), c.Revision)
+
+	require.NoError(t, repo.PutBudgetCopy(ctx, nil, gwmodels.ImportedBudgetCopy{
+		OrgID: ouID, BudgetID: budgetID, GatewayID: gw.UUID, DPID: "dp", Revision: 7,
+	}))
+	copies, err = repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{budgetID})
+	require.NoError(t, err)
+	assert.Nil(t, copies[budgetID][0].RemovedAt, "a put without one is live")
 }
 
 func TestBudgetCopiesGoWithTheirGatewayAndBudget(t *testing.T) {

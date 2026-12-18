@@ -55,11 +55,12 @@ type GatewayImportRepository interface {
 	RefuseTemplate(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error
 	ClearRefusedTemplate(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error
 	TemplateRefused(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) (bool, error)
-	// PutBudgetCopy inserts a gateway's copy of a budget, or updates its dpid and revision; either way the copy is
-	// not removed afterwards.
+	// PutBudgetCopy inserts a gateway's copy of a budget, or updates its dpid, revision and removal time; a copy with
+	// no removal time is live.
 	PutBudgetCopy(ctx context.Context, tx *gorm.DB, c gwmodels.ImportedBudgetCopy) error
-	// RemoveBudgetCopy marks the gateway's copy removed at the time; it reports whether a copy was there to mark.
-	RemoveBudgetCopy(ctx context.Context, tx *gorm.DB, ouID string, budgetID, gatewayID uuid.UUID, at time.Time) (bool, error)
+	// RemoveBudgetCopy marks the gateway's copy removed at the time, unless it already was, and sets its revision; it
+	// reports whether a copy was there to mark.
+	RemoveBudgetCopy(ctx context.Context, tx *gorm.DB, ouID string, budgetID, gatewayID uuid.UUID, revision int64, at time.Time) (bool, error)
 	// BudgetCopies returns the copies of the budgets, by budget, in one query; a nil tx is the repository's own connection. A holder is a copy not removed.
 	BudgetCopies(ctx context.Context, tx *gorm.DB, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error)
 	// RefuseBudget records that the gateway's budget of the name was refused; recording it again changes nothing.
@@ -283,25 +284,31 @@ func (r *GatewayImportRepo) PutBudgetCopy(ctx context.Context, tx *gorm.DB, c gw
 	}
 	now := time.Now().UTC()
 	if n == 0 {
-		c.RemovedAt, c.CreatedAt, c.UpdatedAt = nil, now, now
+		c.CreatedAt, c.UpdatedAt = now, now
 		if err := conn.Create(&c).Error; err != nil {
 			return fmt.Errorf("failed to create the budget copy: %w", err)
 		}
 		return nil
 	}
+	var removedAt any
+	if c.RemovedAt != nil {
+		removedAt = *c.RemovedAt
+	}
 	err = conn.Model(&gwmodels.ImportedBudgetCopy{}).
 		Where("budget_id = ? AND gateway_id = ?", c.BudgetID, c.GatewayID).
-		Updates(map[string]any{"dpid": c.DPID, "revision": c.Revision, "removed_at": nil, "updated_at": now}).Error
+		Updates(map[string]any{"dpid": c.DPID, "revision": c.Revision, "removed_at": removedAt, "updated_at": now}).Error
 	if err != nil {
 		return fmt.Errorf("failed to update the budget copy: %w", err)
 	}
 	return nil
 }
 
-func (r *GatewayImportRepo) RemoveBudgetCopy(ctx context.Context, tx *gorm.DB, ouID string, budgetID, gatewayID uuid.UUID, at time.Time) (bool, error) {
+func (r *GatewayImportRepo) RemoveBudgetCopy(ctx context.Context, tx *gorm.DB, ouID string, budgetID, gatewayID uuid.UUID, revision int64, at time.Time) (bool, error) {
 	res := r.on(ctx, tx).Model(&gwmodels.ImportedBudgetCopy{}).
 		Where("org_id = ? AND budget_id = ? AND gateway_id = ?", ouID, budgetID, gatewayID).
-		Updates(map[string]any{"removed_at": at, "updated_at": time.Now().UTC()})
+		Updates(map[string]any{
+			"removed_at": gorm.Expr("COALESCE(removed_at, ?)", at), "revision": revision, "updated_at": time.Now().UTC(),
+		})
 	if res.Error != nil {
 		return false, fmt.Errorf("failed to remove the budget copy: %w", res.Error)
 	}

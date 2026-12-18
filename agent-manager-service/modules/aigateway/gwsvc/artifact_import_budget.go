@@ -139,8 +139,11 @@ func (i *budgetImporter) apply(ctx context.Context, in importInput) importOutcom
 		if refused != nil {
 			// A copy of a version Agent Control Plane can't keep stops counting, as does a console budget's name.
 			out = importOutcome{Err: refused}
-			_, _, err := i.releaseHeld(ctx, tx, in, true)
-			return err
+			stored, h, err := i.heldBudget(ctx, tx, in, true)
+			if err != nil || stored == nil {
+				return err
+			}
+			return i.release(ctx, tx, in, stored.ID, h.own)
 		}
 		id, err := i.write(ctx, tx, in, pushed)
 		if errors.As(err, &ie) {
@@ -326,15 +329,34 @@ func (i *budgetImporter) hold(ctx context.Context, tx *gorm.DB, in importInput, 
 	return nil
 }
 
-// release marks this gateway's copy removed, so its reports stop counting toward the budget. A copy already removed
-// keeps its first time, and a push older than the copy is stale (one without a time is not).
+// release marks this gateway's live copy removed when its push is refused. The copy keeps its revision, so the
+// gateway's next version revives it; a push older than the copy is stale (one without a time is not).
 func (i *budgetImporter) release(
 	ctx context.Context, tx *gorm.DB, in importInput, budgetID uuid.UUID, own *gwmodels.ImportedBudgetCopy,
 ) error {
 	if own == nil || own.RemovedAt != nil || (in.Revision != 0 && own.Revision > in.Revision) {
 		return nil
 	}
-	_, err := i.svc.imports.RemoveBudgetCopy(ctx, tx, in.OUID, budgetID, in.Gateway.UUID, time.Now().UTC())
+	return i.markRemoved(ctx, tx, in, budgetID, own.Revision)
+}
+
+// removeCopy records that the gateway deleted its copy. The copy takes the delete's revision when newer, so a push
+// made before the delete but received after it is stale. A removed copy keeps its first time.
+func (i *budgetImporter) removeCopy(
+	ctx context.Context, tx *gorm.DB, in importInput, budgetID uuid.UUID, own *gwmodels.ImportedBudgetCopy,
+) error {
+	revision := max(own.Revision, in.Revision)
+	if (in.Revision != 0 && own.Revision > in.Revision) || (own.RemovedAt != nil && revision == own.Revision) {
+		return nil
+	}
+	return i.markRemoved(ctx, tx, in, budgetID, revision)
+}
+
+// markRemoved marks this gateway's copy removed now, unless it already was, at the revision.
+func (i *budgetImporter) markRemoved(
+	ctx context.Context, tx *gorm.DB, in importInput, budgetID uuid.UUID, revision int64,
+) error {
+	_, err := i.svc.imports.RemoveBudgetCopy(ctx, tx, in.OUID, budgetID, in.Gateway.UUID, revision, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("failed to record the removal of budget %q: %w", in.Handle, err)
 	}
@@ -350,42 +372,56 @@ func (i *budgetImporter) refuse(ctx context.Context, tx *gorm.DB, in importInput
 	return nil
 }
 
-// releaseHeld releases this gateway's copy of the gateway budget of the item's name. It returns the budget's id, and
-// false when the gateway has no copy of such a budget. With refuseConsole, a console budget's name is refused.
-func (i *budgetImporter) releaseHeld(
+// heldBudget reads the gateway budget of the item's name, locked, with its copies as this gateway sees them; nil when
+// no gateway budget has the name. With refuseConsole, a console budget's name is refused.
+func (i *budgetImporter) heldBudget(
 	ctx context.Context, tx *gorm.DB, in importInput, refuseConsole bool,
-) (string, bool, error) {
+) (*gwmodels.Budget, budgetHolders, error) {
 	stored, err := i.svc.budgets.GetForUpdate(ctx, tx, in.OUID, in.Handle)
 	if errors.Is(err, gwerr.ErrBudgetNotFound) {
-		return "", false, nil
+		return nil, budgetHolders{}, nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("failed to read budget %q: %w", in.Handle, err)
+		return nil, budgetHolders{}, fmt.Errorf("failed to read budget %q: %w", in.Handle, err)
 	}
 	if stored.Origin != gwmodels.BudgetOriginGateway {
 		if refuseConsole {
-			return "", false, i.refuse(ctx, tx, in)
+			return nil, budgetHolders{}, i.refuse(ctx, tx, in)
 		}
-		return "", false, nil
+		return nil, budgetHolders{}, nil
 	}
 	h, err := i.holders(ctx, tx, in, stored.ID)
-	if err != nil || h.own == nil {
-		return "", false, err
+	if err != nil {
+		return nil, budgetHolders{}, err
 	}
-	return stored.ID.String(), true, i.release(ctx, tx, in, stored.ID, h.own)
+	return stored, h, nil
 }
 
-// remove records that the gateway deleted its budget: its copy is marked removed, and the budget stays. A name the
-// gateway has no copy of only drops its refusal. Nothing is sent to any gateway.
+// remove records that the gateway deleted its budget: its copy is marked removed, and the budget stays. With no copy,
+// a removed one is recorded, so a push received after the delete stays removed. Nothing is sent to any gateway.
 func (i *budgetImporter) remove(ctx context.Context, in importInput) importOutcome {
 	s := i.svc
 	var id string
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var held bool
-		var err error
-		if id, held, err = i.releaseHeld(ctx, tx, in, false); err != nil || held {
+		stored, h, err := i.heldBudget(ctx, tx, in, false)
+		if err != nil {
 			return err
 		}
+		if stored != nil {
+			id = stored.ID.String()
+			if h.own != nil {
+				return i.removeCopy(ctx, tx, in, stored.ID, h.own)
+			}
+			now := time.Now().UTC()
+			err := s.imports.PutBudgetCopy(ctx, tx, gwmodels.ImportedBudgetCopy{
+				BudgetID: stored.ID, GatewayID: in.Gateway.UUID, OrgID: in.OUID, DPID: in.DPID, Revision: in.Revision,
+				RemovedAt: &now,
+			})
+			if err != nil {
+				return fmt.Errorf("failed to record the removal of budget %q: %w", in.Handle, err)
+			}
+		}
+		// A refusal of the name no longer applies once the gateway deleted its budget.
 		if err := s.imports.ClearRefusedBudget(ctx, tx, in.OUID, in.Gateway.UUID, in.Handle); err != nil {
 			return fmt.Errorf("failed to clear the refusal of budget %q: %w", in.Handle, err)
 		}

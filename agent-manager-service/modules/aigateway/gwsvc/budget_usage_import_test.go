@@ -51,7 +51,7 @@ func TestUsageFlushMixedEntries(t *testing.T) {
 			id = got
 		}
 	}
-	ok, err := f.imports.RemoveBudgetCopy(ctx, nil, f.ouID, id, removed.UUID, time.Now().UTC())
+	ok, err := f.imports.RemoveBudgetCopy(ctx, nil, f.ouID, id, removed.UUID, at.UnixMicro(), time.Now().UTC())
 	require.NoError(t, err)
 	require.True(t, ok)
 	console := &gwmodels.Budget{OrgID: f.ouID, Configuration: gwmodels.BudgetConfig{

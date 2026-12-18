@@ -50,6 +50,7 @@ func TestBudgetImportRefusedHolderStopsHolding(t *testing.T) {
 	assert.NotContains(t, msg, "delete it", "another gateway still holds the budget")
 	copies := f.copies(t, id)
 	assert.NotNil(t, copies[gw2.UUID].RemovedAt, "the refused gateway's copy stops counting")
+	assert.Equal(t, at.UnixMicro(), copies[gw2.UUID].Revision, "a refusal doesn't advance the copy's revision")
 	assert.Nil(t, copies[f.gateway.UUID].RemovedAt)
 
 	refused1 := budgetImportItem(t, "team-a", at.Add(time.Minute), withOtherBudgetFilter)
