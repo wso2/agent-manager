@@ -546,7 +546,7 @@ func (s *ModelGatewayService) CheckModelUpdate(ctx context.Context, ouID string,
 		return err
 	}
 	// A Model whose id isn't a UUID has no gateway deployments to check.
-	if uuid.Validate(after.ID) != nil {
+	if !isUUID(after.ID) {
 		return nil
 	}
 	id := uuid.MustParse(after.ID)
@@ -730,11 +730,11 @@ func (s *ModelGatewayService) RevokeModelKeys(ctx context.Context, ouID string, 
 	if s.targetKeys == nil {
 		return nil
 	}
-	id, err := uuid.Parse(m.ID)
-	if err != nil {
+	// A Model whose id isn't a UUID was issued no keys.
+	if !isUUID(m.ID) {
 		return nil
 	}
-	return s.targetKeys.Revoke(ctx, ouID, &gwmodels.Model{UUID: id, OrgID: ouID, Core: m}, nil)
+	return s.targetKeys.Revoke(ctx, ouID, &gwmodels.Model{UUID: uuid.MustParse(m.ID), OrgID: ouID, Core: m}, nil)
 }
 
 // SetBindingLookup sets how the agent model configurations bound to Models are found.
@@ -875,3 +875,6 @@ func EndpointContextOn(ctx context.Context, deployments gwrepo.DeploymentReposit
 	}
 	return fallback
 }
+
+// isUUID reports whether s is a UUID.
+func isUUID(s string) bool { return uuid.Validate(s) == nil }

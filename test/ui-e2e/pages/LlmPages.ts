@@ -54,7 +54,7 @@ export class AddLlmConfigPage {
   readonly save: Locator;
 
   constructor(readonly page: Page) {
-    this.heading = page.getByText('Add model configuration', { exact: true });
+    this.heading = page.getByRole('heading', { name: 'Add model configuration' });
     this.providerSearch = page.getByRole('textbox', { name: 'Search providers' });
     this.name = page.getByLabel(/^Configuration name/);
     this.editName = page.getByRole('button', { name: 'Edit configuration name' });

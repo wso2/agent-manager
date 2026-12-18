@@ -671,3 +671,20 @@ func TestTemplateEventDeliveryFailures(t *testing.T) {
 	assert.Error(t, h(context.Background(), ev))
 	assert.Empty(t, notices.sent)
 }
+
+// A Model or endpoint a gateway pushed is that gateway's to serve, so its update redeploys nothing; an event that
+// can't be read is returned as an error, to be retried. Neither reaches the gateway service.
+func TestModelEventsSkipPushedRowsAndRefuseUnreadableOnes(t *testing.T) {
+	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
+	subscribeModels(rt, nil)
+	for _, eventType := range []string{modkit.EventModelUpdated, modkit.EventModelEndpointUpdated} {
+		require.NotNil(t, rt.handlers[eventType], eventType)
+		deliver(t, eventType, rt.handlers[eventType], importedData)
+	}
+	for _, eventType := range []string{
+		modkit.EventModelUpdated, modkit.EventModelDeleted, modkit.EventModelEndpointUpdated, modkit.EventModelEndpointDeleted,
+	} {
+		err := rt.handlers[eventType](context.Background(), modkit.Event{Type: eventType, OrgID: "org", Data: json.RawMessage(`"not an object"`)})
+		assert.Error(t, err, eventType)
+	}
+}

@@ -95,6 +95,8 @@ func writeModelGatewayError(w http.ResponseWriter, ctx context.Context, op strin
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "The built-in model endpoint is provisioned by each gateway", err.Error(), "MODEL_ENDPOINT_BUILT_IN")
 	case errors.Is(err, gwerr.ErrModelEndpointNotImported):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "The built-in model endpoint is not on a gateway yet", err.Error(), "MODEL_ENDPOINT_NOT_IMPORTED")
+	case errors.Is(err, gwerr.ErrAPIKeyNotFound):
+		httpx.WriteErrorResponseWithReason(w, http.StatusNotFound, "API key not found", err.Error(), "API_KEY_NOT_FOUND")
 	case errors.Is(err, gwerr.ErrModelKeyAgentManaged):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "AGENT_MANAGED_KEY")
 	case errors.Is(err, gwerr.ErrEndpointKeyUncheckable):

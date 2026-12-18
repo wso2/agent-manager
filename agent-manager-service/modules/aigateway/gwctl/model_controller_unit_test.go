@@ -33,6 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -150,6 +151,17 @@ func TestWriteModelGatewayError(t *testing.T) {
 		{"an endpoint Models are deployed with", &gwerr.EndpointModelsError{
 			Err: gwerr.ErrModelEndpointInUse, Models: []gwerr.EndpointModel{{Model: "gpt"}},
 		}, http.StatusConflict, "MODEL_ENDPOINT_IN_USE"},
+		{"agents bound to the Model", &gwerr.BoundAgentsError{
+			Err: gwerr.ErrModelInUse, Uses: []gwerr.BoundAgentUse{{AgentName: "a"}},
+		}, http.StatusConflict, "MODEL_IN_USE"},
+		{"agents bound through the endpoint", &gwerr.BoundAgentsError{
+			Err: gwerr.ErrModelEndpointInUse, Uses: []gwerr.BoundAgentUse{{AgentName: "a"}},
+		}, http.StatusConflict, "MODEL_ENDPOINT_IN_USE"},
+		{"an agent's key", fmt.Errorf("%w: agent-chat", gwerr.ErrModelKeyAgentManaged), http.StatusConflict, "AGENT_MANAGED_KEY"},
+		{"a key on an endpoint that checks none", gwerr.ErrEndpointKeyUncheckable, http.StatusConflict, "ENDPOINT_KEY_UNCHECKABLE"},
+		{"a context taken on the gateway", fmt.Errorf("%w: /chat", gwerr.ErrContextInUse), http.StatusConflict, "CONTEXT_IN_USE"},
+		{"an unknown key", gwerr.ErrAPIKeyNotFound, http.StatusNotFound, "API_KEY_NOT_FOUND"},
+		{"a gateway's own artifact", gwerr.ErrArtifactReadOnly, http.StatusForbidden, "ARTIFACT_READ_ONLY"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -183,4 +195,16 @@ func TestPlacementWarningsNameTheGateways(t *testing.T) {
 		"failed to remove from gateway " + missing + ": timeout",
 	}, got)
 	assert.Empty(t, placementWarnings(c, nil))
+}
+
+// Policies cross the API unchanged both ways, and none is nil on the way in.
+func TestGatewayPoliciesRoundTrip(t *testing.T) {
+	assert.Nil(t, toGatewayPolicies(nil))
+	cond := "request.path == '/chat'"
+	in := []apiv1.GatewayPolicy{{Name: "token-limit", Version: "v1", Params: map[string]interface{}{"max": float64(10)}, ExecutionCondition: &cond}}
+	out := toGatewayPolicies(in)
+	require.Len(t, out, 1)
+	assert.Equal(t, "token-limit", out[0].Name)
+	assert.Equal(t, in, fromGatewayPolicies(out))
+	assert.Empty(t, fromGatewayPolicies(nil))
 }
