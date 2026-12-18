@@ -58,10 +58,11 @@ func newDeleteCmd(f *cmdutil.Factory, k kind) *cobra.Command {
 			"Models still name (MODEL_ENDPOINT_IN_USE, listing them), and one a module manages."
 	}
 	cmd := &cobra.Command{
-		Use:   "delete <name>",
-		Short: "Delete a " + k.noun(),
-		Long:  long,
-		Args:  cobra.ExactArgs(1),
+		Use:               "delete <name>",
+		Short:             "Delete a " + k.noun(),
+		Long:              long,
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: nameCompletion(f, k),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Scope = f.Scope("", "")
 			opts.Name = args[0]
@@ -120,7 +121,8 @@ func newDetachCmd(f *cmdutil.Factory, k kind) *cobra.Command {
 			"users may then change or delete it, while a later import of the same name from that gateway is " +
 			"refused as a clash. For when the gateway can no longer remove it. The server answers not found " +
 			"when no module manages it.",
-		Args: cobra.ExactArgs(1),
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: nameCompletion(f, k),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Scope = f.Scope("", "")
 			opts.Name = args[0]
@@ -197,10 +199,11 @@ func newDeployCmd(f *cmdutil.Factory, k kind) *cobra.Command {
 			"on every gateway that serves Models and cannot be placed."
 	}
 	cmd := &cobra.Command{
-		Use:   "deploy <name> (--gateways <gateway>[,<gateway>...] | --none)",
-		Short: "Place a " + k.noun() + " on gateways",
-		Long:  long,
-		Args:  cobra.ExactArgs(1),
+		Use:               "deploy <name> (--gateways <gateway>[,<gateway>...] | --none)",
+		Short:             "Place a " + k.noun() + " on gateways",
+		Long:              long,
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: nameCompletion(f, k),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Scope = f.Scope("", "")
 			opts.Name = args[0]
@@ -342,8 +345,9 @@ func newExportCmd(f *cmdutil.Factory, k kind) *cobra.Command {
 		Short: "Export a " + k.noun() + " as an apply document",
 		Long: "Print a " + k.noun() + " as a " + docKind + " document that `amctl apply -f` reads back unchanged, " +
 			"including its gateway config under spec.gatewayConfig." + cmdutil.ExportNotes,
-		Example: fmt.Sprintf("  amctl %s export my-%s > my-%s.yaml", k.group(), k.group(), k.group()),
-		Args:    cobra.ExactArgs(1),
+		Example:           fmt.Sprintf("  amctl %s export my-%s > my-%s.yaml", k.group(), k.group(), k.group()),
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: nameCompletion(f, k),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Scope = f.Scope("", "")
 			opts.Name = args[0]

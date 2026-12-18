@@ -124,6 +124,43 @@ func completeGateways(cmd *cobra.Command, f *cmdutil.Factory) {
 	})
 }
 
+// nameCompletion completes the one name argument of a command on k: Model or
+// model endpoint handles.
+func nameCompletion(f *cmdutil.Factory, k kind) cobra.CompletionFunc {
+	return func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+		if len(args) > 0 {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		if k == kindEndpoint {
+			return cmdutil.CompleteModelEndpoints(cmd, f), cobra.ShellCompDirectiveNoFileComp
+		}
+		return cmdutil.CompleteModels(cmd, f), cobra.ShellCompDirectiveNoFileComp
+	}
+}
+
+// completeEndpoints completes --endpoints with model endpoint handles.
+func completeEndpoints(cmd *cobra.Command, f *cmdutil.Factory) {
+	_ = cmd.RegisterFlagCompletionFunc("endpoints", func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return cmdutil.CompleteModelEndpoints(cmd, f), cobra.ShellCompDirectiveNoFileComp
+	})
+}
+
+// completeTargets completes the provider part of --target as "<provider>:",
+// leaving the model name, which only the provider knows, to the user.
+func completeTargets(cmd *cobra.Command, f *cmdutil.Factory) {
+	_ = cmd.RegisterFlagCompletionFunc("target", func(cmd *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		if strings.Contains(toComplete, ":") {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		providers := cmdutil.CompleteLLMProviders(cmd, f)
+		out := make([]string, 0, len(providers))
+		for _, p := range providers {
+			out = append(out, p+":")
+		}
+		return out, cobra.ShellCompDirectiveNoSpace | cobra.ShellCompDirectiveNoFileComp
+	})
+}
+
 // confirmDeletion asks the user to type name, unless --yes. Without a
 // terminal it refuses, so a script cannot delete by accident.
 func confirmDeletion(ios *iostreams.IOStreams, p prompter.Prompter, yes bool, name string) error {

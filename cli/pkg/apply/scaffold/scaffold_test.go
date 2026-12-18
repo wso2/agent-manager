@@ -304,3 +304,28 @@ func TestAgentBindingEnvNamesNeverStartWithADigit(t *testing.T) {
 		t.Errorf("ordinary names changed:\n%s", text)
 	}
 }
+
+func TestScaffoldModelParsesAsApplyDoc(t *testing.T) {
+	f := Model("chat", []ModelTarget{{Provider: "openai-main", Name: "gpt-4o"}})
+	if _, ok := f[".env.example"]; ok {
+		t.Error("a Model has no secrets, so no .env.example")
+	}
+	docs := readBack(t, f)
+	k := kinds(docs)
+	if len(docs) != 2 || k[apply.KindModel] != 1 || k[apply.KindModelGatewayConfig] != 1 {
+		t.Fatalf("kinds = %v", k)
+	}
+	spec := docs[0].Body["spec"].(map[string]any)
+	if spec["modelName"] != "chat" || spec["routing"] != nil || !strings.Contains(string(f["model.yaml"]), "# routing:") {
+		t.Errorf("spec = %v", spec)
+	}
+	if gw := docs[1].Body["spec"].(map[string]any)["gateways"]; len(gw.([]any)) != 1 {
+		t.Errorf("gateways = %v", gw)
+	}
+	// YAML would read a bare null or 123 as another type.
+	two := readBack(t, Model("null", []ModelTarget{{Provider: "p", Name: "123"}, {Provider: "q", Name: "true"}}))
+	s := two[0].Body["spec"].(map[string]any)
+	if s["modelName"] != "null" || s["targets"].([]any)[0].(map[string]any)["name"] != "123" || s["routing"] == nil {
+		t.Errorf("spec = %v", s)
+	}
+}

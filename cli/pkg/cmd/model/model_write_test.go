@@ -1,0 +1,139 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package model
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
+)
+
+func TestParseTargets(t *testing.T) {
+	got, v := parseTargets([]string{"openai-main:gpt-4o-mini", " bedrock : anthropic.claude-v2:1 "})
+	if len(v) != 0 {
+		t.Fatalf("violations = %v", v)
+	}
+	want := []amsvc.ModelTarget{
+		{Provider: "openai-main", Name: "gpt-4o-mini"},
+		{Provider: "bedrock", Name: "anthropic.claude-v2:1"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("targets = %+v", got)
+	}
+	for _, in := range []string{"nocolon", ":m", "p:", "provider=p,model=m"} {
+		if _, v := parseTargets([]string{in}); len(v) != 1 || !strings.Contains(v[0], "must be <provider>:<model>") {
+			t.Errorf("%q: violations = %v", in, v)
+		}
+	}
+}
+
+// Routing is set in a document, so a create of two targets is refused before
+// any call.
+func TestModelCreateRefusesTwoTargets(t *testing.T) {
+	ios, out, _ := testIO(true, false)
+	o := &ModelWriteOptions{IO: ios, Client: noClient, Scope: scope(), Name: "chat", DisplayName: "Chat",
+		Targets: []string{"openai-main:gpt-4o", "azure:gpt-4o"}}
+	if err := runModelCreate(context.Background(), o); err == nil || !strings.Contains(out.String(), "amctl model init") {
+		t.Fatalf("err = %v, out = %s", err, out)
+	}
+}
+
+// An update keeps the Model's routing, so a routed Model can change its
+// targets; one without routing cannot get a second target.
+func TestModelUpdateKeepsRouting(t *testing.T) {
+	client, rec := newServer(t, map[string]reply{"GET /models/chat": {200, modelDoc()}, "PUT /models/chat": {200, modelDoc()}})
+	ios, out, _ := testIO(true, false)
+	o := &ModelWriteOptions{IO: ios, Client: client, Scope: scope(), Name: "chat",
+		Targets: []string{"openai-main:gpt-4o", "azure:gpt-4o"}, TargetsSet: true}
+	if err := runModelUpdate(context.Background(), o); err != nil {
+		t.Fatalf("err = %v, out = %s", err, out)
+	}
+	routing := rec.body("PUT /models/chat")["spec"].(map[string]any)["routing"]
+	if !reflect.DeepEqual(routing, viaJSON(t, modelDoc()["spec"].(map[string]any)["routing"])) {
+		t.Errorf("routing = %v", routing)
+	}
+
+	doc := modelDoc()
+	delete(doc["spec"].(map[string]any), "routing")
+	client, rec = newServer(t, map[string]reply{"GET /models/chat": {200, doc}})
+	ios, out, _ = testIO(true, false)
+	o = &ModelWriteOptions{IO: ios, Client: client, Scope: scope(), Name: "chat",
+		Targets: []string{"openai-main:gpt-4o", "azure:gpt-4o"}, TargetsSet: true}
+	if err := runModelUpdate(context.Background(), o); err == nil || !strings.Contains(out.String(), "needs routing") {
+		t.Fatalf("err = %v, out = %s", err, out)
+	}
+	if len(rec.list()) != 1 {
+		t.Errorf("calls = %v", rec.list())
+	}
+}
+
+func TestListPaging(t *testing.T) {
+	total := 120
+	list := map[string]any{"count": 1, "list": []any{modelDoc()}, "pagination": map[string]any{"limit": 1, "offset": 60, "total": total}}
+	eps := map[string]any{"count": 1, "list": []any{endpointDoc("partners", false)}, "pagination": map[string]any{"total": 2}}
+	client, rec := newServer(t, map[string]reply{"GET /models": {200, list}, "GET /model-endpoints": {200, eps}})
+	ios, _, errOut := testIO(false, false)
+	page := cmdutil.Page{Limit: 1, Offset: 60}
+	if err := runModelList(context.Background(), &ModelListOptions{IO: ios, Client: client, Scope: scope(), Page: page}); err != nil {
+		t.Fatal(err)
+	}
+	if q := rec.query["GET /models"]; !strings.Contains(q, "limit=1") || !strings.Contains(q, "offset=60") {
+		t.Errorf("query = %q", q)
+	}
+	if want := "Showing 61-61 of 120; use --offset 61 for more."; !strings.Contains(errOut.String(), want) {
+		t.Errorf("stderr = %q", errOut)
+	}
+	ios, _, errOut = testIO(false, false)
+	if err := runEndpointList(context.Background(), &EndpointListOptions{IO: ios, Client: client, Scope: scope(), Page: cmdutil.Page{Limit: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if q := rec.query["GET /model-endpoints"]; !strings.Contains(q, "limit=1") || !strings.Contains(q, "offset=0") {
+		t.Errorf("query = %q", q)
+	}
+	if !strings.Contains(errOut.String(), "Showing 1-1 of 2; use --offset 1 for more.") {
+		t.Errorf("stderr = %q", errOut)
+	}
+	for _, p := range []cmdutil.Page{{Limit: 0}, {Limit: 101}, {Limit: 1, Offset: -1}} {
+		ios, out, _ := testIO(true, false)
+		if err := runModelList(context.Background(), &ModelListOptions{IO: ios, Client: noClient, Scope: scope(), Page: p}); err == nil || errCode(t, out.String()) != "INVALID_FLAG" {
+			t.Errorf("model %+v: err = %v", p, err)
+		}
+		ios, out, _ = testIO(true, false)
+		if err := runEndpointList(context.Background(), &EndpointListOptions{IO: ios, Client: noClient, Scope: scope(), Page: p}); err == nil || errCode(t, out.String()) != "INVALID_FLAG" {
+			t.Errorf("endpoint %+v: err = %v", p, err)
+		}
+	}
+}
+
+// viaJSON is v as it reads back from a JSON body, so numbers compare as float64.
+func viaJSON(t *testing.T, v any) any {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}

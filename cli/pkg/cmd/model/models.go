@@ -53,6 +53,9 @@ func NewModelListCmd(f *cmdutil.Factory) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&opts.Provider, "provider", "", "Only the Models with a target on this LLM provider")
+	_ = cmd.RegisterFlagCompletionFunc("provider", func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return cmdutil.CompleteLLMProviders(cmd, f), cobra.ShellCompDirectiveNoFileComp
+	})
 	cmd.Flags().StringVar(&opts.Endpoint, "endpoint", "", "Only the Models that name this model endpoint")
 	cmdutil.AddPageFlags(cmd, &opts.Page)
 	return cmd
@@ -147,10 +150,11 @@ type ModelShowResult struct {
 func NewModelShowCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &NameOptions{IO: f.IOStreams, Client: f.AIGateway}
 	return &cobra.Command{
-		Use:     "show <name>",
-		Short:   "Show a Model and where it is deployed",
-		Example: "  amctl model show chat-standard",
-		Args:    cobra.ExactArgs(1),
+		Use:               "show <name>",
+		Short:             "Show a Model and where it is deployed",
+		Example:           "  amctl model show chat-standard",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: nameCompletion(f, kindModel),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Scope = f.Scope("", "")
 			opts.Name = args[0]

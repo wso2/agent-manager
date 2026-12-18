@@ -145,7 +145,7 @@ func TestModelCreate(t *testing.T) {
 	})
 	ios, _, errOut := testIO(false, false)
 	o := &ModelWriteOptions{IO: ios, Client: client, Scope: scope(), Name: "chat", DisplayName: "Chat",
-		Targets: []string{"openai-main:gpt-4o-mini", "bedrock:anthropic.claude:1"}, Routing: "model-round-robin", RoutingSet: true,
+		Targets:   []string{"bedrock:anthropic.claude:1"},
 		Endpoints: []string{"partners", " partners"}, EndpointsSet: true, Gateways: []string{"blue", "blue"}}
 	if err := runModelCreate(context.Background(), o); err != nil {
 		t.Fatal(err)
@@ -153,9 +153,7 @@ func TestModelCreate(t *testing.T) {
 	spec := rec.body("POST /models")["spec"].(map[string]any)
 	want := map[string]any{
 		"displayName": "Chat", "version": "v1.0", "modelName": "chat", "endpoints": []any{"partners"},
-		"targets": []any{map[string]any{"provider": "openai-main", "name": "gpt-4o-mini"},
-			map[string]any{"provider": "bedrock", "name": "anthropic.claude:1"}},
-		"routing": map[string]any{"policy": map[string]any{"name": "model-round-robin", "version": "v1"}},
+		"targets": []any{map[string]any{"provider": "bedrock", "name": "anthropic.claude:1"}},
 	}
 	if !reflect.DeepEqual(spec, want) {
 		t.Errorf("spec = %v", spec)
@@ -247,8 +245,7 @@ func TestModelUpdate(t *testing.T) {
 	updated := modelDoc()
 	client, rec := newServer(t, map[string]reply{"GET /models/chat": {200, modelDoc()}, "PUT /models/chat": {200, updated}})
 	ios, _, errOut := testIO(false, false)
-	o := &ModelWriteOptions{IO: ios, Client: client, Scope: scope(), Name: "chat", DisplayName: "Chat 2", DisplayNameSet: true,
-		Routing: "model-weighted-round-robin", RoutingSet: true}
+	o := &ModelWriteOptions{IO: ios, Client: client, Scope: scope(), Name: "chat", DisplayName: "Chat 2", DisplayNameSet: true}
 	if err := runModelUpdate(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +254,7 @@ func TestModelUpdate(t *testing.T) {
 	if spec["displayName"] != "Chat 2" || spec["modelName"] != "chat-standard" || put["status"] != nil {
 		t.Errorf("put = %v", put)
 	}
-	// The same routing policy keeps its params.
+	// The routing is kept as the server has it.
 	if r := spec["routing"].(map[string]any); r["params"] == nil {
 		t.Errorf("routing = %v", r)
 	}
@@ -266,13 +263,13 @@ func TestModelUpdate(t *testing.T) {
 	}
 
 	ios, out, _ := testIO(true, false)
-	o = &ModelWriteOptions{IO: ios, Client: client, Scope: scope(), Name: "chat", Routing: "none", RoutingSet: true,
+	o = &ModelWriteOptions{IO: ios, Client: client, Scope: scope(), Name: "chat",
 		Targets: []string{"p:m"}, TargetsSet: true}
 	if err := runModelUpdate(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
 	spec = rec.body("PUT /models/chat")["spec"].(map[string]any)
-	if spec["routing"] != nil || len(spec["targets"].([]any)) != 1 {
+	if len(spec["targets"].([]any)) != 1 {
 		t.Errorf("spec = %v", spec)
 	}
 	if data(t, out.String())["kind"] != "Model" {

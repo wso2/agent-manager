@@ -61,6 +61,7 @@ func NewModelCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.AddCommand(NewModelShowCmd(f))
 	cmd.AddCommand(NewModelCreateCmd(f))
 	cmd.AddCommand(NewModelUpdateCmd(f))
+	cmd.AddCommand(NewInitCmd(f))
 	cmd.AddCommand(newDeleteCmd(f, kindModel))
 	cmd.AddCommand(newDetachCmd(f, kindModel))
 	cmd.AddCommand(newDeployCmd(f, kindModel))
@@ -86,6 +87,5 @@ func NewModelEndpointCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.AddCommand(newDetachCmd(f, kindEndpoint))
 	cmd.AddCommand(newDeployCmd(f, kindEndpoint))
 	cmd.AddCommand(newExportCmd(f, kindEndpoint))
-	cmd.AddCommand(NewAPIKeyCmd(f))
 	return cmd
 }

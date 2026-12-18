@@ -33,7 +33,7 @@ import (
 )
 
 // inboundFormats are the wire formats an endpoint accepts.
-var inboundFormats = []string{string(amsvc.Openai), string(amsvc.Anthropic), string(amsvc.Gemini)}
+var inboundFormats = []string{string(amsvc.ModelEndpointSpecInboundFormatOpenai), string(amsvc.ModelEndpointSpecInboundFormatAnthropic), string(amsvc.ModelEndpointSpecInboundFormatGemini)}
 
 // NewEndpointListCmd builds "model-endpoint list".
 func NewEndpointListCmd(f *cmdutil.Factory) *cobra.Command {
@@ -113,7 +113,7 @@ func runEndpointList(ctx context.Context, o *EndpointListOptions) error {
 // formatOf is the endpoint's inbound format; openai when unset.
 func formatOf(s amsvc.ModelEndpointSpec) string {
 	if s.InboundFormat == nil {
-		return string(amsvc.Openai)
+		return string(amsvc.ModelEndpointSpecInboundFormatOpenai)
 	}
 	return string(*s.InboundFormat)
 }
@@ -130,10 +130,11 @@ type EndpointShowResult struct {
 func NewEndpointShowCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &NameOptions{IO: f.IOStreams, Client: f.AIGateway}
 	return &cobra.Command{
-		Use:     "show <name>",
-		Short:   "Show a model endpoint, where clients call it, and where it is deployed",
-		Example: "  amctl model-endpoint show openai",
-		Args:    cobra.ExactArgs(1),
+		Use:               "show <name>",
+		Short:             "Show a model endpoint, where clients call it, and where it is deployed",
+		Example:           "  amctl model-endpoint show openai",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: nameCompletion(f, kindEndpoint),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Scope = f.Scope("", "")
 			opts.Name = args[0]
@@ -297,7 +298,8 @@ func NewEndpointUpdateCmd(f *cmdutil.Factory) *cobra.Command {
 		Long: "Change the fields given and keep the rest. The server refuses the built-in openai endpoint, a " +
 			"change that would stop the endpoint serving a Model placed with it (MODEL_ENDPOINT_UNSERVABLE, " +
 			"listing the Models), and a change to a field a module manages.",
-		Args: cobra.ExactArgs(1),
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: nameCompletion(f, kindEndpoint),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Name = args[0]
 			opts.markSet(cmd)

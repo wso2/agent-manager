@@ -65,16 +65,10 @@ func TestCommandsRunThroughCobra(t *testing.T) {
 		"PUT /model-endpoints/partners/gateway-config": {200, endpointGateway()},
 		"DELETE /model-endpoints/partners":             {204, nil},
 		"POST /model-endpoints/partners/detach":        {200, endpointDoc("partners", false)},
-		"GET " + keysPath:                              {200, map[string]any{"keys": []any{}}},
-		"POST " + keysPath:                             {201, keyResponse(true)},
-		"PUT " + keysPath + "/k":                       {200, keyResponse(true)},
-		"DELETE " + keysPath + "/k":                    {204, nil},
 	})
 	runs := [][]string{
 		{"model", "list", "--provider", "p", "--limit", "10", "--offset", "20"},
-		{"model", "create", "chat", "--display-name", "Chat", "--target", "provider=a,model=m,alias=x",
-			"--target", "provider=b,model=m,alias=y", "--routing", "model-weighted-round-robin@v1",
-			"--routing-params", `{"models": [{"model": "x", "weight": 2}]}`},
+		{"model", "create", "chat", "--display-name", "Chat", "--target", "a:m"},
 		{"model", "show", "chat"},
 		{"model", "create", "chat", "--display-name", "Chat", "--target", "p:m", "--gateways", "blue"},
 		{"model", "update", "chat", "--description", "x", "--endpoints", "partners"},
@@ -89,10 +83,6 @@ func TestCommandsRunThroughCobra(t *testing.T) {
 		{"model-endpoint", "deploy", "partners", "--none"},
 		{"model-endpoint", "detach", "partners", "--yes"},
 		{"model-endpoint", "delete", "partners", "--yes"},
-		{"model-endpoint", "api-key", "list", "partners"},
-		{"model-endpoint", "api-key", "create", "partners", "--name", "k"},
-		{"model-endpoint", "api-key", "rotate", "partners", "k", "--yes"},
-		{"model-endpoint", "api-key", "revoke", "partners", "k", "--yes"},
 	}
 	for _, args := range runs {
 		root := testRoot(t, client)
@@ -115,24 +105,5 @@ func TestCommandsRunThroughCobra(t *testing.T) {
 	// export reads only.
 	if spec := rec.body("PUT /model-endpoints/partners")["spec"].(map[string]any); spec["version"] != "v2.0" {
 		t.Errorf("endpoint update spec = %v", spec)
-	}
-}
-
-// --target is a string array, so the commas of the keyed form are not split.
-func TestKeyedTargetFlagKeepsCommas(t *testing.T) {
-	client, rec := newServer(t, map[string]reply{"POST /models": {201, modelDoc()}})
-	root := testRoot(t, client)
-	root.SetArgs([]string{"model", "create", "chat", "--display-name", "Chat",
-		"--target", "provider=a,model=m,alias=x", "--target", "b:m", "--routing", "model-round-robin"})
-	if err := root.Execute(); err != nil {
-		t.Fatal(err)
-	}
-	spec := rec.body("POST /models")["spec"].(map[string]any)
-	want := []any{map[string]any{"provider": "a", "name": "m", "alias": "x"}, map[string]any{"provider": "b", "name": "m"}}
-	if !reflect.DeepEqual(spec["targets"], want) {
-		t.Errorf("targets = %v", spec["targets"])
-	}
-	if r := spec["routing"].(map[string]any)["policy"]; !reflect.DeepEqual(r, map[string]any{"name": "model-round-robin", "version": "v1"}) {
-		t.Errorf("policy = %v", r)
 	}
 }
