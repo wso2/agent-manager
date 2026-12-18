@@ -471,3 +471,109 @@ func TestRemove_StopsOnCancelledContext(t *testing.T) {
 		t.Errorf("skill should survive a cancelled remove: %v", err)
 	}
 }
+
+// catalogFS is a remote catalog holding one skill per name.
+func catalogFS(names ...string) fs.FS {
+	files := fstest.MapFS{}
+	for _, name := range names {
+		files["skilldata/"+name+"/SKILL.md"] = &fstest.MapFile{
+			Data: []byte("---\nname: " + name + "\ndescription: test description\n---\n\nbody"),
+			Mode: 0o644,
+		}
+	}
+	return files
+}
+
+func TestInstall_RemovesSkillsTheCatalogRetired(t *testing.T) {
+	dest := t.TempDir()
+	toolDir := t.TempDir()
+
+	if _, err := Install(context.Background(), catalogFS("manage-agent"), dest, []string{toolDir}); err != nil {
+		t.Fatalf("first Install failed: %v", err)
+	}
+
+	result, err := Install(context.Background(), catalogFS("agent-control-plane"), dest, []string{toolDir})
+	if err != nil {
+		t.Fatalf("second Install failed: %v", err)
+	}
+
+	if len(result.RemovedSkills) != 1 || result.RemovedSkills[0] != "manage-agent" {
+		t.Errorf("removed skills = %v, want [manage-agent]", result.RemovedSkills)
+	}
+	retiredLink := filepath.Join(toolDir, "manage-agent")
+	if len(result.RemovedLinks) != 1 || result.RemovedLinks[0] != retiredLink {
+		t.Errorf("removed links = %v, want [%s]", result.RemovedLinks, retiredLink)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "manage-agent")); !os.IsNotExist(err) {
+		t.Errorf("retired skill dir should be gone, stat err = %v", err)
+	}
+	if _, err := os.Lstat(retiredLink); !os.IsNotExist(err) {
+		t.Errorf("retired skill link should be gone, lstat err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "agent-control-plane", "SKILL.md")); err != nil {
+		t.Errorf("new skill should be installed: %v", err)
+	}
+
+	owned, err := readManifest(dest)
+	if err != nil {
+		t.Fatalf("readManifest: %v", err)
+	}
+	if len(owned) != 1 || owned[0] != "agent-control-plane" {
+		t.Errorf("install record = %v, want [agent-control-plane]", owned)
+	}
+}
+
+func TestInstall_KeepsSkillsAmctlDidNotInstall(t *testing.T) {
+	dest := t.TempDir()
+	foreign := writeSkillDir(t, dest, "legible-code")
+
+	result, err := Install(context.Background(), fakeFS(t), dest, nil)
+	if err != nil {
+		t.Fatalf("Install failed: %v", err)
+	}
+	if len(result.RemovedSkills) != 0 {
+		t.Errorf("removed skills = %v, want none", result.RemovedSkills)
+	}
+	if _, err := os.Stat(filepath.Join(foreign, "SKILL.md")); err != nil {
+		t.Errorf("skill amctl did not install should survive: %v", err)
+	}
+}
+
+func TestInstall_FailedInstallKeepsRetiredSkills(t *testing.T) {
+	dest := t.TempDir()
+	toolDir := t.TempDir()
+
+	if _, err := Install(context.Background(), catalogFS("manage-agent"), dest, []string{toolDir}); err != nil {
+		t.Fatalf("first Install failed: %v", err)
+	}
+	// A real directory where the new skill's link should go makes the
+	// install fail part-way.
+	if err := os.MkdirAll(filepath.Join(toolDir, "agent-control-plane"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := Install(context.Background(), catalogFS("agent-control-plane"), dest, []string{toolDir})
+	if err == nil {
+		t.Fatal("second Install should fail on the blocked link")
+	}
+	if len(result.RemovedSkills) != 0 {
+		t.Errorf("removed skills = %v, want none after a failed install", result.RemovedSkills)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "manage-agent", "SKILL.md")); err != nil {
+		t.Errorf("retired skill should survive a failed install: %v", err)
+	}
+
+	owned, err := readManifest(dest)
+	if err != nil {
+		t.Fatalf("readManifest: %v", err)
+	}
+	for _, name := range []string{"agent-control-plane", "manage-agent"} {
+		found := false
+		for _, o := range owned {
+			found = found || o == name
+		}
+		if !found {
+			t.Errorf("install record = %v, want it to keep %s", owned, name)
+		}
+	}
+}

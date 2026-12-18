@@ -35,8 +35,10 @@ import (
 const defaultArchiveURL = "https://github.com/wso2/agent-skills/archive/refs/heads/main.tar.gz"
 
 // remotePathPrefix is the subtree within the archive that contains
-// amctl's skill set.
-const remotePathPrefix = "plugins/agent-manager/skills/"
+// amctl's skill set. The agent-control-plane plugin describes the CLI as it
+// is now; the agent-manager plugin beside it describes the earlier CLI,
+// which built, deployed and logged hosted agents.
+const remotePathPrefix = "plugins/agent-control-plane/skills/"
 
 // Remote downloads the agent-skills tarball using the supplied client
 // and returns an in-memory fs.FS rooted at "skilldata/<skill-name>/...".

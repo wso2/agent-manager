@@ -130,3 +130,41 @@ func TestInstallCmd_JSONNoTextOutput(t *testing.T) {
 		t.Errorf("expected no stderr output in JSON mode, got:\n%s", errOut.String())
 	}
 }
+
+func TestInstallCmd_TextOutputReportsRetiredSkills(t *testing.T) {
+	dest := t.TempDir()
+	toolDir := filepath.Join(t.TempDir(), ".claude", "skills")
+	if err := os.MkdirAll(toolDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	retired := func(ctx context.Context) (fs.FS, error) {
+		return fstest.MapFS{
+			"skilldata/manage-agent/SKILL.md": &fstest.MapFile{
+				Data: []byte("---\nname: manage-agent\ndescription: old skill\n---\n\nbody"),
+				Mode: 0o644,
+			},
+		}, nil
+	}
+
+	io, _, _ := newTextIO()
+	if err := runInstall(context.Background(), &InstallOptions{
+		IO: io, DestDir: dest, ToolDirs: []string{toolDir}, FetchFS: retired,
+	}); err != nil {
+		t.Fatalf("first runInstall failed: %v", err)
+	}
+
+	io, _, errOut := newTextIO()
+	if err := runInstall(context.Background(), &InstallOptions{
+		IO: io, DestDir: dest, ToolDirs: []string{toolDir}, FetchFS: fakeFetchFS(),
+	}); err != nil {
+		t.Fatalf("second runInstall failed: %v", err)
+	}
+
+	output := errOut.String()
+	if !strings.Contains(output, "Removed manage-agent") {
+		t.Errorf("expected output to report the removed skill, got:\n%s", output)
+	}
+	if !strings.Contains(output, "Unlinked "+filepath.Join(toolDir, "manage-agent")) {
+		t.Errorf("expected output to report the removed link, got:\n%s", output)
+	}
+}

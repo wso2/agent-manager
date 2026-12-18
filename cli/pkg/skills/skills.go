@@ -50,9 +50,13 @@ type LinkInfo struct {
 }
 
 // InstallResult holds the outcome of an Install operation.
+// RemovedSkills names skills an earlier install put in destDir that the
+// catalog no longer has; Install deletes them, and RemovedLinks their links.
 type InstallResult struct {
-	Skills []InstalledSkill `json:"skills"`
-	Links  []LinkInfo       `json:"links"`
+	Skills        []InstalledSkill `json:"skills"`
+	Links         []LinkInfo       `json:"links"`
+	RemovedSkills []string         `json:"removed_skills,omitempty"`
+	RemovedLinks  []string         `json:"removed_links,omitempty"`
 }
 
 // RemoveResult holds the outcome of a Remove operation.
@@ -204,7 +208,9 @@ func ResolveLocations() (destDir string, toolDirs []string, err error) {
 
 // Install reads every skill under fsys's "skilldata" root, writes it to
 // destDir, and creates symlinks from each toolDir to the canonical skill
-// directory.
+// directory. Once every skill is in place, it deletes the skills an earlier
+// install recorded that the catalog no longer has, so a skill the catalog
+// renamed or retired doesn't linger beside its replacement.
 func Install(ctx context.Context, fsys fs.FS, destDir string, toolDirs []string) (result InstallResult, err error) {
 	entries, err := fs.ReadDir(fsys, "skilldata")
 	if err != nil {
@@ -282,7 +288,40 @@ func Install(ctx context.Context, fsys fs.FS, destDir string, toolDirs []string)
 			})
 		}
 	}
-	return result, nil
+
+	owned, err = pruneRetired(ctx, destDir, toolDirs, owned, result.Skills, &result)
+	return result, err
+}
+
+// pruneRetired deletes the skills in owned that this install did not write,
+// with their links, and returns what amctl still owns. It runs only after a
+// complete install, so a failed download or extraction never costs the user
+// a skill. Only skills amctl recorded are candidates: ones the user put in
+// destDir themselves are never touched.
+func pruneRetired(ctx context.Context, destDir string, toolDirs, owned []string, installed []InstalledSkill, result *InstallResult) ([]string, error) {
+	kept := make([]string, 0, len(owned))
+	for i, name := range owned {
+		if slices.ContainsFunc(installed, func(s InstalledSkill) bool { return s.Name == name }) {
+			kept = append(kept, name)
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return append(kept, owned[i:]...), err
+		}
+		skillDir := filepath.Join(destDir, name)
+		links, err := scrubLinks(skillDir, name, toolDirs)
+		result.RemovedLinks = append(result.RemovedLinks, links...)
+		if err != nil {
+			return append(kept, owned[i:]...), err
+		}
+		if _, statErr := os.Stat(skillDir); statErr == nil {
+			if err := os.RemoveAll(skillDir); err != nil {
+				return append(kept, owned[i:]...), fmt.Errorf("remove retired skill %s: %w", skillDir, err)
+			}
+			result.RemovedSkills = append(result.RemovedSkills, name)
+		}
+	}
+	return kept, nil
 }
 
 // List enumerates the catalog from fsys (the remote source) and overlays
