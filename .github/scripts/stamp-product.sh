@@ -49,7 +49,7 @@ if [ -f "$CHART_DIR/Chart.yaml" ]; then
     # list is an error, so the chart never ships without it.
     tmp="$(mktemp)"
     sed -e "s/^name: .*/name: ${DIST}/" \
-        -e "s/^description: .*/description: ${TITLE}, the Choreo AI and Agent Management on Kubernetes/" \
+        -e "s/^description: .*/description: ${TITLE}, part of Choreo AI and Agent Management, on Kubernetes/" \
         "$CHART_DIR/Chart.yaml" > "$tmp"
     mv "$tmp" "$CHART_DIR/Chart.yaml"
     grep -qx "name: ${DIST}" "$CHART_DIR/Chart.yaml" \

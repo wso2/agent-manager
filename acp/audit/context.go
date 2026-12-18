@@ -320,7 +320,8 @@ func (s *RequestScope) AuditInternalCaller(ctx context.Context, c modkit.Interna
 	if !internalRefusals.allow(src.IP+"|"+c.Refused, time.Now()) {
 		return
 	}
-	RecordAncillary(ctx, ActionAuthnFailure,
+	RecordAncillary(
+		ctx, ActionAuthnFailure,
 		SurfaceOpt(SurfaceInternal),
 		Actor(ActorType(c.Kind), c.ID, ""),
 		AuthMethod(c.AuthMethod),

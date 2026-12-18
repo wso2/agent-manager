@@ -137,7 +137,7 @@ func generateSelfSignedCert(certPath, keyPath string) (tls.Certificate, error) {
 	template := x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject: pkix.Name{
-			Organization:  []string{"ACP Service Dev"},
+			Organization:  []string{"ACP Dev"},
 			Country:       []string{"US"},
 			Province:      []string{""},
 			Locality:      []string{""},

@@ -46,7 +46,7 @@ check "chart values product" grep -qx 'product: ai-gateway' deployments/helm/acp
 if command -v helm >/dev/null 2>&1; then
 	chart=deployments/helm/acp
 	check "chart name" test "$(helm show chart "$chart" | sed -n 's/^name: //p')" = choreo-ai-gateway
-	check "chart description" grep -qx 'description: Choreo AI Gateway, the Choreo AI and Agent Management on Kubernetes' "$chart/Chart.yaml"
+	check "chart description" grep -qx 'description: Choreo AI Gateway, part of Choreo AI and Agent Management, on Kubernetes' "$chart/Chart.yaml"
 	helm dependency build "$chart" >/dev/null
 	chart_modules() { # chart_modules [helm args]: the Deployment's ACP_MODULES
 		helm template acp "$chart" "$@" | grep -A1 'name: ACP_MODULES' | sed -n 's/^ *value: "\(.*\)"$/\1/p'

@@ -1003,7 +1003,8 @@ func (s *identityProviderService) applyAgentID(idp *models.IdentityProvider, req
 func agentIDClaimNames(claims []string) ([]string, error) {
 	if len(claims) == 0 || len(claims) > maxIdentityClaims {
 		return nil, httpx.NewInvalidInputError(
-			fmt.Sprintf("Add between 1 and %d claims that identify an agent.", maxIdentityClaims), "")
+			fmt.Sprintf("Add between 1 and %d claims that identify an agent.", maxIdentityClaims), "",
+		)
 	}
 	seen := make(map[string]bool, len(claims))
 	for _, claim := range claims {
@@ -1012,7 +1013,8 @@ func agentIDClaimNames(claims []string) ([]string, error) {
 			return nil, httpx.NewInvalidInputError("Enter valid claim names: letters, digits and _ . : / -.", "")
 		case forbiddenIdentityClaims[strings.ToLower(claim)]:
 			return nil, httpx.NewInvalidInputError(
-				fmt.Sprintf("The %s claim cannot identify an agent; use a claim such as oid or sub.", claim), "")
+				fmt.Sprintf("The %s claim cannot identify an agent; use a claim such as oid or sub.", claim), "",
+			)
 		case seen[claim]:
 			return nil, httpx.NewInvalidInputError(fmt.Sprintf("The %s claim is listed more than once.", claim), "")
 		}

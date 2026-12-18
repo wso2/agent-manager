@@ -31,9 +31,9 @@ afterEach(() => {
 describe("getScriptRef", () => {
   it("pins a release to its acp/v tag", () => {
     config.acpVersion = "v1.2.0";
-    expect(getScriptRef()).toBe("acp/v1.2.0");
+    expect(getScriptRef()).toBe("amp/v1.2.0");
     config.acpVersion = "1.2.0";
-    expect(getScriptRef()).toBe("acp/v1.2.0");
+    expect(getScriptRef()).toBe("amp/v1.2.0");
   });
 
   it("follows main when no release version is set", () => {

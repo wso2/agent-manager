@@ -893,10 +893,7 @@ func derivedDefaults(serverPort int) defaults {
 	d := defaults{
 		idpIssuer:  idpIssuer,
 		bundledIdP: bundled,
-		issuer:     "ACP Local",
-	}
-	if idpIssuer != "" {
-		d.issuer += "," + idpIssuer
+		issuer:     idpIssuer,
 	}
 	if thunderURL != "" {
 		d.thunderJWKSURL = thunderDial + "/oauth2/jwks"

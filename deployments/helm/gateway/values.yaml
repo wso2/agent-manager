@@ -14,7 +14,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
-# The AI Gateway of the Choreo AI and Agent Management: a gateway controller
+# The AI Gateway of Choreo AI and Agent Management: a gateway controller
 # that connects to ACP, and a gateway runtime (router and policy
 # engine) that serves agents' traffic. README.md describes the settings; the
 # first block below is what a gateway needs, the rest tunes it.

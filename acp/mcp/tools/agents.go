@@ -553,7 +553,8 @@ func spanKey(ctx context.Context, ouID, project, agent, environment string) (*to
 	}
 
 	// recorded before the key is handed back; a key never returned is never used
-	if err := audit.RecordSync(ctx, spankeyv1.AuditAction,
+	if err := audit.RecordSync(
+		ctx, spankeyv1.AuditAction,
 		audit.Org(ouID),
 		audit.ResourceNamed(audit.ResourceAgent, "", agent),
 		audit.Project(project),

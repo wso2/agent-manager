@@ -124,7 +124,8 @@ func selfHostedFromDocument(doc apiv1.GatewayDocument, environmentID string) (gw
 	if s.Hosting != nil && *s.Hosting != apiv1.GATEWAYHOSTING_SELF_HOSTED {
 		return gwsvc.SelfHostedGatewayInput{}, fmt.Errorf(
 			"%w: spec.hosting must be %q - managed gateways are provisioned by the platform",
-			gwconv.ErrDocument, apiv1.GATEWAYHOSTING_SELF_HOSTED)
+			gwconv.ErrDocument, apiv1.GATEWAYHOSTING_SELF_HOSTED,
+		)
 	}
 	if s.Type != nil && *s.Type != apiv1.GATEWAYTYPE_EGRESS {
 		return gwsvc.SelfHostedGatewayInput{}, fmt.Errorf("%w: spec.type of a self-hosted gateway must be %q",

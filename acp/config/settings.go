@@ -89,7 +89,7 @@ var Settings = []Setting{
 	{Key: "FILE_AUTH_AUDIENCE", Group: "Sign-in and tokens", Default: "urn:wso2:acp", Description: "Audience of file sign-in tokens."},
 	{Key: "FILE_AUTH_TOKEN_TTL", Group: "Sign-in and tokens", Default: "8h", Description: "How long a file sign-in session lasts; it is not renewed."},
 	{Key: "KEY_MANAGER_JWKS_URL", Group: "Sign-in and tokens", Default: "the API's own keys (file); the key set of the ThunderID acp init sets up, or the jwks_uri of IDP_ISSUER's discovery document (idp)", Description: "Key set the API validates sign-in tokens with."},
-	{Key: "KEY_MANAGER_ISSUER", Group: "Sign-in and tokens", Default: "ACP Local and IDP_ISSUER", Description: "Accepted token issuers, comma-separated."},
+	{Key: "KEY_MANAGER_ISSUER", Group: "Sign-in and tokens", Default: "IDP_ISSUER", Description: "Accepted token issuers, comma-separated."},
 	{Key: "KEY_MANAGER_AUDIENCE", Group: "Sign-in and tokens", Default: "IDP_AUDIENCE (when unset, the clients of the ThunderID acp init sets up) and SERVER_PUBLIC_URL/mcp", Description: "Accepted token audiences, comma-separated."},
 	{Key: "AUTH_HEADER", Group: "Sign-in and tokens", Default: "Authorization", Description: "Header the API reads the bearer token from."},
 	{Key: "OAUTH_AUTHORIZATION_SERVERS", Group: "Sign-in and tokens", Default: "IDP_ISSUER", Description: "Authorization servers the MCP endpoint advertises."},

@@ -76,7 +76,8 @@ func TestQueryTraceSpans_WindowAndOrder(t *testing.T) {
 	base := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	sc := store.Scope{OrgID: "org-a"}
 	m := memory.New()
-	m.Add(sc, store.Trace{TraceID: "t1"},
+	m.Add(
+		sc, store.Trace{TraceID: "t1"},
 		store.SpanDetails{SpanID: "early", StartTime: base},
 		store.SpanDetails{SpanID: "a", StartTime: base.Add(2 * time.Hour)},
 		store.SpanDetails{SpanID: "b", StartTime: base.Add(3 * time.Hour)},

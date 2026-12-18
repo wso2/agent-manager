@@ -85,7 +85,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `FILE_AUTH_AUDIENCE` | `file.auth_audience` | `urn:wso2:acp` | Audience of file sign-in tokens. |
 | `FILE_AUTH_TOKEN_TTL` | `file.auth_token_ttl` | `8h` | How long a file sign-in session lasts; it is not renewed. |
 | `KEY_MANAGER_JWKS_URL` | `key.manager_jwks_url` | `the API's own keys (file); the key set of the ThunderID acp init sets up, or the jwks_uri of IDP_ISSUER's discovery document (idp)` | Key set the API validates sign-in tokens with. |
-| `KEY_MANAGER_ISSUER` | `key.manager_issuer` | `ACP Local and IDP_ISSUER` | Accepted token issuers, comma-separated. |
+| `KEY_MANAGER_ISSUER` | `key.manager_issuer` | `IDP_ISSUER` | Accepted token issuers, comma-separated. |
 | `KEY_MANAGER_AUDIENCE` | `key.manager_audience` | `IDP_AUDIENCE (when unset, the clients of the ThunderID acp init sets up) and SERVER_PUBLIC_URL/mcp` | Accepted token audiences, comma-separated. |
 | `AUTH_HEADER` | `auth.header` | `Authorization` | Header the API reads the bearer token from. |
 | `OAUTH_AUTHORIZATION_SERVERS` | `oauth.authorization_servers` | `IDP_ISSUER` | Authorization servers the MCP endpoint advertises. |
@@ -236,7 +236,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `AUTO_MAX_PROCS_ENABLED` | `auto.max_procs_enabled` | `true` | Match GOMAXPROCS to the container's CPU limit. |
 | `ACP_VERSION` | `acp.version` | `the build's version` | Version the API reports. |
 | `ACP_DEPLOYMENT_MODEL` | `acp.deployment_model` | `on-prem` | Deployment model reported with usage data. |
-| `AMP_ENVIRONMENT` | `acp.environment` |  | Environment name reported with usage data. |
+| `AMP_ENVIRONMENT` | `amp.environment` |  | Environment name reported with usage data. |
 | `IS_ON_PREM_DEPLOYMENT` | `is.on_prem_deployment` | `true` | Whether this is a self-hosted install. |
 | `IS_LOCAL_DEV_ENV` | `is.local_dev_env` | `false` | Development-only ThunderID naming workarounds. |
 | `MOESIF_ENABLED` | `moesif.enabled` | `false` | Feature-usage tracking. |

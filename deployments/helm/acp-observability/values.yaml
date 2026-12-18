@@ -1,4 +1,4 @@
-# The observability data plane of the Choreo AI and Agent Management on
+# The observability data plane of Choreo AI and Agent Management on
 # Kubernetes: the OTel collector, observability-query and, for trials, a
 # bundled ClickHouse. It runs on its own, in another namespace or another
 # cluster than ACP, as deployments/compose/observability runs it on

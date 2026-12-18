@@ -1,16 +1,16 @@
-# ACP
+# Choreo AI and Agent Management
 
 [![Go Report Card](https://goreportcard.com/badge/github.com/wso2/agent-manager/acp)](https://goreportcard.com/report/github.com/wso2/agent-manager/acp)
-[![Platform Release](https://img.shields.io/github/v/release/wso2/agent-manager?filter=acp/*&label=platform&color=orange)](https://github.com/wso2/agent-manager/releases?q=acp)
+[![Platform Release](https://img.shields.io/github/v/release/wso2/agent-manager?filter=amp/*&label=platform&color=orange)](https://github.com/wso2/agent-manager/releases?q=amp)
 [![Python Instrumentation](https://img.shields.io/github/v/release/wso2/agent-manager?filter=amp-instrumentation/*&label=python-instrumentation&color=blue)](https://github.com/wso2/agent-manager/releases?q=amp-instrumentation)
 
 An open control plane for enterprises to register, govern and observe AI agents.
 
 ## Overview
 
-ACP provides a platform for enterprise AI agent management. Organizations register the AI agents they run, govern how those agents reach models, tools and other agents, and trace what they do.
+Choreo AI and Agent Management is the AI and Agent Control Plane (ACP). Organizations register the AI agents they run, govern how those agents reach models, tools and other agents, and trace what they do.
 
-This branch is **ACP**, a development preview of ACP without OpenChoreo. ACP connects external agents only: agents run wherever you host them and are registered in ACP, which issues their identities and fronts their traffic through the AI Gateway. Each organization has one internal `default` environment that the console never shows. Hosted agents (builds and deployments) are deferred; their API routes are not served (404). It stores traces only with the observability module's data plane (`COMPOSE_PROFILES=observability`, see [Traces](docs/platform/observability.md)) and runs no evaluations; evaluation is planned to return as a module. It is not production-ready.
+This branch is a development preview of ACP: Choreo Agent Manager rebuilt without OpenChoreo. ACP connects external agents only: agents run wherever you host them and are registered in ACP, which issues their identities and fronts their traffic through the AI Gateway. Each organization has one internal `default` environment that the console never shows. Hosted agents (builds and deployments) are deferred; their API routes are not served (404). It stores traces only with the observability module's data plane (`COMPOSE_PROFILES=observability`, see [Traces](docs/platform/observability.md)) and runs no evaluations; evaluation is planned to return as a module. It is not production-ready.
 
 The API is one binary with a module host. It comes in two distributions built from the same image: `acp` (the core plus every first-party module: the AI Gateway, AI Hub and observability; the modules list in `config.yaml`, or `ACP_MODULES`, chooses at boot which are on; with no list, the AI Gateway is) and `acp-core` (organizations, projects, agents and identities, with no modules).
 
@@ -58,7 +58,7 @@ This builds the images and starts the stack; the console and the API are at http
 - [User guide](docs/user-guide.md): install a release and register agents
 - [Developer guide](docs/developer-guide.md): run from source, change the code and run the tests
 
-For the released ACP, which runs on OpenChoreo, see the [Quick Start Guide](https://choreolabs.com/agent-platform/docs/latest/get-started/quick-start/).
+For the released Agent Manager, which runs on OpenChoreo, see the [Quick Start Guide](https://choreolabs.com/agent-platform/docs/latest/get-started/quick-start/).
 
 ## Contributing
 

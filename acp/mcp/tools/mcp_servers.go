@@ -271,7 +271,8 @@ func namesOf(entries []map[string]any) []string {
 // probe beside the request's own record, as the REST flow records fetch-server-info before the write.
 func probeMCPServer(ctx context.Context, handler MCPServerToolsetHandler, toolName, ouID, url string) (*models.MCPServerInfo, error) {
 	info, err := handler.FetchMCPServerInfo(ctx, ouID, url)
-	audit.RecordAncillary(ctx, routeAction("POST /mcp-servers/fetch-server-info", rbac.MCPServerCreate),
+	audit.RecordAncillary(
+		ctx, routeAction("POST /mcp-servers/fetch-server-info", rbac.MCPServerCreate),
 		audit.SurfaceOpt(audit.SurfaceMCP),
 		audit.Detail("tool", toolName),
 		audit.Detail("url", redactURL(url)),

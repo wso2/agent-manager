@@ -4287,7 +4287,8 @@ func (s *agentConfigurationService) restorePriorDeployment(res rollbackResource,
 		return
 	}
 	// A rollback runs whatever became of the request that started it.
-	_, err := s.llmProxyDeploymentService.RestoreLLMProxyDeployment(context.Background(),
+	_, err := s.llmProxyDeploymentService.RestoreLLMProxyDeployment(
+		context.Background(),
 		res.proxyHandle, res.restoreDeploymentID.String(), res.gatewayID, ouID,
 	)
 	if err != nil && !errors.Is(err, gwerr.ErrDeploymentAlreadyDeployed) {

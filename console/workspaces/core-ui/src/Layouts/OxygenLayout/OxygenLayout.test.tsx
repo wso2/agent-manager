@@ -667,7 +667,7 @@ describe("OxygenLayout header and footer", () => {
     expect(screen.getByText("v9.9.9")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Documentation" })).toHaveAttribute(
       "href",
-      "https://docs.example.com/get-started/what-is-acp/",
+      "https://docs.example.com/get-started/what-is-amp/",
     );
     expect(screen.getByRole("link", { name: "Support" })).toHaveAttribute(
       "href",

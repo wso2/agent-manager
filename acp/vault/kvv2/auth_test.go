@@ -111,7 +111,7 @@ func (f *fakeBao) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		_, _ = w.Write([]byte(`{"data":{"data":{"value":"` + "YW1wLWhlYWx0aHo=" + `"},"metadata":{"version":1}}}`))
+		_, _ = w.Write([]byte(`{"data":{"data":{"value":"` + "YWNwLWhlYWx0aHo=" + `"},"metadata":{"version":1}}}`))
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}

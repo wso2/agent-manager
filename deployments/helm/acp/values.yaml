@@ -1,4 +1,4 @@
-# The Choreo AI and Agent Management on Kubernetes: ACP (the API
+# Choreo AI and Agent Management on Kubernetes: the ACP service (the API
 # and the console, one image) and the bundled AI Gateway. One replica on
 # SQLite, its data on a PersistentVolumeClaim. README.md describes every
 # setting below. Every name follows the release: release acp runs the

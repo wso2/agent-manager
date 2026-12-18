@@ -160,7 +160,8 @@ func TestLLMRoutesAPIKeyErrors(t *testing.T) {
 	// An unknown provider is a 404 whether it is named by UUID or by handle.
 	for _, id := range []string{uuid.NewString(), unique("missing")} {
 		keys := "/llm-providers/" + id + "/api-keys"
-		tests = append(tests,
+		tests = append(
+			tests,
 			keyCase{"list on unknown provider " + id, http.MethodGet, keys, nil, http.StatusNotFound, "LLM provider not found"},
 			keyCase{"create on unknown provider " + id, http.MethodPost, keys, map[string]any{"name": "ci-key"}, http.StatusNotFound, "LLM provider not found"},
 			keyCase{"revoke on unknown provider " + id, http.MethodDelete, keys + "/ci-key", nil, http.StatusNotFound, "LLM provider not found"},

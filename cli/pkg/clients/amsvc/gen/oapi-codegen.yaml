@@ -1,4 +1,4 @@
-# oapi-codegen configuration for ACP Service types generation
+# oapi-codegen configuration for ACP API types generation
 package: gen
 output: cli/pkg/clients/amsvc/gen/types.gen.go
 generate:

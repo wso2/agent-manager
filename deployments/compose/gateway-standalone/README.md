@@ -18,7 +18,7 @@ under the License.
 
 # Your own AI Gateway on Docker
 
-This folder runs one AI Gateway on any machine with Docker, connected to a Choreo AI and Agent Management that runs elsewhere. It uses the same gateway configuration as the bundled gateway (`../gateway`), so keep it beside that folder, as the release's Compose bundle ships it.
+This folder runs one AI Gateway on any machine with Docker, connected to an ACP that runs elsewhere. It uses the same gateway configuration as the bundled gateway (`../gateway`), so keep it beside that folder, as the release's Compose bundle ships it.
 
 1. In the console, add a self-hosted gateway. The console shows its registration token, ACP's internal URL and its key set URL.
 2. Copy `.env.example` to `.env` and set `GATEWAY_CONTROLPLANE_URL`, `GATEWAY_TOKEN`, `GATEWAY_AMP_JWKS_URL` and `GATEWAY_HOST`.

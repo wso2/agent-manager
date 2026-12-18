@@ -68,7 +68,7 @@ file_auth: {users_path: /tmp/users.yaml}
 `))
 	c := GetConfig()
 	assert.Equal(t, "http://127.0.0.1:9000/auth/external/jwks.json", c.KeyManagerConfigurations.JWKSUrl)
-	assert.Equal(t, []string{"ACP Local", "http://thunder.acp.localhost:8080", "acp-file-auth"}, c.KeyManagerConfigurations.Issuer)
+	assert.Equal(t, []string{"http://thunder.acp.localhost:8080", "acp-file-auth"}, c.KeyManagerConfigurations.Issuer)
 	assert.Equal(t, []string{
 		"urn:wso2:acp", "localhost", "acp-api-client", "acp-console-client", "amctl", "am-mcp",
 		"http://localhost:9000/mcp",
@@ -163,7 +163,7 @@ auth: {mode: idp}
 	require.NoError(t, loadWith(t, base+`idp: {issuer: "https://idp.example.com/", audience: "acp-api,acp-console"}`+"\n"))
 	c := GetConfig()
 	assert.Equal(t, IdentityProviderConfig{Issuer: "https://idp.example.com/", Bundled: false, Provider: IdentityProviderThunderID}, c.IdentityProvider)
-	assert.Equal(t, []string{"ACP Local", "https://idp.example.com/"}, c.KeyManagerConfigurations.Issuer,
+	assert.Equal(t, []string{"https://idp.example.com/"}, c.KeyManagerConfigurations.Issuer,
 		"the issuer is kept exactly as given")
 	assert.Equal(t, []string{"acp-api", "acp-console", "http://localhost:9000/mcp"}, c.KeyManagerConfigurations.Audience)
 	assert.Empty(t, c.KeyManagerConfigurations.JWKSUrl)

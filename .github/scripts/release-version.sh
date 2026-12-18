@@ -7,7 +7,7 @@
 #
 #   version, base (X.Y.Z), label (m, alpha, beta, rc; empty for a release),
 #   number (1 for an unnumbered alpha, beta or rc; empty for a release),
-#   prerelease (true/false), major, tag (acp/v<version>)
+#   prerelease (true/false), major, tag (amp/v<version>)
 #
 # --check-tag also fails when origin already has the tag, so a re-run with the
 # same version stops before it builds anything.
@@ -46,7 +46,7 @@ if [ -n "$PRE" ]; then
 		NUMBER="${PRE_NUMBER:-1}"
 	fi
 fi
-TAG="acp/v${VERSION}"
+TAG="amp/v${VERSION}"
 
 if [ "$CHECK_TAG" = true ]; then
 	# --exit-code: 0 when the tag exists, 2 when it doesn't; anything else

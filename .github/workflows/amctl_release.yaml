@@ -1,7 +1,7 @@
 name: amctl CLI Release
 
 # Releases the amctl CLI on its own version line (tag amctl/v<version>), independent of
-# the platform release (acp/v<version>), which does not ship amctl. amctl's update check
+# the platform release (amp/v<version>), which does not ship amctl. amctl's update check
 # (cli/pkg/update) reads this stream.
 
 on:

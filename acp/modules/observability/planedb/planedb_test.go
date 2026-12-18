@@ -100,9 +100,9 @@ func TestMigrateRefusesADatabaseThatIsNotItsOwn(t *testing.T) {
 		args   []any
 		want   string
 	}{
-		"ACP's": {record, []any{coreComponent, "001_baseline"}, "a database of its own"},
-		"newer":           {record, []any{component, "999_later"}, "newer than this build"},
-		"changed":         {"UPDATE " + migrationsTable + " SET checksum = 'x' WHERE component = ?", []any{component}, "changed after it was applied"},
+		"ACP's":   {record, []any{coreComponent, "001_baseline"}, "a database of its own"},
+		"newer":   {record, []any{component, "999_later"}, "newer than this build"},
+		"changed": {"UPDATE " + migrationsTable + " SET checksum = 'x' WHERE component = ?", []any{component}, "changed after it was applied"},
 	} {
 		db := open(t, filepath.Join(t.TempDir(), "observability.db"))
 		require.NoError(t, db.Exec(tc.change, tc.args...).Error, name)

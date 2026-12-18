@@ -172,7 +172,7 @@ With the ThunderID overlay (`make up THUNDER=1`, `.github/compose/thunder.yml`) 
 ```yaml
 - SERVER_PUBLIC_URL=http://localhost:9000
 - OAUTH_AUTHORIZATION_SERVERS=http://thunder.acp.localhost:8080
-- KEY_MANAGER_ISSUER=ACP Local,http://thunder.acp.localhost:8080
+- KEY_MANAGER_ISSUER=http://thunder.acp.localhost:8080
 - KEY_MANAGER_AUDIENCE=urn:wso2:acp,localhost,acp-api-client,acp-console-client,amctl,am-mcp,http://localhost:9000/mcp
 ```
 

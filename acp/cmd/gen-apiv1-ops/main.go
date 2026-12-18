@@ -183,7 +183,8 @@ var Operations = []Operation{
 	for _, o := range ops {
 		b.WriteString("\t{" + fields(
 			"Method", o.method, "Path", o.path, "OperationID", o.OperationID, "Module", o.Module,
-			"Event", eventType(o.Event)) + "},\n")
+			"Event", eventType(o.Event),
+		) + "},\n")
 	}
 	b.WriteString("}\n\n// EventTypes are the spec's customer event types, sorted by type.\nvar EventTypes = []EventDecl{\n")
 	for _, e := range events {

@@ -89,10 +89,10 @@ func TestEvaluationGrants(t *testing.T) {
 	grants := (module{}).Manifest().RoleGrants
 	monitors := []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute, PermScoreRead}
 	for role, want := range map[string][]string{
-		"ACP Admin": {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete, PermEvaluatorWriteCode, PermJudgeManage, PermPlaneManage},
-		"AI Lead":             {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete},
-		"Developer":           {PermEvaluatorRead},
-		"Platform Engineer":   {PermEvaluatorRead},
+		"ACP Admin":         {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete, PermEvaluatorWriteCode, PermJudgeManage, PermPlaneManage},
+		"AI Lead":           {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete},
+		"Developer":         {PermEvaluatorRead},
+		"Platform Engineer": {PermEvaluatorRead},
 	} {
 		want = append(append([]string{PermTracesRead}, want...), monitors...)
 		got := slices.Clone(grants[role])

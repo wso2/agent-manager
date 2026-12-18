@@ -1,6 +1,6 @@
 # ACP user guide
 
-How to install and run ACP and register your agents. ACP is a development preview of ACP without OpenChoreo, and it is not production-ready. To work on ACP itself, see the [developer guide](developer-guide.md).
+How to install and run ACP and register your agents. ACP (Choreo AI and Agent Management, the AI and Agent Control Plane) is a development preview of Choreo Agent Manager rebuilt without OpenChoreo, and it is not production-ready. To work on ACP itself, see the [developer guide](developer-guide.md).
 
 ## What you get
 
@@ -30,7 +30,7 @@ Each release attaches a Compose bundle pinned to that release's images, as a `.t
 Linux and macOS:
 
 ```bash
-curl -fsSLO https://github.com/wso2/agent-manager/releases/download/acp/v<version>/choreo-ai-gateway-<version>.tar.gz
+curl -fsSLO https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-ai-gateway-<version>.tar.gz
 tar xzf choreo-ai-gateway-<version>.tar.gz && cd choreo-ai-gateway-<version>
 cp .env.example .env
 docker compose up -d --wait
@@ -39,7 +39,7 @@ docker compose up -d --wait
 Windows, in PowerShell:
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/wso2/agent-manager/releases/download/acp/v<version>/choreo-ai-gateway-<version>.zip -OutFile choreo-ai-gateway-<version>.zip
+Invoke-WebRequest -Uri https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-ai-gateway-<version>.zip -OutFile choreo-ai-gateway-<version>.zip
 Expand-Archive choreo-ai-gateway-<version>.zip -DestinationPath .
 Set-Location choreo-ai-gateway-<version>
 Copy-Item .env.example .env

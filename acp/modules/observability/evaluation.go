@@ -95,10 +95,10 @@ var monitorPermissions = []string{PermMonitorRead, PermMonitorCreate, PermMonito
 
 // evaluationGrants are the roles' evaluation permissions; only the admin writes code and manages the judge connection.
 var evaluationGrants = map[string][]string{
-	"ACP Admin": append([]string{PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete, PermEvaluatorWriteCode, PermJudgeManage}, monitorPermissions...),
-	"Developer":           append([]string{PermEvaluatorRead}, monitorPermissions...),
-	"AI Lead":             append([]string{PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete}, monitorPermissions...),
-	"Platform Engineer":   append([]string{PermEvaluatorRead}, monitorPermissions...),
+	"ACP Admin":         append([]string{PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete, PermEvaluatorWriteCode, PermJudgeManage}, monitorPermissions...),
+	"Developer":         append([]string{PermEvaluatorRead}, monitorPermissions...),
+	"AI Lead":           append([]string{PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete}, monitorPermissions...),
+	"Platform Engineer": append([]string{PermEvaluatorRead}, monitorPermissions...),
 }
 
 // evaluatorAuditDetails are what an evaluator change records: its kind and a hash of its source, never the source.

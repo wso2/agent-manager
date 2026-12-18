@@ -8,7 +8,7 @@ Each release publishes `acp` for Linux as `acp_v<version>_linux_amd64.tar.gz` an
 
 ```bash
 VER=1.0.0
-BASE=https://github.com/wso2/agent-manager/releases/download/acp/v$VER
+BASE=https://github.com/wso2/agent-manager/releases/download/amp/v$VER
 mkdir acp-image && cd acp-image
 curl -fLO $BASE/acp_v${VER}_linux_amd64.tar.gz
 curl -fLO $BASE/acp_v${VER}_linux_arm64.tar.gz

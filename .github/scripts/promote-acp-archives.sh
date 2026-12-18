@@ -26,14 +26,14 @@ if [ ${#archives[@]} -eq 0 ]; then
 	# and are now missing; one that lists none (or no file) is a release from
 	# before archives existed.
 	if [ -f "$SRC_DIR/checksums.txt" ] && awk -v p="acp_v${SRC}_" '{ sub(/^\*/, "", $2) } index($2, p) == 1 { found = 1 } END { exit !found }' "$SRC_DIR/checksums.txt"; then
-		echo "acp/v${SRC}'s checksums.txt lists acp archives, but none were downloaded" >&2
+		echo "amp/v${SRC}'s checksums.txt lists acp archives, but none were downloaded" >&2
 		exit 1
 	fi
-	echo "acp/v${SRC} has no acp archives; none are carried over to ${DST}" >&2
+	echo "amp/v${SRC} has no acp archives; none are carried over to ${DST}" >&2
 	exit 0
 fi
 
-[ -f "$SRC_DIR/checksums.txt" ] || { echo "acp/v${SRC} has acp archives but no checksums.txt" >&2; exit 1; }
+[ -f "$SRC_DIR/checksums.txt" ] || { echo "amp/v${SRC} has acp archives but no checksums.txt" >&2; exit 1; }
 for f in "${archives[@]}"; do
 	name="$(basename "$f")"
 	want="$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1 }' "$SRC_DIR/checksums.txt")"

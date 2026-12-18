@@ -111,7 +111,8 @@ func settleClientGone(ctx context.Context, b *keymanager.Base, err error, dcrRef
 		return err
 	}
 	if errors.As(probeErr, &probe) && !probe.CredentialFetch && slices.Contains(
-		[]int{http.StatusBadRequest, http.StatusNotFound, http.StatusMethodNotAllowed}, probe.UpstreamStatus) {
+		[]int{http.StatusBadRequest, http.StatusNotFound, http.StatusMethodNotAllowed}, probe.UpstreamStatus,
+	) {
 		return unconfirmed(callErr)
 	}
 	return probeErr

@@ -884,7 +884,8 @@ func completeMCPProxyDeployment(content string, server modkit.MCPServer, credent
 	if upstream.AuthType != "" && upstream.AuthType != "none" && upstream.AuthHeader != "" && credential != "" {
 		header := upstream.AuthHeader
 		deployment.Spec.Policies = mergeMCPPoliciesForDeployment(normalizeMCPPoliciesForDeployment(
-			appendMCPBackendAuthPolicy(deployment.Spec.Policies, &gwmodels.UpstreamAuth{Header: &header, Value: &credential})))
+			appendMCPBackendAuthPolicy(deployment.Spec.Policies, &gwmodels.UpstreamAuth{Header: &header, Value: &credential}),
+		))
 	}
 	out, err := yaml.Marshal(deployment)
 	if err != nil {

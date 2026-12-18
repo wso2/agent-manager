@@ -120,7 +120,8 @@ func validateSecretDeliveryProperty(properties map[string]interface{}) error {
 	return httpx.NewInvalidInputError(
 		fmt.Sprintf("Property %q must be %q or %q", gwmodels.SecretDeliveryProperty,
 			gwmodels.SecretDeliveryInline, gwmodels.SecretDeliveryReference),
-		"invalid secretDelivery property")
+		"invalid secretDelivery property",
+	)
 }
 
 // gatewaySecretHandleKeyPath is where each organization's secret store keeps the key its handles are derived with.

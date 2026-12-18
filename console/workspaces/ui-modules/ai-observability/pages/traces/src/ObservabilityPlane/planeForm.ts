@@ -127,7 +127,7 @@ export function composeBundle(version: string): { url: string; dir: string } {
   }
   const dir = `choreo-ai-gateway-${bare}`;
   return {
-    url: `https://github.com/wso2/agent-manager/releases/download/acp/v${bare}/${dir}.tar.gz`,
+    url: `https://github.com/wso2/agent-manager/releases/download/amp/v${bare}/${dir}.tar.gz`,
     dir,
   };
 }

@@ -173,7 +173,8 @@ func refuseEmptyCredential(up models.LLMProviderUpstream) error {
 		}
 		if v := e.endpoint.Auth.Value; v != nil && strings.TrimSpace(*v) == "" {
 			return httpx.NewInvalidInputError("Invalid upstream auth", fmt.Sprintf(
-				"spec.upstream.%s.auth.value is empty; leave it out to keep the credential, or drop the auth block to remove it", e.name))
+				"spec.upstream.%s.auth.value is empty; leave it out to keep the credential, or drop the auth block to remove it", e.name,
+			))
 		}
 	}
 	return nil

@@ -210,7 +210,8 @@ func TestAgentCatalogDescribe(t *testing.T) {
 	t.Run("card still the agent's own copy", func(t *testing.T) {
 		f := exposedAgentFixture()
 		f.card = &gwmodels.A2AAgentCard{Card: json.RawMessage(
-			`{"supportedInterfaces":[{"url":"https://agent.internal/triage","protocolBinding":"JSONRPC"}]}`)}
+			`{"supportedInterfaces":[{"url":"https://agent.internal/triage","protocolBinding":"JSONRPC"}]}`,
+		)}
 		if _, err := f.catalog().Describe(ctx, catalogTestOrg, "finance", "triage"); !errors.Is(err, agentcatalogv1.ErrCardNotReady) {
 			t.Fatalf("err = %v, want ErrCardNotReady", err)
 		}

@@ -101,7 +101,8 @@ func TestPlaneChangeWithNoKeysOrNoEventsDoesWhatItCan(t *testing.T) {
 	gateways := planeOrgGateways{org: org, list: []*gwmodels.Gateway{{UUID: uuid.New()}}}
 	var sent int
 	require.NoError(t, PlaneChangeHandler(nil, gateways, func(context.Context, *gorm.DB, string) error { sent++; return nil })(
-		context.Background(), modkit.Event{}, spankeyv1.PlaneChange{OrgID: org}))
+		context.Background(), modkit.Event{}, spankeyv1.PlaneChange{OrgID: org},
+	))
 	assert.Equal(t, 1, sent)
 	keys := &planeKeysStub{}
 	require.NoError(t, PlaneChangeHandler(keys, gateways, nil)(context.Background(), modkit.Event{}, spankeyv1.PlaneChange{OrgID: org}))

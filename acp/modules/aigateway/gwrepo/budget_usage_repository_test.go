@@ -769,7 +769,8 @@ func TestBudgetUsageRepository_ARetriedReportKeepsLabelsItDoesNotCarry(t *testin
 		written = true
 		_ = tx.AddError(tx.Session(&gorm.Session{NewDB: true}).Exec(
 			"UPDATE "+gwmodels.BudgetUsage{}.TableName()+" SET spent = ?, budget_usage = ? WHERE budget_id = ?",
-			"5", `{"agent":"renamed"}`, budgetID).Error)
+			"5", `{"agent":"renamed"}`, budgetID,
+		).Error)
 	}))
 	defer func() { require.NoError(t, gdb.Callback().Update().Remove(hook)) }()
 

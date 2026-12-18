@@ -139,7 +139,8 @@ type AzureClient struct {
 
 // NewAzureClient returns a client whose requests carry a token for scope.
 func NewAzureClient(httpClient *http.Client, cred azcore.TokenCredential, scope string) *AzureClient {
-	pl := runtime.NewPipeline("wso2-agent-manager-shadow-discovery", "v1",
+	pl := runtime.NewPipeline(
+		"wso2-agent-manager-shadow-discovery", "v1",
 		runtime.PipelineOptions{PerRetry: []policy.Policy{runtime.NewBearerTokenPolicy(cred, []string{scope}, nil)}},
 		&policy.ClientOptions{Transport: httpClient, Retry: policy.RetryOptions{
 			MaxRetries: 3, MaxRetryDelay: maxRetryWait,

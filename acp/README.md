@@ -1,8 +1,8 @@
-# ACP Service
+# acp
 
 ## Overview
 
-The ACP Service is the ACP API, its MCP server and the console it serves. The core (organizations, projects, agents, identities, tokens, events, RBAC and audit) runs a module host, and modules add the rest: the AI Gateway is the `ai-gateway` module, which `acp` installs at first boot. The same code builds two binaries, `acp` (core and every module) and `acp-core` (core only).
+`acp` is the service of Choreo AI and Agent Management, the AI and Agent Control Plane (ACP): the ACP API, its MCP server and the console it serves. The core (organizations, projects, agents, identities, tokens, events, RBAC and audit) runs a module host, and modules add the rest: the AI Gateway is the `ai-gateway` module, which `acp` installs at first boot. The same code builds two binaries, `acp` (core and every module) and `acp-core` (core only).
 
 ## Folder Structure
 

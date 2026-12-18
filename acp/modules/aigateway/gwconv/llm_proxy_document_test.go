@@ -172,11 +172,13 @@ func TestPlacementWarnings(t *testing.T) {
 	require.Nil(t, PlacementWarnings(nil, nil))
 	require.Nil(t, PlacementWarnings(
 		[]gwmodels.GatewayDeploymentResult{{GatewayID: "a", Success: true, Error: "", Placed: true}},
-		[]gwmodels.GatewayDeploymentResult{{GatewayID: "b", Success: true, Error: "", Placed: false}}), "success is not a warning")
+		[]gwmodels.GatewayDeploymentResult{{GatewayID: "b", Success: true, Error: "", Placed: false}},
+	), "success is not a warning")
 
 	got := PlacementWarnings(
 		[]gwmodels.GatewayDeploymentResult{{GatewayID: "a", Success: false, Error: "boom", Placed: false}},
-		[]gwmodels.GatewayDeploymentResult{{GatewayID: "b", Success: false, Error: "bang", Placed: false}})
+		[]gwmodels.GatewayDeploymentResult{{GatewayID: "b", Success: false, Error: "bang", Placed: false}},
+	)
 	require.Equal(t, []string{
 		"could not deploy to gateway a: boom",
 		"could not undeploy from gateway b: bang",

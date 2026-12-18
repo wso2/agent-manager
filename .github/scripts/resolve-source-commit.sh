@@ -14,7 +14,7 @@
 set -euo pipefail
 
 SOURCE_VERSION="${1:?usage: resolve-source-commit.sh <source-version>}"
-STAMP_SUBJECT="chore: update versions for release acp/v${SOURCE_VERSION}"
+STAMP_SUBJECT="chore: update versions for release amp/v${SOURCE_VERSION}"
 
 if [ "$(git log -1 --format=%s HEAD)" = "$STAMP_SUBJECT" ]; then
   BASE_COMMIT="$(git rev-parse HEAD^)"
@@ -26,7 +26,7 @@ fi
 
 if ! git grep -qE '^ACP_API_IMAGE=acp-api:dev$' "$BASE_COMMIT" -- deployments/compose/.env.example; then
   {
-    echo "Error: could not locate the unstamped source commit for acp/v${SOURCE_VERSION}."
+    echo "Error: could not locate the unstamped source commit for amp/v${SOURCE_VERSION}."
     echo "Commit $BASE_COMMIT does not pin deployments/compose/.env.example to the local"
     echo "acp-*:dev images, so the version-stamping scripts would stamp an already-stamped bundle."
   } >&2

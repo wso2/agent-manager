@@ -46,7 +46,8 @@ func recordImported(t *testing.T, p gwmodels.Placement, revisionAt time.Time, st
 	require.NoError(t, db.GetDB().Transaction(func(tx *gorm.DB) error {
 		var err error
 		recorded, err = NewDeploymentRepo(db.GetDB()).RecordImported(
-			context.Background(), tx, p, deployment, status, revisionAt.UnixMicro())
+			context.Background(), tx, p, deployment, status, revisionAt.UnixMicro(),
+		)
 		return err
 	}))
 	return deployment, recorded
@@ -126,13 +127,15 @@ func TestRecordImportedUsesNoSavepoint(t *testing.T) {
 	require.NoError(t, recording.Transaction(func(tx *gorm.DB) error {
 		var err error
 		recorded, err = NewDeploymentRepo(db.GetDB()).RecordImported(
-			context.Background(), tx, p, deployment, gwmodels.DeploymentStatusDeployed, at(0).UnixMicro())
+			context.Background(), tx, p, deployment, gwmodels.DeploymentStatusDeployed, at(0).UnixMicro(),
+		)
 		if err != nil {
 			return err
 		}
 		// A second push takes the update path.
 		_, err = NewDeploymentRepo(db.GetDB()).RecordImported(
-			context.Background(), tx, p, newDeployment(p), gwmodels.DeploymentStatusDeployed, at(1).UnixMicro())
+			context.Background(), tx, p, newDeployment(p), gwmodels.DeploymentStatusDeployed, at(1).UnixMicro(),
+		)
 		return err
 	}))
 

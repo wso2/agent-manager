@@ -291,7 +291,8 @@ func TestSyncPlacementStartsDeployingAndSendsTheHandle(t *testing.T) {
 	f := newStatusPathFixture(t, proxy.UUID)
 
 	deployed, undeployed, err := f.proxyService(proxy).SyncPlacement(
-		context.Background(), "proxy-handle", "ou-1", []string{f.gateway.UUID.String()})
+		context.Background(), "proxy-handle", "ou-1", []string{f.gateway.UUID.String()},
+	)
 
 	require.NoError(t, err)
 	require.Len(t, deployed, 1)

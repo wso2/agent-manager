@@ -46,7 +46,7 @@ jobs:
   resolve-heavy-shards:
     runs-on:
       - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
-    if: ${{ vars.ACP_MATRIX_HEAVY_TIER == 'true' }}
+    if: ${{ vars.AMP_MATRIX_HEAVY_TIER == 'true' }}
     outputs:
       versions: ${{ steps.shards.outputs.versions }}
     steps:
@@ -68,7 +68,7 @@ jobs:
     # collector takes the agent key only as a bearer token, and every released
     # amp-instrumentation the heavy subset pins sends it only as x-amp-api-key.
     # Turn it on once the pins name a release that sends the bearer token.
-    if: ${{ vars.ACP_MATRIX_HEAVY_TIER == 'true' }}
+    if: ${{ vars.AMP_MATRIX_HEAVY_TIER == 'true' }}
     # One shard per Traceloop version, each on its own stack: a new release
     # adds a parallel shard instead of lengthening one serial run, and a
     # wedged stack only fails its own shard's cells.

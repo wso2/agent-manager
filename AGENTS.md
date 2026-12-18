@@ -1,6 +1,6 @@
 # agent-manager — agent guide
 
-ACP: an enterprise control plane to register, govern and observe AI agents. This branch is ACP: no OpenChoreo, external agents only, run with Docker Compose. The API is one binary with a module host, built as `acp` (core and modules, including the AI Gateway) or `acp-core` (core only).
+Choreo AI and Agent Management, the AI and Agent Control Plane (ACP): an enterprise control plane to register, govern and observe AI agents. This branch is ACP: no OpenChoreo, external agents only, run with Docker Compose. The API is one binary with a module host, built as `acp` (core and modules, including the AI Gateway) or `acp-core` (core only).
 
 This repo is a **multi-aspect monorepo**. Each aspect has its own `AGENTS.md` with the concrete patterns, commands, and gotchas for that stack — **read the aspect guide before working in it**. This root guide is the map and the cross-cutting rules.
 
@@ -80,7 +80,7 @@ These apply everywhere; each aspect guide restates the specifics for its stack.
 
 ## Releases
 
-- **Platform** — `.github/workflows/release.yml` (and `release-promote.yml` to promote a pre-release to its final release): for one product of `acp/config/products.yaml`, images, the product's Compose bundle and Helm chart, and the `acp` archives, tagged `acp/v<version>` (`X.Y.Z`, or `X.Y.Z-m1`, `-alpha`, `-beta`, `-rc`, numbered from 2; checked by `.github/scripts/release-version.sh`). Runs from a fork with the `ACP_REGISTRY_ORG` variable; see the developer guide's Releases section
+- **Platform** — `.github/workflows/release.yml` (and `release-promote.yml` to promote a pre-release to its final release): for one product of `acp/config/products.yaml`, images, the product's Compose bundle and Helm chart, and the `acp` archives, tagged `amp/v<version>` (`X.Y.Z`, or `X.Y.Z-m1`, `-alpha`, `-beta`, `-rc`, numbered from 2; checked by `.github/scripts/release-version.sh`). Runs from a fork with the `ACP_REGISTRY_ORG` variable; see the developer guide's Releases section
 - **amctl** — its own version line via `.github/workflows/amctl_release.yaml`, tagged `amctl/v<version>`. The platform release does not ship amctl; see [`cli/AGENTS.md`](cli/AGENTS.md#releases-and-updates)
 - **Python libraries** — `amp_instrumentation_release.yaml`
 

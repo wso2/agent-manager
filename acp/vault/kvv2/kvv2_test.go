@@ -170,7 +170,7 @@ func TestSealRefusesValuesItCouldNotReadBack(t *testing.T) {
 		stored := map[string][]byte{}
 		v, _ := newTestVault(t, flavor, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/v1/secret/data/acp/healthz" {
-				_, _ = fmt.Fprintf(w, `{"data":{"data":{"value":"%s"},"metadata":{"version":1}}}`, "YW1wLWhlYWx0aHo=")
+				_, _ = fmt.Fprintf(w, `{"data":{"data":{"value":"%s"},"metadata":{"version":1}}}`, "YWNwLWhlYWx0aHo=")
 				return
 			}
 			switch r.Method {
@@ -300,7 +300,7 @@ func TestSealOpenDestroyRoundTrip(t *testing.T) {
 		stored := map[string][]byte{}
 		v, calls := newTestVault(t, flavor, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/v1/secret/data/acp/healthz" {
-				_, _ = fmt.Fprintf(w, `{"data":{"data":{"value":"%s"},"metadata":{"version":1}}}`, "YW1wLWhlYWx0aHo=")
+				_, _ = fmt.Fprintf(w, `{"data":{"data":{"value":"%s"},"metadata":{"version":1}}}`, "YWNwLWhlYWx0aHo=")
 				return
 			}
 			switch r.Method {

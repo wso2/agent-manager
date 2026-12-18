@@ -271,10 +271,12 @@ func connectAgent(t *testing.T, f *mcpFixture, agentID string) {
 	config, now := uuid.New(), time.Now().UTC()
 	require.NoError(t, db.GetDB().Exec(
 		"INSERT INTO mod_ai_gateway_agent_model_configs (id, org_id, agent_id, name, type, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		config.String(), f.sync.ouID, agentID, "tools-"+agentID[:8], gwmodels.AgentConfigTypeMCP, now, now).Error)
+		config.String(), f.sync.ouID, agentID, "tools-"+agentID[:8], gwmodels.AgentConfigTypeMCP, now, now,
+	).Error)
 	require.NoError(t, db.GetDB().Exec(
 		"INSERT INTO mod_ai_gateway_agent_model_config_mcp_envs (config_id, environment_id, org_id, mcp_proxy_id, excluded, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-		config.String(), f.env.String(), f.sync.ouID, f.proxy.UUID.String(), false, now).Error)
+		config.String(), f.env.String(), f.sync.ouID, f.proxy.UUID.String(), false, now,
+	).Error)
 }
 
 // External issuers render beside connected agents with a trusted identity, or agents since deleted; an agent's

@@ -46,7 +46,7 @@ WORKDIR /var/lib/agent-manager
 # The API and console, and the internal port the AI Gateway connects to.
 EXPOSE 8080 9243
 HEALTHCHECK --interval=10s --timeout=6s --start-period=30s CMD ["acp", "health"]
-LABEL org.opencontainers.image.title="ACP (acp)" \
+LABEL org.opencontainers.image.title="Choreo AI and Agent Management (acp)" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.licenses="Apache-2.0"
 ENTRYPOINT ["acp"]

@@ -358,7 +358,8 @@ func TestMCPProxyFromDocumentChecksRequiredFields(t *testing.T) {
 
 	// A document with no spec at all is refused on the first required field inside it.
 	_, _, err = gwconv.MCPProxyFromDocument([]byte(
-		`{"apiVersion":"` + gwconv.GroupVersion + `","kind":"McpProxy","metadata":{"name":"github-mcp"}}`))
+		`{"apiVersion":"` + gwconv.GroupVersion + `","kind":"McpProxy","metadata":{"name":"github-mcp"}}`,
+	))
 	require.ErrorIs(t, err, gwconv.ErrDocument)
 	assert.ErrorContains(t, err, "spec.displayName is required")
 }

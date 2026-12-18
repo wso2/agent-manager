@@ -6,7 +6,7 @@ Diagrams: [data model](data-model.png) ([HTML](data-model.html)) and [architectu
 
 ## Intent
 
-ACP is a version of ACP that runs anywhere, with no OpenChoreo. Environments stay in the schema but are internal: each org has one `default` environment that users never see. Its own database is the only source of truth for everything the control plane manages.
+ACP is a version of Choreo Agent Manager that runs anywhere, with no OpenChoreo. Environments stay in the schema but are internal: each org has one `default` environment that users never see. Its own database is the only source of truth for everything the control plane manages.
 
 ## Decisions that shape the schema
 

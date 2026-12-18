@@ -17,11 +17,11 @@
 package constants
 
 var predefinedRoles = map[string]bool{
-	"ACP Admin": true,
-	"Developer":           true,
-	"AI Lead":             true,
-	"Platform Engineer":   true,
-	"Administrator":       true,
+	"ACP Admin":         true,
+	"Developer":         true,
+	"AI Lead":           true,
+	"Platform Engineer": true,
+	"Administrator":     true,
 }
 
 func IsPredefinedRole(roleName string) bool {

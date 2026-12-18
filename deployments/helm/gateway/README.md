@@ -20,7 +20,7 @@ under the License.
 
 # AI Gateway on Kubernetes
 
-This chart runs one AI Gateway of the Choreo AI and Agent Management: a gateway controller that connects to ACP and takes its configuration from there, and a gateway runtime (router and policy engine) that serves agents' traffic. It is not released on its own: the product chart ([`deployments/helm/acp`](../acp/README.md)) carries it, as the bundled gateway in mode `full` and as the only thing installed in mode `gateway`, for gateways of your own in another namespace or cluster. Its values sit under `gateway.` in the product chart.
+This chart runs one AI Gateway of Choreo AI and Agent Management: a gateway controller that connects to ACP and takes its configuration from there, and a gateway runtime (router and policy engine) that serves agents' traffic. It is not released on its own: the product chart ([`deployments/helm/acp`](../acp/README.md)) carries it, as the bundled gateway in mode `full` and as the only thing installed in mode `gateway`, for gateways of your own in another namespace or cluster. Its values sit under `gateway.` in the product chart.
 
 Every name the chart uses follows the release: a release `edge` creates `edge-gateway-controller`, `edge-gateway-runtime`, the Secrets `edge-gateway-*`, and so on (`fullnameOverride` replaces `edge-gateway`). Several gateways can share a namespace.
 

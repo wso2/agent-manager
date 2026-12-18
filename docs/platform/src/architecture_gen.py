@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the ACP architecture diagram as draw.io XML and an HTML render.
+"""Generate the ACP (Choreo AI and Agent Management) architecture diagram as draw.io XML and an HTML render.
 
 Usage: python3 architecture_gen.py <out_dir>
 Logos are base64 SVGs in logos.json next to this script.
@@ -65,8 +65,8 @@ def comp(id, x, y, w, h, stroke, title, body, logos=(), prod=None, prod_color=No
 GREEN, RED, INDIGO, ORANGE, BLUE, REDIS, SLATE, GREY = "#059669", "#e11d48", "#4f46e5", "#d97706", "#336791", "#D82C20", "#334155", "#94a3b8"
 
 # ---------------------------------------------------------------- header
-image("hdr_logo", 40, 24, 260, 36, IMG["hdr_logo"])
-text("hdr_title", 320, 24, 900, 36, "ACP · Architecture (development preview)", size=22, color="#0f172a", bold=True, valign="middle")
+image("hdr_logo", 40, 22, 38, 40, IMG["amapi_logo0"])
+text("hdr_title", 94, 24, 1400, 36, "Choreo AI and Agent Management · ACP architecture (development preview)", size=22, color="#0f172a", bold=True, valign="middle")
 image("hdr_brand", 2096, 25, 194, 36, IMG["hdr_brand"])
 
 # ---------------------------------------------------------------- actors
@@ -102,9 +102,9 @@ for pid, x, w, lbl, fill in PILLS:
 
 # ---------------------------------------------------------------- control plane
 box("cp", 280, 290, 1060, 756, GREEN, fill="#F2FBF7", arc=2)
-text("cp_lbl", 300, 298, 820, 20, "CONTROL PLANE", size=13, color=GREEN, bold=True, valign="middle")
+text("cp_lbl", 744, 298, 580, 20, "ACP · AI AND AGENT CONTROL PLANE = CORE + MODULES", size=13, color=GREEN, bold=True, valign="middle")
 
-comp("amapi", 300, 330, 1020, 522, GREEN, "ACP (acp-api)",
+comp("amapi", 300, 330, 1020, 522, GREEN, "The ACP service (acp-api): core + modules",
      "", logos=[IMG["amapi_logo0"]],
      prod="one image, two distributions · acp = core + ai-gateway, ai-hub, observability and shadow-ai-discovery · acp-core = core only",
      prod_color=GREEN)
@@ -317,7 +317,7 @@ text("lg_lb_t", 424, 1398, 1100, 18,
      size=11, color="#0f172a", valign="middle")
 
 text("footer", 40, 1446, 2250, 20,
-     "ACP (ACP without OpenChoreo) as it runs in development today; not production-ready. "
+     "ACP (Choreo AI and Agent Management: Choreo Agent Manager rebuilt without OpenChoreo) as it runs in development today; not production-ready. "
      "Agents run outside the stack and are registered as external agents; each organization has one internal default environment. "
      "acp-core (make up-core) runs without the AI Gateway's services. "
      "The Helm chart runs ACP and the AI Gateway on Kubernetes. Neither runs an identity provider. "
@@ -378,7 +378,7 @@ for kind, c in cells:
         out.append(f'<mxCell id="{c["id"]}" value="" style="{st}" parent="1" edge="1"{conn}>{geo}</mxCell>')
 
 drawio = f'''<mxfile host="drawio" version="22.1.2" type="device">
-  <diagram name="ACP — architecture (development preview)" id="platform-architecture">
+  <diagram name="ACP architecture (development preview)" id="platform-architecture">
     <mxGraphModel dx="1600" dy="1000" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="{W}" pageHeight="{H}" background="#ffffff" math="0" shadow="0">
       <root>
         <mxCell id="0" />

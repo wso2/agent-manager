@@ -155,7 +155,8 @@ func testSpanTokens(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
 	sc := scopeFor("org-a")
 	start := windowEnd.Add(-time.Minute)
-	seed := traceSeed(sc, "tok", start,
+	seed := traceSeed(
+		sc, "tok", start,
 		spanSpec{id: "root", name: "POST /chat", dur: time.Second},
 		spanSpec{id: "llm", parent: "root", name: "ChatOpenAI.chat", at: time.Millisecond, dur: time.Millisecond, attrs: usage(300, 180)},
 		spanSpec{id: "neg", parent: "root", name: "openai.chat", at: 2 * time.Millisecond, dur: time.Millisecond, attrs: usage(40, -5)},
@@ -205,7 +206,8 @@ func testSpanFailed(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
 	sc := scopeFor("org-a")
 	start := windowEnd.Add(-time.Minute)
-	seed := traceSeed(sc, "fail", start,
+	seed := traceSeed(
+		sc, "fail", start,
 		spanSpec{id: "root", name: "POST /chat", dur: time.Second},
 		spanSpec{id: "code", parent: "root", name: "a", at: 1 * time.Millisecond, dur: time.Millisecond, status: "Error"},
 		spanSpec{
@@ -319,7 +321,8 @@ func testGatewaySpansJoin(t *testing.T, newStore NewStore) {
 	}
 	s := newStore(t, []Seed{
 		{Scope: orgA, Trace: store.Trace{TraceID: "trace-1", StartTime: at}, Spans: agentSpans()},
-		gatewaySeed("org-a", "trace-1",
+		gatewaySeed(
+			"org-a", "trace-1",
 			gatewaySpan("gw-1", "llm", at.Add(2*time.Second)),
 			gatewaySpan("gw-2", "gw-1", at.Add(3*time.Second)),
 			gatewaySpan("stray", "z9", at.Add(4*time.Second)),

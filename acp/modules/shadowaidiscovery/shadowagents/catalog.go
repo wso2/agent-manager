@@ -430,7 +430,8 @@ var providerSpecs = []ProviderSpec{
 		DisplayName: "Microsoft Foundry Agent Service",
 		Description: "The agents in every Foundry project (prompt, hosted, workflow, external), and optionally classic agents.",
 		Endpoints:   azureEndpoints,
-		Fields: append(append([]FieldSpec{}, azureFields...),
+		Fields: append(
+			append([]FieldSpec{}, azureFields...),
 			FieldSpec{Key: OptClassicAgents, Label: "Also list classic agents (retires 31 March 2027)", Kind: FieldCheckbox, DefaultBool: true},
 		),
 		Permissions: []PermissionSpec{

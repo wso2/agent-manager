@@ -27,7 +27,8 @@ import (
 // <mailto:…> and <user@example.com>. Other schemes (javascript:, data:, …)
 // are not matched, so they are removed like any other tag.
 var markdownAutolink = regexp.MustCompile(
-	`(?i)^<(?:(?:https?://|mailto:)[^\s<>]+|[a-z0-9.!#$%&'*+/=?^_{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)>$`)
+	`(?i)^<(?:(?:https?://|mailto:)[^\s<>]+|[a-z0-9.!#$%&'*+/=?^_{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)>$`,
+)
 
 // dropContentTags lose their content as well as their tags, as on Platform API.
 var dropContentTags = map[string]bool{"script": true, "style": true}

@@ -25,7 +25,7 @@ TITLE="$(sed -n 's/^title=//p' <<<"$info")"
 DIST="$(sed -n 's/^dist=//p' <<<"$info")"
 OPTIONAL="$(sed -n 's/^optional=//p' <<<"$info")"
 NAME="${DIST}-${VERSION}"
-DOWNLOAD="https://github.com/${REPO_OWNER}/agent-manager/releases/download/acp/v${VERSION}"
+DOWNLOAD="https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}"
 
 echo "## ${TITLE} ${VERSION}"
 echo ""

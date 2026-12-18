@@ -126,7 +126,8 @@ func LoadUserFile(path string) (*UserFile, error) {
 			if _, err := bcrypt.Cost([]byte(hash)); err != nil {
 				problems = append(problems, fmt.Sprintf(
 					"%s: passwordHash is not a usable bcrypt hash (%v); generate one with "+
-						`htpasswd -bnBC 12 "" 'password' | tr -d ':\n'`, where, err))
+						`htpasswd -bnBC 12 "" 'password' | tr -d ':\n'`, where, err,
+				))
 			}
 		}
 

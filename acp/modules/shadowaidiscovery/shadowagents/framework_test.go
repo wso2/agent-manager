@@ -90,7 +90,8 @@ func TestEvidenceCatalog(t *testing.T) {
 // are gone; no form, endpoint or permission text of an agent platform may
 // mention them ("retires 31 March 2027", a platform date, is fine).
 var forbiddenText = regexp.MustCompile(
-	`(?i)deep inspection|\busage\b|cloudtrail|cloudwatch|\blogs?\b|monitoring|\bscores?\b|verdict|\bretire(ment|d)?\b|onboard`)
+	`(?i)deep inspection|\busage\b|cloudtrail|cloudwatch|\blogs?\b|monitoring|\bscores?\b|verdict|\bretire(ment|d)?\b|onboard`,
+)
 
 func TestCatalogIsConsistent(t *testing.T) {
 	providers := map[string]bool{}

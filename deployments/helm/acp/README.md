@@ -1,6 +1,6 @@
 # Choreo AI and Agent Management on Kubernetes
 
-This chart runs the Choreo AI and Agent Management on Kubernetes: ACP (the API and the console, one `acp` image) and the bundled AI Gateway. It is the Kubernetes counterpart of the Docker Compose stack in [`deployments/compose`](../../compose/README.md), and each release publishes it once per product, named after the product. For Choreo AI Gateway that is `choreo-ai-gateway`.
+This chart runs Choreo AI and Agent Management on Kubernetes: the ACP service (the API and the console, one `acp` image) and the bundled AI Gateway. It is the Kubernetes counterpart of the Docker Compose stack in [`deployments/compose`](../../compose/README.md), and each release publishes it once per product, named after the product. For Choreo AI Gateway that is `choreo-ai-gateway`.
 
 This version runs one replica of ACP on SQLite, with its data on a PersistentVolumeClaim. Several replicas on PostgreSQL come in a later release.
 

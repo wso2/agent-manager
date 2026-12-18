@@ -865,7 +865,8 @@ func TestEvaluatorInUseIsKept(t *testing.T) {
 	// A monitor saved just before the delete keeps its evaluator.
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", judgeBody("Used"), nil))
 	monitorID, now := uuid.NewString(), dbx.Now()
-	raceWrite(t, w.db.Callback().Delete().Before("gorm:delete").Register, evaluatorsTable, execSQL(t,
+	raceWrite(t, w.db.Callback().Delete().Before("gorm:delete").Register, evaluatorsTable, execSQL(
+		t,
 		[]any{"INSERT INTO " + monitorsTable + " (id, org_id, project_id, agent_id, name, display_name, description, kind, interval_minutes, sampling_ppm, started, alert_channels, created_by, created_at, updated_at)" +
 			" VALUES (?, ?, 'p', ?, 'late', 'Late', '', 'future', 60, 1000000, ?, '[]', 'u', ?, ?)", monitorID, orgA, agent1, true, now, now},
 		[]any{"INSERT INTO " + monitorEvaluatorsTable + " (org_id, monitor_id, sort_order, name, identifier, display_name, config) VALUES (?, ?, 0, 'used', 'used', 'Used', '{}')", orgA, monitorID},

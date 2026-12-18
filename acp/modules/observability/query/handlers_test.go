@@ -526,7 +526,8 @@ func TestSpanReadsGiveSource(t *testing.T) {
 func TestListSpansMarksAttributeFailures(t *testing.T) {
 	traces := memory.New()
 	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	traces.Add(botScope, store.Trace{TraceID: "t", StartTime: at},
+	traces.Add(
+		botScope, store.Trace{TraceID: "t", StartTime: at},
 		store.SpanDetails{SpanID: "root", SpanName: "POST /chat", StartTime: at},
 		store.SpanDetails{
 			SpanID: "tool", ParentSpanID: "root", SpanName: "execute_tool search", StartTime: at.Add(time.Millisecond),
@@ -557,7 +558,8 @@ func TestListSpansMarksAttributeFailures(t *testing.T) {
 func TestListSpansSendsEachSpansTokens(t *testing.T) {
 	traces := memory.New()
 	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	traces.Add(botScope, store.Trace{TraceID: "t", StartTime: at},
+	traces.Add(
+		botScope, store.Trace{TraceID: "t", StartTime: at},
 		store.SpanDetails{SpanID: "root", SpanName: "POST /chat", StartTime: at},
 		store.SpanDetails{
 			SpanID: "llm", ParentSpanID: "root", SpanName: "ChatOpenAI.chat", StartTime: at.Add(time.Millisecond),

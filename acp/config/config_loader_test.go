@@ -250,7 +250,7 @@ func TestValidateOAuthAuthorizationServers(t *testing.T) {
 		},
 		{
 			name:        "non-URL string rejected",
-			servers:     []string{"ACP Local"},
+			servers:     []string{"not-a-url"},
 			wantErrors:  2, // missing scheme + missing host
 			errContains: "OAUTH_AUTHORIZATION_SERVERS",
 		},

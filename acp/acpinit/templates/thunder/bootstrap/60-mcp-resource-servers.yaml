@@ -1,7 +1,7 @@
 resource_type: resource_server
 id: "acp-mcp-resource-srv"
-name: "ACP ACP MCP"
-description: "Resource identifier for the agent-manager MCP endpoint"
+name: "ACP MCP"
+description: "Resource identifier for the ACP MCP endpoint"
 identifier: {{ q (print .ACPPublicURL "/mcp") }}
 ouHandle: default
 delimiter: ":"

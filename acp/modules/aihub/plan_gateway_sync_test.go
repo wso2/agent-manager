@@ -38,16 +38,19 @@ func TestThrottleLimit(t *testing.T) {
 	}{
 		"the first window of one unit": {
 			conditions: []subscriptionplan.Condition{requestCondition(
-				`{"limits":[{"count":5,"timeAmount":10,"timeUnit":"MINUTE"},{"count":1000,"timeAmount":1,"timeUnit":"HOUR"},{"count":9000,"timeAmount":1,"timeUnit":"DAY"}],"onExceed":"reject"}`)},
+				`{"limits":[{"count":5,"timeAmount":10,"timeUnit":"MINUTE"},{"count":1000,"timeAmount":1,"timeUnit":"HOUR"},{"count":9000,"timeAmount":1,"timeUnit":"DAY"}],"onExceed":"reject"}`,
+			)},
 			count: 1000, unit: "HOUR", stop: true, ok: true,
 		},
 		"allow on exceed does not stop": {
 			conditions: []subscriptionplan.Condition{requestCondition(
-				`{"limits":[{"count":60,"timeAmount":1,"timeUnit":"minute"}],"onExceed":"allow"}`)},
+				`{"limits":[{"count":60,"timeAmount":1,"timeUnit":"minute"}],"onExceed":"allow"}`,
+			)},
 			count: 60, unit: "MINUTE", stop: false, ok: true,
 		},
 		"no window of one unit": {conditions: []subscriptionplan.Condition{requestCondition(
-			`{"limits":[{"count":5,"timeAmount":10,"timeUnit":"MINUTE"}],"onExceed":"reject"}`)}},
+			`{"limits":[{"count":5,"timeAmount":10,"timeUnit":"MINUTE"}],"onExceed":"reject"}`,
+		)}},
 		"only other kinds": {conditions: []subscriptionplan.Condition{{
 			ID: subscriptionplan.ConditionIDToolCalls, Type: subscriptionplan.ConditionTypeToolCallCount,
 			Params: json.RawMessage(`{"limits":[{"count":3,"timeAmount":1,"timeUnit":"MINUTE"}]}`),
@@ -66,7 +69,8 @@ func TestThrottleLimit(t *testing.T) {
 
 func TestGatewayPlan(t *testing.T) {
 	limited := gatewayPlan("id-1", "gold", "Gold", "ACTIVE", []subscriptionplan.Condition{requestCondition(
-		`{"limits":[{"count":1000,"timeAmount":1,"timeUnit":"HOUR"}],"onExceed":"allow"}`)}, nil)
+		`{"limits":[{"count":1000,"timeAmount":1,"timeUnit":"HOUR"}],"onExceed":"allow"}`,
+	)}, nil)
 	require.NotNil(t, limited.ThrottleLimitCount)
 	assert.Equal(t, 1000, *limited.ThrottleLimitCount)
 	assert.Equal(t, "HOUR", limited.ThrottleLimitUnit)

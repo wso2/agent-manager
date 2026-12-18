@@ -118,7 +118,8 @@ func newPullFixture(t *testing.T) pullFixture {
 	return pullFixture{
 		controller: &gatewayInternalController{
 			gatewayService: gatewayService,
-			gatewayInternalService: gwsvc.NewGatewayInternalAPIService(nil,
+			gatewayInternalService: gwsvc.NewGatewayInternalAPIService(
+				nil,
 				nil, nil, deploymentRepo, nil, gatewayRepo, nil, nil, nil,
 			),
 		},

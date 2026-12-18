@@ -3326,7 +3326,8 @@ func TestCostReport_WritesTheValidRowsAndSkipsTheRest(t *testing.T) {
 		return nil
 	})
 	key, oldest := uuid.NewString(), uuid.NewString()
-	holdAndWrite(s, budgetTestOrg,
+	holdAndWrite(
+		s, budgetTestOrg,
 		costRowJSON(key, "2026-11-17", `"80.14"`, "3", "1"), // any day of a month is that month
 		costRowJSON(oldest, "2026-09-01", `"1"`, "0", "0"),
 		costRowJSON(uuid.NewString(), "2026-08-01", `"1"`, "0", "0"),                                        // older than the kept months
@@ -3358,7 +3359,8 @@ func TestCostReport_RowsOfTheWrongShapeAreSkipped(t *testing.T) {
 	bad := func(cost, missing, unavailable string) string {
 		return costRowJSON(uuid.NewString(), "2026-11-01", cost, missing, unavailable)
 	}
-	holdAndWrite(s, budgetTestOrg,
+	holdAndWrite(
+		s, budgetTestOrg,
 		costRowJSON(key, "2026-11-01", `"1.5"`, "0", "0"),
 		`null`, `"not an object"`, `7`,
 		bad(`1.5`, "0", "0"),                    // amount is not a string
@@ -3830,7 +3832,8 @@ func assertGenericMessage(t *testing.T, message, label string) {
 // error's Field, which reaches the client as additionalData.field.
 var apiWording = regexp.MustCompile(
 	`\b(?:spec\.)?(?:limit|filters|exemptions|warnings|metadata)(?:\.[a-z]|\[\d)` +
-		`|\bspec\.|\bCEL\b(?:[^ ]| [^e]|$)|\bsplitBy\b|\bgroupBy\b|\bapiVersion\b|\bblockAt\b|\bllmProvider\b|\bapiKey\b`)
+		`|\bspec\.|\bCEL\b(?:[^ ]| [^e]|$)|\bsplitBy\b|\bgroupBy\b|\bapiVersion\b|\bblockAt\b|\bllmProvider\b|\bapiKey\b`,
+)
 
 // Text the database cannot store is refused on create, update and CSV import.
 func TestBudgetService_RefusesTextThatCannotBeStored(t *testing.T) {

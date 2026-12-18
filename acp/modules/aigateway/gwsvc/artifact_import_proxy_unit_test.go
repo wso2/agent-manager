@@ -112,7 +112,8 @@ func TestDecodeImportedLLMProxyErrors(t *testing.T) {
 	_, _, err := decodeImportedLLMProxy(json.RawMessage(`{"spec":"text"}`))
 	assert.Equal(t, "configuration is not a valid LlmProxy", itemErrorText(err))
 	_, _, err = decodeImportedLLMProxy(json.RawMessage(
-		`{"spec":{"displayName":"","version":"v1","provider":{"id":"openai"}}}`))
+		`{"spec":{"displayName":"","version":"v1","provider":{"id":"openai"}}}`,
+	))
 	assert.Equal(t, want, itemErrorText(err))
 }
 

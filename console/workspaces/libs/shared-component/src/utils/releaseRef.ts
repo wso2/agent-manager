@@ -30,7 +30,7 @@ export function getAcpVersion(): string {
 
 /**
  * Git ref of this release in the ACP repository, for links to files
- * published from it. Release tags are `acp/vX.Y.Z`, so a versioned build pins to
+ * published from it. Release tags are `amp/vX.Y.Z`, so a versioned build pins to
  * that tag. An unset or dev placeholder version (e.g. `0.0.0-dev`) has no
  * matching tag, so fall back to `main`. The leading "v" is normalized so both
  * "v0.15.0" and "0.15.0" work.
@@ -39,5 +39,5 @@ export function getScriptRef(): string {
   const version = getAcpVersion();
   if (!version || version.includes("dev")) return "main";
   const bare = version.startsWith("v") ? version.slice(1) : version;
-  return `acp/v${bare}`;
+  return `amp/v${bare}`;
 }

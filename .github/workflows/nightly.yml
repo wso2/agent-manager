@@ -32,8 +32,8 @@ permissions:
   contents: read
 
 env:
-  REGISTRY: ${{ vars.ACP_REGISTRY || 'ghcr.io' }}
-  REGISTRY_ORG: ${{ vars.ACP_REGISTRY_ORG || 'wso2' }}
+  REGISTRY: ${{ vars.AMP_REGISTRY || 'ghcr.io' }}
+  REGISTRY_ORG: ${{ vars.AMP_REGISTRY_ORG || 'wso2' }}
 
 jobs:
   # Dated version used by all jobs. A dry run gets its own version.
@@ -320,9 +320,9 @@ jobs:
 
       - name: Delete previous nightly git tags
         env:
-          TODAY_TAG: acp/v${{ needs.compute-version.outputs.dev-version }}
+          TODAY_TAG: amp/v${{ needs.compute-version.outputs.dev-version }}
         run: |
-          git ls-remote --tags origin 'refs/tags/acp/v0.0.0-dev-*' \
+          git ls-remote --tags origin 'refs/tags/amp/v0.0.0-dev-*' \
             | awk '{print $2}' \
             | sed 's|refs/tags/||' \
             | grep -v "^${TODAY_TAG}$" \
@@ -336,7 +336,7 @@ jobs:
         env:
           DEV_VERSION: ${{ needs.compute-version.outputs.dev-version }}
         run: |
-          TAG="acp/v${DEV_VERSION}"
+          TAG="amp/v${DEV_VERSION}"
           COMMIT_SHA=$(git rev-parse HEAD)
           # Replace the tag if it already exists.
           if git rev-parse "$TAG" >/dev/null 2>&1; then
@@ -356,7 +356,7 @@ jobs:
     needs: [compute-version, e2e]
     # GHCR only.
     if: >-
-      ${{ (vars.ACP_REGISTRY == '' || vars.ACP_REGISTRY == 'ghcr.io') && (
+      ${{ (vars.AMP_REGISTRY == '' || vars.AMP_REGISTRY == 'ghcr.io') && (
         (always() && needs.compute-version.outputs.dry-run == 'true') ||
         (needs.e2e.result == 'success' && needs.compute-version.outputs.dry-run != 'true')
       ) }}

@@ -534,11 +534,13 @@ func catalogGateway(name string, policies ...map[string]interface{}) *gwmodels.G
 }
 
 func TestCollectInstalledPolicies_CustomFlag(t *testing.T) {
-	a := catalogGateway("a",
+	a := catalogGateway(
+		"a",
 		map[string]interface{}{"name": "my-guard", "version": "v1.0.0", "managedBy": "organization"},
 		map[string]interface{}{"name": "p1", "version": "v1.0.0"},
 	)
-	b := catalogGateway("b",
+	b := catalogGateway(
+		"b",
 		map[string]interface{}{"name": "p1", "version": "v1.0.0"},
 	)
 
@@ -551,11 +553,13 @@ func TestCollectInstalledPolicies_CustomFlag(t *testing.T) {
 }
 
 func TestCollectInstalledPolicies_MissingOn(t *testing.T) {
-	a := catalogGateway("a",
+	a := catalogGateway(
+		"a",
 		map[string]interface{}{"name": "p1", "version": "v1.0.0"},
 		map[string]interface{}{"name": "p2", "version": "v1.0.0"},
 	)
-	b := catalogGateway("b",
+	b := catalogGateway(
+		"b",
 		map[string]interface{}{"name": "p1", "version": "v1.0.0"},
 	)
 
@@ -656,7 +660,8 @@ func TestCollectInstalledPolicies_CrossMajorDisagreementIsNotInstalled(t *testin
 // A major on every gateway is installed even when some gateway also has another major of the name; that other major
 // is partial, naming the gateway that lacks it.
 func TestCollectInstalledPolicies_ExtraMajorOnOneGatewayIsPartial(t *testing.T) {
-	a := catalogGateway("a",
+	a := catalogGateway(
+		"a",
 		map[string]interface{}{"name": "p1", "version": "v1.0.0"},
 		map[string]interface{}{"name": "p1", "version": "v2.0.0"},
 	)
@@ -726,15 +731,18 @@ func TestResolveCatalogGateways_UndeployedFallsBackToOrgManaged(t *testing.T) {
 // A policy seen on only some gateways keeps the definition those gateways reported, highest version first, so a
 // row for it can show its real name and version.
 func TestCollectInstalledPolicies_PartialKeepsHighestDefinition(t *testing.T) {
-	a := catalogGateway("a",
+	a := catalogGateway(
+		"a",
 		map[string]interface{}{"name": "p1", "version": "v1.0.0"},
 		map[string]interface{}{"name": "my-guard", "version": "v1.0.0", "displayName": "My Guard", "description": "old", "managedBy": "organization"},
 	)
-	b := catalogGateway("b",
+	b := catalogGateway(
+		"b",
 		map[string]interface{}{"name": "p1", "version": "v1.0.0"},
 		map[string]interface{}{"name": "my-guard", "version": "v1.2.0", "displayName": "My Guard", "description": "new", "managedBy": "organization"},
 	)
-	c := catalogGateway("c",
+	c := catalogGateway(
+		"c",
 		map[string]interface{}{"name": "p1", "version": "v1.0.0"},
 	)
 

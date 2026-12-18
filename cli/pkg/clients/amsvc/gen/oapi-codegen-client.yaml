@@ -1,4 +1,4 @@
-# oapi-codegen configuration for ACP Service client generation
+# oapi-codegen configuration for ACP API client generation
 package: gen
 output: cli/pkg/clients/amsvc/gen/client.gen.go
 generate:

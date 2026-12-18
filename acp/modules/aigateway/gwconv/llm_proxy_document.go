@@ -140,7 +140,8 @@ func LLMProxyUpdateFromDocument(body []byte) (apiv1.LlmProxyDocument, apiv1.Crea
 		doc.Spec.Gateways = nil
 	} else if doc.Spec.Gateways == nil {
 		return doc, apiv1.CreateLLMProxyRequest{}, fmt.Errorf(
-			"%w: spec.gateways must be an array; use [] to undeploy everywhere", ErrDocument)
+			"%w: spec.gateways must be an array; use [] to undeploy everywhere", ErrDocument,
+		)
 	}
 	return doc, llmProxyRequest(doc, rawSpec), nil
 }

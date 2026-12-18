@@ -358,7 +358,8 @@ func TestImportedMCPProxyDeleteRereadsBindingsUnderTheLock(t *testing.T) {
 	gone.Status, gone.UpdatedAt = ImportStatusUndeployed, at.Add(time.Minute)
 	require.Equal(t, 1, f.run(gone).Success)
 	stale, err := gwrepo.NewMCPProxyEndpointRepository(db.GetDB()).ListEndpointEnvironmentsByProxy(
-		context.Background(), f.proxy(t, "deepwiki").UUID)
+		context.Background(), f.proxy(t, "deepwiki").UUID,
+	)
 	require.NoError(t, err)
 	before := f.proxy(t, "deepwiki")
 	other, _ := f.otherGateway(t)

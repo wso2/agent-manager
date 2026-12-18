@@ -425,7 +425,8 @@ func TestRequireAgentIDProvider(t *testing.T) {
 	}{
 		{"exact claims", agentIDProviders(agentIDProvider(issuer, "oid", "tid")), identity("tid", "oid"), ""},
 		{"another provider with the same issuer matches", agentIDProviders(
-			agentIDProvider(issuer, "sub"), agentIDProvider(issuer, "oid", "tid")), identity("oid", "tid"), ""},
+			agentIDProvider(issuer, "sub"), agentIDProvider(issuer, "oid", "tid"),
+		), identity("oid", "tid"), ""},
 		{"no identity providers", agentIDProviders(), identity("oid", "tid"), "identity.issuer"},
 		{"no repository wired", nil, identity("oid", "tid"), "identity.issuer"},
 		{"provider not enabled", agentIDProviders(disabled), identity("oid", "tid"), "identity.issuer"},

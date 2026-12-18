@@ -29,10 +29,10 @@ for name in "${WORKFLOWS[@]}"; do
 			;;
 		esac
 	done < <(grep -E '^\s+runs-on:' "$f")
-	grep -qF "REGISTRY: \${{ vars.ACP_REGISTRY || 'ghcr.io' }}" "$f" \
-		|| { echo "FAIL $name: REGISTRY does not come from vars.ACP_REGISTRY" >&2; fail=1; }
-	grep -qF "REGISTRY_ORG: \${{ vars.ACP_REGISTRY_ORG || 'wso2' }}" "$f" \
-		|| { echo "FAIL $name: REGISTRY_ORG does not come from vars.ACP_REGISTRY_ORG" >&2; fail=1; }
+	grep -qF "REGISTRY: \${{ vars.AMP_REGISTRY || 'ghcr.io' }}" "$f" \
+		|| { echo "FAIL $name: REGISTRY does not come from vars.AMP_REGISTRY" >&2; fail=1; }
+	grep -qF "REGISTRY_ORG: \${{ vars.AMP_REGISTRY_ORG || 'wso2' }}" "$f" \
+		|| { echo "FAIL $name: REGISTRY_ORG does not come from vars.AMP_REGISTRY_ORG" >&2; fail=1; }
 	if grep -nE "ghcr\.io/wso2" "$f" | grep -vE "api-platform|^[0-9]+:\s*#"; then
 		echo "FAIL $name: names ghcr.io/wso2 directly" >&2
 		fail=1

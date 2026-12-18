@@ -91,7 +91,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <rect x="30" y="3532" width="2820" height="364" rx="14" fill="#f0f9ff" stroke="#0369a1" stroke-opacity="0.45" stroke-width="1.5"/>
 <text x="48" y="3562" class="aname" fill="#0369a1">AGENT DISCOVERY MODULE: PLATFORM CONNECTIONS, SCANS AND FOUND AGENTS</text>
 <rect x="30" y="3918" width="2820" height="232" rx="14" fill="#ffffff" stroke="#64748b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="8 6"/>
-<text x="48" y="3948" class="aname" fill="#64748b">NOT IN ACP 2.X YET, OR KEPT OUTSIDE THIS DATABASE</text>
+<text x="48" y="3948" class="aname" fill="#64748b">NOT IN ACP YET, OR KEPT OUTSIDE THIS DATABASE</text>
 <text x="320" y="546" class="anote">With file sign-in, core creates the trial org's default environment at startup;</text>
 <text x="320" y="564" class="anote">the gateway module seeds the bundled gateway and its token.</text>
 <text x="975" y="510" class="anote">config.yaml turns the gateway module on by default; acp-core lacks it.</text>
@@ -246,8 +246,8 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="74" y="664" class="ctitle" fill="#0f172a">Agent</text>
 <text x="74" y="678" class="ctable">agents</text>
 <text x="74" y="700" class="cpurpose" fill="#0f172a">An external agent registered with</text>
-<text x="74" y="716" class="cpurpose" fill="#0f172a">ACP. ACP connects agents; it</text>
-<text x="74" y="732" class="cpurpose" fill="#0f172a">doesn't build or run them.</text>
+<text x="74" y="716" class="cpurpose" fill="#0f172a">ACP. ACP connects agents; it doesn't</text>
+<text x="74" y="732" class="cpurpose" fill="#0f172a">build or run them.</text>
 <line x1="74" y1="741" x2="298" y2="741" stroke="#e2e8f0"/>
 <text x="74" y="758"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">same org as its parent</tspan></text>
 <text x="74" y="774"><tspan class="fkey">name</tspan><tspan class="fnote" dx="7">unique per org</tspan></text>
@@ -999,7 +999,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2064" y="1262" class="ctable">event_subscription_environments</text>
 <text x="2064" y="1284" class="cpurpose" fill="#0f172a">Event types to match, and</text>
 <text x="2064" y="1300" class="cpurpose" fill="#0f172a">environments (always empty in ACP</text>
-<text x="2064" y="1316" class="cpurpose" fill="#0f172a">2.x = all).</text>
+<text x="2064" y="1316" class="cpurpose" fill="#0f172a">= all).</text>
 <line x1="2064" y1="1325" x2="2278" y2="1325" stroke="#e2e8f0"/>
 <text x="2064" y="1342"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">same org as its parent</tspan></text>
 <text x="2064" y="1358"><tspan class="fkey">event_type</tspan><tspan class="fnote" dx="7">one row per type</tspan></text>
@@ -1092,8 +1092,8 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2064" y="2142" class="ctable">schema_migrations</text>
 <text x="2064" y="2164" class="cpurpose" fill="#0f172a">The core's and each module's</text>
 <text x="2064" y="2180" class="cpurpose" fill="#0f172a">applied migrations. Which modules</text>
-<text x="2064" y="2196" class="cpurpose" fill="#0f172a">are on comes from config.yaml. Module</text>
-<text x="2064" y="2212" class="cpurpose" fill="#0f172a">tables are named</text>
+<text x="2064" y="2196" class="cpurpose" fill="#0f172a">are on comes from config.yaml.</text>
+<text x="2064" y="2212" class="cpurpose" fill="#0f172a">Module tables are named</text>
 <text x="2064" y="2228" class="cpurpose" fill="#0f172a">mod_&lt;module&gt;_&lt;table&gt;.</text>
 <line x1="2064" y1="2237" x2="2278" y2="2237" stroke="#e2e8f0"/>
 <text x="2064" y="2254"><tspan class="fkey">component, version</tspan></text>
@@ -1149,15 +1149,15 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="458" y="4000" class="ctitle" fill="#64748b">Hosted-agent runtime</text>
 <text x="458" y="4014" class="ctable">builds, deployments, env vars, resources,</text>
 <text x="458" y="4028" class="ctable">git credentials, agent kinds</text>
-<text x="458" y="4050" class="cpurpose" fill="#64748b">ACP only connects external agents. Added if</text>
-<text x="458" y="4066" class="cpurpose" fill="#64748b">hosted agents come to ACP.</text>
+<text x="458" y="4050" class="cpurpose" fill="#64748b">ACP only connects external agents. Added if hosted</text>
+<text x="458" y="4066" class="cpurpose" fill="#64748b">agents come to ACP.</text>
 </g>
 <g class="card" id="card-d_pmcp">
 <rect x="828" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="842" y="4000" class="ctitle" fill="#64748b">Project MCP proxies</text>
 <text x="842" y="4014" class="ctable">mcp_proxies.project_id</text>
-<text x="842" y="4036" class="cpurpose" fill="#64748b">Exposing a hosted agent's own MCP endpoint. ACP</text>
-<text x="842" y="4052" class="cpurpose" fill="#64748b">can read and delete one, but nothing creates one.</text>
+<text x="842" y="4036" class="cpurpose" fill="#64748b">Exposing a hosted agent's own MCP endpoint. ACP can</text>
+<text x="842" y="4052" class="cpurpose" fill="#64748b">read and delete one, but nothing creates one.</text>
 </g>
 <g class="card" id="card-d_envs">
 <rect x="1212" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>

@@ -58,7 +58,7 @@ export interface AppConfig {
   portalControlPlaneUrl?: string;
   /**
    * ACP release version (e.g. v0.15.0); pins links to files published
-   * from this release (git tag acp/vX.Y.Z).
+   * from this release (git tag amp/vX.Y.Z).
    */
   acpVersion?: string;
   /**

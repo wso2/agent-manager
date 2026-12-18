@@ -127,7 +127,7 @@ describe("helmCommands", () => {
 
 const DOCKER = {
   name: "edge",
-  bundleUrl: "https://github.com/wso2/agent-manager/releases/download/acp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz",
+  bundleUrl: "https://github.com/wso2/agent-manager/releases/download/amp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz",
   dist: "choreo-ai-gateway-2.0.0-m1",
   cpUrl: "https://acp.example.com:9243",
   jwksUrl: "https://acp.example.com/auth/external/jwks.json",
@@ -139,7 +139,7 @@ describe("dockerCommands", () => {
   it("downloads the release's Compose bundle into a folder of the gateway's own", () => {
     expect(dockerCommands(DOCKER).download).toBe(
       "mkdir -p 'edge' && cd 'edge'\n" +
-        "curl -fsSL 'https://github.com/wso2/agent-manager/releases/download/acp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz' | tar -xz\n" +
+        "curl -fsSL 'https://github.com/wso2/agent-manager/releases/download/amp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz' | tar -xz\n" +
         "cd choreo-ai-gateway-2.0.0-m1/gateway-standalone",
     );
   });
@@ -226,7 +226,7 @@ describe("withPort", () => {
 describe("composeBundle", () => {
   it.each(["2.0.0-m1", "v2.0.0-m1"])("is the release's bundle for version %s", (version) => {
     expect(composeBundle(version)).toEqual({
-      url: "https://github.com/wso2/agent-manager/releases/download/acp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz",
+      url: "https://github.com/wso2/agent-manager/releases/download/amp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz",
       dir: "choreo-ai-gateway-2.0.0-m1",
     });
   });

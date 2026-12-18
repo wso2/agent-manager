@@ -165,7 +165,8 @@ func (s *ModelDeploymentService) checkGateways(ouID string, requested, current [
 			if held := s.sameEnvironmentGateway(gateway, current); held != "" {
 				err = refinedError{kind: errPlacementFixed, msg: fmt.Sprintf(
 					"already deployed on gateway %s, in the same environment as gateway %s; "+
-						"undeploy it from %s first, then deploy it to %s", held, gateway.Name, held, gateway.Name)}
+						"undeploy it from %s first, then deploy it to %s", held, gateway.Name, held, gateway.Name,
+				)}
 			}
 			return nil, placementError(err)
 		}

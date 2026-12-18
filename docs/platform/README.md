@@ -1,6 +1,6 @@
 # ACP design
 
-ACP is ACP without OpenChoreo: external agents only, one hidden `default` environment per organization, and one database as the source of truth. It is a development preview and not production-ready.
+ACP (Choreo AI and Agent Management, the AI and Agent Control Plane) is Choreo Agent Manager rebuilt without OpenChoreo: external agents only, one hidden `default` environment per organization, and one database as the source of truth. It is a development preview and not production-ready.
 
 It ships as one image with two distributions: `acp` (the core plus every first-party module; the modules list in `config.yaml` chooses at boot which are on, and with no list the default product's are; in the Compose stack `COMPOSE_PROFILES` in `.env` adds to them) and `acp-core` (the core alone). The console is embedded in the binary and served from the API port. On Kubernetes, the Helm chart in [deployments/helm/acp](../../deployments/helm/acp/README.md) runs the same image. Releases also carry `acp` as archives for Linux, macOS and Windows; [deployments/compose/image](../../deployments/compose/image) builds the image from them on another base image.
 

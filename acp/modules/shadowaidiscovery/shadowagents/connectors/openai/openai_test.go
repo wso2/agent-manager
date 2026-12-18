@@ -175,7 +175,8 @@ func TestAgentsPageLimit(t *testing.T) {
 			n := len(r.URL.Query().Get("after"))
 			writeStatus(w, http.StatusOK, fmt.Sprintf(
 				`{"object":"list","data":[{"id":"agent_%d","name":"a","model":"m","tools":[]}],"has_more":true,"last_id":"%s"}`,
-				n, r.URL.Query().Get("after")+"x"))
+				n, r.URL.Query().Get("after")+"x",
+			))
 			return true
 		})
 	assert.Len(t, m.requestsTo("/v1/agents"), maxListPages)

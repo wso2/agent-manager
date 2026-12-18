@@ -60,7 +60,7 @@ func TestMakeConnString(t *testing.T) {
 			name:        "sslrootcert is appended alongside the mode",
 			sslMode:     "verify-full",
 			sslRootCert: "/etc/acp/db-ca/ca.crt",
-			want:        "postgres://agentmanager:s3cr%23t%2Fpass@db.example.com:5432/agentmanager?sslmode=verify-full&sslrootcert=%2Fetc%2Famp%2Fdb-ca%2Fca.crt",
+			want:        "postgres://agentmanager:s3cr%23t%2Fpass@db.example.com:5432/agentmanager?sslmode=verify-full&sslrootcert=%2Fetc%2Facp%2Fdb-ca%2Fca.crt",
 		},
 		{
 			name:        "sslrootcert alone is appended",
