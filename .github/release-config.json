@@ -9,6 +9,11 @@
       "name": "amp-observability",
       "dir": "agent-manager-service/cmd/amp-observability",
       "context": "./agent-manager-service"
+    },
+    {
+      "name": "amp-evaluation-runner",
+      "dir": "evaluation-job",
+      "context": "."
     }
   ]
 }

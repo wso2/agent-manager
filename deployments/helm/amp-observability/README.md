@@ -104,7 +104,7 @@ With Agent Manager in another cluster, `config.query\.core-host` stands for both
 | `agentManager.credential.key` | `credential` | Its key. |
 | `config` | | The data plane's settings, as in [`observability.yaml`](../../compose/observability.yaml): `query.keys-url`, `query.allowed-origins`, `query.core-host`, `clickhouse.url`, `clickhouse.database`, `clickhouse.ttl-days`, the identity provider's keys, the MCP server's `query.public-url` and `query.mcp-authorization-server`, and `query.judge-hosts` ([Data-plane settings](../../../docs/platform/observability.md#data-plane-settings)). No password goes here. The chart sets the keys only it knows, and refuses them here. |
 | `runner.enabled` | `false` | Run evaluation runners ([The evaluation runner](#the-evaluation-runner)). |
-| `runner.image` | `amp-evaluation-runner:dev` | The runner's image, which you build and push: none is released. |
+| `runner.image` | `amp-evaluation-runner:dev`, the release's in a released chart | The runner's image. |
 | `runner.replicas` | `1` | Copies of the runner. Each scores one batch at a time. |
 | `runner.extraEnv` | | More of [the runner's settings](../../../evaluation-job/README.md#settings), as env entries. |
 | `runner.resources` | 1 CPU, `1Gi` | The runner's requests and limits. Keep a memory limit: without one the runner turns custom code off. |
@@ -172,28 +172,30 @@ The notes in [Your own ClickHouse](../../../docs/platform/observability.md#your-
 
 ## The evaluation runner
 
-Evaluation runners score monitor runs: each asks observability-query for a batch of traces, scores it and sends the scores back ([`evaluation-job`](../../../evaluation-job/README.md)). No runner image is released, so the chart runs none until you turn them on. Without a runner, a monitor run waits, then fails after 30 minutes.
+Evaluation runners score monitor runs: each asks observability-query for a batch of traces, scores it and sends the scores back ([`evaluation-job`](../../../evaluation-job/README.md)). The chart runs none until you turn them on, because a runner runs evaluators' code and takes 1 GB of memory. Without a runner, a monitor run waits, then fails after 30 minutes.
 
-1. Build the image from a checkout, from the repository's root, and push it where the cluster pulls from:
+1. Turn the runners on. A released chart names the release's runner image:
+
+   ```bash
+   helm upgrade amp-observability <chart> -n observability --reuse-values \
+     --set runner.enabled=true
+   ```
+
+   `amp module health observability` then says a runner asked for work.
+
+   From a checkout, build the image first, from the repository's root, push it where the cluster pulls from, and name it:
 
    ```bash
    make -C evaluation-job docker-build TAG=<tag>
    docker tag amp-evaluation-runner:<tag> <registry>/amp-evaluation-runner:<tag>
    docker push <registry>/amp-evaluation-runner:<tag>
-   ```
-
-2. Turn the runners on:
-
-   ```bash
    helm upgrade amp-observability <chart> -n observability --reuse-values \
      --set runner.enabled=true \
      --set runner.image.repository=<registry>/amp-evaluation-runner \
      --set runner.image.tag=<tag>
    ```
 
-   `amp module health observability` then says a runner asked for work.
-
-3. For LLM judges, name the AI Gateway in `query.judge-hosts`, as `host:port`, the way a judge connection names it: the address the console shows for an LLM proxy. Unset, every LLM judge fails, and built-in and custom code evaluators still run. The product chart's bundled gateway answers at `http://<release>-gateway-runtime:8080` by default, a name only Agent Manager's own namespace resolves. For a data plane in another namespace, give the gateway its full name in the product chart, then name it here:
+2. For LLM judges, name the AI Gateway in `query.judge-hosts`, as `host:port`, the way a judge connection names it: the address the console shows for an LLM proxy. Unset, every LLM judge fails, and built-in and custom code evaluators still run. The product chart's bundled gateway answers at `http://<release>-gateway-runtime:8080` by default, a name only Agent Manager's own namespace resolves. For a data plane in another namespace, give the gateway its full name in the product chart, then name it here:
 
    ```bash
    helm upgrade amp <chart> -n amp --reuse-values \

@@ -124,11 +124,12 @@ query:
       memory: 512Mi
 
 # The evaluation runners, which score monitor runs: built-in evaluators and
-# LLM judges in the harness, custom code in its sandbox. Off by default: no
-# runner image is released, so build one from a checkout
-# (make -C evaluation-job docker-build TAG=<tag>), push it where the cluster
-# pulls from and name it in image (README.md, "The evaluation runner").
-# Without a runner, monitor runs wait, then fail after 30 minutes.
+# LLM judges in the harness, custom code in its sandbox. Off by default: a
+# runner runs evaluators' code and takes 1 GB of memory (README.md, "The
+# evaluation runner"). A released chart names the release's runner image;
+# from a checkout, build one (make -C evaluation-job docker-build TAG=<tag>)
+# and name it in image. Without a runner, monitor runs wait, then fail after
+# 30 minutes.
 runner:
   enabled: false
   image:
