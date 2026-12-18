@@ -1420,11 +1420,13 @@ CREATE TABLE mod_observability_monitor_evaluators (
     org_id UUID NOT NULL,
     monitor_id UUID NOT NULL,
     sort_order INTEGER NOT NULL,
+    name VARCHAR(63) NOT NULL,
     identifier VARCHAR(128) NOT NULL,
     display_name VARCHAR(128) NOT NULL,
     config JSONB NOT NULL,
     alert_below_ppm INTEGER,
     CONSTRAINT pk_mod_observability_monitor_evaluators PRIMARY KEY (monitor_id, sort_order),
+    CONSTRAINT uq_mod_observability_monitor_evaluators_monitor_id_name UNIQUE (monitor_id, name),
     CONSTRAINT uq_mod_observability_monitor_evaluators_monitor_id_display_name UNIQUE (monitor_id, display_name),
     CONSTRAINT fk_mod_observability_monitor_evaluators_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
     CONSTRAINT ck_mod_observability_monitor_evaluators_1 CHECK (alert_below_ppm BETWEEN 1 AND 1000000)
@@ -1612,7 +1614,7 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'a28c0df3d1dc83e3f38df9f01e7aa258c02e50de819a5562b8471d33a7be3dc2', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '004_mcp_proxy_external_auth', '0df8dd48affae318aeca91ba3a8080bcdc6519a0fbe8604c6368aea4933106bc', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '172ddb2605dcf539f76fbaf68395232dba1326169991add42d5c91ec7effce68', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '3005801d19177c4c3dbb847a51a196c69b40806c851679aefde483a4f76194fc', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('shadow-ai-discovery', '001_init', '7a41beb0738edc9075ff5aca1888e52e42638c981655f811ffc86dd06b91603c', CURRENT_TIMESTAMP);
 
 COMMIT;

@@ -152,7 +152,7 @@ func TestAlertWhenAMeanIsUnderItsRule(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, alerting("quality"), &m))
 
 	under := runAt(m, obsproto.RunSuccess, 0)
-	under.Totals = []obsproto.RunTotal{meanOf("Accuracy", 0.7251), meanOf("Latency", 0.1)}
+	under.Totals = []obsproto.RunTotal{meanOf("accuracy", 0.7251), meanOf("latency-performance", 0.1)}
 	sendReport(t, p, under)
 	sendReport(t, p, under)
 	sent := n.sent()
@@ -177,11 +177,11 @@ func TestAlertWhenAMeanIsUnderItsRule(t *testing.T) {
 	// At the rule, a hair under it only by rounding, over it, and with nothing scored: none.
 	for i, mean := range []float64{0.8, 0.8 - 1e-12, 0.95} {
 		rep := runAt(m, obsproto.RunSuccess, time.Duration(i+1)*time.Hour)
-		rep.Totals = []obsproto.RunTotal{meanOf("Accuracy", mean)}
+		rep.Totals = []obsproto.RunTotal{meanOf("accuracy", mean)}
 		sendReport(t, p, rep)
 	}
 	unscored := runAt(m, obsproto.RunSuccess, 4*time.Hour)
-	unscored.Totals = []obsproto.RunTotal{{Evaluator: "Accuracy", Identifier: "accuracy", Level: "trace", Total: 3, Failed: 3}}
+	unscored.Totals = []obsproto.RunTotal{{Evaluator: "accuracy", Identifier: "accuracy", Level: "trace", Total: 3, Failed: 3}}
 	sendReport(t, p, unscored)
 	assert.Len(t, n.sent(), 1)
 }
@@ -193,7 +193,7 @@ func TestAlertOnceFromTwoAmpAPICopies(t *testing.T) {
 	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, alerting("quality"), &m))
 	rep := runAt(m, obsproto.RunSuccess, 0)
-	rep.Totals = []obsproto.RunTotal{meanOf("Accuracy", 0.5)}
+	rep.Totals = []obsproto.RunTotal{meanOf("accuracy", 0.5)}
 	body, err := json.Marshal(rep)
 	require.NoError(t, err)
 	msg := obsproto.Message{ID: rep.RunID, Kind: obsproto.KindRunReport, Body: body}
@@ -265,7 +265,7 @@ func TestRerunThatStillFailsTheRuleAlertsAgain(t *testing.T) {
 	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, alerting("quality"), &m))
 	first := runAt(m, obsproto.RunSuccess, 0)
-	first.Totals = []obsproto.RunTotal{meanOf("Accuracy", 0.5)}
+	first.Totals = []obsproto.RunTotal{meanOf("accuracy", 0.5)}
 	sendReport(t, p, first)
 	rerun := first
 	rerun.RunID, rerun.CompletedAt = uuid.NewString(), first.CompletedAt.Add(time.Hour)
@@ -284,9 +284,9 @@ func TestLateReportStillAlerts(t *testing.T) {
 	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, alerting("quality"), &m))
 	late := runAt(m, obsproto.RunSuccess, -24*time.Hour)
-	late.Totals = []obsproto.RunTotal{meanOf("Accuracy", 0.25)}
+	late.Totals = []obsproto.RunTotal{meanOf("accuracy", 0.25)}
 	newer := runAt(m, obsproto.RunSuccess, 0)
-	newer.Totals = []obsproto.RunTotal{meanOf("Accuracy", 0.9)}
+	newer.Totals = []obsproto.RunTotal{meanOf("accuracy", 0.9)}
 	sendReport(t, p, newer)
 	sendReport(t, p, late)
 	sendReport(t, p, late)
@@ -309,7 +309,7 @@ func TestAlertTextCantLinkOrMention(t *testing.T) {
 	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, body, &m))
 	low := runAt(m, obsproto.RunSuccess, 0)
-	low.Totals = []obsproto.RunTotal{meanOf("[a](https://x)", 0.5)}
+	low.Totals = []obsproto.RunTotal{meanOf("accuracy", 0.5)}
 	sendReport(t, p, low)
 	failed := runAt(m, obsproto.RunFailed, time.Hour)
 	failed.Error = "<https://evil.example|Open the failed run> @everyone & co"

@@ -172,7 +172,7 @@ func TestRunTotalsNeedScoreAndTraceRead(t *testing.T) {
 	run := addRun(t, db, mon, testNow.Add(-time.Hour))
 	mean := 500_000
 	require.NoError(t, db.Create(&runTotalRow{
-		OrgID: orgOne, RunID: run, DisplayName: "Speed", Hour: testNow.Add(-2 * time.Hour).Truncate(time.Hour),
+		OrgID: orgOne, RunID: run, Name: "Speed", Hour: testNow.Add(-2 * time.Hour).Truncate(time.Hour),
 		Identifier: "latency_performance", Level: "trace", Total: 2, MeanPPM: &mean,
 	}).Error)
 	paths := runPaths(mon, run)
@@ -220,8 +220,8 @@ func rerunMakesANewRun(t *testing.T, db *gorm.DB) {
 	// One evaluator's totals over two hours add up to 4 given, 1 skipped and a mean of 0.75.
 	hour := testNow.Add(-3 * time.Hour).Truncate(time.Hour)
 	require.NoError(t, db.Create(&[]runTotalRow{
-		{OrgID: orgOne, RunID: first, DisplayName: "Speed", Hour: hour, Identifier: "latency_performance", Level: "trace", Total: 2, Skipped: 1, MeanPPM: &half},
-		{OrgID: orgOne, RunID: first, DisplayName: "Speed", Hour: hour.Add(time.Hour), Identifier: "latency_performance", Level: "trace", Total: 2, MeanPPM: &most},
+		{OrgID: orgOne, RunID: first, Name: "Speed", Hour: hour, Identifier: "latency_performance", Level: "trace", Total: 2, Skipped: 1, MeanPPM: &half},
+		{OrgID: orgOne, RunID: first, Name: "Speed", Hour: hour.Add(time.Hour), Identifier: "latency_performance", Level: "trace", Total: 2, MeanPPM: &most},
 	}).Error)
 	require.NoError(t, db.Model(&monitorCopy{}).Where("id = ?", mon.ID).
 		Update("evaluators", `[{"identifier":"answer_relevancy","displayName":"Relevance"}]`).Error)

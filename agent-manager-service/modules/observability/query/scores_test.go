@@ -407,7 +407,7 @@ func rerunReplaces(t *testing.T, db *gorm.DB) {
 	require.NoError(t, db.Create(&failed).Error)
 	zero := 0
 	require.NoError(t, db.Create(&runTotalRow{
-		OrgID: m.OrgID, RunID: failed.ID, DisplayName: "Speed", Hour: s.h10, Identifier: "latency_performance", Level: levelTrace, Total: 40, MeanPPM: &zero,
+		OrgID: m.OrgID, RunID: failed.ID, Name: "Speed", Hour: s.h10, Identifier: "latency_performance", Level: levelTrace, Total: 40, MeanPPM: &zero,
 	}).Error)
 
 	trace := read[TraceScoresResponse](t, s, token, apiPrefix+"/traces/"+traceID(0)+"/scores"+s.params(m)).Monitors[0]
@@ -452,7 +452,7 @@ func rerunReplaces(t *testing.T, db *gorm.DB) {
 	require.NoError(t, db.Create(&next).Error)
 	half := 500_000
 	require.NoError(t, db.Create(&runTotalRow{
-		OrgID: m.OrgID, RunID: next.ID, DisplayName: "Speed", Hour: s.h10.Add(3 * time.Hour), Identifier: "latency_performance", Level: levelTrace,
+		OrgID: m.OrgID, RunID: next.ID, Name: "Speed", Hour: s.h10.Add(3 * time.Hour), Identifier: "latency_performance", Level: levelTrace,
 		Total: 5, Skipped: 1, Failed: 2, MeanPPM: &half,
 	}).Error)
 	summary = read[MonitorScoresResponse](t, s, token, apiPrefix+"/monitors/"+m.ID+"/scores"+s.params(m, "evaluator", "Speed"))

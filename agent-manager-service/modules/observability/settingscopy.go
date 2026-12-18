@@ -288,7 +288,9 @@ func copyMonitors(db *gorm.DB, where string, args ...any) ([]obsproto.Monitor, e
 			return nil, err
 		}
 		for _, ev := range evals {
-			byMonitor[ev.MonitorID] = append(byMonitor[ev.MonitorID], obsproto.MonitorEvaluator{Identifier: ev.Identifier, DisplayName: ev.DisplayName, Config: ev.Config})
+			byMonitor[ev.MonitorID] = append(byMonitor[ev.MonitorID], obsproto.MonitorEvaluator{
+				Name: ev.Name, Identifier: ev.Identifier, DisplayName: ev.DisplayName, Config: ev.Config,
+			})
 		}
 	}
 	out := make([]obsproto.Monitor, len(rows))

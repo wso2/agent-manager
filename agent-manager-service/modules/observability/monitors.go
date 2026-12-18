@@ -88,6 +88,7 @@ type monitorEvaluatorRow struct {
 	OrgID         string         `gorm:"column:org_id"`
 	MonitorID     string         `gorm:"column:monitor_id;primaryKey"`
 	SortOrder     int            `gorm:"column:sort_order;primaryKey"`
+	Name          string         `gorm:"column:name"`
 	Identifier    string         `gorm:"column:identifier"`
 	DisplayName   string         `gorm:"column:display_name"`
 	Config        map[string]any `gorm:"column:config;serializer:json"`
@@ -98,7 +99,9 @@ func (monitorEvaluatorRow) TableName() string { return monitorEvaluatorsTable }
 
 // evaluator is the row as the API shows it.
 func (ev monitorEvaluatorRow) evaluator() MonitorEvaluator {
-	return MonitorEvaluator{Identifier: ev.Identifier, DisplayName: ev.DisplayName, Config: ev.Config, AlertBelow: fraction(ev.AlertBelowPPM)}
+	return MonitorEvaluator{
+		Name: ev.Name, Identifier: ev.Identifier, DisplayName: ev.DisplayName, Config: ev.Config, AlertBelow: fraction(ev.AlertBelowPPM),
+	}
 }
 
 // MonitorDocument is a monitor as a document: metadata.name is its name, metadata.uid its ID, and its annotations
@@ -282,6 +285,7 @@ func (e evaluation) createMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	spec := doc.Spec
 	evaluators := spec.Evaluators
+	nameEvaluators(nil, evaluators)
 	now := dbx.Now()
 	row := monitorRow{
 		ID: uuid.NewString(), OrgID: t.orgID, ProjectID: t.project.ID, AgentID: t.agent.ID,
@@ -399,7 +403,11 @@ func (e evaluation) updateMonitor(w http.ResponseWriter, r *http.Request) {
 		}
 		evalsChanged := false
 		if req.Evaluators != nil {
+			nameEvaluators(evals, *req.Evaluators)
 			if err := checkMonitorEvaluators(tx, row.OrgID, *req.Evaluators); err != nil {
+				return err
+			}
+			if err := keepsEvaluators(evals, *req.Evaluators); err != nil {
 				return err
 			}
 			evalsChanged = !sameJSON(evals, *req.Evaluators)
@@ -768,7 +776,7 @@ func insertMonitorEvaluators(tx *gorm.DB, row monitorRow, evals []MonitorEvaluat
 	rows := make([]monitorEvaluatorRow, len(evals))
 	for i, ev := range evals {
 		rows[i] = monitorEvaluatorRow{
-			OrgID: row.OrgID, MonitorID: row.ID, SortOrder: i, Identifier: ev.Identifier, DisplayName: ev.DisplayName,
+			OrgID: row.OrgID, MonitorID: row.ID, SortOrder: i, Name: ev.Name, Identifier: ev.Identifier, DisplayName: ev.DisplayName,
 			Config: ev.Config, AlertBelowPPM: ppm(ev.AlertBelow),
 		}
 	}
@@ -847,7 +855,7 @@ func (e evaluation) monitorDocuments(r *http.Request, t monitorTarget, rows []mo
 			m.Spec.IntervalMinutes = row.IntervalMinutes
 		}
 		if run, ok := latest[row.ID]; ok {
-			m.Status.LatestRun = run.response()
+			m.Status.LatestRun = run.response(evaluatorLabels(byMonitor[row.ID]))
 			if !showScores {
 				m.Status.LatestRun.Scores = []EvaluatorScoreSummary{}
 			}
@@ -872,4 +880,13 @@ func monitorStatus(row monitorRow, latest *LatestRun) string {
 		return "Failed"
 	}
 	return "Active"
+}
+
+// evaluatorLabels are a monitor's evaluators' display names, by their names.
+func evaluatorLabels(evals []MonitorEvaluator) map[string]string {
+	out := make(map[string]string, len(evals))
+	for _, ev := range evals {
+		out[ev.Name] = ev.DisplayName
+	}
+	return out
 }

@@ -330,7 +330,7 @@ func withShort(t *testing.T, db *gorm.DB, org string) []obsproto.MonitorEvaluato
 	require.NoError(t, db.Create(&evaluatorCopy{
 		ID: uuid.NewString(), OrgID: org, Identifier: shortID, Kind: "code", Level: levelLLM, Source: "def short(call): ...",
 	}).Error)
-	return []obsproto.MonitorEvaluator{speed[0], {Identifier: shortID, DisplayName: "Short"}}
+	return []obsproto.MonitorEvaluator{speed[0], {Name: "Short", Identifier: shortID, DisplayName: "Short"}}
 }
 
 // traceID and spanID are OTLP IDs for the n-th trace and its m-th span.
@@ -463,7 +463,7 @@ func runIsScored(t *testing.T, db *gorm.DB) {
 		if row.MeanPPM != nil {
 			c.mean = float64(*row.MeanPPM) / 1e6
 		}
-		have[total{row.DisplayName, row.SpanLabel, row.Hour.UTC().Hour()}] = c
+		have[total{row.Name, row.SpanLabel, row.Hour.UTC().Hour()}] = c
 		assert.Equal(t, m.OrgID, row.OrgID)
 	}
 	assert.Equal(t, map[total]counts{
@@ -552,7 +552,7 @@ func TestBatchOfARunnerThatStopsRenewingGoesToAnother(t *testing.T) {
 	totals, err := runTotals(db, []string{runID})
 	require.NoError(t, err)
 	for _, e := range byEvaluator(totals[runID]) {
-		assert.Equal(t, 1, e.Total, "%s was counted twice", e.DisplayName)
+		assert.Equal(t, 1, e.Total, "%s was counted twice", e.Name)
 	}
 	assert.Contains(t, s.logs.String(), "stopped renewing")
 }
@@ -636,7 +636,7 @@ func TestBatchEveryRunnerCouldNotScoreFailsAfterThreeTries(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, totals[runID])
 	for _, e := range byEvaluator(totals[runID]) {
-		assert.Equal(t, []int{1, 1}, []int{e.Total, e.Failed}, "%s: the trace does not count as failed", e.DisplayName)
+		assert.Equal(t, []int{1, 1}, []int{e.Total, e.Failed}, "%s: the trace does not count as failed", e.Name)
 	}
 }
 
@@ -657,7 +657,7 @@ func TestFailingScoreSaveIsTriedAgainThenFailsTheRun(t *testing.T) {
 		totals, err := runTotals(db, []string{run.ID})
 		require.NoError(t, err)
 		for _, e := range byEvaluator(totals[run.ID]) {
-			assert.Equal(t, 1, e.Total, "%s counted a batch saved after failed tries more than once", e.DisplayName)
+			assert.Equal(t, 1, e.Total, "%s counted a batch saved after failed tries more than once", e.Name)
 		}
 	})
 	t.Run("never saved", func(t *testing.T) {
@@ -678,7 +678,7 @@ func TestFailingScoreSaveIsTriedAgainThenFailsTheRun(t *testing.T) {
 		totals, err := runTotals(db, []string{runID})
 		require.NoError(t, err)
 		for _, e := range byEvaluator(totals[runID]) {
-			assert.Nil(t, e.Mean, "%s has a mean though no score was saved", e.DisplayName)
+			assert.Nil(t, e.Mean, "%s has a mean though no score was saved", e.Name)
 			assert.Equal(t, e.Total, e.Failed)
 		}
 		assert.Nil(t, s.ask(t, "runner-1", 0), "a batch of the failed run was still handed out")
@@ -708,7 +708,7 @@ func TestRunnerTokenIsNeededAndNoSecretIsLogged(t *testing.T) {
 		Judges:     []obsproto.JudgeConnection{{OrgID: org, BaseURL: "http://ai-gateway.invalid/openai/v1", Model: "judge-model", APIKey: judgeKey}},
 	}))
 	m := addMonitor(t, db, org, monitorFuture, at(dbx.Now().Add(time.Hour)), dbx.Now())
-	m.Evaluators = []obsproto.MonitorEvaluator{{Identifier: "polite", DisplayName: "Polite"}}
+	m.Evaluators = []obsproto.MonitorEvaluator{{Name: "Polite", Identifier: "polite", DisplayName: "Polite"}}
 	require.NoError(t, db.Save(&m).Error)
 	s.addTrace(m, 0, testNow)
 	s.addTrace(m, 1, testNow.Add(time.Minute))
@@ -774,7 +774,7 @@ func TestOnlyAListedJudgeHostIsCalled(t *testing.T) {
 			Judges:     []obsproto.JudgeConnection{{OrgID: org, BaseURL: tc.baseURL, Model: "judge-model", APIKey: randomToken()}},
 		}))
 		m := addMonitor(t, db, org, monitorFuture, at(dbx.Now().Add(time.Hour)), dbx.Now())
-		m.Evaluators = []obsproto.MonitorEvaluator{{Identifier: "polite", DisplayName: "Polite"}}
+		m.Evaluators = []obsproto.MonitorEvaluator{{Name: "Polite", Identifier: "polite", DisplayName: "Polite"}}
 		require.NoError(t, db.Save(&m).Error)
 		hosts, err := ParseJudgeHosts(tc.hosts)
 		require.NoError(t, err)
@@ -854,7 +854,7 @@ func TestRenewAndResultOfAJobNotOnLeaseGet409(t *testing.T) {
 	totals, err := runTotals(db, []string{runID})
 	require.NoError(t, err)
 	for _, e := range byEvaluator(totals[runID]) {
-		if e.DisplayName == "Speed" {
+		if e.Name == "Speed" {
 			assert.Equal(t, 3, e.Total)
 			assert.InDelta(t, 0.5, *e.Mean, 1e-9, "a forged score reached the totals")
 		}
@@ -1135,7 +1135,7 @@ func longSpanLabel(t *testing.T, db *gorm.DB) {
 	require.NoError(t, err)
 	labels := 0
 	for _, row := range totals[runID] {
-		if row.DisplayName == "Short" {
+		if row.Name == "Short" {
 			labels++
 			assert.LessOrEqual(t, len([]rune(row.SpanLabel)), maxSpanLabel)
 		}

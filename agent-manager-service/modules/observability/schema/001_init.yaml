@@ -130,8 +130,9 @@ tables:
       - "kind IN ('future', 'past')"
       - "sampling_ppm BETWEEN 1 AND 1000000"
 
-  # A monitor's evaluators, in order. display_name names the evaluator in the
-  # monitor and in its scores; identifier is a built-in's or a custom
+  # A monitor's evaluators, in order. name is the evaluator's fixed key in the
+  # monitor, which its scores and alert rule go under; display_name is its
+  # label and may change. identifier is a built-in's or a custom
   # evaluator's. config holds the settings, checked against its schema.
   # alert_below_ppm is its alert rule: a run whose mean score is under it
   # sends an alert. NULL is no rule.
@@ -140,12 +141,13 @@ tables:
       - {name: org_id, type: id}
       - {name: monitor_id, type: id}
       - {name: sort_order, type: int}
+      - {name: name, type: text, size: 63}
       - {name: identifier, type: text, size: 128}
       - {name: display_name, type: text, size: 128}
       - {name: config, type: json}
       - {name: alert_below_ppm, type: int, nullable: true}
     primary_key: [monitor_id, sort_order]
-    unique: [[monitor_id, display_name]]
+    unique: [[monitor_id, name], [monitor_id, display_name]]
     foreign_keys:
       - {columns: [org_id, monitor_id], references: mod_observability_monitors, ref_columns: [org_id, id], on_delete: cascade}
     indexes: [[org_id, identifier]]

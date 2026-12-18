@@ -109,9 +109,9 @@ func (a monitorAlerts) of(tx *gorm.DB, rep lastRunRow, to alertTarget) ([]notify
 	if err := tx.Where("org_id = ? AND monitor_id = ? AND alert_below_ppm IS NOT NULL", rep.OrgID, rep.MonitorID).Find(&evals).Error; err != nil || len(evals) == 0 {
 		return nil, err
 	}
-	rules := make(map[string]int, len(evals))
+	rules := make(map[string]alertRule, len(evals))
 	for _, ev := range evals {
-		rules[ev.DisplayName] = *ev.AlertBelowPPM
+		rules[ev.Name] = alertRule{below: *ev.AlertBelowPPM, label: ev.DisplayName}
 	}
 	return runAlerts(rep, mon, to.agent, to.orgName, rules), nil
 }
@@ -133,10 +133,16 @@ func (a monitorAlerts) queue(ctx context.Context, tx *gorm.DB, alerts []notifyv1
 	return nil
 }
 
+// alertRule is an evaluator's alert rule in millionths, and the evaluator's display name for the message.
+type alertRule struct {
+	below int
+	label string
+}
+
 // runAlerts are one alert for a failed run, none when its monitor's stop failed it, else one for each evaluator whose
-// mean is under its rule. rules are in millionths, by evaluator display name. Each ID is made from the monitor and the
+// mean is under its rule. rules are by the evaluator's name in the monitor. Each ID is made from the monitor and the
 // run, so a report sent again sends nothing new, and a run ID reused for another monitor can't stand in for its alerts.
-func runAlerts(rep lastRunRow, mon monitorRow, agent modkit.Agent, orgName string, rules map[string]int) []notifyv1.Notification {
+func runAlerts(rep lastRunRow, mon monitorRow, agent modkit.Agent, orgName string, rules map[string]alertRule) []notifyv1.Notification {
 	idOf := "monitor-run:" + mon.ID + ":" + rep.RunID + ":"
 	alert := func(kind, id string, data map[string]any, lines ...string) notifyv1.Notification {
 		data["displayName"] = plainText(mon.DisplayName)
@@ -167,10 +173,11 @@ func runAlerts(rep lastRunRow, mon monitorRow, agent modkit.Agent, orgName strin
 	}
 	var out []notifyv1.Notification
 	for _, t := range rep.Totals {
-		below, ok := rules[t.Evaluator]
+		rule, ok := rules[t.Evaluator]
 		if !ok || t.Mean == nil {
 			continue
 		}
+		below := rule.below
 		// Compared in millionths, as the rule is kept, so a mean that is the rule but for rounding is not under it.
 		mean := int(math.Round(*t.Mean * 1e6))
 		if mean >= below {
@@ -180,10 +187,10 @@ func runAlerts(rep lastRunRow, mon monitorRow, agent modkit.Agent, orgName strin
 		// The name is hashed, so the ID is short and shows no name.
 		sum := sha256.Sum256([]byte(t.Evaluator))
 		out = append(out, alert(EventScoreBreached, idOf+hex.EncodeToString(sum[:8]), map[string]any{
-			"evaluator": plainText(t.Evaluator), "level": t.Level, "mean": *t.Mean, "alertBelow": float64(below) / 1e6,
+			"evaluator": plainText(rule.label), "level": t.Level, "mean": *t.Mean, "alertBelow": float64(below) / 1e6,
 			"total": t.Total, "scored": scored, "skipped": t.Skipped, "failed": t.Failed,
 		},
-			"Evaluator: "+plainText(t.Evaluator),
+			"Evaluator: "+plainText(rule.label),
 			fmt.Sprintf("Mean: %s, under the alert rule of %s", percentDown(mean), percentOf(below)),
 			"Scored: "+scoredLine(t, scored),
 		))
@@ -316,7 +323,7 @@ func alertRules(evals []MonitorEvaluator) []string {
 	out := []string{}
 	for _, ev := range evals {
 		if ev.AlertBelow != nil {
-			out = append(out, ev.DisplayName+" below "+strconv.FormatFloat(*ev.AlertBelow, 'f', -1, 64))
+			out = append(out, ev.Name+" below "+strconv.FormatFloat(*ev.AlertBelow, 'f', -1, 64))
 		}
 	}
 	return out

@@ -311,7 +311,7 @@ func (w *RunWorker) plan(ctx context.Context, run runRow) (*runWork, error) {
 	}
 	names := map[string]bool{}
 	for _, ev := range run.Evaluators {
-		e := runEvaluator{Name: ev.DisplayName, Identifier: ev.Identifier, Config: maps.Clone(ev.Config)}
+		e := runEvaluator{Name: ev.Name, Identifier: ev.Identifier, Config: maps.Clone(ev.Config)}
 		if e.Config == nil {
 			e.Config = map[string]any{}
 		}
@@ -823,7 +823,7 @@ func (t *runTally) end() (state, message string, totals []runTotalRow) {
 	for _, key := range keys {
 		c, ev := t.counts[key], byName[key.evaluator]
 		row := runTotalRow{
-			OrgID: t.rw.run.OrgID, RunID: t.rw.run.ID, DisplayName: key.evaluator, SpanLabel: key.label, Hour: key.hour,
+			OrgID: t.rw.run.OrgID, RunID: t.rw.run.ID, Name: key.evaluator, SpanLabel: key.label, Hour: key.hour,
 			Identifier: ev.Identifier, Level: ev.Level, Total: c.scored + c.skipped + c.failed, Skipped: c.skipped, Failed: c.failed,
 		}
 		if c.scored > 0 {
@@ -846,7 +846,7 @@ func (t *runTally) end() (state, message string, totals []runTotalRow) {
 	for _, e := range byEvaluator(totals) {
 		useful += e.Total - e.Failed
 		if e.Failed > 0 {
-			parts = append(parts, fmt.Sprintf("evaluator %q failed on %d of %d", e.DisplayName, e.Failed, e.Total))
+			parts = append(parts, fmt.Sprintf("evaluator %q failed on %d of %d", e.Name, e.Failed, e.Total))
 		}
 	}
 	if t.dropped > 0 {

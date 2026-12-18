@@ -95,6 +95,8 @@ type Monitor struct {
 
 // MonitorEvaluator is one evaluator of a monitor, by the name it has there, with its settings.
 type MonitorEvaluator struct {
+	// Name is the evaluator's fixed key in the monitor: its scores, totals and alert rule go under it.
+	Name        string         `json:"name"`
 	Identifier  string         `json:"identifier"`
 	DisplayName string         `json:"displayName"`
 	Config      map[string]any `json:"config,omitempty"`

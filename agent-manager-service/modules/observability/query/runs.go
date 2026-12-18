@@ -87,8 +87,8 @@ type RunListResponse struct {
 	Pagination Pagination    `json:"pagination"`
 }
 
-// response is the run's response, with totals when it has them.
-func (row runRow) response(monitorName string, totals []runTotalRow) RunResponse {
+// response is the run's response, with totals when it has them, each evaluator shown by its display name in labels.
+func (row runRow) response(monitorName string, labels map[string]string, totals []runTotalRow) RunResponse {
 	out := RunResponse{
 		ID: row.ID, MonitorName: monitorName, Evaluators: row.Evaluators, TraceStart: row.TraceStart.UTC(), TraceEnd: row.TraceEnd.UTC(),
 		StartedAt: row.StartedAt, CompletedAt: row.CompletedAt, Status: row.State, ErrorMessage: row.Error,
@@ -102,7 +102,7 @@ func (row runRow) response(monitorName string, totals []runTotalRow) RunResponse
 			mean = *t.Mean
 		}
 		out.Scores = append(out.Scores, ScoreSummary{
-			EvaluatorName: t.DisplayName, Level: t.Level, Count: t.Total, SkippedCount: t.Skipped, FailedCount: t.Failed,
+			EvaluatorName: labelOf(labels, t.Name), Level: t.Level, Count: t.Total, SkippedCount: t.Skipped, FailedCount: t.Failed,
 			Aggregations: map[string]any{"mean": mean},
 		})
 	}
@@ -208,7 +208,7 @@ func (h runRoutes) list(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := RunListResponse{List: make([]RunResponse, 0, len(rows)), Pagination: Pagination{Limit: limit, Total: int(total)}}
 	for _, row := range rows {
-		resp.List = append(resp.List, row.response(mon.Name, totals[row.ID]))
+		resp.List = append(resp.List, row.response(mon.Name, mon.labels(), totals[row.ID]))
 	}
 	resp.Count = len(resp.List)
 	writeJSON(w, http.StatusOK, resp)
@@ -241,7 +241,7 @@ func (h runRoutes) get(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, rows[0].response(mon.Name, totals[id]))
+	writeJSON(w, http.StatusOK, rows[0].response(mon.Name, mon.labels(), totals[id]))
 }
 
 // Why a rerun is skipped.
