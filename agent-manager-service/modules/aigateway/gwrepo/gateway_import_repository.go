@@ -60,8 +60,8 @@ type GatewayImportRepository interface {
 	PutBudgetCopy(ctx context.Context, tx *gorm.DB, c gwmodels.ImportedBudgetCopy) error
 	// RemoveBudgetCopy marks the gateway's copy removed at the time; it reports whether a copy was there to mark.
 	RemoveBudgetCopy(ctx context.Context, tx *gorm.DB, ouID string, budgetID, gatewayID uuid.UUID, at time.Time) (bool, error)
-	// BudgetCopies returns the copies of the budgets, by budget, in one query. A holder is a copy not removed.
-	BudgetCopies(ctx context.Context, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error)
+	// BudgetCopies returns the copies of the budgets, by budget, in one query; a nil tx is the repository's own connection. A holder is a copy not removed.
+	BudgetCopies(ctx context.Context, tx *gorm.DB, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error)
 	// RefuseBudget records that the gateway's budget of the name was refused; recording it again changes nothing.
 	RefuseBudget(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error
 	ClearRefusedBudget(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error
@@ -308,11 +308,11 @@ func (r *GatewayImportRepo) RemoveBudgetCopy(ctx context.Context, tx *gorm.DB, o
 	return res.RowsAffected > 0, nil
 }
 
-func (r *GatewayImportRepo) BudgetCopies(ctx context.Context, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error) {
+func (r *GatewayImportRepo) BudgetCopies(ctx context.Context, tx *gorm.DB, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error) {
 	out := map[uuid.UUID][]gwmodels.ImportedBudgetCopy{}
 	for _, chunk := range dbx.Chunks(budgetIDs) {
 		var rows []gwmodels.ImportedBudgetCopy
-		if err := r.db.WithContext(ctx).Where("org_id = ? AND budget_id IN ?", ouID, chunk).Find(&rows).Error; err != nil {
+		if err := r.on(ctx, tx).Where("org_id = ? AND budget_id IN ?", ouID, chunk).Find(&rows).Error; err != nil {
 			return nil, fmt.Errorf("failed to read the budget copies: %w", err)
 		}
 		for _, c := range rows {

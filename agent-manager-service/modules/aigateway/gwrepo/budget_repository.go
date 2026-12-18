@@ -26,7 +26,6 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -161,12 +160,17 @@ func (r *budgetRepository) GetForUpdate(ctx context.Context, tx *gorm.DB, ouID, 
 	if ouID == "" {
 		return nil, errNoOrganization
 	}
-	var row budgetRow
-	err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("org_id = ? AND name = ?", ouID, name).Take(&row).Error
+	tx = tx.WithContext(ctx)
+	// Lock by updating first: SQL Server rejects FOR UPDATE.
+	err := dbx.LockRow(tx, budgetRow{}.TableName(), "updated_at", "org_id = ? AND name = ?", ouID, name)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, gwerr.ErrBudgetNotFound
 	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to lock budget %q: %w", name, err)
+	}
+	var row budgetRow
+	err = tx.Where("org_id = ? AND name = ?", ouID, name).Take(&row).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to get budget %q: %w", name, err)
 	}

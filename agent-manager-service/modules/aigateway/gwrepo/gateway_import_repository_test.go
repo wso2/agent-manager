@@ -268,7 +268,7 @@ func TestBudgetCopyPutAndList(t *testing.T) {
 		OrgID: ouID, BudgetID: budgetID, GatewayID: gw2.UUID, DPID: "dp-2", Revision: 7,
 	}))
 
-	copies, err := repo.BudgetCopies(ctx, ouID, []uuid.UUID{budgetID, uuid.New()})
+	copies, err := repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{budgetID, uuid.New()})
 	require.NoError(t, err)
 	require.Len(t, copies, 1)
 	byGateway := map[uuid.UUID]gwmodels.ImportedBudgetCopy{}
@@ -287,7 +287,7 @@ func TestBudgetCopyPutAndList(t *testing.T) {
 	require.NoError(t, repo.PutBudgetCopy(ctx, nil, gwmodels.ImportedBudgetCopy{
 		OrgID: ouID, BudgetID: budgetID, GatewayID: gw1.UUID, DPID: "dp-1", Revision: 9,
 	}))
-	copies, err = repo.BudgetCopies(ctx, ouID, []uuid.UUID{budgetID})
+	copies, err = repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{budgetID})
 	require.NoError(t, err)
 	require.Len(t, copies[budgetID], 2)
 	for _, c := range copies[budgetID] {
@@ -313,7 +313,7 @@ func TestBudgetCopyRemoveKeepsBudget(t *testing.T) {
 	removed, err := repo.RemoveBudgetCopy(ctx, nil, ouID, budgetID, gw.UUID, at)
 	require.NoError(t, err)
 	assert.True(t, removed)
-	copies, err := repo.BudgetCopies(ctx, ouID, []uuid.UUID{budgetID})
+	copies, err := repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{budgetID})
 	require.NoError(t, err)
 	require.Len(t, copies[budgetID], 1)
 	require.NotNil(t, copies[budgetID][0].RemovedAt)
@@ -342,13 +342,13 @@ func TestBudgetCopiesGoWithTheirGatewayAndBudget(t *testing.T) {
 	}
 
 	require.NoError(t, newBudgetRepo(gdb).Delete(ctx, ouID, "doomed"))
-	copies, err := repo.BudgetCopies(ctx, ouID, []uuid.UUID{kept, doomed})
+	copies, err := repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{kept, doomed})
 	require.NoError(t, err)
 	assert.Len(t, copies[kept], 1)
 	assert.Empty(t, copies[doomed], "a copy goes with its budget")
 
 	require.NoError(t, NewGatewayRepo(gdb).Delete(gw.UUID.String(), ouID))
-	copies, err = repo.BudgetCopies(ctx, ouID, []uuid.UUID{kept})
+	copies, err = repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{kept})
 	require.NoError(t, err)
 	assert.Empty(t, copies[kept], "a copy goes with its gateway")
 	_, err = newBudgetRepo(gdb).Get(ctx, ouID, "kept")

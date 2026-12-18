@@ -19,7 +19,7 @@ import (
 //
 //		// make and configure a mocked gwrepo.GatewayImportRepository
 //		mockedGatewayImportRepository := &GatewayImportRepositoryMock{
-//			BudgetCopiesFunc: func(ctx context.Context, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error) {
+//			BudgetCopiesFunc: func(ctx context.Context, tx *gorm.DB, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error) {
 //				panic("mock out the BudgetCopies method")
 //			},
 //			ClaimFunc: func(ctx context.Context, tx *gorm.DB, ouID string, kind string, handle string) (*gwmodels.ImportClaim, error) {
@@ -84,7 +84,7 @@ import (
 //	}
 type GatewayImportRepositoryMock struct {
 	// BudgetCopiesFunc mocks the BudgetCopies method.
-	BudgetCopiesFunc func(ctx context.Context, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error)
+	BudgetCopiesFunc func(ctx context.Context, tx *gorm.DB, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error)
 
 	// ClaimFunc mocks the Claim method.
 	ClaimFunc func(ctx context.Context, tx *gorm.DB, ouID string, kind string, handle string) (*gwmodels.ImportClaim, error)
@@ -146,6 +146,8 @@ type GatewayImportRepositoryMock struct {
 		BudgetCopies []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
 			// OuID is the ouID argument value.
 			OuID string
 			// BudgetIDs is the budgetIDs argument value.
@@ -386,23 +388,25 @@ type GatewayImportRepositoryMock struct {
 }
 
 // BudgetCopies calls BudgetCopiesFunc.
-func (mock *GatewayImportRepositoryMock) BudgetCopies(ctx context.Context, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error) {
+func (mock *GatewayImportRepositoryMock) BudgetCopies(ctx context.Context, tx *gorm.DB, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error) {
 	if mock.BudgetCopiesFunc == nil {
 		panic("GatewayImportRepositoryMock.BudgetCopiesFunc: method is nil but GatewayImportRepository.BudgetCopies was just called")
 	}
 	callInfo := struct {
 		Ctx       context.Context
+		Tx        *gorm.DB
 		OuID      string
 		BudgetIDs []uuid.UUID
 	}{
 		Ctx:       ctx,
+		Tx:        tx,
 		OuID:      ouID,
 		BudgetIDs: budgetIDs,
 	}
 	mock.lockBudgetCopies.Lock()
 	mock.calls.BudgetCopies = append(mock.calls.BudgetCopies, callInfo)
 	mock.lockBudgetCopies.Unlock()
-	return mock.BudgetCopiesFunc(ctx, ouID, budgetIDs)
+	return mock.BudgetCopiesFunc(ctx, tx, ouID, budgetIDs)
 }
 
 // BudgetCopiesCalls gets all the calls that were made to BudgetCopies.
@@ -411,11 +415,13 @@ func (mock *GatewayImportRepositoryMock) BudgetCopies(ctx context.Context, ouID 
 //	len(mockedGatewayImportRepository.BudgetCopiesCalls())
 func (mock *GatewayImportRepositoryMock) BudgetCopiesCalls() []struct {
 	Ctx       context.Context
+	Tx        *gorm.DB
 	OuID      string
 	BudgetIDs []uuid.UUID
 } {
 	var calls []struct {
 		Ctx       context.Context
+		Tx        *gorm.DB
 		OuID      string
 		BudgetIDs []uuid.UUID
 	}
