@@ -75,9 +75,8 @@ RUN mkdir -p /app/keys /app/data/certs /var/lib/agent-manager /acp/credential &&
     chown -R 1000:1000 /app /var/lib/agent-manager /acp
 
 # Copy binary with ownership set
+# The binary is its command name: `acp serve | migrate | init | module`.
 COPY --from=builder --chown=1000:1000 /go/bin/acp /go/bin/acp
-# The same binary under its command name: `acp serve | migrate | init | module`.
-RUN ln -s /go/bin/acp /go/bin/acp
 
 # Copy entrypoint script
 COPY --from=builder --chown=1000:1000 /app/entrypoint.sh /app/entrypoint.sh
