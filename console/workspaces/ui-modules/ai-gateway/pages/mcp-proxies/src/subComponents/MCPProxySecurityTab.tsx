@@ -187,6 +187,9 @@ export function MCPProxySecurityTab({
   // External issuer trust is independent of the optional Thunder identity module.
   const identityInstalled = useIsUIModuleInstalled("agent-identity") === true;
   const issuerController = useRef<MCPExternalIssuerController | null>(null);
+  // A stored issuer change the gateway has not applied. Kept here, not in the OAuth editor, so
+  // Discard can switch the endpoint back to another authentication type without losing it.
+  const [issuerDeployment, setIssuerDeployment] = useState("");
   const saveLock = useRef(false);
   const seededEndpoint = useRef("");
   const [externalMode, setExternalMode] = useState(true);
@@ -927,7 +930,14 @@ export function MCPProxySecurityTab({
           controllerRef={issuerController}
           onDirtyChange={setExternalDirty}
           onExternalModeChange={setExternalMode}
+          deploymentNote={issuerDeployment}
+          onDeploymentChange={setIssuerDeployment}
         />
+      )}
+      {authenticationType !== "identity" && issuerDeployment && (
+        <Alert severity="warning">
+          {issuerDeployment} Choose OAuth and save to re-apply it.
+        </Alert>
       )}
 
       {/* Success messages hide as soon as the user edits again, but errors
