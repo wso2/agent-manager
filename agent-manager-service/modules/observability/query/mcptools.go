@@ -181,21 +181,26 @@ func readWindowCursor(v string) (windowCursor, bool) {
 	return wc, true
 }
 
-// keepWindow puts the window from start to end in a trace list's next cursor.
+// keepWindow puts the window from start to end in a trace list's next cursor, keeping the list's other fields.
 func keepWindow(body []byte, start, end string) ([]byte, error) {
-	var list struct {
-		Traces     json.RawMessage `json:"traces"`
+	var fields map[string]json.RawMessage
+	var page struct {
 		Pagination TracePagination `json:"pagination"`
 	}
-	if err := json.Unmarshal(body, &list); err != nil {
+	if json.Unmarshal(body, &fields) != nil || json.Unmarshal(body, &page) != nil {
 		return nil, errors.New("the trace list could not be read")
 	}
-	if list.Pagination.NextCursor == "" {
+	if page.Pagination.NextCursor == "" {
 		return body, nil
 	}
-	b, _ := json.Marshal(windowCursor{Start: start, End: end, Cursor: list.Pagination.NextCursor})
-	list.Pagination.NextCursor = windowCursorTag + base64.RawURLEncoding.EncodeToString(b)
-	return json.Marshal(list)
+	b, _ := json.Marshal(windowCursor{Start: start, End: end, Cursor: page.Pagination.NextCursor})
+	page.Pagination.NextCursor = windowCursorTag + base64.RawURLEncoding.EncodeToString(b)
+	pagination, err := json.Marshal(page.Pagination)
+	if err != nil {
+		return nil, err
+	}
+	fields["pagination"] = pagination
+	return json.Marshal(fields)
 }
 
 // getTraces runs GET /traces/export.
