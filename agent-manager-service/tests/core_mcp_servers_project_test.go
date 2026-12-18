@@ -58,7 +58,7 @@ func projectServers(t *testing.T, app http.Handler, query string) map[string]str
 func TestMCPServersInProjects(t *testing.T) {
 	app, _ := mcpServersApp(t, "")
 	for _, p := range []string{"shop", "billing"} {
-		mustCall(t, app, http.StatusAccepted, http.MethodPost, "/api/v1/projects", projectDocument(p, p, nil))
+		mustCall(t, app, http.StatusAccepted, http.MethodPost, "/api/v2/projects", projectDocument(p, p, nil))
 	}
 	url := "https://mcp.example.com/mcp"
 	mustCall(t, app, http.StatusCreated, http.MethodPost, mcpServersPath(""), mcpServerDocument("org-wide", "Org", url, nil))
@@ -119,12 +119,12 @@ func TestMCPServersInProjects(t *testing.T) {
 	})
 
 	t.Run("a project with MCP servers is not deleted", func(t *testing.T) {
-		status, body := call(t, app, http.MethodDelete, "/api/v1/projects/shop", nil)
+		status, body := call(t, app, http.MethodDelete, "/api/v2/projects/shop", nil)
 		assert.Equal(t, http.StatusConflict, status, string(body))
 		assert.Contains(t, string(body), "MCP server")
 
 		mustCall(t, app, http.StatusNoContent, http.MethodDelete, mcpServersPath("/cart"), nil)
-		status, body = call(t, app, http.MethodDelete, "/api/v1/projects/shop", nil)
+		status, body = call(t, app, http.MethodDelete, "/api/v2/projects/shop", nil)
 		assert.Less(t, status, 300, "with its server gone, the project is deleted: %s", body)
 	})
 }

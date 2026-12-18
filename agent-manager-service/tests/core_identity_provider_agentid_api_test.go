@@ -33,7 +33,7 @@ import (
 func TestCoreIdentityProviderAgentIDRoundTrip(t *testing.T) {
 	w := newIdentityProviderWorld(t)
 	idp := newDCRServer(t)
-	const idps = "/api/v1/identity-providers"
+	const idps = "/api/v2/identity-providers"
 	spec := map[string]any{
 		"displayName": "Agent IdP", "type": "custom", "tokenEndpoint": idp.URL + "/token",
 		"issuer":  "https://idp.example.com",

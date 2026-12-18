@@ -68,7 +68,7 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"DELETE " + agentPublicationBase + "/draft/landing-page": {modkit.Audit(ActionDeleteLandingPage)},
 }
 
-// RegisterRoutes mounts the API portal registry, under /api/v1.
+// RegisterRoutes mounts the API portal registry, under /api/v2.
 func RegisterRoutes(rr Router, c Controller) {
 	rr.HandleFuncWithValidationAndAuthz("GET /ai-hubs", portalperm.APIPortalRead, c.ListAPIPortals)
 	rr.HandleFuncWithValidationAndAuthz("POST /ai-hubs", portalperm.APIPortalCreate, c.CreateAPIPortal)
@@ -78,7 +78,7 @@ func RegisterRoutes(rr Router, c Controller) {
 }
 
 // RegisterMCPRoutes mounts the publishing of organization MCP proxies to API
-// portals, below /api/v1.
+// portals, below /api/v2.
 func RegisterMCPRoutes(rr Router, c MCPController) {
 	rr.HandleFuncWithValidationAndAuthz("GET "+mcpPublicationBase+"/draft", portalperm.PublicationDraftRead, c.GetMCPProxyDraft)
 	rr.HandleFuncWithValidationAndAuthz("PUT "+mcpPublicationBase+"/draft", portalperm.PublicationDraftUpdate, c.SaveMCPProxyDraft)
@@ -118,7 +118,7 @@ func RegisterMCPRoutes(rr Router, c MCPController) {
 		c.ListMCPProxyPublications)
 }
 
-// RegisterAgentRoutes mounts the publishing of A2A agents to API portals, below /api/v1.
+// RegisterAgentRoutes mounts the publishing of A2A agents to API portals, below /api/v2.
 func RegisterAgentRoutes(rr Router, c AgentController) {
 	rr.HandleFuncWithValidationAndAuthz("GET "+agentPublicationBase+"/draft", portalperm.PublicationDraftRead, c.GetAgentDraft)
 	rr.HandleFuncWithValidationAndAuthz("PUT "+agentPublicationBase+"/draft", portalperm.PublicationDraftUpdate, c.SaveAgentDraft)

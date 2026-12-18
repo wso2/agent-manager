@@ -58,7 +58,7 @@ var _ = BeforeSuite(func() {
 // skipWithoutAIHub skips the calling container's specs on a stack without the AI Hub, an optional module an
 // operator turns on in amp.yaml's modules list.
 func skipWithoutAIHub() {
-	resp, err := Client.GetUnauthenticated("/api/v1/config")
+	resp, err := Client.GetUnauthenticated("/api/v2/config")
 	Expect(err).NotTo(HaveOccurred())
 	defer resp.Body.Close()
 	config := framework.ExpectStatusAndDecode[struct {

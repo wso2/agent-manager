@@ -62,7 +62,7 @@ export function shellQuote(value: string): string {
 
 const DEFAULT_AGENT_MANAGER_URL = "http://api.amp.localhost:8080";
 
-/** Slash stripped because the scripts append /api/v1. */
+/** Slash stripped because the scripts append /api/v2. */
 export function getAgentManagerUrl(): string {
   const url = globalConfig.apiBaseUrl?.trim().replace(/\/+$/, "");
   return url || DEFAULT_AGENT_MANAGER_URL;

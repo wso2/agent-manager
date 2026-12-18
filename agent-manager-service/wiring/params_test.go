@@ -44,7 +44,7 @@ func TestProvideAuthMiddlewareAdvertisesResourceSpecificMetadata(t *testing.T) {
 		path string
 		want string
 	}{
-		{name: "REST API", path: "/api/v1/projects", want: "https://api.example.com/.well-known/oauth-protected-resource"},
+		{name: "REST API", path: "/api/v2/projects", want: "https://api.example.com/.well-known/oauth-protected-resource"},
 		{name: "MCP", path: "/mcp", want: "https://api.example.com/.well-known/oauth-protected-resource/mcp"},
 		{name: "MCP subpath", path: "/mcp/", want: "https://api.example.com/.well-known/oauth-protected-resource/mcp"},
 	}
@@ -73,7 +73,7 @@ func TestProvideAuthMiddlewareOmitsMetadataWithoutAuthorizationServer(t *testing
 	})
 	handler := middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 
-	for _, path := range []string{"/api/v1/projects", "/mcp"} {
+	for _, path := range []string{"/api/v2/projects", "/mcp"} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusUnauthorized {

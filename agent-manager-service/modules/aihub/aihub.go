@@ -46,8 +46,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
 )
 
-// Name is the module's name: its routes are under /api/v1 (the webhook secrets at /api/v1/webhook-secrets, the
-// portals at /api/v1/ai-hubs), its tables are mod_ai_hub_*, and its permissions are ai_hub:<resource>:<verb>.
+// Name is the module's name: its routes are under /api/v2 (the webhook secrets at /api/v2/webhook-secrets, the
+// portals at /api/v2/ai-hubs), its tables are mod_ai_hub_*, and its permissions are ai_hub:<resource>:<verb>.
 const Name = portalperm.Module
 
 // A subscription change is published, in the same transaction, as the contract's
@@ -244,6 +244,6 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	modkit.Provide(rt, subplanv1.Subscriptions, subplanv1.SubscriptionCounter(subs.countOnPlan))
 	// and the listings, drafts and published, that offer it: a plan any of them uses isn't deleted.
 	modkit.Provide(rt, subplanv1.Publications, subplanv1.PublicationCounter(countListingsOnPlan(rt.DB())))
-	// Publishing: API portals and listings, under /api/v1/ai-hubs and /api/v1/mcp-proxies/{proxyId}/publications.
+	// Publishing: API portals and listings, under /api/v2/ai-hubs and /api/v2/mcp-proxies/{proxyId}/publications.
 	return activatePublishing(rt, secrets)
 }

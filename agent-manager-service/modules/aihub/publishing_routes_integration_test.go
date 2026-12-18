@@ -167,7 +167,7 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 
 	// Published for the first time, then found on the portal and in the API.
 	published := w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusCreated)
-	assert.Equal(t, "/api/v1/ai-hubs/"+w.portal.Handle+"/mcp-proxies/deepwiki/publication", published.Header().Get("Location"))
+	assert.Equal(t, "/api/v2/ai-hubs/"+w.portal.Handle+"/mcp-proxies/deepwiki/publication", published.Header().Get("Location"))
 	first := decodeBody(t, published)
 	assert.Equal(t, StatusPublished, first["status"])
 	assert.Equal(t, []string{"partners"}, w.listed["deepwiki"].Labels)

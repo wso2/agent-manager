@@ -51,7 +51,7 @@ import (
 // tests see only their own rows.
 
 // modulePrefix is where the module host serves the gateway's public routes.
-const modulePrefix = "/api/v1"
+const modulePrefix = "/api/v2"
 
 // scopesHeader carries the scopes a test's token holds; without it the token
 // holds every scope.

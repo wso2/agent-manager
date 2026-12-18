@@ -33,7 +33,7 @@ func sampleEvent() Event {
 	return Event{
 		Request: EventRequest{
 			Time:      time.Date(2026, 9, 3, 10, 0, 0, 0, time.UTC).Format(time.RFC3339),
-			URI:       "https://api.example.com/api/v1/orgs/acme/projects/p1/agents",
+			URI:       "https://api.example.com/api/v2/orgs/acme/projects/p1/agents",
 			Verb:      http.MethodPost,
 			IPAddress: "203.0.113.7",
 		},

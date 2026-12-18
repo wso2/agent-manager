@@ -95,7 +95,7 @@ func mcpServersApp(t *testing.T, stubURL string) (http.Handler, string) {
 	return app, org
 }
 
-func mcpServersPath(suffix string) string { return "/api/v1/mcp-servers" + suffix }
+func mcpServersPath(suffix string) string { return "/api/v2/mcp-servers" + suffix }
 
 // mcpServerDocument is an MCP server document on url, with auth when not nil.
 func mcpServerDocument(handle, displayName, url string, auth map[string]any) map[string]any {

@@ -24,7 +24,7 @@ import (
 
 // DeleteProject deletes a project by name.
 func DeleteProject(g Gomega, client *framework.AMPClient, orgName, projName string) {
-	path := "/api/v1/projects/" + projName
+	path := "/api/v2/projects/" + projName
 
 	resp, err := client.Delete(path)
 	g.Expect(err).NotTo(HaveOccurred(), "delete project request failed")

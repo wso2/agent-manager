@@ -49,7 +49,7 @@ describe("getRuntimeConfig", () => {
 
     await expect(getRuntimeConfig()).resolves.toEqual({ eventsEnabled: true });
 
-    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/config", {
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v2/config", {
       baseUrl: "https://api.test",
       timeoutMs: 5000,
     });

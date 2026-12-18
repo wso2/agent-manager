@@ -35,8 +35,8 @@ import { createProject, deleteProject, getProject, listProjects, updateProject }
 const getToken = async () => "tok";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const params = { orgName: "my org", projName: "p/1" };
-const PROJECTS = "/api/v1/projects";
-const PROJECT = "/api/v1/projects/p%2F1";
+const PROJECTS = "/api/v2/projects";
+const PROJECT = "/api/v2/projects/p%2F1";
 const doc = (name: string, spec: object) => ({
   apiVersion: "ai-control-plane.choreolabs.com/v1",
   kind: "Project",

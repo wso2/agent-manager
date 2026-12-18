@@ -55,7 +55,7 @@ func TestCreateExternalAgentWithA2ASubTypeGetsNoGatewayPublication(t *testing.T)
 		"provisioning": map[string]interface{}{"type": "external"},
 		"agentType":    map[string]interface{}{"type": "external-agent-api", "subType": "a2a-agent"},
 	})))
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/agents", reqBody)
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/agents", reqBody)
 	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 	app.ServeHTTP(rr, req)

@@ -116,7 +116,7 @@ func NewMockMiddlewareWithScopes(t *testing.T, ouID, scopes string) Middleware {
 	}
 }
 
-// extractOrgFromPath extracts the org name from a path like /api/v1/orgs/{org}/...
+// extractOrgFromPath extracts the org name from a path like /api/v2/orgs/{org}/...
 func extractOrgFromPath(path string) string {
 	parts := strings.Split(path, "/")
 	for i, part := range parts {

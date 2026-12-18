@@ -23,7 +23,7 @@ import (
 )
 
 // routeOptions are what the gateway's public routes record besides their
-// permission, keyed by their pattern relative to /api/v1: the audit action of
+// permission, keyed by their pattern relative to /api/v2: the audit action of
 // every route the trail records. The webhook event a route raises is declared
 // on its operation in the API spec (x-amp-event). A route not listed records under its permission (a
 // change) or not at all (a read). Routes that mint, rotate or revoke

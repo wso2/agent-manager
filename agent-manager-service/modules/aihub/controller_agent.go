@@ -245,7 +245,7 @@ func (c *agentController) publish(w http.ResponseWriter, r *http.Request) {
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
-		w.Header().Set("Location", "/api/v1/ai-hubs/"+url.PathEscape(portal)+"/agents/"+url.PathEscape(agent.Name)+
+		w.Header().Set("Location", "/api/v2/ai-hubs/"+url.PathEscape(portal)+"/agents/"+url.PathEscape(agent.Name)+
 			"/publication?"+url.Values{QueryParamProject: {agent.Project}}.Encode())
 	}
 	httpx.WriteSuccessResponse(w, status, toAgentPublicationResponse(pub))

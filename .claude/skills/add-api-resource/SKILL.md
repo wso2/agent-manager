@@ -12,7 +12,7 @@ Spec-first, layered, per-route-authz workflow for the Go control plane. The requ
 ## Steps (do in order)
 
 1. **Edit the OpenAPI spec** — `agent-manager-service/docs/api_v1_openapi.yaml`. Add/modify the path, operation, and schemas. This is the source of truth for request/response shapes.
-   Path rules (a module's operations are in the same spec, relative to `/api/v1`):
+   Path rules (a module's operations are in the same spec, relative to `/api/v2`):
    - URL segments are kebab-case: `/destination-kinds`, `/event-types`.
    - Collections are plural nouns: `/agents`, `/environments`. An item is `/agents/{agentName}`, with a camelCase path parameter named after what it identifies (`{agentName}`, `{envID}`, `{destinationId}`).
    - An operation that isn't CRUD is a `POST` on the item, followed by a kebab-case verb: `POST /events/destinations/{destinationId}/rotate-secret`, `/test`, `/identities/retry`. Don't create a new resource just for the operation.

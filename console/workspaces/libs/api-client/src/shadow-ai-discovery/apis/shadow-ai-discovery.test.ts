@@ -34,7 +34,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpPOSTRaw: vi.fn(),
 }));
 
-const BASE = "/api/v1/shadow-ai-discovery";
+const BASE = "/api/v2/shadow-ai-discovery";
 const getToken = async () => "jwt";
 
 beforeEach(() => {

@@ -68,9 +68,9 @@ beforeEach(() => {
     .mockImplementation(async () => noContent());
 });
 
-const BASE = "/api/v1/llm-providers";
+const BASE = "/api/v2/llm-providers";
 const PROV = `${BASE}/open%2Fai`;
-const TEMPLATES = "/api/v1/llm-provider-templates";
+const TEMPLATES = "/api/v2/llm-provider-templates";
 const org = { orgName: "acme corp" };
 const prov = { ...org, providerId: "open/ai" };
 

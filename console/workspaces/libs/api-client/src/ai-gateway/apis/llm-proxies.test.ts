@@ -56,7 +56,7 @@ beforeEach(() => {
   vi.mocked(httpDELETE).mockReset().mockImplementation(async () => noContent());
 });
 
-const PROXIES = "/api/v1/llm-proxies";
+const PROXIES = "/api/v2/llm-proxies";
 const PROXY = `${PROXIES}/px%2F1`;
 const PROJECT = { project: "p 1" };
 const proxy = { projName: "p 1", proxyId: "px/1" };

@@ -184,10 +184,10 @@ remote_gateways() {
         if ! kubectl -n "$GATEWAY_NAMESPACE" get secret "$gw-token" >/dev/null 2>&1; then
             code="$(jq -n --arg n "$gw" --arg e "http://$gw-gateway-runtime.$GATEWAY_NAMESPACE.svc:8080" \
                 '{apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Gateway", metadata: {name: $n}, spec: {displayName: $n, endpoint: $e}}' |
-                curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$API_PORT/api/v1/gateways" \
+                curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$API_PORT/api/v2/gateways" \
                     -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d @-)"
             case "$code" in 201 | 409) ;; *) echo "registering gateway $gw: HTTP $code" >&2; return 1 ;; esac
-            curl -fsS -X POST "http://localhost:$API_PORT/api/v1/gateways/$gw/tokens" \
+            curl -fsS -X POST "http://localhost:$API_PORT/api/v2/gateways/$gw/tokens" \
                 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{}' |
                 jq -r .token >"$certs/$gw-token"
             [ -s "$certs/$gw-token" ] || { echo "no token for gateway $gw" >&2; return 1; }
@@ -215,7 +215,7 @@ remotes_active() {
     for gw in "${REMOTES[@]}"; do
         state=""
         for _ in $(seq $(($1 / 2))); do
-            state="$(curl -fsS "http://localhost:$API_PORT/api/v1/gateways" -H "Authorization: Bearer $token" |
+            state="$(curl -fsS "http://localhost:$API_PORT/api/v2/gateways" -H "Authorization: Bearer $token" |
                 jq -r --arg n "$gw" '[.list[]? | select(.metadata.name == $n) | .status.state] | first // "none"')"
             [ "$state" = ACTIVE ] && break
             sleep 2

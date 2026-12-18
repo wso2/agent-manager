@@ -28,7 +28,7 @@ import (
 const testImpersonatedOUID = "01900000-0000-7000-8000-000000000002"
 
 func requestWithImpersonationHeader(value string) *http.Request {
-	r := httptest.NewRequest(http.MethodGet, "/api/v1/orgs/acme/gateways", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/v2/orgs/acme/gateways", nil)
 	if value != "" {
 		r.Header.Set(HeaderImpersonateOrg, value)
 	}

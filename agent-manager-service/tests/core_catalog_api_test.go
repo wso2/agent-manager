@@ -32,7 +32,7 @@ import (
 
 // catalogPath is a catalog API path; the organization comes from the caller's token.
 func catalogPath(suffix string) string {
-	return "/api/v1/catalog-items" + suffix
+	return "/api/v2/catalog-items" + suffix
 }
 
 func catalogItemNames(list apiv1.CatalogItemListResponse) []string {

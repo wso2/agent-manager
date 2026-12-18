@@ -88,7 +88,7 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 	})
 
 	It("should refuse to offer a plan that doesn't exist", func() {
-		resp, err := Client.Post("/api/v1/mcp-proxies",
+		resp, err := Client.Post("/api/v2/mcp-proxies",
 			proxyDocument(proxyID, "e2e-test-no-such-plan-"+uuid.New().String()[:8]))
 		Expect(err).NotTo(HaveOccurred())
 		defer resp.Body.Close()
@@ -114,7 +114,7 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 		Expect(planop.DeprecatePlan(Default, Client, planID).Deprecated).To(BeTrue())
 		Expect(mcpproxyop.GetMCPProxy(Default, Client, proxyID).Spec.SubscriptionPlans).To(ConsistOf(planID))
 
-		resp, err := Client.Post("/api/v1/mcp-proxies", proxyDocument(otherProxyID, planID))
+		resp, err := Client.Post("/api/v2/mcp-proxies", proxyDocument(otherProxyID, planID))
 		Expect(err).NotTo(HaveOccurred())
 		defer resp.Body.Close()
 		Expect(resp.StatusCode).To(Equal(http.StatusBadRequest), "a deprecated plan can't be offered")

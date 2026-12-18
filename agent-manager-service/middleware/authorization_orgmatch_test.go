@@ -48,7 +48,7 @@ func serve(t *testing.T, pathOrg, tokenHandle, tokenOUID string) (status int, ha
 	}
 
 	req := httptest.NewRequest(http.MethodGet,
-		"/api/v1/orgs/"+pathOrg+"/environments/default/agent-identities/roles", nil)
+		"/api/v2/orgs/"+pathOrg+"/environments/default/agent-identities/roles", nil)
 	req.SetPathValue("orgName", pathOrg)
 	req = req.WithContext(jwtassertion.ContextWithTokenClaims(req.Context(), claims))
 

@@ -42,7 +42,7 @@ func TestAgentDocumentIgnoresExtensions(t *testing.T) {
 	agCreateProvider(t, a, provider, gw)
 
 	name := unique("doc")
-	created := expect(t, a.raw(http.MethodPost, "/api/v1/agents", map[string]any{
+	created := expect(t, a.raw(http.MethodPost, "/api/v2/agents", map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
 		"metadata": map[string]any{"name": name, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": svDocProject}},
 		"spec": map[string]any{

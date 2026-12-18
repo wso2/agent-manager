@@ -93,7 +93,7 @@ var _ = Describe("Project lifecycle", Label("project", "lifecycle"), Ordered, fu
 		Expect(cliproject.GetProject(Default, H, H.Org(), name).Metadata.Name).To(Equal(name))
 		Expect(cliagent.ListAgents(Default, H, H.Org(), name).Names()).To(ContainElement(agentName))
 		framework.Call(Default, Client, http.MethodGet, agentops.AgentPath(name, agentName), nil, http.StatusOK)
-		org := framework.CallJSON[framework.AgentListResponse](Default, Client, http.MethodGet, "/api/v1/agents?limit=100", nil, http.StatusOK)
+		org := framework.CallJSON[framework.AgentListResponse](Default, Client, http.MethodGet, "/api/v2/agents?limit=100", nil, http.StatusOK)
 		names := []string{}
 		for _, a := range org.List {
 			names = append(names, a.Metadata.Name)

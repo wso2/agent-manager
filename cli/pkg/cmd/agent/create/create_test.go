@@ -742,7 +742,7 @@ func TestCreate_External_TokenFailure_TextMode(t *testing.T) {
 	if strings.Contains(stderr, "Agent API key") {
 		t.Errorf("stderr should not show a key when none came: %q", stderr)
 	}
-	for _, sub := range []string{"didn't answer", "/api/v1/observability/agents/testing/span-key?project=triage"} {
+	for _, sub := range []string{"didn't answer", "/api/v2/observability/agents/testing/span-key?project=triage"} {
 		if !strings.Contains(stderr, sub) {
 			t.Errorf("stderr missing %q: %q", sub, stderr)
 		}
@@ -781,7 +781,7 @@ func TestCreate_External_SpanKeyWaitIsCapped(t *testing.T) {
 		t.Errorf("the span key wait is %v, want 5s", spanKeyWait)
 	}
 	stderr := errOut.String()
-	for _, sub := range []string{"warning:", "didn't answer within 5 seconds", "/api/v1/observability/agents/testing/span-key?project=triage"} {
+	for _, sub := range []string{"warning:", "didn't answer within 5 seconds", "/api/v2/observability/agents/testing/span-key?project=triage"} {
 		if !strings.Contains(stderr, sub) {
 			t.Errorf("stderr missing %q: %q", sub, stderr)
 		}

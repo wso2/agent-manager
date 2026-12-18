@@ -58,7 +58,7 @@ Example pattern:
 
 ```go
 func CreateWidget(g Gomega, client *framework.AMPClient, org, name string) framework.WidgetResponse {
-    resp, err := client.Post(fmt.Sprintf("/api/v1/orgs/%s/widgets", org), framework.CreateWidgetRequest{Name: name})
+    resp, err := client.Post(fmt.Sprintf("/api/v2/orgs/%s/widgets", org), framework.CreateWidgetRequest{Name: name})
     g.Expect(err).NotTo(HaveOccurred())
     defer resp.Body.Close()
     framework.ExpectStatus(g, resp, 202)

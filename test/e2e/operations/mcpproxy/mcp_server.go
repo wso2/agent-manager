@@ -27,7 +27,7 @@ import (
 	"github.com/wso2/agent-manager/test/e2e/framework"
 )
 
-const mcpServersPath = "/api/v1/mcp-servers"
+const mcpServersPath = "/api/v2/mcp-servers"
 
 // FetchServerInfo connects to an upstream MCP server and returns what it offers.
 func FetchServerInfo(g Gomega, client *framework.AMPClient, req framework.MCPServerInfoFetchRequest) framework.MCPServerInfoFetchResponse {

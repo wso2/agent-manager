@@ -41,7 +41,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpDELETE: vi.fn(),
 }));
 
-const SERVERS = "/api/v1/mcp-servers";
+const SERVERS = "/api/v2/mcp-servers";
 const org = { orgName: "acme corp" };
 const server = { ...org, mcpServerId: "orders/v1" };
 const httpMocks = {

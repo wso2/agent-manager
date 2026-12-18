@@ -234,9 +234,9 @@ func (w *obsWorld) withAgents(t *testing.T) {
 // addAgent gives an organization a project holding an external agent, and returns their IDs.
 func (w obsWorld) addAgent(t *testing.T, o obsOrg, project, agent string) (string, string) {
 	t.Helper()
-	code, body := w.call(t, o.full, http.MethodPost, "/api/v1/projects", projectDocument(project, project, nil))
+	code, body := w.call(t, o.full, http.MethodPost, "/api/v2/projects", projectDocument(project, project, nil))
 	require.Equal(t, http.StatusAccepted, code, string(body))
-	code, body = w.call(t, o.full, http.MethodPost, "/api/v1/agents", map[string]any{
+	code, body = w.call(t, o.full, http.MethodPost, "/api/v2/agents", map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
 		"metadata": map[string]any{"name": agent, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project}},
 		"spec": map[string]any{
@@ -285,12 +285,12 @@ func TestObservabilitySetup(t *testing.T) {
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_URL", "https://traces.example.com")
 	w := newObsWorld(t)
 
-	code, _ := w.call(t, w.a.full, http.MethodGet, "/api/v1/observability/setup", nil)
+	code, _ := w.call(t, w.a.full, http.MethodGet, "/api/v2/observability/setup", nil)
 	assert.Equal(t, http.StatusNotImplemented, code, "while the module is off")
 
 	w = w.restart(observability.Name)
 	for _, h := range []http.Handler{w.a.full, w.a.limited, w.b.limited} {
-		code, body := w.call(t, h, http.MethodGet, "/api/v1/observability/setup", nil)
+		code, body := w.call(t, h, http.MethodGet, "/api/v2/observability/setup", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		var setup map[string]string
 		require.NoError(t, json.Unmarshal(body, &setup))
@@ -298,7 +298,7 @@ func TestObservabilitySetup(t *testing.T) {
 	}
 
 	w = w.restart()
-	code, _ = w.call(t, w.a.full, http.MethodGet, "/api/v1/observability/setup", nil)
+	code, _ = w.call(t, w.a.full, http.MethodGet, "/api/v2/observability/setup", nil)
 	assert.Equal(t, http.StatusNotImplemented, code, "after a restart with the module off")
 }
 
@@ -564,7 +564,7 @@ func TestObservabilitySpanDeletes(t *testing.T) {
 	}
 
 	for _, o := range []obsOrg{w.a, w.b} {
-		code, body := w.call(t, o.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
+		code, body := w.call(t, o.full, http.MethodDelete, "/api/v2/agents/"+obsAgent+"?project="+obsProject, nil)
 		require.Equal(t, http.StatusNoContent, code, string(body))
 	}
 	eventually(t, "both agents' messages waiting", func() bool { return len(w.waitingDeletes(t)) == 2 })
@@ -702,7 +702,7 @@ func TestObservabilitySpanKeys(t *testing.T) {
 	w := newObsWorld(t)
 	_, on := coreext.Lookup[spankeyv1.Issuer](spankeyv1.ID.ID())
 	assert.False(t, on, "the span key capability with the module off")
-	code, body := w.call(t, w.a.full, http.MethodPost, "/api/v1/observability/agents/"+obsAgent+"/span-key?project="+obsProject, nil)
+	code, body := w.call(t, w.a.full, http.MethodPost, "/api/v2/observability/agents/"+obsAgent+"/span-key?project="+obsProject, nil)
 	assert.Equal(t, http.StatusNotImplemented, code, string(body))
 
 	w = w.restart(observability.Name)
@@ -712,7 +712,7 @@ func TestObservabilitySpanKeys(t *testing.T) {
 	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
 	require.NoError(t, err)
 
-	route := "/api/v1/observability/agents/" + obsAgent + "/span-key?project=" + obsProject
+	route := "/api/v2/observability/agents/" + obsAgent + "/span-key?project=" + obsProject
 
 	// With no plane connected the call gets "didn't answer" within its wait, and nothing is left in any table.
 	start := time.Now()
@@ -748,7 +748,7 @@ func TestObservabilitySpanKeys(t *testing.T) {
 	assert.Equal(t, obsProject, claims["project"])
 
 	// The organization is the caller's: another organization's agent isn't found, and the body names nothing but the lifetime.
-	code, body = w.call(t, w.b.full, http.MethodPost, "/api/v1/agents", map[string]any{
+	code, body = w.call(t, w.b.full, http.MethodPost, "/api/v2/agents", map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
 		"metadata": map[string]any{"name": "onlyinb", "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": obsProject}},
 		"spec": map[string]any{
@@ -756,7 +756,7 @@ func TestObservabilitySpanKeys(t *testing.T) {
 		},
 	})
 	require.Equal(t, http.StatusAccepted, code, string(body))
-	code, body = w.call(t, w.a.full, http.MethodPost, "/api/v1/observability/agents/onlyinb/span-key?project="+obsProject, nil)
+	code, body = w.call(t, w.a.full, http.MethodPost, "/api/v2/observability/agents/onlyinb/span-key?project="+obsProject, nil)
 	assert.Equal(t, http.StatusNotFound, code, string(body))
 	code, body = w.call(t, w.a.full, http.MethodPost, route, map[string]any{"org_id": w.b.id})
 	assert.Equal(t, http.StatusBadRequest, code, string(body))
@@ -847,7 +847,7 @@ func TestObservabilitySpanKeyOverMCP(t *testing.T) {
 	took := time.Since(start)
 	assert.Nil(t, out.TokenDetails)
 	assert.Contains(t, out.Note, "didn't answer within 5 seconds")
-	assert.Contains(t, out.Note, "/api/v1/observability/agents/withoutkey/span-key?project="+obsProject)
+	assert.Contains(t, out.Note, "/api/v2/observability/agents/withoutkey/span-key?project="+obsProject)
 	assert.Less(t, took, 6*time.Second, "the tool waits 5 seconds")
 	resolveIDs(t, w.db, w.a.id, obsProject, "withoutkey")
 	assert.Zero(t, w.keyWorkLeft(t), "a key request or its message is left")

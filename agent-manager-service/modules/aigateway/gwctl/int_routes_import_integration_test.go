@@ -130,7 +130,7 @@ func TestImportRouteTemplateIsManaged(t *testing.T) {
 	resp := expectInto[gwsvc.ImportArtifactsResponse](t, a.call(http.MethodPost, importPath, body, ct), http.StatusOK)
 
 	require.Equal(t, 1, resp.Success, "%+v", resp)
-	core := "/api/v1/llm-provider-templates/" + handle
+	core := "/api/v2/llm-provider-templates/" + handle
 	doc := expect(t, a.raw(http.MethodGet, core, nil), http.StatusOK)
 	status, _ := doc["status"].(map[string]any)
 	managed, _ := status["managed"].(map[string]any)
@@ -197,7 +197,7 @@ func TestImportRouteImportsProvider(t *testing.T) {
 
 	require.NotEmpty(t, res.ID, "%+v", res)
 	require.Empty(t, res.Error)
-	doc := expect(t, a.raw(http.MethodGet, "/api/v1/llm-providers/"+handle, nil), http.StatusOK)
+	doc := expect(t, a.raw(http.MethodGet, "/api/v2/llm-providers/"+handle, nil), http.StatusOK)
 	meta, _ := doc["metadata"].(map[string]any)
 	assert.Equal(t, res.ID, meta["uid"], "the gateway records the core provider's id")
 	status, _ := doc["status"].(map[string]any)
@@ -218,7 +218,7 @@ func TestImportRouteDetachedProviderSaysDetached(t *testing.T) {
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 	_, res := pushProvider(t, a, handle, at)
 	require.NotEmpty(t, res.ID, "%+v", res)
-	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/detach", nil), http.StatusOK)
+	expect(t, a.raw(http.MethodPost, "/api/v2/llm-providers/"+handle+"/detach", nil), http.StatusOK)
 
 	dpid, again := pushProvider(t, a, handle, at.Add(time.Minute))
 
@@ -263,7 +263,7 @@ func TestImportRouteOrgMCP(t *testing.T) {
 
 	require.NotEmpty(t, res.ID, "%+v", res)
 	require.Empty(t, res.Error)
-	doc := expect(t, a.raw(http.MethodGet, "/api/v1/mcp-servers/"+handle, nil), http.StatusOK)
+	doc := expect(t, a.raw(http.MethodGet, "/api/v2/mcp-servers/"+handle, nil), http.StatusOK)
 	meta, _ := doc["metadata"].(map[string]any)
 	assert.Equal(t, res.ID, meta["uid"], "the gateway records the core server's id")
 	status, _ := doc["status"].(map[string]any)

@@ -31,7 +31,7 @@ const wrongKey = 'ab'.repeat(32);
 const portalHandle = uniqueName('added');
 const portalName = `UI e2e ${portalHandle}`;
 // The organization comes from the token, not the path.
-const hub = '/api/v1';
+const hub = '/api/v2';
 
 test.describe.configure({ mode: 'serial' });
 

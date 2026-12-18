@@ -33,21 +33,21 @@ import (
 
 var _ = Describe("Sign-in and first-org bootstrap", Label("onboarding"), func() {
 	It("refuses the API without a token, and with a token it didn't issue", func() {
-		resp, err := Client.GetUnauthenticated("/api/v1/organizations")
+		resp, err := Client.GetUnauthenticated("/api/v2/organizations")
 		Expect(err).NotTo(HaveOccurred())
 		framework.ExpectUnauthorized(Default, resp, "GET /organizations without a token")
 		resp.Body.Close()
 
 		forged, err := framework.HS256Token(framework.PlausibleClaims(Cfg, nil), "not-the-signing-key")
 		Expect(err).NotTo(HaveOccurred())
-		resp, err = framework.NewAMPClientWithToken(Cfg, forged).Get("/api/v1/organizations")
+		resp, err = framework.NewAMPClientWithToken(Cfg, forged).Get("/api/v2/organizations")
 		Expect(err).NotTo(HaveOccurred())
 		framework.ExpectUnauthorized(Default, resp, "GET /organizations with a forged token")
 		resp.Body.Close()
 	})
 
 	It("lists the bootstrapped organization to the signed-in client", func() {
-		orgs := framework.CallJSON[framework.OrganizationListResponse](Default, Client, http.MethodGet, "/api/v1/organizations", nil, http.StatusOK)
+		orgs := framework.CallJSON[framework.OrganizationListResponse](Default, Client, http.MethodGet, "/api/v2/organizations", nil, http.StatusOK)
 		Expect(orgs.Total).To(BeNumerically(">=", 1))
 		names := make([]string, 0, len(orgs.Organizations))
 		for _, o := range orgs.Organizations {
@@ -55,7 +55,7 @@ var _ = Describe("Sign-in and first-org bootstrap", Label("onboarding"), func() 
 		}
 		Expect(names).To(ContainElement(Cfg.DefaultOrg))
 
-		org := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/organizations/current", nil, http.StatusOK)
+		org := framework.CallObj(Default, Client, http.MethodGet, "/api/v2/organizations/current", nil, http.StatusOK)
 		Expect(org["name"]).To(Equal(Cfg.DefaultOrg))
 		// The organization is the token's; nothing records when it was created.
 		Expect(org).NotTo(HaveKey("createdAt"))
@@ -91,7 +91,7 @@ var _ = Describe("Sign-in and first-org bootstrap", Label("onboarding"), func() 
 	})
 
 	It("lists the modules that are on in its configuration, before sign-in", func() {
-		resp, err := Client.GetUnauthenticated("/api/v1/config")
+		resp, err := Client.GetUnauthenticated("/api/v2/config")
 		Expect(err).NotTo(HaveOccurred())
 		defer resp.Body.Close()
 		config := framework.ExpectStatusAndDecode[struct {
@@ -101,7 +101,7 @@ var _ = Describe("Sign-in and first-org bootstrap", Label("onboarding"), func() 
 	})
 
 	It("serves the console's runtime configuration", func() {
-		cfg := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/config", nil, http.StatusOK)
+		cfg := framework.CallObj(Default, Client, http.MethodGet, "/api/v2/config", nil, http.StatusOK)
 		Expect(cfg).To(HaveKeyWithValue("eventsEnabled", BeTrue()))
 	})
 

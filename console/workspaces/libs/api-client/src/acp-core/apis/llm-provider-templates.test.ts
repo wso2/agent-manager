@@ -56,7 +56,7 @@ beforeEach(() => {
   vi.mocked(httpDELETE).mockReset().mockImplementation(async () => noContent());
 });
 
-const TEMPLATES = "/api/v1/llm-provider-templates";
+const TEMPLATES = "/api/v2/llm-provider-templates";
 const org = { orgName: "acme corp" };
 
 describe("template document conversion", () => {

@@ -42,7 +42,7 @@ import {
 } from "./PluginProvider";
 
 
-// GET /api/v1/config: the server modules that are on.
+// GET /api/v2/config: the server modules that are on.
 const manifest = vi.hoisted(() => ({
   current: { data: undefined, isError: false, isPending: true } as {
     data?: { modules: string[] };

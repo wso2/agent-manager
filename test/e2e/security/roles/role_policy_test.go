@@ -95,31 +95,31 @@ func roleProbes() []roleProbe {
 	fixedPath := func(path string) func(*framework.Config) string {
 		return func(*framework.Config) string { return path }
 	}
-	// The AI Gateway module's operations, under /api/v1 like the core's; they take
+	// The AI Gateway module's operations, under /api/v2 like the core's; they take
 	// the org from the token.
 	gwPath := func(suffix string) func(*framework.Config) string {
 		return func(*framework.Config) string {
-			return "/api/v1" + suffix
+			return "/api/v2" + suffix
 		}
 	}
 	return []roleProbe{
 		// Developer: owns project and agent development, not platform or IAM.
-		{"developer", "amp:project:create", true, http.MethodPost, fixedPath("/api/v1/projects")},
+		{"developer", "amp:project:create", true, http.MethodPost, fixedPath("/api/v2/projects")},
 		{"developer", "amp:ai_gateway:gateway:create", false, http.MethodPost, gwPath("/gateways")},
-		{"developer", "amp:role:update", false, http.MethodPut, fixedPath("/api/v1/identities/roles/" + absentResourceName)},
+		{"developer", "amp:role:update", false, http.MethodPut, fixedPath("/api/v2/identities/roles/" + absentResourceName)},
 
 		// AI Lead: owns AI providers, not project/platform administration.
-		{"ai-lead", "amp:llm_provider:create", true, http.MethodPost, fixedPath("/api/v1/llm-providers")},
-		{"ai-lead", "amp:project:create", false, http.MethodPost, fixedPath("/api/v1/projects")},
+		{"ai-lead", "amp:llm_provider:create", true, http.MethodPost, fixedPath("/api/v2/llm-providers")},
+		{"ai-lead", "amp:project:create", false, http.MethodPost, fixedPath("/api/v2/projects")},
 		{"ai-lead", "amp:ai_gateway:gateway:create", false, http.MethodPost, gwPath("/gateways")},
 
 		// Platform Engineer: owns infrastructure and production delivery, not agent authoring or IAM.
 		{"platform-engineer", "amp:ai_gateway:gateway:create", true, http.MethodPost, gwPath("/gateways")},
-		{"platform-engineer", "amp:agent:create", false, http.MethodPost, fixedPath("/api/v1/agents")},
-		{"platform-engineer", "amp:role:update", false, http.MethodPut, fixedPath("/api/v1/identities/roles/" + absentResourceName)},
+		{"platform-engineer", "amp:agent:create", false, http.MethodPost, fixedPath("/api/v2/agents")},
+		{"platform-engineer", "amp:role:update", false, http.MethodPut, fixedPath("/api/v2/identities/roles/" + absentResourceName)},
 
 		// Admin positive controls cover the privilege-granting IAM boundary.
-		{"admin", "amp:role:update", true, http.MethodPut, fixedPath("/api/v1/identities/roles/" + absentResourceName)},
-		{"admin", "amp:org:invite_member", true, http.MethodPost, fixedPath("/api/v1/identities/users/invite")},
+		{"admin", "amp:role:update", true, http.MethodPut, fixedPath("/api/v2/identities/roles/" + absentResourceName)},
+		{"admin", "amp:org:invite_member", true, http.MethodPost, fixedPath("/api/v2/identities/users/invite")},
 	}
 }

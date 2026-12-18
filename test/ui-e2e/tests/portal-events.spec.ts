@@ -31,7 +31,7 @@ const sharedKey = process.env.PORTAL_SHARED_KEY ?? '';
 
 const portalHandle = uniqueName('events');
 const portalName = `UI e2e ${portalHandle}`;
-const hub = '/api/v1';
+const hub = '/api/v2';
 const secretValue = /^whsec_[0-9a-f]{64}$/;
 const copyNow = "Copy it now. It won't be shown again.";
 

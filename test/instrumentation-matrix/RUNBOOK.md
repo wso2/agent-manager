@@ -308,7 +308,7 @@ The driver signs in as the admin with file sign-in (`POST /auth/login`), as
 observability-query reads traces only with a signed-in user's token; the
 client refreshes the token before it expires. External agents are registered
 through `agent-manager-service`'s REST API, which also gives the collector's
-OTLP endpoint and observability-query's URL (`GET /api/v1/observability/setup`)
+OTLP endpoint and observability-query's URL (`GET /api/v2/observability/setup`)
 and the project and agent IDs observability-query reads by.
 
 ### Per-cell flow
