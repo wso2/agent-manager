@@ -752,7 +752,7 @@ func TestQueryServiceReadsOnlyTheTokensOrganization(t *testing.T) {
 		var list struct {
 			Traces []struct {
 				TraceID string `json:"traceId"`
-			} `json:"traces"`
+			} `json:"list"`
 		}
 		if err := json.Unmarshal(body, &list); err != nil || code != http.StatusOK || len(list.Traces) != 1 || list.Traces[0].TraceID != want {
 			t.Errorf("%s's %s listed %d %s, want only %s", s.org, s.agent, code, body, want)
@@ -841,7 +841,7 @@ func TestQueryServiceFiltersAndPages(t *testing.T) {
 			Status  *struct {
 				ErrorCount int `json:"errorCount"`
 			} `json:"status"`
-		} `json:"traces"`
+		} `json:"list"`
 		Pagination struct {
 			Total      *int   `json:"total"`
 			NextCursor string `json:"nextCursor"`
