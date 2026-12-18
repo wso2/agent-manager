@@ -176,19 +176,36 @@ func TestKeepAliases(t *testing.T) {
 			[]amsvc.ModelTarget{{Provider: "a", Name: "m"}, {Provider: "b", Name: "n"}},
 			[]string{"a:m=", "b:n="}},
 	} {
-		if got := aliases(keepAliases(old, tc.targets)); !reflect.DeepEqual(got, tc.want) {
+		if got := aliases(keepAliases(old, tc.targets, nil)); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
-	if got := aliases(keepAliases(nil, []amsvc.ModelTarget{{Provider: "a", Name: "m"}, {Provider: "b.c", Name: "m"}})); !reflect.DeepEqual(got, []string{"a:m=", "b.c:m=b-c-m"}) {
+	if got := aliases(keepAliases(nil, []amsvc.ModelTarget{{Provider: "a", Name: "m"}, {Provider: "b.c", Name: "m"}}, nil)); !reflect.DeepEqual(got, []string{"a:m=", "b.c:m=b-c-m"}) {
 		t.Errorf("no old targets: %v", got)
 	}
 	// A kept target routed by its bare name keeps it, even when a new target
 	// with the same model name comes first: the new one gets the alias.
 	bareOld := []amsvc.ModelTarget{{Provider: "openai-main", Name: "gpt-4o"}, {Provider: "azure", Name: "gpt-4o", Alias: alias("backup")}}
 	newFirst := []amsvc.ModelTarget{{Provider: "vertex", Name: "gpt-4o"}, {Provider: "openai-main", Name: "gpt-4o"}, {Provider: "azure", Name: "gpt-4o"}}
-	if got := aliases(keepAliases(bareOld, newFirst)); !reflect.DeepEqual(got,
+	if got := aliases(keepAliases(bareOld, newFirst, nil)); !reflect.DeepEqual(got,
 		[]string{"vertex:gpt-4o=vertex-gpt-4o", "openai-main:gpt-4o=", "azure:gpt-4o=backup"}) {
 		t.Errorf("kept bare target: %v", got)
+	}
+	// Routing that names a removed target's alias keeps naming nothing: a new
+	// target's generated alias steps around it, so the server refuses the stale
+	// reference instead of routing it to the new target.
+	removedOld := []amsvc.ModelTarget{{Provider: "a", Name: "m", Alias: alias("x-m")}, {Provider: "b", Name: "n", Alias: alias("primary")}}
+	params := map[string]any{"targets": []any{map[string]any{"model": "x-m"}, map[string]any{"model": "primary"}}}
+	reserved := routingNames(&amsvc.ModelRouting{Params: &params})
+	if !reflect.DeepEqual(reserved, map[string]bool{"x-m": true, "primary": true}) {
+		t.Errorf("routingNames: %v", reserved)
+	}
+	readded := []amsvc.ModelTarget{{Provider: "q", Name: "m"}, {Provider: "x", Name: "m"}, {Provider: "b", Name: "n"}}
+	if got := aliases(keepAliases(removedOld, readded, reserved)); !reflect.DeepEqual(got,
+		[]string{"q:m=", "x:m=x-m-2", "b:n=primary"}) {
+		t.Errorf("removed target's alias: %v", got)
+	}
+	if len(routingNames(nil)) != 0 {
+		t.Error("routingNames(nil) is not empty")
 	}
 }

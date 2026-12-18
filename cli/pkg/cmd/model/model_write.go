@@ -203,7 +203,7 @@ func applyModelFlags(o *ModelWriteOptions, spec *amsvc.ModelSpec, targets []amsv
 		spec.Version = o.Version
 	}
 	if o.TargetsSet {
-		spec.Targets = keepAliases(spec.Targets, targets)
+		spec.Targets = keepAliases(spec.Targets, targets, routingNames(spec.Routing))
 	}
 	if o.EndpointsSet {
 		eps := splitList(o.Endpoints)
@@ -220,8 +220,11 @@ func applyModelFlags(o *ModelWriteOptions, spec *amsvc.ModelSpec, targets []amsv
 // alias, or its bare name when it had none, and a target whose model name is
 // already used to route by gets an alias made from its provider and name, as
 // `amctl model init` makes one. Kept targets claim their names first, so a new
-// target never takes the bare name a kept one is routed by.
-func keepAliases(old, targets []amsvc.ModelTarget) []amsvc.ModelTarget {
+// target never takes the bare name a kept one is routed by. A generated alias
+// also avoids reserved, the names the routing refers to, so routing that names
+// a removed target's alias is refused by the server rather than sent to a new
+// target that happens to get the same alias.
+func keepAliases(old, targets []amsvc.ModelTarget, reserved map[string]bool) []amsvc.ModelTarget {
 	aliasOf := map[[2]string]string{}
 	bare := map[[2]string]bool{}
 	for _, t := range old {
@@ -257,6 +260,9 @@ func keepAliases(old, targets []amsvc.ModelTarget) []amsvc.ModelTarget {
 	for a := range routed {
 		used[a] = true
 	}
+	for a := range reserved {
+		used[a] = true
+	}
 	for i := range out {
 		if done[i] {
 			continue
@@ -270,6 +276,36 @@ func keepAliases(old, targets []amsvc.ModelTarget) []amsvc.ModelTarget {
 		routed[out[i].Name] = true
 	}
 	return out
+}
+
+// routingNames returns the target names routing refers to: every string value
+// of a model, defaultModel or modelName key at any depth of its params, as the
+// server reads them when it checks that each names a target.
+func routingNames(r *amsvc.ModelRouting) map[string]bool {
+	names := map[string]bool{}
+	if r == nil || r.Params == nil {
+		return names
+	}
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, val := range x {
+				if k == "model" || k == "defaultModel" || k == "modelName" {
+					if name, ok := val.(string); ok {
+						names[name] = true
+					}
+				}
+				walk(val)
+			}
+		case []any:
+			for _, item := range x {
+				walk(item)
+			}
+		}
+	}
+	walk(map[string]any(*r.Params))
+	return names
 }
 
 func runModelCreate(ctx context.Context, o *ModelWriteOptions) error {
