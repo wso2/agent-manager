@@ -137,7 +137,7 @@ type monitorScoresInput struct {
 	monitorInput
 	windowInput
 	View        string   `json:"view,omitempty" jsonschema:"'summary' (the default): each evaluator's mean and counts over the window; 'timeseries': each evaluator's scores over time; 'breakdown': agent or LLM span scores by span label, which needs level."`
-	Evaluators  []string `json:"evaluators,omitempty" jsonschema:"Only these evaluators, by their display names in the monitor."`
+	Evaluators  []string `json:"evaluators,omitempty" jsonschema:"Only these evaluators, by their names in the monitor or their display names."`
 	Level       string   `json:"level,omitempty" jsonschema:"Only scores of this level: 'trace', 'agent' or 'llm'. breakdown needs 'agent' or 'llm'."`
 	Granularity string   `json:"granularity,omitempty" jsonschema:"timeseries only: 'trace', 'minute', 'hour', 'day' or 'week'; chosen from the window when unset."`
 }
