@@ -13,8 +13,9 @@ export class MockOidcSignInPage {
 
   async waitFor(): Promise<void> {
     // The console leaves /login for the provider before /login finishes
-    // loading; waitForURL fails on that aborted load, so poll the URL.
-    await expect(this.page).toHaveURL((url) => url.href.startsWith(`${oidcURL}/authorize`));
+    // loading. waitForURL fails on that aborted load, and so does toHaveURL,
+    // which calls it, so poll the URL.
+    await expect.poll(() => this.page.url()).toContain(`${oidcURL}/authorize`);
     await this.username.waitFor();
   }
 

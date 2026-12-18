@@ -124,6 +124,8 @@ type hub struct {
 	// opening counts each plane's connections being opened on this copy.
 	opening map[string]int
 	wake    chan struct{}
+	// senders are the planes' senders, which run waits for so that nothing writes once it returns.
+	senders sync.WaitGroup
 }
 
 // newHub is a hub with no connection, for an install with a shared plane; its full copy says which organizations a plane serves.
@@ -245,6 +247,7 @@ func (h *hub) run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			h.closeAll()
+			h.senders.Wait()
 			return nil
 		case <-t.C:
 		case <-h.wake:
@@ -280,7 +283,7 @@ func (h *hub) deliver(ctx context.Context) {
 		}
 		if p.next == nil {
 			p.next, p.done = make(chan planeState, 1), make(chan struct{})
-			go h.sender(ctx, p)
+			h.senders.Go(func() { h.sender(ctx, p) })
 		}
 		select {
 		case p.next <- state:
