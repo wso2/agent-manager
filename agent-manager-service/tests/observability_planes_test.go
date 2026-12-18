@@ -38,11 +38,11 @@ import (
 const planeRoute = "/api/v1/observability/plane"
 
 // planeBody connects a plane named after o.
-func planeBody(o obsOrg) map[string]string {
-	return map[string]string{
+func planeBody(o obsOrg) map[string]any {
+	return map[string]any{"apiVersion": obsAPIVersion, "kind": "ObservabilityPlane", "spec": map[string]string{
 		"name": "plane of " + o.handle, "otlpEndpoint": "https://otel." + o.handle + ".example.com",
 		"gatewayOtlpEndpoint": "https://gateway-otel." + o.handle + ".example.com:4319", "queryUrl": "https://traces." + o.handle + ".example.com",
-	}
+	}}
 }
 
 // runPlane runs a connected plane's observability-query channel with credential: it keeps its organization list in
@@ -101,14 +101,18 @@ func TestObservabilityWithNoSharedPlane(t *testing.T) {
 	require.Equal(t, http.StatusCreated, code, string(body))
 	var made struct {
 		Plane struct {
-			ID      string `json:"id"`
-			Serving bool   `json:"serving"`
+			Metadata struct {
+				UID string `json:"uid"`
+			} `json:"metadata"`
+			Status struct {
+				Serving bool `json:"serving"`
+			} `json:"status"`
 		} `json:"plane"`
 		Credential string `json:"credential"`
 	}
 	require.NoError(t, json.Unmarshal(body, &made))
 	require.NotEmpty(t, made.Credential)
-	assert.False(t, made.Plane.Serving)
+	assert.False(t, made.Plane.Status.Serving)
 	assert.Equal(t, map[string]string{"plane": "none"}, w.setupOf(t, w.a), "nothing moves before the plane opens")
 
 	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
