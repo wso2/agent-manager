@@ -47,6 +47,8 @@ type importedGuardFixture struct {
 	svc           BudgetService
 	sender        *recordingSender
 	channelAccess bool
+	// shownKeys are the API key names the caller is shown; none by default.
+	shownKeys []string
 }
 
 func newImportedGuardFixture(t *testing.T) *importedGuardFixture {
@@ -54,12 +56,23 @@ func newImportedGuardFixture(t *testing.T) *importedGuardFixture {
 	f := &importedGuardFixture{budgetImportFixture: newBudgetImportFixture(t), sender: &recordingSender{}, channelAccess: true}
 	gdb := db.GetDB()
 	perms := NewPermissions()
-	perms.Use(func(_ context.Context, perm string) bool { return perm == "events:read" && f.channelAccess })
+	perms.Use(func(_ context.Context, perm string) bool {
+		return (perm == "events:read" && f.channelAccess) || (perm == "llm_provider_gateway:api_key_manage" && len(f.shownKeys) > 0)
+	})
+	apiKeys := &gwrepomocks.APIKeyRepositoryMock{
+		ListPermanentByArtifactKindsFunc: func(string, []string) ([]gwmodels.StoredAPIKey, error) {
+			out := make([]gwmodels.StoredAPIKey, len(f.shownKeys))
+			for i, n := range f.shownKeys {
+				out[i] = gwmodels.StoredAPIKey{Name: n}
+			}
+			return out, nil
+		},
+	}
 	core := &gwtest.Core{GetOrgFunc: func(_ context.Context, id string) (modkit.Org, error) {
 		return modkit.Org{ID: id, Handle: "acme"}, nil
 	}}
 	f.svc = NewBudgetService(f.budgets, f.imports, gwrepo.NewGatewayRepo(gdb), &gwrepomocks.ArtifactRepositoryMock{},
-		nil, core, f.sender, gwrepo.NewBudgetUsageRepository(gdb), nil, perms)
+		apiKeys, core, f.sender, gwrepo.NewBudgetUsageRepository(gdb), nil, perms)
 	return f
 }
 
@@ -67,14 +80,20 @@ func newImportedGuardFixture(t *testing.T) *importedGuardFixture {
 // project and two API keys.
 func (f *importedGuardFixture) importBudget(t *testing.T, name string, labels []string) *gwmodels.Budget {
 	t.Helper()
+	return f.importWithExemptions(t, name, labels, [][2]string{{"project", "ops"}, {"apiKey", "key-1"}, {"apiKey", "key-2"}})
+}
+
+// importWithExemptions has the gateway push the budget with the exemptions given as type and id, in order.
+func (f *importedGuardFixture) importWithExemptions(t *testing.T, name string, labels []string, exemptions [][2]string) *gwmodels.Budget {
+	t.Helper()
 	it := budgetImportItem(t, name, budgetImportTime(), nil)
 	it.Configuration = pushedBudgetConfig(t, name, labels, func(spec map[string]any) {
 		spec["filters"] = []any{}
-		spec["exemptions"] = []any{
-			map[string]any{"type": "project", "id": "ops"},
-			map[string]any{"type": "apiKey", "id": "key-1"},
-			map[string]any{"type": "apiKey", "id": "key-2"},
+		list := []any{}
+		for _, e := range exemptions {
+			list = append(list, map[string]any{"type": e[0], "id": e[1]})
 		}
+		spec["exemptions"] = list
 	})
 	requireBudgetImported(t, f.run(it), it)
 	return f.budget(t, name)
@@ -190,6 +209,44 @@ func (r *pushAfterGet) Get(ctx context.Context, ouID, name string) (*gwmodels.Bu
 		r.push(&read)
 	}
 	return b, err
+}
+
+// requireDescriptionEditSaves sends the budget back from the caller's view with a new description
+// and asserts it saves with the stored exemptions (typ:id, in order) unchanged.
+func (f *importedGuardFixture) requireDescriptionEditSaves(t *testing.T, name string, want []string) {
+	t.Helper()
+	kind := f.kind(t, name)
+	desc := "edited"
+	kind.Spec.Description = &desc
+
+	_, err := f.svc.Update(context.Background(), f.ouID, name, kind)
+
+	require.NoError(t, err)
+	stored := f.budget(t, name)
+	require.NotNil(t, stored.Configuration.Description)
+	assert.Equal(t, "edited", *stored.Configuration.Description)
+	got := []string{}
+	for _, e := range stored.Configuration.Exemptions {
+		got = append(got, e.Type+":"+*e.ID)
+	}
+	assert.Equal(t, want, got)
+}
+
+func TestImportedBudgetInterleavedHiddenKeysNotAChange(t *testing.T) {
+	f := newImportedGuardFixture(t)
+	f.importWithExemptions(t, "team-a", nil, [][2]string{{"apiKey", "k1"}, {"project", "ops"}, {"apiKey", "k2"}})
+
+	f.requireDescriptionEditSaves(t, "team-a", []string{"apiKey:k1", "project:ops", "apiKey:k2"})
+}
+
+func TestImportedBudgetMixedVisibilityKeysNotAChange(t *testing.T) {
+	f := newImportedGuardFixture(t)
+	f.shownKeys = []string{"shown"}
+	f.importWithExemptions(t, "team-a", nil, [][2]string{{"apiKey", "hidden1"}, {"apiKey", "shown"}, {"apiKey", "hidden2"}})
+	kind := f.kind(t, "team-a")
+	require.Len(t, kind.Spec.Exemptions, 2, "the hidden keys read as one entry")
+
+	f.requireDescriptionEditSaves(t, "team-a", []string{"apiKey:hidden1", "apiKey:shown", "apiKey:hidden2"})
 }
 
 func TestImportedBudgetEditKeepsGatewayFields(t *testing.T) {

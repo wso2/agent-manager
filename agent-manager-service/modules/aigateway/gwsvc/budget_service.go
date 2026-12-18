@@ -786,11 +786,15 @@ func (s *budgetService) Update(ctx context.Context, ouID, name string, kind apiv
 
 // sameBudgetFilters reports whether two filter lists hold the same filters. Their order does not
 // matter: filters combine with AND, and a CSV row writes them in its own column order.
-func sameBudgetFilters(a, b []gwmodels.BudgetFilter) bool {
-	keys := func(filters []gwmodels.BudgetFilter) []string {
-		out := make([]string, len(filters))
-		for i, f := range filters {
-			key, _ := json.Marshal(f) // a filter is strings only, so it always encodes
+func sameBudgetFilters(a, b []gwmodels.BudgetFilter) bool { return sameEntries(a, b) }
+
+// sameEntries reports whether two lists hold the same entries, in any order; an entry is
+// strings only, so it always encodes.
+func sameEntries[T any](a, b []T) bool {
+	keys := func(entries []T) []string {
+		out := make([]string, len(entries))
+		for i, e := range entries {
+			key, _ := json.Marshal(e)
 			out[i] = string(key)
 		}
 		slices.Sort(out)
@@ -863,7 +867,8 @@ func changedImportedField(b *gwmodels.Budget, req budgetRequest) (string, error)
 		if err != nil {
 			return "", err
 		}
-		if !reflect.DeepEqual(append([]gwmodels.BudgetExemption{}, exemptions...), append([]gwmodels.BudgetExemption{}, stored.Exemptions...)) {
+		// Exemptions combine with OR, and restoring hidden keys can reorder them.
+		if !sameEntries(exemptions, stored.Exemptions) {
 			return "spec.exemptions", nil
 		}
 	}
