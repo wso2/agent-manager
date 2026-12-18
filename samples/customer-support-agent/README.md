@@ -11,7 +11,7 @@ The Customer Support Agent is an AI-powered customer service assistant that help
 You need:
 
 - **OpenAI API key** for the chat model.
-- Python 3.10 or later.
+- Python 3.11 or later.
 - **Optional Tavily API key** for public web searches, such as travel advisories and destination information.
 
 Flights, hotels, rentals, excursions, and ticket operations use fictional

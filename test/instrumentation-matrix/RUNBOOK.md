@@ -259,14 +259,13 @@ interpreter the agent runs on; `python<X.Y>` must be on PATH, otherwise the
 cell is skipped). So the subset (`harness/heavy_subset.py`) is one cell per
 (Traceloop version × python) for each runnable framework, pinned to that
 framework's representative version and restricted to that sample's supported
-Python versions from `harness/deployable_samples.py`. CrewAI requires Python
-3.11+; the customer-support sample retains Python 3.10 coverage. With one
-Traceloop version and Python 3.10–3.13, that's seven cells (four customer-support
-and three CrewAI). The dependency compatibility check uses the same runtime
-constraints.
+Python versions from `harness/deployable_samples.py`. Both the customer-support
+and CrewAI samples require Python 3.11+. With one Traceloop version and Python
+3.11–3.13, that's six cells (three per sample). The dependency compatibility
+check uses the same runtime constraints.
 
 The nightly and manual workflows run one heavy job per Traceloop version, each on its own stack
-(seven cells). A new Traceloop release in `matrix.yaml` adds a
+(six cells). A new Traceloop release in `matrix.yaml` adds a
 parallel shard automatically; it does not lengthen the existing ones.
 
 Frameworks without a runnable sample (`langgraph`, `llama-index`,

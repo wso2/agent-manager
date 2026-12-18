@@ -49,6 +49,7 @@ DEPLOYABLE_SAMPLES: dict[str, DeployableSample] = {
         app_path="/samples/customer-support-agent",
         asgi_app="app:app",
         expected_kinds=("llm",),
+        min_python="3.11",
     ),
     "crewai": DeployableSample(
         app_path="/samples/crewai-agent",
