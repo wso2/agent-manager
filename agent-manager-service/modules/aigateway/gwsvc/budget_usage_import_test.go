@@ -31,42 +31,66 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 )
 
-// A flush with valid rows beside ones that do not count writes the valid ones, merges two
-// gateways reporting one counter into one row, and raises no duplicate-row error.
+// One flush holds every kind of entry: those that count, and those dropped (a removed copy, a
+// non-holder, a refused gateway, an unknown budget). Only the counted ones are written.
 func TestUsageFlushMixedEntries(t *testing.T) {
+	ctx := context.Background()
 	f := newBudgetImportFixture(t)
-	gw2, gw3 := f.otherGateway(t), f.otherGateway(t)
+	gw2, removed, outsider := f.otherGateway(t), f.otherGateway(t), f.otherGateway(t)
+	refused, clear := f.otherGateway(t), f.otherGateway(t)
 	at := budgetImportTime()
-	first, second := budgetImportItem(t, "team-a", at, nil), budgetImportItem(t, "team-a", at, nil)
-	id := uuid.MustParse(requireBudgetImported(t, f.run(first), first))
-	requireBudgetImported(t, f.runOn(gw2, second), second)
+	var id uuid.UUID
+	for i, gw := range []*gwmodels.Gateway{f.gateway, gw2, removed} {
+		it := budgetImportItem(t, "team-a", at, nil)
+		got := uuid.MustParse(requireBudgetImported(t, f.runOn(gw, it), it))
+		if i == 0 {
+			id = got
+		}
+	}
+	ok, err := f.imports.RemoveBudgetCopy(ctx, nil, f.ouID, id, removed.UUID, time.Now().UTC())
+	require.NoError(t, err)
+	require.True(t, ok)
+	console := &gwmodels.Budget{OrgID: f.ouID, Configuration: gwmodels.BudgetConfig{
+		DisplayName: "Console B", Status: budgetStatusActive,
+		Limit:   gwmodels.BudgetLimit{Amount: "1000", Period: "month", Action: budgetActionAllow},
+		Filters: []gwmodels.BudgetFilter{}, Exemptions: []gwmodels.BudgetExemption{},
+	}}
+	require.NoError(t, f.budgets.CreateForControlPlane(ctx, console, "console-b"))
+	require.NoError(t, f.imports.RefuseBudget(ctx, nil, f.ouID, refused.UUID, "console-b"))
 
 	gdb := db.GetDB()
 	usage := gwrepo.NewBudgetUsageRepository(gdb)
 	svc := NewBudgetWarningService(f.budgets, usage, gwrepo.NewGatewayRepo(gdb), f.imports, nil, nil, gwconfig.Settings{})
 	svc.started.Store(true)
 	period := budgetPeriodStart("month", time.Now()).Format(time.DateOnly)
-	shared, own := uuid.NewString(), uuid.NewString()
-	entry := func(budget, usageID, source, spent string) GatewayUsageEntry {
-		return GatewayUsageEntry{Budget: budget, PeriodStart: period, UsageUUID: usageID, Source: source,
+	shared, own, consoleUsage := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	entry := func(budget, usageID, spent string) GatewayUsageEntry {
+		return GatewayUsageEntry{Budget: budget, PeriodStart: period, UsageUUID: usageID, Source: "redis",
 			Usage: map[string]string{}, Spent: spent, UnpricedRequests: 1}
 	}
-	ctx := context.Background()
-	svc.HandleUsage(ctx, f.gateway.UUID.String(), usagePayload(t,
-		entry("team-a", shared, "redis", "40"), entry("team-a", own, "redis", "5"), entry("gone", shared, "redis", "9")))
-	svc.HandleUsage(ctx, gw2.UUID.String(), usagePayload(t, entry("team-a", shared, "redis", "45")))
-	svc.HandleUsage(ctx, gw3.UUID.String(), usagePayload(t, entry("team-a", shared, "redis", "900")))
+	report := func(gw *gwmodels.Gateway, entries ...GatewayUsageEntry) {
+		svc.HandleUsage(ctx, gw.UUID.String(), usagePayload(t, entries...))
+	}
+	report(f.gateway, entry("team-a", shared, "40"), entry("team-a", own, "5"), entry("gone", shared, "9"))
+	report(gw2, entry("team-a", shared, "45"))
+	report(removed, entry("team-a", shared, "700"))
+	report(outsider, entry("team-a", shared, "800"))
+	report(refused, entry("console-b", consoleUsage, "900"))
+	report(clear, entry("console-b", consoleUsage, "11"))
 	svc.writePending(ctx)
 
-	rows, err := usage.ForBudget(ctx, f.ouID, id)
-	require.NoError(t, err)
 	got := map[string]string{}
-	for _, r := range rows {
-		got[r.BudgetUsageID.String()] = r.Spent
+	for _, b := range []uuid.UUID{id, console.ID} {
+		rows, err := usage.ForBudget(ctx, f.ouID, b)
+		require.NoError(t, err)
+		for _, r := range rows {
+			got[r.BudgetUsageID.String()] = r.Spent
+		}
 	}
-	assert.Equal(t, map[string]string{shared: "45", own: "5"}, got)
-	assert.Empty(t, svc.pending, "nothing is held: no write failed")
+	assert.Equal(t, map[string]string{shared: "45", own: "5", consoleUsage: "11"}, got)
+	assert.Empty(t, svc.pending, "nothing is held: no lookup or write failed")
 }
