@@ -206,9 +206,10 @@ export type PolicySelectorDrawerProps = {
   editPolicyKey?: string;
   /**
    * Picking a policy submits it at once, with no settings: for policies chosen by name and
-   * version only, such as a model endpoint's transformers.
+   * version only, such as a model endpoint's transformers. A function decides per policy;
+   * the others open their settings editor.
    */
-  selectOnly?: boolean;
+  selectOnly?: boolean | ((policy: GuardrailDefinition) => boolean);
   /**
    * Finds the catalog item for the policy being edited; defaults to comparing
    * `name@version` with `editPolicyKey`. Only installed items are matched.
@@ -525,7 +526,11 @@ export function PolicySelectorDrawer({
                     aria-disabled={added}
                     onClick={() => {
                       if (added) return;
-                      if (selectOnly) onSubmit(policy, {});
+                      const submitAtOnce =
+                        typeof selectOnly === "function"
+                          ? selectOnly(policy)
+                          : selectOnly;
+                      if (submitAtOnce) onSubmit(policy, {});
                       else setSelectedPolicy(policy);
                     }}
                     sx={{

@@ -135,6 +135,52 @@ describe("routing defaults", () => {
   });
 });
 
+describe("any routing policy", () => {
+  const doc = (routing: unknown) =>
+    ({
+      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      kind: "Model",
+      metadata: { name: "support-router" },
+      spec: { ...modelSpecFromForm(filled()), routing },
+    }) as ModelDocument;
+
+  it("sends another router at its major with its own params, not the targets' weights", () => {
+    const v = withRouter(filled(), "model-failover", {
+      version: "v2",
+      params: { defaultModel: "claude" },
+    });
+    expect(modelSpecFromForm({ ...v, suspendDuration: "30" }).routing).toEqual({
+      policy: { name: "model-failover", version: "v2" },
+      params: { defaultModel: "claude" },
+    });
+  });
+  it("reads another router's params back, and drops them on a switch to a built-in router", () => {
+    const back = modelFormFromDocument(
+      doc({ policy: { name: "model-failover", version: "v2" }, params: { defaultModel: "claude" } }),
+    );
+    expect(back).toMatchObject({
+      router: "model-failover",
+      routerVersion: "v2",
+      routerParams: { defaultModel: "claude" },
+    });
+    expect(modelSpecFromForm(back).routing?.params).toEqual({ defaultModel: "claude" });
+
+    const builtIn = withRouter(back, "model-round-robin", { version: "v3", params: { x: 1 } });
+    expect(modelSpecFromForm(builtIn).routing).toEqual({
+      policy: { name: "model-round-robin", version: "v1" },
+      params: { models: [{ model: "primary" }, { model: "claude" }] },
+    });
+  });
+  it("leaves the skip time unchecked for a router that doesn't take it", () => {
+    const v = withRouter(filled(), "model-failover", { version: "v1" });
+    expect(validateModelForm({ ...v, suspendDuration: "soon" }).suspendDuration).toBeUndefined();
+    expect(
+      validateModelForm({ ...filled(), router: "model-round-robin", suspendDuration: "soon" })
+        .suspendDuration,
+    ).toBeDefined();
+  });
+});
+
 describe("modelSpecFromForm", () => {
   it("builds weighted routing by alias", () => {
     const spec = modelSpecFromForm({ ...filled(), suspendDuration: "30" });

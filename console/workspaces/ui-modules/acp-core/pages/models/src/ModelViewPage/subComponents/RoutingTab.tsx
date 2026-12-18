@@ -94,13 +94,16 @@ export function RoutingTab({ orgId, model }: RoutingTabProps) {
             />
             {values.targets.length > 1 && (
               <RoutingSection
+                orgId={orgId}
                 targets={values.targets}
                 router={values.routingAbsent ? undefined : values.router}
+                routerVersion={values.routerVersion}
+                routerParams={values.routerParams}
                 weights={values.weights}
                 suspendDuration={values.suspendDuration}
                 errors={errors}
                 disabled={disabled}
-                onRouterChange={(router) => update(withRouter(values, router))}
+                onRouterChange={(router, change) => update(withRouter(values, router, change))}
                 onWeightChange={(key, weight) =>
                   update({ ...values, weights: { ...values.weights, [key]: weight } })
                 }
