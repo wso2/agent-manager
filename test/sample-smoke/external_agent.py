@@ -148,7 +148,7 @@ def started(command, cwd, env, log_path):
 def without_instrumentation_pin(requirements, work):
     # A sample's own amp-instrumentation pin would conflict with the checkout's copy.
     lines = Path(requirements).read_text().splitlines()
-    kept = [line for line in lines if not re.match(r"\s*acp[-_]instrumentation\b", line, re.I)]
+    kept = [line for line in lines if not re.match(r"\s*amp[-_]instrumentation\b", line, re.I)]
     if kept == lines:
         return Path(requirements)
     filtered = Path(work) / "requirements.txt"

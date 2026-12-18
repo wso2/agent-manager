@@ -3,7 +3,7 @@ import ballerina/http;
 import ballerina/time;
 import ballerina/uuid;
 import ballerinax/ai.openai;
-import ballerinax/acp as _;
+import ballerinax/amp as _;
 
 // Provide the OpenAI API key via Config.toml (configurable).
 configurable string openAiApiKey = ?;

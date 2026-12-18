@@ -13,7 +13,7 @@ The agent enforces real approval logic itself, not just record-keeping:
 
 The service exposes `POST /chat` on port `8000`.
 
-This is the reference Ballerina sample. Instead of `amp-instrument`, it traces through the `ballerinax/acp` module: one side-effect import plus `observabilityIncluded = true` in `Ballerina.toml`.
+This is the reference Ballerina sample. Instead of `amp-instrument`, it traces through the `ballerinax/amp` module: one side-effect import plus `observabilityIncluded = true` in `Ballerina.toml`.
 
 ## Sample Employees
 
@@ -41,7 +41,7 @@ You run the agent yourself; ACP registers it and issues its API key.
 
 ## Run it
 
-Ballerina reads `configurable` values from environment variables named `BAL_CONFIG_VAR_<NAME>`, where `<NAME>` is the configurable's identifier, uppercased, prefixed with its module for imported modules. This agent declares `openAiApiKey`; `ballerinax/acp` declares the trace endpoint and key:
+Ballerina reads `configurable` values from environment variables named `BAL_CONFIG_VAR_<NAME>`, where `<NAME>` is the configurable's identifier, uppercased, prefixed with its module for imported modules. This agent declares `openAiApiKey`; `ballerinax/amp` declares the trace endpoint and key:
 
 ```bash
 cd samples/leave-assistant-agent
@@ -123,4 +123,4 @@ ACP does not store traces, so open them in the backend behind your collector. Op
 - Leave request ids are returned by `requestLeave` and `listMyLeaveRequests`. The system prompt tells the agent to reuse an id from an earlier reply rather than ask the user for one, which is why the test sequence above refers to a request by description and still works. The agent resolves it to an id itself via `listMyLeaveRequests`.
 - `approveLeaveRequest` and `rejectLeaveRequest` aren't gated behind any real authorization in this sample. Anyone in the chat can call them. That's deliberate: the point here is the Ballerina agent and the approval *logic*, not building a role-based access model. A production version would check the caller's role before allowing either.
 - The in-memory employee and leave-request stores reset on every restart. There's no database. That's deliberate too: the point of this sample is the `ai:Agent` / `@ai:AgentTool` pattern, not persistence.
-- `ballerinax/acp` is imported for its side effect only (`import ballerinax/acp as _;`). It wires up ACP's OpenTelemetry auto-instrumentation with no code changes beyond the import.
+- `ballerinax/amp` is imported for its side effect only (`import ballerinax/amp as _;`). It wires up ACP's OpenTelemetry auto-instrumentation with no code changes beyond the import.

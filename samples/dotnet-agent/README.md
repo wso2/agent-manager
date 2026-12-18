@@ -14,7 +14,7 @@ same trace contract, so its traces have the same shape.
 ## What this shows
 
 Python agents get zero-code tracing from `amp-instrument`, and Ballerina agents
-from `ballerinax/acp`. There's no equivalent for .NET yet, so a .NET agent
+from `ballerinax/amp`. There's no equivalent for .NET yet, so a .NET agent
 configures its own OTLP exporter. You run the agent yourself, and it pushes
 traces to the OTLP endpoint in `AMP_OTEL_ENDPOINT`. ACP registers the agent and
 gives you its API key, which the exporter sends with each batch of spans.

@@ -262,7 +262,7 @@ smoke() {
     local password vhost host port
     password="$(kubectl -n "$NAMESPACE" get secret "$RELEASE-admin" -o jsonpath='{.data.password}' | base64 -d)"
     # The vhost acp registers the bundled gateway at, as smoke.sh builds it.
-    vhost="$(kubectl -n "$NAMESPACE" get configmap "$RELEASE-config" -o jsonpath='{.data.acp\.yaml}' |
+    vhost="$(kubectl -n "$NAMESPACE" get configmap "$RELEASE-config" -o jsonpath='{.data.config\.yaml}' |
         sed -n 's/^ *default_gateway_vhost: *//p')"
     host="${vhost#http://}"
     port="${host##*:}"

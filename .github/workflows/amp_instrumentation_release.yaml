@@ -1,4 +1,4 @@
-name: ACP Instrumentation Release
+name: AMP Instrumentation Release
 
 on:
   workflow_dispatch:

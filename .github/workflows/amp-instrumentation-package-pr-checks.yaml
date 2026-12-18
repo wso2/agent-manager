@@ -1,4 +1,4 @@
-name: ACP Instrumentation Package
+name: AMP Instrumentation Package
 
 on:
   pull_request:

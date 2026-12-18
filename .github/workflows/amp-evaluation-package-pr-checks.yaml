@@ -1,4 +1,4 @@
-name: ACP Evaluation Package
+name: AMP Evaluation Package
 
 # Evaluation is out of ACP until it returns as a module; run by hand only.
 on:

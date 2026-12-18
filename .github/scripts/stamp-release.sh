@@ -16,7 +16,7 @@ set -euo pipefail
 TARGET_VERSION="${1:?usage: stamp-release.sh <target-version> <registry/org>}"
 PREFIX="${2:?usage: stamp-release.sh <target-version> <registry/org>}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ACP_YAML="deployments/compose/config.yaml"
+CONFIG_YAML="deployments/compose/config.yaml"
 CHART_VALUES="deployments/helm/acp/values.yaml"
 
 DOCS_VERSION="$(bash "$SCRIPT_DIR/resolve-docs-version.sh" "$TARGET_VERSION")"
@@ -31,10 +31,10 @@ fi
 
 DOCS_URL="https://choreolabs.com/agent-platform/docs/${DOCS_VERSION:-latest}"
 tmp="$(mktemp)"
-sed "s#^\(  docs_url: \).*#\1${DOCS_URL}#" "$ACP_YAML" > "$tmp"
-mv "$tmp" "$ACP_YAML"
-grep -q "^  docs_url: ${DOCS_URL}\$" "$ACP_YAML" \
-    || { echo "failed to set console.docs_url in $ACP_YAML" >&2; exit 1; }
+sed "s#^\(  docs_url: \).*#\1${DOCS_URL}#" "$CONFIG_YAML" > "$tmp"
+mv "$tmp" "$CONFIG_YAML"
+grep -q "^  docs_url: ${DOCS_URL}\$" "$CONFIG_YAML" \
+    || { echo "failed to set console.docs_url in $CONFIG_YAML" >&2; exit 1; }
 # A release tree from before the chart has none to stamp.
 if [ -f "$CHART_VALUES" ]; then
     tmp="$(mktemp)"
