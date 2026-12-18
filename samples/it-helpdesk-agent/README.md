@@ -66,9 +66,11 @@ Start Agent Manager with `make up` from the repository root
 
 ## Run it
 
+The sample needs Python 3.11 or later.
+
 ```bash
 cd samples/it-helpdesk-agent
-python -m venv env && source env/bin/activate
+python3.11 -m venv env && source env/bin/activate
 pip install -r requirements.txt amp-instrumentation
 
 export AMP_OTEL_ENDPOINT="http://localhost:4318"   # your own OpenTelemetry collector
