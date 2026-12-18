@@ -53,7 +53,7 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 	for key, want := range map[string]string{
 		"clickhouse.url":                  "http://clickhouse:8123",
 		"clickhouse.database":             "otel",
-		"clickhouse.user":                 "amp_reader",
+		"clickhouse.reader_user":          "amp_reader",
 		"query.listen":                    ":8080",
 		"query.runner_listen":             ":8081",
 		"query.runner_token_file":         "/amp/query/runner-token",
@@ -211,7 +211,7 @@ func TestServeRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := map[string]string{
-		"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://127.0.0.1:1", "MODULE_OBSERVABILITY_CLICKHOUSE_USER": "amp_reader",
+		"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://127.0.0.1:1", "MODULE_OBSERVABILITY_CLICKHOUSE_READER_USER": "amp_reader",
 		"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER":     "amp_scorer",
 		"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD": "scorer-password",
 		"MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE":     filepath.Join(dir, "signing-key.pem"),
@@ -226,7 +226,7 @@ func TestServeRefusals(t *testing.T) {
 		want string
 	}{
 		"no store":          {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_URL": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_URL"},
-		"no reader login":   {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_USER": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_USER"},
+		"no reader login":   {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_READER_USER": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_READER_USER"},
 		"half a cleaner":    {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_USER": "amp_cleaner"}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD"},
 		"no scorer login":   {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER"},
 		"half a scorer":     {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD"},
@@ -327,7 +327,7 @@ func TestServeWarnsOnceWhenSkippingTheCoresCertificate(t *testing.T) {
 	for value, want := range map[string]int{"true": 1, "false": 0, "": 0} {
 		clearSettings(t)
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://127.0.0.1:1")
-		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
+		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_READER_USER", "amp_reader")
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER", "amp_scorer")
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD", "scorer-password")
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE", signingKey)
@@ -361,7 +361,7 @@ func TestServeWarnsOnceOfAnHTTPStore(t *testing.T) {
 	for url, want := range map[string]int{"http://127.0.0.1:1": 1, "https://127.0.0.1:1": 0} {
 		clearSettings(t)
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", url)
-		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
+		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_READER_USER", "amp_reader")
 		var out bytes.Buffer
 		if err := run(context.Background(), []string{"serve"}, &out); err == nil {
 			t.Fatalf("%s: serve with no channel URL started", url)

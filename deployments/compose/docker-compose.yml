@@ -408,7 +408,7 @@ services:
     user: *query-user
     command: ["serve", "--config", "/amp/query/settings.yaml"]
     environment:
-      MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE: /amp/query/reader-password
+      MODULE_OBSERVABILITY_CLICKHOUSE_READER_PASSWORD_FILE: /amp/query/reader-password
       MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE: /amp/query/cleaner-password
       MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE: /amp/query/scorer-password
     ports:

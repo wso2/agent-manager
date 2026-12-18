@@ -20,7 +20,7 @@ import "log/slog"
 
 // storeSettings are the trace store's settings, which only the data plane reads.
 var storeSettings = []string{
-	"clickhouse.url", "clickhouse.database", "clickhouse.user", "clickhouse.password",
+	"clickhouse.url", "clickhouse.database", "clickhouse.reader_user", "clickhouse.reader_password",
 	"clickhouse.cleaner_user", "clickhouse.cleaner_password",
 	"clickhouse.scorer_user", "clickhouse.scorer_password",
 	"clickhouse.migrator_user", "clickhouse.migrator_password", "clickhouse.ttl_days",

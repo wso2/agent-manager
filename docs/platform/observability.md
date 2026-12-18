@@ -277,8 +277,8 @@ The chart's README covers each value, exposing the collector and observability-q
 |---|---|---|---|
 | `clickhouse.url` | `MODULE_OBSERVABILITY_CLICKHOUSE_URL` |  | ClickHouse HTTP URL the trace store is at: an http(s) URL with no login, query or fragment. Its certificate is verified for https; http sends the logins' passwords and spans unencrypted, so use it only on a private network. |
 | `clickhouse.database` | `MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE` | `otel` | The database the span and score tables are in: letters, digits and underscores. The collector init configures writes to it, and the users file init writes grants on it. |
-| `clickhouse.user` | `MODULE_OBSERVABILITY_CLICKHOUSE_USER` |  | The reader login, which observability-query reads traces and scores as; required with url. |
-| `clickhouse.password` | `MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD` |  | The reader login's password. **Secret.** |
+| `clickhouse.reader_user` | `MODULE_OBSERVABILITY_CLICKHOUSE_READER_USER` |  | The reader login, which observability-query reads traces and scores as; required with url. |
+| `clickhouse.reader_password` | `MODULE_OBSERVABILITY_CLICKHOUSE_READER_PASSWORD` |  | The reader login's password. **Secret.** |
 | `clickhouse.cleaner_user` | `MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_USER` |  | The login observability-query deletes a deleted agent's spans and scores as; unset, they are kept until the TTL. |
 | `clickhouse.cleaner_password` | `MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD` |  | The cleaner login's password. **Secret.** |
 | `clickhouse.scorer_user` | `MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER` |  | The login observability-query saves monitor runs' scores as; it may only insert into the score table. Required with url. |

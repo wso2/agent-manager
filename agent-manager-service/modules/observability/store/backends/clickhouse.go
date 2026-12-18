@@ -100,7 +100,7 @@ func clickHouseInit(config func(string) string) (obsinit.Store, error) {
 			obsinit.QueryDir: {
 				"clickhouse.url":          config("clickhouse.url"),
 				"clickhouse.database":     database,
-				"clickhouse.user":         loginName("reader"),
+				"clickhouse.reader_user":  loginName("reader"),
 				"clickhouse.cleaner_user": loginName("cleaner"),
 				"clickhouse.scorer_user":  loginName("scorer"),
 				"clickhouse.ttl_days":     strconv.Itoa(days),
@@ -127,8 +127,8 @@ func databaseOr(db string) string {
 var clickHouseSettings = []Setting{
 	{Key: "clickhouse.url", Description: "ClickHouse HTTP URL the trace store is at: an http(s) URL with no login, query or fragment. Its certificate is verified for https; http sends the logins' passwords and spans unencrypted, so use it only on a private network."},
 	{Key: "clickhouse.database", Default: clickhouse.DefaultDatabase, Description: "The database the span and score tables are in: letters, digits and underscores. The collector init configures writes to it, and the users file init writes grants on it."},
-	{Key: "clickhouse.user", Description: "The reader login, which observability-query reads traces and scores as; required with url."},
-	{Key: "clickhouse.password", Description: "The reader login's password.", Secret: true},
+	{Key: "clickhouse.reader_user", Description: "The reader login, which observability-query reads traces and scores as; required with url."},
+	{Key: "clickhouse.reader_password", Description: "The reader login's password.", Secret: true},
 	{Key: "clickhouse.cleaner_user", Description: "The login observability-query deletes a deleted agent's spans and scores as; unset, they are kept until the TTL."},
 	{Key: "clickhouse.cleaner_password", Description: "The cleaner login's password.", Secret: true},
 	{Key: "clickhouse.scorer_user", Description: "The login observability-query saves monitor runs' scores as; it may only insert into the score table. Required with url."},
@@ -143,13 +143,13 @@ const defaultTTLDays = 30
 
 // errNoReader refuses a ClickHouse URL without the reader login, which
 // ClickHouse would otherwise take as its default user.
-var errNoReader = errors.New("observability: clickhouse.url is set but clickhouse.user is not (" + EnvName("clickhouse.user") + ")")
+var errNoReader = errors.New("observability: clickhouse.url is set but clickhouse.reader_user is not (" + EnvName("clickhouse.reader_user") + ")")
 
 // clickHouseOpen is the ClickHouse store, read as the reader login.
 func clickHouseOpen(config func(string) string) (store.TraceStore, error) {
 	cfg := clickhouse.Config{
 		URL: config("clickhouse.url"), Database: config("clickhouse.database"),
-		User: config("clickhouse.user"), Password: config("clickhouse.password"),
+		User: config("clickhouse.reader_user"), Password: config("clickhouse.reader_password"),
 	}
 	if cfg.User == "" {
 		return nil, errNoReader
@@ -217,7 +217,7 @@ func clickHouseScorer(config func(string) string) (store.ScoreStore, error) {
 func clickHouseSchemaReader(config func(string) string) (store.Schema, error) {
 	cfg := clickhouse.SchemaConfig{
 		URL: config("clickhouse.url"), Database: config("clickhouse.database"),
-		User: config("clickhouse.user"), Password: config("clickhouse.password"),
+		User: config("clickhouse.reader_user"), Password: config("clickhouse.reader_password"),
 	}
 	if cfg.User == "" {
 		return nil, errNoReader
