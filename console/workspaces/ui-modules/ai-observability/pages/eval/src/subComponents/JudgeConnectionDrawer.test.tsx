@@ -97,6 +97,7 @@ describe("JudgeConnectionDrawer", () => {
     expect(JSON.parse(JSON.stringify(save.mock.calls[0][0]))).toEqual({
       baseUrl: STORED.baseUrl,
       model: "gpt-4o",
+      apiKeyHeader: "api-key",
     });
   });
 
