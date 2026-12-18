@@ -18,6 +18,7 @@ package middleware
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -228,6 +229,34 @@ func TestAuditMiddlewareCarriesHandlerAnnotation(t *testing.T) {
 	e := rec.events[0]
 	if e.ResourceID != "proj-42" || e.ResourceName != "annotated-project" {
 		t.Errorf("annotation did not reach the envelope event: %+v", e)
+	}
+}
+
+// TestAuditMiddlewareNamesTheResourceFromThePath runs a real mux, which is what
+// sets the path values, and checks the envelope says which provider was updated.
+func TestAuditMiddlewareNamesTheResourceFromThePath(t *testing.T) {
+	pattern := "PUT /orgs/{orgName}/llm-providers/{providerId}"
+	meta := audit.NewRouteMeta(pattern, audit.ExtractPathParams(pattern), []rbac.Permission{rbac.LLMProviderUpdate})
+	rec := &captureRecorder{}
+	mux := http.NewServeMux()
+	mux.HandleFunc(pattern, WithAudit(rec, meta)(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, "/orgs/acme/llm-providers/openai", nil))
+
+	if len(rec.events) != 1 {
+		t.Fatalf("recorded %d events, want 1", len(rec.events))
+	}
+	e := rec.events[0]
+	if e.ResourceType != "llm-provider" || e.ResourceName != "openai" {
+		t.Errorf("resource = %q/%q, want llm-provider/openai", e.ResourceType, e.ResourceName)
+	}
+	if got, want := fmt.Sprint(e.Details["pathParams"]), "[orgName=acme providerId=openai]"; got != want {
+		t.Errorf("pathParams = %s, want %s", got, want)
+	}
+	if e.RequestPath != "/orgs/{orgName}/llm-providers/{providerId}" {
+		t.Errorf("RequestPath = %q, want the route pattern", e.RequestPath)
 	}
 }
 

@@ -243,6 +243,33 @@ func TestEveryMutatingRouteIsAudited(t *testing.T) {
 	}
 }
 
+// TestAuditedRoutesNameTheirResource checks that every audited route whose path
+// names something below the org gives its records a resource type, so a record
+// says which provider, agent or role it changed rather than only that one was.
+// A failure means the route's collection is missing from routeResourceTypes in
+// audit/route_resource.go.
+func TestAuditedRoutesNameTheirResource(t *testing.T) {
+	routes := append(registerAllRoutesForAudit(t).Routes(), registerInternalRoutesForAudit(t).Routes()...)
+	for _, meta := range routes {
+		if !meta.Audited {
+			continue
+		}
+		namesSomething := false
+		for _, p := range meta.Params {
+			if p != "orgName" {
+				namesSomething = true
+			}
+		}
+		if !namesSomething {
+			continue
+		}
+		if meta.ResourceParam() == "" || meta.ResourceType() == "" {
+			t.Errorf("route %q names no resource type for its records (param %q); "+
+				"add its collection to routeResourceTypes", meta.Pattern, meta.ResourceParam())
+		}
+	}
+}
+
 // TestAuditedRoutesHaveWellFormedActions checks that every action reads as
 // "<resource>:<verb>", the shape queries and alerting rules are written against.
 func TestAuditedRoutesHaveWellFormedActions(t *testing.T) {

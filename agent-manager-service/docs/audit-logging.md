@@ -12,7 +12,7 @@ Coverage comes from two tiers:
 
 | Tier | Where | What it gives |
 |---|---|---|
-| Coverage | A middleware installed once in `middleware.RouteRegistrar`, and `addTool` on the MCP surface | Every registered route and tool: actor, org, action, outcome, source. Cannot be forgotten for a new endpoint. |
+| Coverage | A middleware installed once in `middleware.RouteRegistrar`, and `addTool` on the MCP surface | Every registered route and tool: actor, org, action, outcome, source. A route's record also names the resource, project and environment its path names (see [What a route's record names](#what-a-routes-record-names)). Cannot be forgotten for a new endpoint. |
 | Semantic | Explicit `audit.Record` / `audit.Begin` calls | The domain effect: which entity, which permissions were granted, which environment. |
 
 Five surfaces are covered, and the `surface` field on every record says which one produced it:
@@ -33,6 +33,16 @@ When a semantic event describes a successful request, the coverage tier stands d
 - **Every MCP tool that changes state.** `addTool` requires an `audit.Action` alongside its permissions and panics without one, so a new mutating tool cannot ship unattributed — the same registration-time guarantee the route registrar gives REST. Read-only tools declare a read action and are not recorded.
 - **Reads only when they disclose credentials or security configuration** — API-key listings, git secrets, gateway tokens, role assignments, identity-provider configuration. Auditing every GET would multiply volume several-fold for little forensic gain.
 - One documented exemption: `POST /orgs/{orgName}/utils/generate-name`, which suggests a name and persists nothing.
+
+### What a route's record names
+
+A route's coverage record names what its path names, so two updates to different LLM providers can be told apart without a semantic event:
+
+- **`resourceType` with `resourceName` or `resourceId`.** The resource is the route's last path parameter other than the org; an environment gives way to anything inside it. Its type comes from the collection the parameter belongs to (`.../llm-providers/{providerId}` is an `llm-provider`), listed in `routeResourceTypes` in `audit/route_resource.go`. A value that parses as a UUID is recorded as `resourceId`; any other value, such as a handle or name, as `resourceName`. A route under a resource with no parameter of its own names that resource: `POST .../agents/{agentName}/builds` names the agent. A create on an org-level collection, such as `POST /orgs/{orgName}/llm-providers`, names none.
+- **`projectName`** from `{projName}`, and **`environment`** from `{envName}`, `{envID}` or `{environmentId}` when the route acts on something inside the environment.
+- **`details.pathParams`**, every path parameter as `name=value`, in path order.
+
+These fill only what the record does not already carry: a resource the handler named with `audit.Annotate` is kept. Path values are names and IDs from the URL, never a body or query string. `TestAuditedRoutesNameTheirResource` fails the build when an audited route names something below the org but its collection has no type, so a new route cannot ship with records that name nothing.
 
 ### Record shape
 
@@ -102,7 +112,7 @@ Every record carries these fields where they apply; empty fields are omitted.
 | `requiredPermission` | The scope that gated the call, recorded on allow and deny alike. |
 | `details` | Per-action fields. Only keys the action declares survive; the rest are dropped and listed under `_droppedKeys`. |
 
-Every action may also carry the shared detail keys from `audit/schema.go`: `envelope` (a coverage-tier record), `attemptEventId` (a `Begin` outcome record), `tool` (MCP surface), `suppressedCount` (rate-limited `authn:failure`) and `_droppedKeys`. `pathParams` and `repeatCount` are declared but not set by any emit site today.
+Every action may also carry the shared detail keys from `audit/schema.go`: `envelope` (a coverage-tier record), `attemptEventId` (a `Begin` outcome record), `tool` (MCP surface), `suppressedCount` (rate-limited `authn:failure`), `pathParams` (a route's coverage record, see [What a route's record names](#what-a-routes-record-names)) and `_droppedKeys`. `repeatCount` is declared but not set by any emit site today.
 
 ### Action taxonomy
 
@@ -125,7 +135,7 @@ Actions read as `<resource>:<verb>`. Most are the route's `rbac.Permission` verb
 Two properties are **structural** rather than filtered, which is what makes the coverage tier safe to run on every route:
 
 1. **Request and response bodies are never read.** The secrets that flow through this API — git credentials, client secrets, upstream auth values, user-creation password attributes, and the API keys and tokens returned once on creation — are out of reach of a record, not merely redacted out of one.
-2. **`requestPath` is the route pattern for matched requests.** Once a route has matched, path and query-string leakage is eliminated by construction. Edge `authn:failure` records precede route matching and carry the request's `URL.Path` after generic log sanitization, so concrete path segments (org, project, agent names) may remain — but the query string is never read.
+2. **`requestPath` is the route pattern for matched requests.** Once a route has matched, the query string is never read. The values of the route's own path parameters are recorded on purpose, in `pathParams` and the resource fields: they are the names and IDs that say what was changed. Edge `authn:failure` records precede route matching and carry the request's `URL.Path` after generic log sanitization, so concrete path segments (org, project, agent names) may remain — but the query string is never read.
 
 On top of that, anything a caller attaches by hand passes an **allow-list keyed by action** (`audit/schema.go`). A key nobody declared is dropped and reported under `_droppedKeys`. This is deliberately not a deny-list: a deny-list fails on the field nobody thought of.
 
@@ -1254,7 +1264,7 @@ Agent key; the other owners differ as for `api-key:create`.
 </details>
 
 <details>
-<summary><code>api-key:sync</code> — coverage envelope · `middleware/audit_route.go:139 (coverage envelope)`</summary>
+<summary><code>api-key:sync</code> — coverage envelope · `middleware/audit_route.go:158 (coverage envelope)`</summary>
 
 No semantic emit: the coverage envelope for the gateway bulk-sync routes, coalesced to one record per gateway per window.
 
@@ -2893,7 +2903,7 @@ The request's attribute map held `username`, `email`, `password` and `department
 </details>
 
 <details>
-<summary><code>user:update</code> — coverage envelope · `middleware/audit_route.go:139 (coverage envelope)`</summary>
+<summary><code>user:update</code> — coverage envelope · `middleware/audit_route.go:158 (coverage envelope)`</summary>
 
 No semantic emit: the coverage envelope for the route.
 
@@ -2921,11 +2931,17 @@ No semantic emit: the coverage envelope for the route.
     "requestPath": "/orgs/{orgName}/identities/users/{userID}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
+    "resourceType": "user",
+    "resourceId": "3e7a91c4-5b2d-4f08-a6c3-9d1e0b7f2a58",
     "outcome": "success",
     "statusCode": 200,
     "requiredPermission": "amp:org:invite-member",
     "details": {
-      "envelope": true
+      "envelope": true,
+      "pathParams": [
+        "orgName=acme",
+        "userID=3e7a91c4-5b2d-4f08-a6c3-9d1e0b7f2a58"
+      ]
     }
   }
 }
