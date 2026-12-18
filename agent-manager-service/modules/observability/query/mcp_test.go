@@ -222,7 +222,7 @@ func TestMCPReadsOnlyTheTokensOrganization(t *testing.T) {
 
 	res := callTool(t, base, token, "list_traces", args(nil))
 	var list TraceListResponse
-	if err := json.Unmarshal([]byte(toolText(res)), &list); err != nil || len(list.Traces) != 1 || list.Traces[0].TraceID != "other-bot" {
+	if err := json.Unmarshal([]byte(toolText(res)), &list); err != nil || len(list.List) != 1 || list.List[0].TraceID != "other-bot" {
 		t.Errorf("list_traces = %s, want only other-bot", toolText(res))
 	}
 	for _, ask := range amp.asked {
@@ -432,12 +432,12 @@ func TestMCPListPagesKeepTheirWindow(t *testing.T) {
 	}
 
 	first := page(nil)
-	if len(first.Traces) != 1 || first.Traces[0].TraceID != "acme-bot-new" || !strings.HasPrefix(first.Pagination.NextCursor, windowCursorTag) {
+	if len(first.List) != 1 || first.List[0].TraceID != "acme-bot-new" || !strings.HasPrefix(first.Pagination.NextCursor, windowCursorTag) {
 		t.Fatalf("first page = %+v, want acme-bot-new and a cursor that keeps the window", first)
 	}
 	later.Store(true)
 	second := page(map[string]any{"cursor": first.Pagination.NextCursor})
-	if len(second.Traces) != 1 || second.Traces[0].TraceID != "acme-bot-edge" {
-		t.Errorf("second page an hour on = %+v, want acme-bot-edge from the first page's window", second.Traces)
+	if len(second.List) != 1 || second.List[0].TraceID != "acme-bot-edge" {
+		t.Errorf("second page an hour on = %+v, want acme-bot-edge from the first page's window", second.List)
 	}
 }

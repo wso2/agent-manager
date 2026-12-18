@@ -147,8 +147,8 @@ func TestEachPortRefusesTheOthersKeys(t *testing.T) {
 	}
 	_, body := keysURL(t, s)
 	keys := publicKeys(t, body)
-	if _, err := verifyAgentKey(gatewayKey, keys); !errors.Is(err, jwt.ErrTokenInvalidIssuer) {
-		t.Errorf("a gateway key on the agent port: %v, want the issuer refused", err)
+	if _, err := verifyAgentKey(gatewayKey, keys); !errors.Is(err, jwt.ErrTokenInvalidAudience) {
+		t.Errorf("a gateway key on the agent port: %v, want the audience refused", err)
 	}
 	if _, err := verifyGatewayKey(agentKey, keys); !errors.Is(err, jwt.ErrTokenInvalidIssuer) && !errors.Is(err, jwt.ErrTokenInvalidAudience) {
 		t.Errorf("an agent key on the gateway port: %v, want it refused", err)

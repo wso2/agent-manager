@@ -868,7 +868,7 @@ func TestEvaluatorInUseIsKept(t *testing.T) {
 	raceWrite(t, w.db.Callback().Delete().Before("gorm:delete").Register, evaluatorsTable, execSQL(t,
 		[]any{"INSERT INTO " + monitorsTable + " (id, org_id, project_id, agent_id, name, display_name, description, kind, interval_minutes, sampling_ppm, started, alert_channels, created_by, created_at, updated_at)" +
 			" VALUES (?, ?, 'p', ?, 'late', 'Late', '', 'future', 60, 1000000, ?, '[]', 'u', ?, ?)", monitorID, orgA, agent1, true, now, now},
-		[]any{"INSERT INTO " + monitorEvaluatorsTable + " (org_id, monitor_id, sort_order, identifier, display_name, config) VALUES (?, ?, 0, 'used', 'Used', '{}')", orgA, monitorID},
+		[]any{"INSERT INTO " + monitorEvaluatorsTable + " (org_id, monitor_id, sort_order, name, identifier, display_name, config) VALUES (?, ?, 0, 'used', 'used', 'Used', '{}')", orgA, monitorID},
 	))
 	assert.Equal(t, http.StatusConflict, w.call(t, orgA, admin, http.MethodDelete, "/observability/evaluators/used", nil, nil))
 	assert.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodGet, "/observability/evaluators/used", nil, nil))

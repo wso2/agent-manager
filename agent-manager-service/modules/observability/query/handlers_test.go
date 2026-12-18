@@ -32,6 +32,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 // botScope is org acme's agent bot in project shop.
@@ -88,8 +89,8 @@ func TestListTracesPage(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Traces) != 2 || got.Traces[0].TraceID != "2" {
-		t.Fatalf("listed %+v, want the 2 newest", got.Traces)
+	if len(got.List) != 2 || got.List[0].TraceID != "2" {
+		t.Fatalf("listed %+v, want the 2 newest", got.List)
 	}
 	if got.Pagination.NextCursor == "" || got.Pagination.Total == nil || *got.Pagination.Total != 3 {
 		t.Fatalf("pagination = %+v, want a cursor and total 3", got.Pagination)
@@ -100,8 +101,8 @@ func TestListTracesPage(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &next); err != nil || w.Code != http.StatusOK {
 		t.Fatalf("second page = %d %s", w.Code, w.Body.String())
 	}
-	if len(next.Traces) != 1 || next.Traces[0].TraceID != "0" {
-		t.Fatalf("second page listed %+v, want the oldest", next.Traces)
+	if len(next.List) != 1 || next.List[0].TraceID != "0" {
+		t.Fatalf("second page listed %+v, want the oldest", next.List)
 	}
 	if got, want := rawPagination(t, w.Body.Bytes()), `{"limit":2,"total":3}`; got != want {
 		t.Errorf("last page pagination = %s, want %s: no cursor", got, want)
@@ -147,7 +148,7 @@ func TestListTracesCursorFilters(t *testing.T) {
 		{"another org's", "toolError=true&cursor=" + cursorOf(otherOrg), http.StatusBadRequest, "invalid cursor"},
 	} {
 		w := serve(h.listTraces, botScope, "/?limit=2&"+tc.query+"&"+testWindow)
-		var body ErrorResponse
+		var body httpx.ErrorResponse
 		_ = json.Unmarshal(w.Body.Bytes(), &body)
 		if w.Code != tc.code || body.Message != tc.msg {
 			t.Errorf("%s: listTraces = %d %q, want %d %q", tc.name, w.Code, body.Message, tc.code, tc.msg)
@@ -176,7 +177,7 @@ func TestTraceFilterErrors(t *testing.T) {
 	} {
 		for name, route := range map[string]http.HandlerFunc{"list": h.listTraces, "export": h.exportTraces} {
 			w := serve(route, botScope, "/?"+testWindow+"&"+tc.query)
-			var body ErrorResponse
+			var body httpx.ErrorResponse
 			_ = json.Unmarshal(w.Body.Bytes(), &body)
 			if w.Code != http.StatusBadRequest || body.Message != tc.msg {
 				t.Errorf("%s %s = %d %q, want 400 %q", name, tc.query, w.Code, body.Message, tc.msg)
@@ -278,10 +279,10 @@ func TestExportTraces(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Traces) != 2 || got.Pagination.Total == nil || *got.Pagination.Total != 2 || got.Traces[0].TraceID != "small" {
+	if len(got.List) != 2 || got.Pagination.Total == nil || *got.Pagination.Total != 2 || got.List[0].TraceID != "small" {
 		t.Fatalf("exported %+v, want small then big", got)
 	}
-	if n := len(got.Traces[1].Spans); n != maxExportSpans {
+	if n := len(got.List[1].Spans); n != maxExportSpans {
 		t.Errorf("big trace has %d spans, want the cap %d", n, maxExportSpans)
 	}
 	if p, want := rawPagination(t, w.Body.Bytes()), `{"limit":100,"total":2}`; p != want {
@@ -290,11 +291,11 @@ func TestExportTraces(t *testing.T) {
 	if !got.SpansTruncated {
 		t.Error("spansTruncated = false, want true")
 	}
-	if n := len(got.Traces[0].Spans); n != 2 {
+	if n := len(got.List[0].Spans); n != 2 {
 		t.Errorf("small trace has %d spans, want 2, the one after the window included", n)
 	}
-	if got.Traces[0].Spans[0].Attributes["i"] != float64(0) {
-		t.Errorf("exported span attributes = %v, want i=0", got.Traces[0].Spans[0].Attributes)
+	if got.List[0].Spans[0].Attributes["i"] != float64(0) {
+		t.Errorf("exported span attributes = %v, want i=0", got.List[0].Spans[0].Attributes)
 	}
 	if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
 		t.Errorf("Cache-Control = %q, want no-store", cc)
@@ -307,12 +308,12 @@ var overviewKeys = []string{"status", "tokenUsage", "conversationId", "input", "
 // rawTraces is each listed or exported trace's overview fields, as sent.
 func rawTraces(t *testing.T, body []byte) map[string]map[string]string {
 	t.Helper()
-	var raw struct{ Traces []map[string]json.RawMessage }
+	var raw struct{ List []map[string]json.RawMessage }
 	if err := json.Unmarshal(body, &raw); err != nil {
 		t.Fatal(err)
 	}
 	out := map[string]map[string]string{}
-	for _, tr := range raw.Traces {
+	for _, tr := range raw.List {
 		var id string
 		if err := json.Unmarshal(tr["traceId"], &id); err != nil {
 			t.Fatal(err)
@@ -404,12 +405,12 @@ func TestTraceNamesJSON(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s = %d %s, want 200", name, w.Code, w.Body.String())
 		}
-		var raw struct{ Traces []map[string]json.RawMessage }
+		var raw struct{ List []map[string]json.RawMessage }
 		if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
 			t.Fatal(err)
 		}
 		got := map[string]map[string]string{}
-		for _, tr := range raw.Traces {
+		for _, tr := range raw.List {
 			var id string
 			_ = json.Unmarshal(tr["traceId"], &id)
 			got[id] = map[string]string{}
@@ -487,10 +488,10 @@ func TestSpanReadsGiveSource(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.listSpans(w, r.WithContext(context.WithValue(r.Context(), scopeKey{}, botScope)))
 	var list SpanListResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || len(list.Spans) != 2 {
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || len(list.List) != 2 {
 		t.Fatalf("listSpans = %d %s, want both spans", w.Code, w.Body.String())
 	}
-	for _, sp := range list.Spans {
+	for _, sp := range list.List {
 		if sp.Source != want[sp.SpanID] {
 			t.Errorf("listSpans: span %s source = %q, want %q", sp.SpanID, sp.Source, want[sp.SpanID])
 		}
@@ -510,10 +511,10 @@ func TestSpanReadsGiveSource(t *testing.T) {
 
 	w = serve(h.exportTraces, botScope, "/?"+testWindow)
 	var export TraceExportResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &export); err != nil || len(export.Traces) != 1 || len(export.Traces[0].Spans) != 2 {
+	if err := json.Unmarshal(w.Body.Bytes(), &export); err != nil || len(export.List) != 1 || len(export.List[0].Spans) != 2 {
 		t.Fatalf("exportTraces = %d %s, want one trace of 2 spans", w.Code, w.Body.String())
 	}
-	for _, sp := range export.Traces[0].Spans {
+	for _, sp := range export.List[0].Spans {
 		if sp.Source != want[sp.SpanID] {
 			t.Errorf("export: span %s source = %q, want %q", sp.SpanID, sp.Source, want[sp.SpanID])
 		}
@@ -538,15 +539,15 @@ func TestListSpansMarksAttributeFailures(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.listSpans(w, req.WithContext(context.WithValue(req.Context(), scopeKey{}, botScope)))
 	var resp struct {
-		Spans []struct {
+		List []struct {
 			SpanID string
 			Error  bool
 		}
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); w.Code != http.StatusOK || err != nil || len(resp.Spans) != 2 {
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); w.Code != http.StatusOK || err != nil || len(resp.List) != 2 {
 		t.Fatalf("listSpans = %d %s", w.Code, w.Body.String())
 	}
-	for _, sp := range resp.Spans {
+	for _, sp := range resp.List {
 		if want := sp.SpanID == "tool"; sp.Error != want {
 			t.Errorf("span %s error = %v, want %v", sp.SpanID, sp.Error, want)
 		}
@@ -569,16 +570,16 @@ func TestListSpansSendsEachSpansTokens(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.listSpans(w, req.WithContext(context.WithValue(req.Context(), scopeKey{}, botScope)))
 	var resp struct {
-		Spans []struct {
+		List []struct {
 			SpanID     string
 			TokenUsage json.RawMessage
 		}
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); w.Code != http.StatusOK || err != nil || len(resp.Spans) != 2 {
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); w.Code != http.StatusOK || err != nil || len(resp.List) != 2 {
 		t.Fatalf("listSpans = %d %s", w.Code, w.Body.String())
 	}
 	want := map[string]string{"root": "", "llm": `{"inputTokens":300,"outputTokens":180,"totalTokens":480}`}
-	for _, sp := range resp.Spans {
+	for _, sp := range resp.List {
 		if got := string(sp.TokenUsage); got != want[sp.SpanID] {
 			t.Errorf("span %s tokenUsage = %s, want %q", sp.SpanID, got, want[sp.SpanID])
 		}

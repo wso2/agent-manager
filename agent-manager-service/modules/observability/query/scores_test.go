@@ -130,7 +130,7 @@ func meanOf(agg map[string]any) float64 {
 // listedIDs are a trace list's trace IDs.
 func listedIDs(l TraceListResponse) []string {
 	ids := []string{}
-	for _, tr := range l.Traces {
+	for _, tr := range l.List {
 		ids = append(ids, tr.TraceID)
 	}
 	return ids
@@ -189,7 +189,7 @@ func scoresAreRead(t *testing.T, db *gorm.DB) {
 	withSpans := read[SpanListResponse](t, s, token, apiPrefix+"/traces/"+traceID(0)+"/spans"+s.params(m, "includeScores", "true"))
 	require.NotNil(t, withSpans.Scores)
 	assert.Equal(t, got, *withSpans.Scores)
-	assert.Len(t, withSpans.Spans, 3)
+	assert.Len(t, withSpans.List, 3)
 	// A skipped score has no value and a reason.
 	skipped := read[TraceScoresResponse](t, s, token, apiPrefix+"/traces/"+traceID(2)+"/scores"+s.params(m)).Monitors[0].Spans[0].Evaluators[0]
 	assert.Nil(t, skipped.Score)
@@ -197,17 +197,17 @@ func scoresAreRead(t *testing.T, db *gorm.DB) {
 
 	// The trace list's score column.
 	list := read[TraceListResponse](t, s, token, apiPrefix+"/traces"+s.params(m, "sortOrder", "asc", "includeScores", "true"))
-	require.Len(t, list.Traces, 5)
-	first := list.Traces[0].Scores
+	require.Len(t, list.List, 5)
+	first := list.List[0].Scores
 	require.NotNil(t, first)
 	assert.Equal(t, 3, first.Count)
 	assert.InDelta(t, 0.5, *first.Mean, 1e-9)
 	require.Len(t, first.Evaluators, 2)
-	third := list.Traces[2].Scores
+	third := list.List[2].Scores
 	assert.Equal(t, 2, third.Count)
 	assert.Equal(t, 1, third.SkippedCount)
 	assert.InDelta(t, 0.5, *third.Mean, 1e-9)
-	assert.Nil(t, read[TraceListResponse](t, s, token, traces).Traces[0].Scores, "the list shows scores nobody asked for")
+	assert.Nil(t, read[TraceListResponse](t, s, token, traces).List[0].Scores, "the list shows scores nobody asked for")
 
 	// The score filter: at least, at most, an evaluator, the trace's own scores or its spans'.
 	for name, tc := range map[string]struct {
@@ -230,8 +230,8 @@ func scoresAreRead(t *testing.T, db *gorm.DB) {
 		target := apiPrefix + "/traces" + s.params(m, append([]string{"sortOrder", "asc"}, tc.filter...)...)
 		if name == "the export takes it as well" {
 			export := read[TraceExportResponse](t, s, token, apiPrefix+"/traces/export"+s.params(m, append([]string{"sortOrder", "asc"}, tc.filter...)...))
-			require.Len(t, export.Traces, 1, name)
-			assert.Len(t, export.Traces[0].Spans, 3, "the export holds a span the trace does not have")
+			require.Len(t, export.List, 1, name)
+			assert.Len(t, export.List[0].Spans, 3, "the export holds a span the trace does not have")
 			continue
 		}
 		assert.Equal(t, tc.want, listedIDs(read[TraceListResponse](t, s, token, target)), name)
@@ -240,22 +240,22 @@ func scoresAreRead(t *testing.T, db *gorm.DB) {
 	// The run's scores, by evaluator, trace and span, a page at a time.
 	runScores := apiPrefix + "/monitors/" + m.ID + "/runs/" + runID + "/scores"
 	page := read[RunScoresResponse](t, s, token, runScores+s.params(m, "limit", "6"))
-	require.Len(t, page.Scores, 6)
+	require.Len(t, page.List, 6)
 	assert.Equal(t, m.ID, page.MonitorID)
 	assert.Equal(t, runID, page.RunID)
 	assert.Equal(t, 6, page.Pagination.Limit)
 	require.NotEmpty(t, page.Pagination.NextCursor)
-	assert.Equal(t, "Short", page.Scores[0].EvaluatorName)
-	assert.Equal(t, traceID(0), page.Scores[0].TraceID)
-	assert.Equal(t, spanID(0, 1), page.Scores[0].SpanID)
-	assert.Equal(t, "gpt-4o", page.Scores[0].SpanLabel)
-	assert.Equal(t, formatTime(s.h10.Add(5*time.Minute)), page.Scores[0].TraceStartTime, "a span's score shows its trace's start, not the span's")
-	assert.Equal(t, "Speed", page.Scores[5].EvaluatorName)
-	assert.Empty(t, page.Scores[5].SpanID)
+	assert.Equal(t, "Short", page.List[0].EvaluatorName)
+	assert.Equal(t, traceID(0), page.List[0].TraceID)
+	assert.Equal(t, spanID(0, 1), page.List[0].SpanID)
+	assert.Equal(t, "gpt-4o", page.List[0].SpanLabel)
+	assert.Equal(t, formatTime(s.h10.Add(5*time.Minute)), page.List[0].TraceStartTime, "a span's score shows its trace's start, not the span's")
+	assert.Equal(t, "Speed", page.List[5].EvaluatorName)
+	assert.Empty(t, page.List[5].SpanID)
 	rest := read[RunScoresResponse](t, s, token, runScores+s.params(m, "limit", "6", "cursor", page.Pagination.NextCursor))
-	require.Len(t, rest.Scores, 4)
+	require.Len(t, rest.List, 4)
 	assert.Empty(t, rest.Pagination.NextCursor)
-	assert.Equal(t, traceID(4), rest.Scores[3].TraceID)
+	assert.Equal(t, traceID(4), rest.List[3].TraceID)
 
 	// The summary, from the run's totals: counted by hand from the traces.
 	summary := read[MonitorScoresResponse](t, s, token, apiPrefix+"/monitors/"+m.ID+"/scores"+s.params(m))
@@ -419,7 +419,7 @@ func rerunReplaces(t *testing.T, db *gorm.DB) {
 	assert.Equal(t, []string{}, listedIDs(read[TraceListResponse](t, s, token, apiPrefix+"/traces"+s.params(m, "maxScore", "0.5"))), "a replaced score still passes the filter")
 
 	scores := func(runID string) []RunScore {
-		return read[RunScoresResponse](t, s, token, apiPrefix+"/monitors/"+m.ID+"/runs/"+runID+"/scores"+s.params(m)).Scores
+		return read[RunScoresResponse](t, s, token, apiPrefix+"/monitors/"+m.ID+"/runs/"+runID+"/scores"+s.params(m)).List
 	}
 	assert.Empty(t, scores(first), "the first run lists scores the rerun replaced")
 	assert.Len(t, scores(second), 10)
@@ -532,16 +532,16 @@ func TestTwoMonitorsScoresShowAndADeletedMonitorsDoNot(t *testing.T) {
 	}
 	assert.Equal(t, map[string]float64{m.ID: 1, other.ID: 0.125}, bySpan, "one span scored by two monitors shows both scores")
 	low := apiPrefix + "/traces" + s.params(m, "maxScore", "0.2")
-	assert.Len(t, read[TraceListResponse](t, s, token, low).Traces, 5)
+	assert.Len(t, read[TraceListResponse](t, s, token, low).List, 5)
 	column := apiPrefix + "/traces" + s.params(m, "sortOrder", "asc", "includeScores", "true")
-	assert.Equal(t, 6, read[TraceListResponse](t, s, token, column).Traces[0].Scores.Count)
+	assert.Equal(t, 6, read[TraceListResponse](t, s, token, column).List[0].Scores.Count)
 
 	require.NoError(t, db.Delete(&monitorCopy{}, "id = ?", other.ID).Error)
 	left := read[TraceScoresResponse](t, s, token, scores)
 	require.Len(t, left.Monitors, 1)
 	assert.Equal(t, m.ID, left.Monitors[0].MonitorID)
-	assert.Empty(t, read[TraceListResponse](t, s, token, low).Traces, "the deleted monitor's scores still pass the filter")
-	assert.Equal(t, 3, read[TraceListResponse](t, s, token, column).Traces[0].Scores.Count)
+	assert.Empty(t, read[TraceListResponse](t, s, token, low).List, "the deleted monitor's scores still pass the filter")
+	assert.Equal(t, 3, read[TraceListResponse](t, s, token, column).List[0].Scores.Count)
 	gone := apiPrefix + "/monitors/" + other.ID
 	for _, target := range []string{
 		gone + "/runs/" + otherRun + "/scores" + s.params(m), gone + "/scores" + s.params(m), gone + "/scores/timeseries" + s.params(m),
@@ -800,7 +800,7 @@ func (s *scored) pages(t *testing.T, token, target string) ([]string, []int) {
 		if cursor = page.Pagination.NextCursor; cursor == "" {
 			return ids, sizes
 		}
-		sizes = append(sizes, len(page.Traces))
+		sizes = append(sizes, len(page.List))
 	}
 }
 
@@ -867,11 +867,11 @@ func TestASpanThatLooksLikeAScoreIsAnOrdinarySpan(t *testing.T) {
 	})
 
 	list := read[TraceListResponse](t, s, token, apiPrefix+"/traces"+s.params(m, "includeScores", "true"))
-	require.Len(t, list.Traces, 1)
-	assert.Equal(t, 2, list.Traces[0].SpanCount)
-	assert.Zero(t, list.Traces[0].Scores.Count, "the span was counted as a score")
+	require.Len(t, list.List, 1)
+	assert.Equal(t, 2, list.List[0].SpanCount)
+	assert.Zero(t, list.List[0].Scores.Count, "the span was counted as a score")
 	spans := read[SpanListResponse](t, s, token, apiPrefix+"/traces/"+traceID(0)+"/spans"+s.params(m, "includeScores", "true"))
-	assert.Len(t, spans.Spans, 2)
+	assert.Len(t, spans.List, 2)
 	assert.Empty(t, read[TraceScoresResponse](t, s, token, apiPrefix+"/traces/"+traceID(0)+"/scores"+s.params(m)).Monitors)
-	assert.Empty(t, read[TraceListResponse](t, s, token, apiPrefix+"/traces"+s.params(m, "minScore", "0.5")).Traces)
+	assert.Empty(t, read[TraceListResponse](t, s, token, apiPrefix+"/traces"+s.params(m, "minScore", "0.5")).List)
 }

@@ -255,10 +255,10 @@ func TestPastMonitorFailsWithItsRun(t *testing.T) {
 	w, p := lastRunWorld(t)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	start, end := now.Add(-7*24*time.Hour), now.Add(-time.Hour)
-	body := map[string]any{
-		"name": "last-week", "displayName": "Last week", "type": "past", "evaluators": []any{eval("accuracy", "Accuracy", nil)},
+	body := monitorDoc("last-week", map[string]any{
+		"displayName": "Last week", "type": "past", "evaluators": []any{eval("accuracy", "Accuracy", nil)},
 		"traceStart": start, "traceEnd": end,
-	}
+	})
 	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, body, &m))
 	assert.Equal(t, "Active", m.Status.State)
@@ -357,10 +357,10 @@ func TestNextRunTimeIsTheLastReports(t *testing.T) {
 	assert.Nil(t, stored())
 
 	var past MonitorDocument
-	body := map[string]any{
-		"name": "last-week", "displayName": "Last week", "type": "past", "evaluators": []any{eval("accuracy", "Accuracy", nil)},
+	body := monitorDoc("last-week", map[string]any{
+		"displayName": "Last week", "type": "past", "evaluators": []any{eval("accuracy", "Accuracy", nil)},
 		"traceStart": now.Add(-7 * 24 * time.Hour), "traceEnd": now.Add(-time.Hour),
-	}
+	})
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, body, &past))
 	m = past
 	report(now.Add(3*time.Minute), now.Add(time.Hour))

@@ -36,6 +36,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 // console is the origin the tests allow.
@@ -86,7 +87,7 @@ func listed(t *testing.T, w *httptest.ResponseRecorder) []string {
 		t.Fatal(err)
 	}
 	var ids []string
-	for _, tr := range resp.Traces {
+	for _, tr := range resp.List {
 		ids = append(ids, tr.TraceID)
 	}
 	return ids
@@ -186,7 +187,7 @@ func TestATokenReadsOnlyItsOrganization(t *testing.T) {
 	}
 	var spans SpanListResponse
 	w := get(srv, routes("other", "bot")["spans"], acme)
-	if err := json.Unmarshal(w.Body.Bytes(), &spans); err != nil || w.Code != http.StatusOK || len(spans.Spans) != 0 {
+	if err := json.Unmarshal(w.Body.Bytes(), &spans); err != nil || w.Code != http.StatusOK || len(spans.List) != 0 {
 		t.Errorf("another organization's spans: %d %s, want none", w.Code, w.Body.String())
 	}
 	if w := get(srv, apiPrefix+"/traces/export?"+bot+"&"+testWindow, acme); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "other-bot") {
@@ -318,7 +319,7 @@ func TestACursorPagesOnlyItsOwnScope(t *testing.T) {
 		"one agent's cursor, another's": page(acme, pal, acmeBot),
 		"not a cursor":                  page(acme, bot, "not-a-cursor"),
 	} {
-		var body ErrorResponse
+		var body httpx.ErrorResponse
 		_ = json.Unmarshal(w.Body.Bytes(), &body)
 		if w.Code != http.StatusBadRequest || body.Message != "invalid cursor" {
 			t.Errorf("%s: %d %q, want 400 invalid cursor", name, w.Code, body.Message)

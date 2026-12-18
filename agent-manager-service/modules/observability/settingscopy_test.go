@@ -165,8 +165,8 @@ func TestJudgeKeyIsReadOnlyWhenItIsSent(t *testing.T) {
 	p := h.connect(t, credential, "q-0", true)
 	full := settingsOf(t, p.fullCopy())
 	assert.Equal(t, []obsproto.JudgeConnection{
-		{OrgID: orgA, BaseURL: "https://llm.example.com/v1", Model: "gpt-4o-mini", APIKey: judgeKey},
-		{OrgID: orgB, BaseURL: "http://fake-llm:8080", Model: "small"},
+		{OrgID: orgA, BaseURL: "https://llm.example.com/v1", Model: "gpt-4o-mini", APIKeyHeader: "api-key", APIKey: judgeKey},
+		{OrgID: orgB, BaseURL: "http://fake-llm:8080", Model: "small", APIKeyHeader: "api-key"},
 	}, full.Judges)
 	c := change(t, p)
 	assert.Equal(t, obsproto.SettingJudge, c.Setting)
@@ -204,7 +204,7 @@ func TestUnreadableJudgeKeyFailsAlone(t *testing.T) {
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
 	full := settingsOf(t, p.fullCopy())
 	assert.Equal(t, []string{orgA}, full.JudgesUnread, "the plane keeps the judge connection it holds")
-	assert.Equal(t, []obsproto.JudgeConnection{{OrgID: orgB, BaseURL: "https://llm.example.com/v1", Model: "gpt-4o-mini", APIKey: judgeKey + "-b"}}, full.Judges)
+	assert.Equal(t, []obsproto.JudgeConnection{{OrgID: orgB, BaseURL: "https://llm.example.com/v1", Model: "gpt-4o-mini", APIKeyHeader: "api-key", APIKey: judgeKey + "-b"}}, full.Judges)
 	assert.ElementsMatch(t, []string{orgA, orgB}, full.Complete)
 	unread := obsproto.SettingChanged{OrgID: orgA, Setting: obsproto.SettingJudge, Unread: true}
 	assert.Equal(t, unread, change(t, p))
@@ -231,15 +231,15 @@ func TestUnreadableJudgeKeyFailsAlone(t *testing.T) {
 func TestFullCopyLargerThanOnePiece(t *testing.T) {
 	w := newEvalWorld(t)
 	h, core := servedCopy(t, w)
-	large := judgeBody("")
-	large["source"] = judgeSource + strings.Repeat(" Be strict.", (maxEvaluatorSource-len(judgeSource))/len(" Be strict."))
+	source := judgeSource + strings.Repeat(" Be strict.", (maxEvaluatorSource-len(judgeSource))/len(" Be strict."))
 	const many = 40
 	for i := range many {
-		large["displayName"] = fmt.Sprintf("Polite %02d", i)
+		large := judgeBody(fmt.Sprintf("Polite %02d", i))
+		large["spec"].(map[string]any)["source"] = source
 		require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", large, nil))
 	}
 	require.Equal(t, http.StatusCreated, w.call(t, orgB, admin, http.MethodPost, "/observability/evaluators", judgeBody("Kind Reply"), nil))
-	require.Greater(t, many*len(large["source"].(string)), 2*copyPieceBytes, "the settings fill more than two pieces")
+	require.Greater(t, many*len(source), 2*copyPieceBytes, "the settings fill more than two pieces")
 
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
 	copied := p.fullCopy()

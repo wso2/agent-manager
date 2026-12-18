@@ -155,7 +155,8 @@ func TestGatewayKeyThatNamesAnythingElseIsRefusedAndCancelled(t *testing.T) {
 	for name, edit := range map[string]func(jwt.MapClaims){
 		"another gateway":      func(c jwt.MapClaims) { c["sub"] = uuid.NewString() },
 		"another organization": func(c jwt.MapClaims) { c["org_id"] = orgB },
-		"the agent issuer":     func(c jwt.MapClaims) { c["iss"] = obsproto.KeyIssuer },
+		"another issuer":       func(c jwt.MapClaims) { c["iss"] = "another-issuer" },
+		"the agent audience":   func(c jwt.MapClaims) { c["aud"] = obsproto.AgentKeyAudience },
 		"no audience":          func(c jwt.MapClaims) { delete(c, "aud") },
 		"another ID":           func(c jwt.MapClaims) { c["jti"] = uuid.NewString() },
 	} {
