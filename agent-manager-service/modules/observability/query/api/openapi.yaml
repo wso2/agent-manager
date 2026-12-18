@@ -3,10 +3,9 @@ info:
   title: observability-query API
   description: |
     The trace, score and run routes of observability-query, the observability module's query
-    service, which runs outside Agent Manager. A trace or span has the Agent Manager
-    Observer's shape; a list holds its items and a `pagination` object with the page's
-    paging state. The trace list and export take the observer's trace filters, with its
-    rules and 400 messages; the list pages with `cursor`.
+    service, which runs outside Agent Manager. A list holds its items and a `pagination`
+    object with the page's paging state. The trace list and export take trace filters,
+    with their rules and 400 messages; the list pages with `cursor`.
 
     The run routes serve the runs of a monitor: observability-query makes them on the
     monitor's schedule and keeps them in its own database. Monitors themselves are
@@ -1121,7 +1120,7 @@ components:
     AmpAttributes:
       type: object
       required: [kind, status]
-      description: What the span's attributes say about it, read as the Agent Manager Observer read them
+      description: What the span's attributes say about it
       properties:
         kind:
           type: string
