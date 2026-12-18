@@ -703,9 +703,9 @@ check plane-issuer-signed-by-api 401 "$(send "$DIR/issuer.h" "$(openssl rand -he
 mint "$DIR/workload.h" "$(jq -c '.typ = "amp-workload+jwt"' <<<"$(header_of "$DIR/user.jwt")")" \
   "$(jq -c '.iss = "agent-manager-service/workload" | .aud = ["amp-module:ai-gateway"]' <<<"$CLAIMS")"
 check workload-issuer 401 "$(send "$DIR/workload.h" "$(openssl rand -hex 16)")"
-# A span key that lives a second, sent once it expired.
-if agent_key "$DIR/short.jwt" '{"expires_in":"1s"}'; then
-  sleep 2
+# A 3-second span key, sent once it expired; a 1-second one can run out on the way.
+if agent_key "$DIR/short.jwt" '{"expires_in":"3s"}'; then
+  sleep 4
   bearer "$DIR/short.jwt" "$DIR/expired.h"
   check expired-key 401 "$(send "$DIR/expired.h" "$(openssl rand -hex 16)")"
 else
