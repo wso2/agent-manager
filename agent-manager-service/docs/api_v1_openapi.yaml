@@ -4441,7 +4441,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /gateways/{gatewayID}/span-keys:
+  /gateways/{gatewayID}/gateway-keys:
     parameters:
       - name: gatewayID
         in: path
@@ -4453,10 +4453,10 @@ paths:
     get:
       x-amp-module: ai-gateway
       tags:
-        - Gateway Span Keys
+        - Gateway Keys
       summary: List gateway keys
       description: Lists the gateway's keys, the pass it sends its spans to the observability collector with. The keys themselves are never shown again.
-      operationId: listGatewaySpanKeys
+      operationId: listGatewayKeys
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -4465,7 +4465,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GatewaySpanKeyListResponse"
+                $ref: "#/components/schemas/GatewayKeyListResponse"
         "401":
           description: Unauthorized - invalid or missing authentication
           content:
@@ -4494,7 +4494,7 @@ paths:
     post:
       x-amp-module: ai-gateway
       tags:
-        - Gateway Span Keys
+        - Gateway Keys
       summary: Make a gateway key
       description: |
         Makes a gateway key: a signed pass the gateway sends with its spans, set as
@@ -4504,7 +4504,7 @@ paths:
         gateway may have more than one, so it can move to a new key before the old one is
         cancelled. The plane that serves the organization signs it. 501 names the observability
         module while it is off.
-      operationId: makeGatewaySpanKey
+      operationId: makeGatewayKey
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -4513,7 +4513,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GatewaySpanKeyResponse"
+                $ref: "#/components/schemas/GatewayKeyResponse"
         "401":
           description: Unauthorized - invalid or missing authentication
           content:
@@ -4567,7 +4567,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /gateways/{gatewayID}/span-keys/{keyID}:
+  /gateways/{gatewayID}/gateway-keys/{keyID}:
     parameters:
       - name: gatewayID
         in: path
@@ -4585,14 +4585,14 @@ paths:
     delete:
       x-amp-module: ai-gateway
       tags:
-        - Gateway Span Keys
+        - Gateway Keys
       summary: Cancel a gateway key
       description: >-
         Cancels a gateway key. The cancel waits in amp-api until the observability data plane takes
         it over its connection, also while the data plane is away; the data plane then stops serving
         the key's public key, and the collector refuses spans sent with it within 5 minutes. 501 names
         the observability module while it is off.
-      operationId: cancelGatewaySpanKey
+      operationId: cancelGatewayKey
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -20040,7 +20040,7 @@ components:
           description: List of token metadata
           items:
             $ref: "#/components/schemas/GatewayTokenInfo"
-    GatewaySpanKeyResponse:
+    GatewayKeyResponse:
       type: object
       required:
         - id
@@ -20059,7 +20059,7 @@ components:
           format: date-time
           description: When the key was made
           example: "2026-12-09T10:30:00Z"
-    GatewaySpanKeyInfo:
+    GatewayKeyInfo:
       type: object
       required:
         - id
@@ -20078,7 +20078,7 @@ components:
         sentOverConnection:
           type: boolean
           description: True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
-    GatewaySpanKeyListResponse:
+    GatewayKeyListResponse:
       type: object
       required:
         - count
@@ -20091,7 +20091,7 @@ components:
         list:
           type: array
           items:
-            $ref: "#/components/schemas/GatewaySpanKeyInfo"
+            $ref: "#/components/schemas/GatewayKeyInfo"
     RotateGatewayTokenRequest:
       type: object
       properties:

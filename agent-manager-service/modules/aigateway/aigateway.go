@@ -157,15 +157,15 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	}
 	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })
 	// Gateway keys are signed and cancelled by the observability module: with it off there are none to make.
-	if gw.SpanKeys != nil {
-		gw.SpanKeys.Use(func() (spankeyv1.GatewayIssuer, bool) { return modkit.Lookup(rt, spankeyv1.GatewayKeys) })
+	if gw.GatewayKeys != nil {
+		gw.GatewayKeys.Use(func() (spankeyv1.GatewayIssuer, bool) { return modkit.Lookup(rt, spankeyv1.GatewayKeys) })
 		// A controller that accepts it is sent where to send its spans, with a key for its connection, when it
 		// connects and when that key is cancelled; a cancel made on any replica reaches the one holding the connection.
 		if gw.EventHub != nil {
-			gw.SpanKeys.UseChanged(gwsvc.NewGatewayEventsService(gw.EventHub).PublishTracingChanged)
+			gw.GatewayKeys.UseChanged(gwsvc.NewGatewayEventsService(gw.EventHub).PublishTracingChanged)
 		}
 		if gw.WebSocketController != nil {
-			gw.WebSocketController.UseTracing(gwtracing.New(gw.SpanKeys, rt.Logger()))
+			gw.WebSocketController.UseTracing(gwtracing.New(gw.GatewayKeys, rt.Logger()))
 		}
 	}
 	if gw.MCPProbe != nil {
@@ -178,8 +178,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	// sent the new plane's address, with a key that plane signed.
 	var planeKeys gwsvc.PlaneKeys
 	var tracingChanged func(ctx context.Context, tx *gorm.DB, gatewayID string) error
-	if gw.SpanKeys != nil {
-		planeKeys = gw.SpanKeys
+	if gw.GatewayKeys != nil {
+		planeKeys = gw.GatewayKeys
 	}
 	if gw.EventHub != nil {
 		tracingChanged = gwsvc.NewGatewayEventsService(gw.EventHub).PublishTracingChanged
@@ -288,7 +288,7 @@ func run(ctx context.Context, gw *gwwire.Gateway) error {
 		{"A2A card reconciler", gw.A2ACardReconciler.Start, gw.A2ACardReconciler.Stop},
 		{"deployment timeout sweeper", gw.DeploymentTimeoutSweeper.Start, gw.DeploymentTimeoutSweeper.Stop},
 		{"reconcile worker", gw.ReconcileWorker.Start, gw.ReconcileWorker.Stop},
-		{"gateway keys", gw.SpanKeys.Start, gw.SpanKeys.Stop},
+		{"gateway keys", gw.GatewayKeys.Start, gw.GatewayKeys.Stop},
 	}
 	if gw.BudgetWarnings != nil {
 		// A worker because it writes the usage and cost totals gateways report every BUDGET_USAGE_FLUSH_SECONDS.

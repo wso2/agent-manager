@@ -15,11 +15,11 @@ import (
 	"time"
 )
 
-// checks if the GatewaySpanKeyResponse type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &GatewaySpanKeyResponse{}
+// checks if the GatewayKeyResponse type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &GatewayKeyResponse{}
 
-// GatewaySpanKeyResponse struct for GatewaySpanKeyResponse
-type GatewaySpanKeyResponse struct {
+// GatewayKeyResponse struct for GatewayKeyResponse
+type GatewayKeyResponse struct {
 	// Gateway key ID
 	Id string `json:"id"`
 	// The gateway key (only returned once)
@@ -28,28 +28,28 @@ type GatewaySpanKeyResponse struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// NewGatewaySpanKeyResponse instantiates a new GatewaySpanKeyResponse object
+// NewGatewayKeyResponse instantiates a new GatewayKeyResponse object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewGatewaySpanKeyResponse(id string, key string, createdAt time.Time) *GatewaySpanKeyResponse {
-	this := GatewaySpanKeyResponse{}
+func NewGatewayKeyResponse(id string, key string, createdAt time.Time) *GatewayKeyResponse {
+	this := GatewayKeyResponse{}
 	this.Id = id
 	this.Key = key
 	this.CreatedAt = createdAt
 	return &this
 }
 
-// NewGatewaySpanKeyResponseWithDefaults instantiates a new GatewaySpanKeyResponse object
+// NewGatewayKeyResponseWithDefaults instantiates a new GatewayKeyResponse object
 // This constructor will only assign default values to properties that have it defined,
 // but it doesn't guarantee that properties required by API are set
-func NewGatewaySpanKeyResponseWithDefaults() *GatewaySpanKeyResponse {
-	this := GatewaySpanKeyResponse{}
+func NewGatewayKeyResponseWithDefaults() *GatewayKeyResponse {
+	this := GatewayKeyResponse{}
 	return &this
 }
 
 // GetId returns the Id field value
-func (o *GatewaySpanKeyResponse) GetId() string {
+func (o *GatewayKeyResponse) GetId() string {
 	if o == nil {
 		var ret string
 		return ret
@@ -60,7 +60,7 @@ func (o *GatewaySpanKeyResponse) GetId() string {
 
 // GetIdOk returns a tuple with the Id field value
 // and a boolean to check if the value has been set.
-func (o *GatewaySpanKeyResponse) GetIdOk() (*string, bool) {
+func (o *GatewayKeyResponse) GetIdOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -68,12 +68,12 @@ func (o *GatewaySpanKeyResponse) GetIdOk() (*string, bool) {
 }
 
 // SetId sets field value
-func (o *GatewaySpanKeyResponse) SetId(v string) {
+func (o *GatewayKeyResponse) SetId(v string) {
 	o.Id = v
 }
 
 // GetKey returns the Key field value
-func (o *GatewaySpanKeyResponse) GetKey() string {
+func (o *GatewayKeyResponse) GetKey() string {
 	if o == nil {
 		var ret string
 		return ret
@@ -84,7 +84,7 @@ func (o *GatewaySpanKeyResponse) GetKey() string {
 
 // GetKeyOk returns a tuple with the Key field value
 // and a boolean to check if the value has been set.
-func (o *GatewaySpanKeyResponse) GetKeyOk() (*string, bool) {
+func (o *GatewayKeyResponse) GetKeyOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -92,12 +92,12 @@ func (o *GatewaySpanKeyResponse) GetKeyOk() (*string, bool) {
 }
 
 // SetKey sets field value
-func (o *GatewaySpanKeyResponse) SetKey(v string) {
+func (o *GatewayKeyResponse) SetKey(v string) {
 	o.Key = v
 }
 
 // GetCreatedAt returns the CreatedAt field value
-func (o *GatewaySpanKeyResponse) GetCreatedAt() time.Time {
+func (o *GatewayKeyResponse) GetCreatedAt() time.Time {
 	if o == nil {
 		var ret time.Time
 		return ret
@@ -108,7 +108,7 @@ func (o *GatewaySpanKeyResponse) GetCreatedAt() time.Time {
 
 // GetCreatedAtOk returns a tuple with the CreatedAt field value
 // and a boolean to check if the value has been set.
-func (o *GatewaySpanKeyResponse) GetCreatedAtOk() (*time.Time, bool) {
+func (o *GatewayKeyResponse) GetCreatedAtOk() (*time.Time, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -116,11 +116,11 @@ func (o *GatewaySpanKeyResponse) GetCreatedAtOk() (*time.Time, bool) {
 }
 
 // SetCreatedAt sets field value
-func (o *GatewaySpanKeyResponse) SetCreatedAt(v time.Time) {
+func (o *GatewayKeyResponse) SetCreatedAt(v time.Time) {
 	o.CreatedAt = v
 }
 
-func (o GatewaySpanKeyResponse) MarshalJSON() ([]byte, error) {
+func (o GatewayKeyResponse) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -128,7 +128,7 @@ func (o GatewaySpanKeyResponse) MarshalJSON() ([]byte, error) {
 	return json.Marshal(toSerialize)
 }
 
-func (o GatewaySpanKeyResponse) ToMap() (map[string]interface{}, error) {
+func (o GatewayKeyResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["id"] = o.Id
 	toSerialize["key"] = o.Key
@@ -136,38 +136,38 @@ func (o GatewaySpanKeyResponse) ToMap() (map[string]interface{}, error) {
 	return toSerialize, nil
 }
 
-type NullableGatewaySpanKeyResponse struct {
-	value *GatewaySpanKeyResponse
+type NullableGatewayKeyResponse struct {
+	value *GatewayKeyResponse
 	isSet bool
 }
 
-func (v NullableGatewaySpanKeyResponse) Get() *GatewaySpanKeyResponse {
+func (v NullableGatewayKeyResponse) Get() *GatewayKeyResponse {
 	return v.value
 }
 
-func (v *NullableGatewaySpanKeyResponse) Set(val *GatewaySpanKeyResponse) {
+func (v *NullableGatewayKeyResponse) Set(val *GatewayKeyResponse) {
 	v.value = val
 	v.isSet = true
 }
 
-func (v NullableGatewaySpanKeyResponse) IsSet() bool {
+func (v NullableGatewayKeyResponse) IsSet() bool {
 	return v.isSet
 }
 
-func (v *NullableGatewaySpanKeyResponse) Unset() {
+func (v *NullableGatewayKeyResponse) Unset() {
 	v.value = nil
 	v.isSet = false
 }
 
-func NewNullableGatewaySpanKeyResponse(val *GatewaySpanKeyResponse) *NullableGatewaySpanKeyResponse {
-	return &NullableGatewaySpanKeyResponse{value: val, isSet: true}
+func NewNullableGatewayKeyResponse(val *GatewayKeyResponse) *NullableGatewayKeyResponse {
+	return &NullableGatewayKeyResponse{value: val, isSet: true}
 }
 
-func (v NullableGatewaySpanKeyResponse) MarshalJSON() ([]byte, error) {
+func (v NullableGatewayKeyResponse) MarshalJSON() ([]byte, error) {
 	return json.Marshal(v.value)
 }
 
-func (v *NullableGatewaySpanKeyResponse) UnmarshalJSON(src []byte) error {
+func (v *NullableGatewayKeyResponse) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
 }

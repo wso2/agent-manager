@@ -133,7 +133,7 @@ func TestGatewayModuleStartsWithObservabilityOff(t *testing.T) {
 	}, 10*time.Second, 100*time.Millisecond, "the worker registers the default gateway")
 
 	gw := gwtest.GatewayIn(t, db.GetDB(), jwtassertion.MockOUID, "both")
-	path := "/api/v1/gateways/" + gw.UUID.String() + "/span-keys"
+	path := "/api/v1/gateways/" + gw.UUID.String() + "/gateway-keys"
 	rr := httptest.NewRecorder()
 	app.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, path, nil))
 	require.Equal(t, http.StatusNotImplemented, rr.Code, rr.Body.String())

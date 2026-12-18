@@ -19,32 +19,32 @@ import (
 	"strings"
 )
 
-// GatewaySpanKeysAPIService GatewaySpanKeysAPI service
-type GatewaySpanKeysAPIService service
+// GatewayKeysAPIService GatewayKeysAPI service
+type GatewayKeysAPIService service
 
-type ApiCancelGatewaySpanKeyRequest struct {
+type ApiCancelGatewayKeyRequest struct {
 	ctx        context.Context
-	ApiService *GatewaySpanKeysAPIService
+	ApiService *GatewayKeysAPIService
 	gatewayID  string
 	keyID      string
 }
 
-func (r ApiCancelGatewaySpanKeyRequest) Execute() (*http.Response, error) {
-	return r.ApiService.CancelGatewaySpanKeyExecute(r)
+func (r ApiCancelGatewayKeyRequest) Execute() (*http.Response, error) {
+	return r.ApiService.CancelGatewayKeyExecute(r)
 }
 
 /*
-CancelGatewaySpanKey Cancel a gateway key
+CancelGatewayKey Cancel a gateway key
 
 Cancels a gateway key. The cancel waits in amp-api until the observability data plane takes it over its connection, also while the data plane is away; the data plane then stops serving the key's public key, and the collector refuses spans sent with it within 5 minutes. 501 names the observability module while it is off.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param gatewayID Gateway UUID or name
 	@param keyID Gateway key ID
-	@return ApiCancelGatewaySpanKeyRequest
+	@return ApiCancelGatewayKeyRequest
 */
-func (a *GatewaySpanKeysAPIService) CancelGatewaySpanKey(ctx context.Context, gatewayID string, keyID string) ApiCancelGatewaySpanKeyRequest {
-	return ApiCancelGatewaySpanKeyRequest{
+func (a *GatewayKeysAPIService) CancelGatewayKey(ctx context.Context, gatewayID string, keyID string) ApiCancelGatewayKeyRequest {
+	return ApiCancelGatewayKeyRequest{
 		ApiService: a,
 		ctx:        ctx,
 		gatewayID:  gatewayID,
@@ -53,19 +53,19 @@ func (a *GatewaySpanKeysAPIService) CancelGatewaySpanKey(ctx context.Context, ga
 }
 
 // Execute executes the request
-func (a *GatewaySpanKeysAPIService) CancelGatewaySpanKeyExecute(r ApiCancelGatewaySpanKeyRequest) (*http.Response, error) {
+func (a *GatewayKeysAPIService) CancelGatewayKeyExecute(r ApiCancelGatewayKeyRequest) (*http.Response, error) {
 	var (
 		localVarHTTPMethod = http.MethodDelete
 		localVarPostBody   interface{}
 		formFiles          []formFile
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GatewaySpanKeysAPIService.CancelGatewaySpanKey")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GatewayKeysAPIService.CancelGatewayKey")
 	if err != nil {
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/gateways/{gatewayID}/span-keys/{keyID}"
+	localVarPath := localBasePath + "/gateways/{gatewayID}/gateway-keys/{keyID}"
 	localVarPath = strings.Replace(localVarPath, "{"+"gatewayID"+"}", url.PathEscape(parameterValueToString(r.gatewayID, "gatewayID")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"keyID"+"}", url.PathEscape(parameterValueToString(r.keyID, "keyID")), -1)
 
@@ -172,27 +172,27 @@ func (a *GatewaySpanKeysAPIService) CancelGatewaySpanKeyExecute(r ApiCancelGatew
 	return localVarHTTPResponse, nil
 }
 
-type ApiListGatewaySpanKeysRequest struct {
+type ApiListGatewayKeysRequest struct {
 	ctx        context.Context
-	ApiService *GatewaySpanKeysAPIService
+	ApiService *GatewayKeysAPIService
 	gatewayID  string
 }
 
-func (r ApiListGatewaySpanKeysRequest) Execute() (*GatewaySpanKeyListResponse, *http.Response, error) {
-	return r.ApiService.ListGatewaySpanKeysExecute(r)
+func (r ApiListGatewayKeysRequest) Execute() (*GatewayKeyListResponse, *http.Response, error) {
+	return r.ApiService.ListGatewayKeysExecute(r)
 }
 
 /*
-ListGatewaySpanKeys List gateway keys
+ListGatewayKeys List gateway keys
 
 Lists the gateway's keys, the pass it sends its spans to the observability collector with. The keys themselves are never shown again.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param gatewayID Gateway UUID or name
-	@return ApiListGatewaySpanKeysRequest
+	@return ApiListGatewayKeysRequest
 */
-func (a *GatewaySpanKeysAPIService) ListGatewaySpanKeys(ctx context.Context, gatewayID string) ApiListGatewaySpanKeysRequest {
-	return ApiListGatewaySpanKeysRequest{
+func (a *GatewayKeysAPIService) ListGatewayKeys(ctx context.Context, gatewayID string) ApiListGatewayKeysRequest {
+	return ApiListGatewayKeysRequest{
 		ApiService: a,
 		ctx:        ctx,
 		gatewayID:  gatewayID,
@@ -201,21 +201,21 @@ func (a *GatewaySpanKeysAPIService) ListGatewaySpanKeys(ctx context.Context, gat
 
 // Execute executes the request
 //
-//	@return GatewaySpanKeyListResponse
-func (a *GatewaySpanKeysAPIService) ListGatewaySpanKeysExecute(r ApiListGatewaySpanKeysRequest) (*GatewaySpanKeyListResponse, *http.Response, error) {
+//	@return GatewayKeyListResponse
+func (a *GatewayKeysAPIService) ListGatewayKeysExecute(r ApiListGatewayKeysRequest) (*GatewayKeyListResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *GatewaySpanKeyListResponse
+		localVarReturnValue *GatewayKeyListResponse
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GatewaySpanKeysAPIService.ListGatewaySpanKeys")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GatewayKeysAPIService.ListGatewayKeys")
 	if err != nil {
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/gateways/{gatewayID}/span-keys"
+	localVarPath := localBasePath + "/gateways/{gatewayID}/gateway-keys"
 	localVarPath = strings.Replace(localVarPath, "{"+"gatewayID"+"}", url.PathEscape(parameterValueToString(r.gatewayID, "gatewayID")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -330,18 +330,18 @@ func (a *GatewaySpanKeysAPIService) ListGatewaySpanKeysExecute(r ApiListGatewayS
 	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
-type ApiMakeGatewaySpanKeyRequest struct {
+type ApiMakeGatewayKeyRequest struct {
 	ctx        context.Context
-	ApiService *GatewaySpanKeysAPIService
+	ApiService *GatewayKeysAPIService
 	gatewayID  string
 }
 
-func (r ApiMakeGatewaySpanKeyRequest) Execute() (*GatewaySpanKeyResponse, *http.Response, error) {
-	return r.ApiService.MakeGatewaySpanKeyExecute(r)
+func (r ApiMakeGatewayKeyRequest) Execute() (*GatewayKeyResponse, *http.Response, error) {
+	return r.ApiService.MakeGatewayKeyExecute(r)
 }
 
 /*
-MakeGatewaySpanKey Make a gateway key
+MakeGatewayKey Make a gateway key
 
 Makes a gateway key: a signed pass the gateway sends with its spans, set as
 `OTEL_EXPORTER_OTLP_TRACES_HEADERS=Authorization=Bearer <key>`. The observability module
@@ -353,10 +353,10 @@ module while it is off.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param gatewayID Gateway UUID or name
-	@return ApiMakeGatewaySpanKeyRequest
+	@return ApiMakeGatewayKeyRequest
 */
-func (a *GatewaySpanKeysAPIService) MakeGatewaySpanKey(ctx context.Context, gatewayID string) ApiMakeGatewaySpanKeyRequest {
-	return ApiMakeGatewaySpanKeyRequest{
+func (a *GatewayKeysAPIService) MakeGatewayKey(ctx context.Context, gatewayID string) ApiMakeGatewayKeyRequest {
+	return ApiMakeGatewayKeyRequest{
 		ApiService: a,
 		ctx:        ctx,
 		gatewayID:  gatewayID,
@@ -365,21 +365,21 @@ func (a *GatewaySpanKeysAPIService) MakeGatewaySpanKey(ctx context.Context, gate
 
 // Execute executes the request
 //
-//	@return GatewaySpanKeyResponse
-func (a *GatewaySpanKeysAPIService) MakeGatewaySpanKeyExecute(r ApiMakeGatewaySpanKeyRequest) (*GatewaySpanKeyResponse, *http.Response, error) {
+//	@return GatewayKeyResponse
+func (a *GatewayKeysAPIService) MakeGatewayKeyExecute(r ApiMakeGatewayKeyRequest) (*GatewayKeyResponse, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *GatewaySpanKeyResponse
+		localVarReturnValue *GatewayKeyResponse
 	)
 
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GatewaySpanKeysAPIService.MakeGatewaySpanKey")
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "GatewayKeysAPIService.MakeGatewayKey")
 	if err != nil {
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/gateways/{gatewayID}/span-keys"
+	localVarPath := localBasePath + "/gateways/{gatewayID}/gateway-keys"
 	localVarPath = strings.Replace(localVarPath, "{"+"gatewayID"+"}", url.PathEscape(parameterValueToString(r.gatewayID, "gatewayID")), -1)
 
 	localVarHeaderParams := make(map[string]string)

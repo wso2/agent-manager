@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package gwspankey
+package gwkey
 
 import (
 	"context"
@@ -356,7 +356,7 @@ func (s *Service) CancelDeleted(ctx context.Context) error {
 	var gone []Key
 	err := db.Model(&Key{}).Distinct("org_id", "gateway_id").
 		Where("NOT EXISTS (?)", db.Model(&gwmodels.Gateway{}).Select("1").
-			Where("mod_ai_gateway_gateways.org_id = mod_ai_gateway_gateway_span_keys.org_id AND mod_ai_gateway_gateways.id = mod_ai_gateway_gateway_span_keys.gateway_id")).
+			Where("mod_ai_gateway_gateways.org_id = mod_ai_gateway_gateway_keys.org_id AND mod_ai_gateway_gateways.id = mod_ai_gateway_gateway_keys.gateway_id")).
 		Find(&gone).Error
 	if err != nil {
 		return fmt.Errorf("find deleted gateways' keys: %w", err)
