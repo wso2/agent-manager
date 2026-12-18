@@ -118,12 +118,9 @@ func TestCreateModelChecksTheModel(t *testing.T) {
 		{"two targets and no routing", func(in *repositories.ModelInput) {
 			in.Targets = append(in.Targets, repositories.ModelTargetInput{Provider: "azure", Name: "gpt-4o", Alias: "az"})
 		}, "spec.routing is required"},
-		{"a router name that is not a policy name", func(in *repositories.ModelInput) {
-			in.Routing = &models.ModelRouting{Policy: models.ModelRoutingPolicy{Name: "Model Failover", Version: "v1"}}
-		}, "spec.routing.policy.name"},
-		{"a router name over 100 characters", func(in *repositories.ModelInput) {
-			in.Routing = &models.ModelRouting{Policy: models.ModelRoutingPolicy{Name: strings.Repeat("r", 101), Version: "v1"}}
-		}, "at most 100 characters"},
+		{"a router with no name", func(in *repositories.ModelInput) {
+			in.Routing = &models.ModelRouting{Policy: models.ModelRoutingPolicy{Name: " ", Version: "v1"}}
+		}, "spec.routing.policy.name is required"},
 		{"a router version that is not a major", func(in *repositories.ModelInput) {
 			in.Routing = &models.ModelRouting{Policy: models.ModelRoutingPolicy{Name: "model-failover", Version: "v1.0"}}
 		}, "major version"},

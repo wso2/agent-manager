@@ -22089,14 +22089,11 @@ components:
           properties:
             name:
               type: string
-              pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
-              maxLength: 100
-              description: Routing policy, one the policy catalog lists for=routing. model-round-robin and model-weighted-round-robin must be at v1.
+              description: Routing policy, one the policy catalog lists for=routing. Required. A name the gateway doesn't have fails when the Model is deployed. model-round-robin and model-weighted-round-robin must be at v1.
               example: model-weighted-round-robin
             version:
               type: string
-              pattern: "^v[0-9]+$"
-              description: The routing policy's major version.
+              description: The routing policy's major version, such as v1 (v followed by digits).
               example: v1
         params:
           type: object

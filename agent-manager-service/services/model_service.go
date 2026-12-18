@@ -85,7 +85,6 @@ var (
 	modelNamePattern      = regexp.MustCompile(`^[a-zA-Z0-9\-_\. ]{1,100}$`)
 	modelAliasPattern     = regexp.MustCompile(`^[a-zA-Z0-9\-_]{1,100}$`)
 	modelContextPattern   = regexp.MustCompile(`^\/([a-zA-Z0-9_\-\/]*[^\/])?$`)
-	routingPolicyPattern  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 	routingVersionPattern = regexp.MustCompile(`^v\d+$`)
 )
 
@@ -95,7 +94,6 @@ const (
 	maxModelEndpoints       = 64
 	maxModelName            = 256
 	maxModelEndpointContext = 200
-	maxRoutingPolicyName    = 100
 )
 
 var modelInboundFormats = map[string]bool{
@@ -166,9 +164,8 @@ func checkModel(in *repositories.ModelInput) error {
 	}
 	if in.Routing != nil {
 		name, version := in.Routing.Policy.Name, in.Routing.Policy.Version
-		if len(name) > maxRoutingPolicyName || !routingPolicyPattern.MatchString(name) {
-			return invalidModel("spec.routing.policy.name must be lowercase letters, digits and hyphens, at most %d characters",
-				maxRoutingPolicyName)
+		if strings.TrimSpace(name) == "" {
+			return invalidModel("spec.routing.policy.name is required")
 		}
 		if want, ok := modelRouters[name]; ok && version != want {
 			return invalidModel("spec.routing.policy.version must be %s for %s", want, name)

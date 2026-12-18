@@ -202,9 +202,9 @@ func TestCoreModelsAndEndpoints(t *testing.T) {
 			modelDocument("badv", "badv", [][2]string{{"openai-main", "gpt-4o"}}, map[string]any{"version": "1"}), http.StatusBadRequest, "",
 		},
 		{
-			"a router name that is not a policy name", http.MethodPost, modelsPath(""),
+			"a router with no name", http.MethodPost, modelsPath(""),
 			modelDocument("rr", "rr", [][2]string{{"openai-main", "a"}, {"openai-backup", "b"}},
-				map[string]any{"routing": map[string]any{"policy": map[string]any{"name": "Random", "version": "v1"}}}), http.StatusBadRequest, "",
+				map[string]any{"routing": map[string]any{"policy": map[string]any{"name": "", "version": "v1"}}}), http.StatusBadRequest, "",
 		},
 		{
 			"a known router at another version", http.MethodPost, modelsPath(""),
