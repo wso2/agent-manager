@@ -19,8 +19,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -38,11 +36,7 @@ func NewAgentConfigHandler(configSvc gwsvc.AgentConfigurationService) *AgentConf
 // CreateAgentConfig records the token subject as the creator, as the REST
 // controller does, so configs made over MCP are attributed to the caller.
 func (h *AgentConfigHandler) CreateAgentConfig(ctx context.Context, ouID string, projectName string, agentName string, req gwmodels.CreateAgentModelConfigRequest) (*gwmodels.AgentModelConfigResponse, error) {
-	createdBy := modkit.PrincipalFrom(ctx).User
-	if createdBy == "" {
-		createdBy = "system"
-	}
-	return h.configSvc.Create(ctx, ouID, projectName, agentName, req, createdBy)
+	return h.configSvc.Create(ctx, ouID, projectName, agentName, req, gwsvc.CallerSubject(ctx))
 }
 
 // RevokeConfigAPIKeys revokes every API key of an external agent's LLM or MCP

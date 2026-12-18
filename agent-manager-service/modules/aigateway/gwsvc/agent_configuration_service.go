@@ -1609,7 +1609,7 @@ func (s *agentConfigurationService) processEnvProviderChange(
 		return "", rbRes, pendingAppBinding{}, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
 	}
 
-	proxy, err := s.llmProxyService.Create(ctx, ouID, gwmodels.UserRoleSystem, proxyConfig)
+	proxy, err := s.llmProxyService.Create(ctx, ouID, CallerSubject(ctx), proxyConfig)
 	if err != nil {
 		return "", rbRes, pendingAppBinding{}, fmt.Errorf("failed to create proxy for environment %s: %w", envName, err)
 	}
@@ -1872,7 +1872,7 @@ func (s *agentConfigurationService) processNewEnv(
 		return rbRes, pendingAppBinding{}, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
 	}
 
-	proxy, err := s.llmProxyService.Create(ctx, ouID, gwmodels.UserRoleSystem, proxyConfig)
+	proxy, err := s.llmProxyService.Create(ctx, ouID, CallerSubject(ctx), proxyConfig)
 	if err != nil {
 		return rbRes, pendingAppBinding{}, fmt.Errorf("failed to create proxy for environment %s: %w", envName, err)
 	}

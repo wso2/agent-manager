@@ -97,7 +97,7 @@ func (c *mcpProxyController) CreateMCPProxy(w http.ResponseWriter, r *http.Reque
 		modkit.EventProject(ctx, project)
 	}
 
-	resp, err := c.mcpProxyService.Create(ctx, ouID, "system", req)
+	resp, err := c.mcpProxyService.Create(ctx, ouID, gwsvc.CallerSubject(ctx), req)
 	if err != nil {
 		switch {
 		case errors.Is(err, gwerr.ErrContextInUse):
