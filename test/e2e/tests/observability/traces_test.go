@@ -57,7 +57,7 @@ var _ = Describe("Agent traces", Label("observability"), Ordered, func() {
 		if setup.Plane == "none" {
 			Skip("no observability plane serves the organization")
 		}
-		agentName = framework.E2EAgentPrefix + "obs-" + uuid.NewString()[:8]
+		agentName = framework.E2EAgentPrefix + uuid.NewString()[:8]
 		agentops.CreateAgent(Default, Client, &agentops.CreateAgentParams{
 			OrgName: Cfg.DefaultOrg, ProjectName: proj,
 			Request: framework.NewExternalAgentRequest(agentName, "sends spans"),

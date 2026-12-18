@@ -62,7 +62,7 @@ var _ = Describe("Evaluation settings", Label("observability", "evaluation"), Or
 	BeforeAll(func() {
 		skipWithoutObservability()
 		suffix := uuid.NewString()[:8]
-		agentName = framework.E2EAgentPrefix + "eval-" + suffix
+		agentName = framework.E2EAgentPrefix + suffix
 		evaluator = "e2e-test-eval-" + suffix
 		monitor = "e2e-test-monitor-" + suffix
 		agentops.CreateAgent(Default, Client, &agentops.CreateAgentParams{
