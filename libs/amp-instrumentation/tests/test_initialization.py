@@ -68,7 +68,10 @@ class TestInitializeInstrumentation:
         # Verify Traceloop was initialized
         assert mock_traceloop.initialized is True
         assert mock_traceloop.init_kwargs["api_endpoint"] == "https://otel.example.com"
-        assert mock_traceloop.init_kwargs["headers"]["x-amp-api-key"] == "test-key"
+        assert mock_traceloop.init_kwargs["headers"] == {
+            "authorization": "Bearer test-key",
+            "x-amp-api-key": "test-key",
+        }
         assert mock_traceloop.init_kwargs["telemetry_enabled"] is False
 
     def test_second_call_does_not_reinitialize(self, clean_environment, mock_traceloop):

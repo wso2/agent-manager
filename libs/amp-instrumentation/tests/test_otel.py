@@ -80,6 +80,31 @@ class TestInitOtel:
         otel.init_otel()
         assert otel._initialized is True
 
+    def test_sends_the_key_as_bearer_token_and_api_key(
+        self, configure_environment, monkeypatch
+    ):
+        exporters = []
+
+        def make_exporter(**kwargs):
+            exporters.append(kwargs)
+            return InMemorySpanExporter()
+
+        monkeypatch.setattr(otel, "OTLPSpanExporter", make_exporter)
+        monkeypatch.setattr(otel, "BatchSpanProcessor", SimpleSpanProcessor)
+        monkeypatch.setattr(trace, "set_tracer_provider", lambda provider: None)
+        monkeypatch.setattr(otel, "_initialized", False)
+
+        otel.init_otel()
+
+        key = configure_environment[env_vars.AMP_AGENT_API_KEY]
+        assert exporters == [
+            {
+                "endpoint": configure_environment[env_vars.AMP_OTEL_ENDPOINT]
+                + "/v1/traces",
+                "headers": {"authorization": f"Bearer {key}", "x-amp-api-key": key},
+            }
+        ]
+
     def test_registers_conversation_processor_once_beside_the_exporter(
         self, configure_environment, monkeypatch, record_processors
     ):
