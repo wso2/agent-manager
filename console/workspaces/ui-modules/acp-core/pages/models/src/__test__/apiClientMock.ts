@@ -108,13 +108,13 @@ export function apiClientMock() {
       return typeof (body as { code?: unknown }).code === "string" ? body : undefined;
     },
     modelDocument: (name: string, spec: unknown) => ({
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1alpha1",
       kind: "Model",
       metadata: { name },
       spec,
     }),
     modelEndpointDocument: (name: string, spec: unknown) => ({
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1alpha1",
       kind: "ModelEndpoint",
       metadata: { name },
       spec,

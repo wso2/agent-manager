@@ -123,7 +123,7 @@ export interface APIPortalSpec {
 
 /** An API portal as the API sends and takes it: metadata.name is the handle. */
 export interface APIPortalDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1alpha1";
   kind: "ApiPortal";
   metadata: DocumentMetadata;
   spec: APIPortalSpec;

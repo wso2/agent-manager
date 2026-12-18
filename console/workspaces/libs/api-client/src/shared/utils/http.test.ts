@@ -78,8 +78,8 @@ afterEach(() => {
 });
 
 describe("path helpers", () => {
-  it("serves module operations under /api/v1, beside the core's", () => {
-    expect(agentGatewayPath({ agentName: "a b" }, "/model-configs")).toBe("/api/v1/agents/a%20b/model-configs");
+  it("serves module operations under /api/v2, beside the core's", () => {
+    expect(agentGatewayPath({ agentName: "a b" }, "/model-configs")).toBe("/api/v2/agents/a%20b/model-configs");
   });
 
   it("encodes a required path parameter and refuses a missing one", () => {
@@ -103,12 +103,12 @@ describe("httpGET", () => {
     auth.backendFetch.mockResolvedValue(json({ ok: 1 }));
 
     const res = await settle(
-      httpGET("/api/v1/orgs", { searchParams: { limit: "5", q: "a b" }, token: "tok" }),
+      httpGET("/api/v2/orgs", { searchParams: { limit: "5", q: "a b" }, token: "tok" }),
     );
 
     expect(await res.json()).toEqual({ ok: 1 });
     const [url, init] = auth.backendFetch.mock.calls[0];
-    expect(url).toBe("https://api.test/api/v1/orgs?limit=5&q=a+b");
+    expect(url).toBe("https://api.test/api/v2/orgs?limit=5&q=a+b");
     expect(init.method).toBe("GET");
     expect(init.headers).toEqual({
       "Content-Type": "application/json",
@@ -137,10 +137,10 @@ describe("httpGET", () => {
         }),
     );
 
-    const pending = settle(httpGET("/api/v1/config", { baseUrl: "https://cfg.test", timeoutMs: 50 }));
+    const pending = settle(httpGET("/api/v2/config", { baseUrl: "https://cfg.test", timeoutMs: 50 }));
 
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
-    expect(auth.backendFetch.mock.calls[0][0]).toBe("https://cfg.test/api/v1/config?");
+    expect(auth.backendFetch.mock.calls[0][0]).toBe("https://cfg.test/api/v2/config?");
   });
 
   it("throws an error carrying the status on a non-OK response", async () => {
@@ -157,7 +157,7 @@ describe("httpGET", () => {
       json({ code: "module_disabled", module: "ai-gateway", message: "The ai-gateway module is not on in this deployment." }, 501),
     );
 
-    const error = await settle(httpGET("/api/v1/gateways", {})).catch((e: unknown) => e);
+    const error = await settle(httpGET("/api/v2/gateways", {})).catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 501, body: { code: "module_disabled", module: "ai-gateway" } });
     expect(isModuleDisabledError(error)).toBe(true);
     expect(isModuleDisabledError(Object.assign(new Error("x"), { status: 501 }))).toBe(false);

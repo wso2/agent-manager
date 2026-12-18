@@ -20,7 +20,7 @@ import { describe, expect, it } from "vitest";
 import type { MCPProxyIssuerDocument } from "@agent-management-platform/types";
 import { decodeMCPToken, evaluateMCPToken } from "./mcpTokenRules";
 const issuer: MCPProxyIssuerDocument = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1alpha1",
   kind: "MCPProxyIssuer",
   metadata: { name: "id" },
   spec: {

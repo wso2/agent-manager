@@ -31,7 +31,7 @@ import type {
 import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 
 const TEMPLATES = `${SERVICE_BASE}/llm-provider-templates`;
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const API_VERSION = "acp.choreolabs.com/v1alpha1";
 
 interface PaginationQuery {
   limit?: number;

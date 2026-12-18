@@ -55,7 +55,7 @@ import {
 const getToken = async () => "tok";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const params = { orgName: "my org", projName: "p/1", agentName: "a b" };
-const AGENT = "/api/v1/agents/a%20b";
+const AGENT = "/api/v2/agents/a%20b";
 const IDS = `${AGENT}/identities`;
 const P = "p/1";
 
@@ -65,10 +65,10 @@ type Method = keyof typeof http;
 
 /** Every call: the helper it uses, the path it builds, and the options it passes. */
 type Row = [string, Method, () => Promise<unknown>, string, Record<string, unknown>, unknown?];
-const doc = { apiVersion: "v", kind: "Agent", metadata: { name: "a", annotations: { "ai-control-plane.choreolabs.com/project-id": P } }, spec: {} } as never;
+const doc = { apiVersion: "v", kind: "Agent", metadata: { name: "a", annotations: { "acp.choreolabs.com/project-id": P } }, spec: {} } as never;
 const calls: Row[] = [
   ["getAgent", "httpGET", () => getAgent(params, getToken), AGENT, { searchParams: { project: P } }],
-  ["createAgent", "httpPOST", () => createAgent(params, doc, getToken), "/api/v1/agents", {}, doc],
+  ["createAgent", "httpPOST", () => createAgent(params, doc, getToken), "/api/v2/agents", {}, doc],
   ["updateAgent", "httpPUT", () => updateAgent(params, doc, getToken),
     AGENT, { searchParams: { project: P } }, doc],
   ["getAgentRoles", "httpGET", () => getAgentRoles(params, { environment: "dev" }, getToken),
@@ -123,7 +123,7 @@ describe("listAgents", () => {
     );
 
     const [path, opts] = http.httpGET.mock.calls[0];
-    expect(path).toBe("/api/v1/agents");
+    expect(path).toBe("/api/v2/agents");
     expect(opts).toEqual({
       searchParams: [["label", "env:prod"], ["label", "team:ml"], ["limit", "10"], ["project", "p"]],
       token: "tok",
@@ -133,7 +133,7 @@ describe("listAgents", () => {
   it("falls back to the default project, without a token", async () => {
     http.httpGET.mockResolvedValue(json({ list: [] }));
     await listAgents({} as never);
-    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/agents", {
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v2/agents", {
       searchParams: [["project", "default"]],
       token: undefined,
     });
@@ -147,12 +147,12 @@ describe("listAgents", () => {
 
 describe("listOrgAgents", () => {
   const agentDoc = (name: string, project: string) =>
-    ({ metadata: { name, annotations: { "ai-control-plane.choreolabs.com/project-id": project } }, spec: { displayName: name.toUpperCase() } });
+    ({ metadata: { name, annotations: { "acp.choreolabs.com/project-id": project } }, spec: { displayName: name.toUpperCase() } });
 
   it("reads every page of the org-wide list and names each agent's project", async () => {
     type Opts = { searchParams: [string, string][] };
     http.httpGET.mockImplementation(async (path: string, opts: Opts) => {
-      if (path === "/api/v1/agents") {
+      if (path === "/api/v2/agents") {
         const offset = Number(new Map(opts.searchParams).get("offset"));
         const pages = [[agentDoc("a1", "p1"), agentDoc("a2", "p2")], [agentDoc("a3", "p1")]];
         return json({ list: offset === 0 ? pages[0] : pages[1], pagination: { total: 3 } });
@@ -167,7 +167,7 @@ describe("listOrgAgents", () => {
       { name: "a2", displayName: "A2", projectName: "p2", projectDisplayName: "p2" },
       { name: "a3", displayName: "A3", projectName: "p1", projectDisplayName: "Project 1" },
     ]);
-    const agentCalls = http.httpGET.mock.calls.filter(([p]) => p === "/api/v1/agents");
+    const agentCalls = http.httpGET.mock.calls.filter(([p]) => p === "/api/v2/agents");
     expect(agentCalls.map(([, o]) => o.searchParams)).toEqual([
       [["limit", "500"], ["offset", "0"]],
       [["limit", "500"], ["offset", "2"]],
@@ -241,11 +241,11 @@ describe("agent-scoped calls without an agent or project", () => {
 
 describe("document conversions", () => {
   const full: AgentDocument = {
-    apiVersion: "ai-control-plane.choreolabs.com/v1",
+    apiVersion: "acp.choreolabs.com/v1alpha1",
     kind: "Agent",
     metadata: {
       name: "support",
-      annotations: { "ai-control-plane.choreolabs.com/project-id": "apps" },
+      annotations: { "acp.choreolabs.com/project-id": "apps" },
       uid: "u-1",
       creationTimestamp: "2026-01-02T03:04:05Z",
     },
@@ -285,7 +285,7 @@ describe("document conversions", () => {
       labels: { team: "care" },
     };
     const created = agentDocumentFromCreateRequest("apps", body);
-    expect(created.metadata).toEqual({ name: "support", annotations: { "ai-control-plane.choreolabs.com/project-id": "apps" } });
+    expect(created.metadata).toEqual({ name: "support", annotations: { "acp.choreolabs.com/project-id": "apps" } });
     for (const key of Object.keys(full.spec) as (keyof typeof full.spec)[]) {
       expect(created.spec[key], key).toEqual(full.spec[key]);
     }
@@ -306,7 +306,7 @@ describe("document conversions", () => {
 
     const cleared = agentDocumentFromUpdateRequest("apps", "a", { displayName: "A", labels: {} });
     expect(JSON.parse(JSON.stringify(cleared)).spec.labels).toEqual({});
-    expect(cleared.metadata).toEqual({ name: "a", annotations: { "ai-control-plane.choreolabs.com/project-id": "apps" } });
+    expect(cleared.metadata).toEqual({ name: "a", annotations: { "acp.choreolabs.com/project-id": "apps" } });
   });
 
   it("unwraps a list page into the flat envelope", () => {

@@ -88,7 +88,7 @@ describe("useGetA2AProxy", () => {
     ["FAILED", false],
   ] as const)("polls while %s only while a transition is in flight", async (status, interval) => {
     vi.mocked(getA2AProxy).mockResolvedValueOnce({
-      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "A2aProxy",
+      apiVersion: "acp.choreolabs.com/v1alpha1", kind: "A2aProxy",
       metadata: { name: "a" }, spec: { agent: "a" }, status: { state: status },
     });
     const { qc } = await mount(() => useGetA2AProxy(params));

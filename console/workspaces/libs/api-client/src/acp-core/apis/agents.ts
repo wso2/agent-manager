@@ -59,7 +59,7 @@ import {
 } from "@agent-management-platform/types";
 
 const AGENTS = `${SERVICE_BASE}/agents`;
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const API_VERSION = "acp.choreolabs.com/v1alpha1";
 const KIND = "Agent";
 // The largest page the agent list serves; enough to read a whole org in one or two pages.
 const MAX_PAGE = 500;

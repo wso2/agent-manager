@@ -88,7 +88,7 @@ const projectProxy = { ...proxy, projName: "p" };
 
 // The API serves documents; the hooks hand the UI the flat shapes it still works on.
 const doc = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1alpha1",
   kind: "McpProxy",
   metadata: { name: "orders", createdBy: "chamila" },
   spec: { displayName: "Orders MCP", version: "v1.0", context: "/orders" },
@@ -98,7 +98,7 @@ const projectDoc = {
   ...doc,
   metadata: {
     name: "web-orders",
-    annotations: { "ai-control-plane.choreolabs.com/project-id": "web" },
+    annotations: { "acp.choreolabs.com/project-id": "web" },
   },
 };
 const docList = { count: 1, list: [doc], pagination: { limit: 20, offset: 0, total: 1 } };
@@ -106,7 +106,7 @@ const flat = proxiesApi.proxyFromDocument(doc as never);
 const flatList = proxiesApi.proxyListFromDocuments(docList as never);
 
 const scopeDoc = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1alpha1",
   kind: "McpProxyScope",
   metadata: { name: "read" },
   spec: { scope: "orders:read", tools: ["list_orders"] },
@@ -233,7 +233,7 @@ describe("useGetMCPProxy", () => {
       spec: { ...doc.spec, mcpServer: "orders-server", gateways: ["gw"] },
     } as never);
     vi.mocked(serversApi.getMCPServer).mockReset().mockResolvedValue({
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1alpha1",
       kind: "McpServer",
       metadata: { name: "orders-server" },
       spec: { displayName: "Orders", upstream: { url: "https://mcp.example" }, tools: [{ name: "lookup" }] },

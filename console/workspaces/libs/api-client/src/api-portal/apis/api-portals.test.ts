@@ -296,7 +296,7 @@ describe("changes based on a revision", () => {
 
 describe("API portal documents", () => {
   const doc = {
-    apiVersion: "ai-control-plane.choreolabs.com/v1" as const,
+    apiVersion: "acp.choreolabs.com/v1alpha1" as const,
     kind: "ApiPortal" as const,
     metadata: {
       name: "partners",
@@ -342,7 +342,7 @@ describe("API portal documents", () => {
         sharedKey: "ab",
       }),
     ).toEqual({
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1alpha1",
       kind: "ApiPortal",
       metadata: { name: "partners" },
       spec: { displayName: "Partners", url: "https://p.internal", sharedKey: "ab" },
@@ -351,7 +351,7 @@ describe("API portal documents", () => {
 
   it("sends only the changed fields on update", () => {
     expect(documentFromPortalUpdate("partners", { sharedKey: "cd" })).toEqual({
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1alpha1",
       kind: "ApiPortal",
       metadata: { name: "partners" },
       spec: { sharedKey: "cd" },
@@ -415,7 +415,7 @@ describe("portal and webhook secret routes", () => {
     http.httpPOST.mockImplementation(async () => json({ ok: true }));
     http.httpDELETE.mockImplementation(async () => new Response(null, { status: 204 }));
     const doc: APIPortalDocument = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1alpha1",
       kind: "ApiPortal",
       metadata: { name: "partners" },
       spec: {},
@@ -455,7 +455,7 @@ describe("portal and webhook secret routes", () => {
       helper.mockRejectedValue(refused);
     }
     const doc: APIPortalDocument = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1alpha1",
       kind: "ApiPortal",
       metadata: { name: "partners" },
       spec: {},

@@ -179,7 +179,7 @@ export const userInfoFromClaims = (
 
 /**
  * The login endpoint is mounted at the server root, beside the JWKS and
- * well-known routes — not under the `/api/v1` prefix the resource API uses.
+ * well-known routes — not under the `/api/v2` prefix the resource API uses.
  */
 export const loginEndpoint = (): string =>
   `${(globalConfig?.apiBaseUrl ?? '').replace(/\/+$/, '')}/auth/login`;

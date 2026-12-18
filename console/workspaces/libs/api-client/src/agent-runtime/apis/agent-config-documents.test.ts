@@ -28,9 +28,9 @@ import {
 
 const policies = [{ name: "retry", version: "v1", paths: [] }];
 const modelDoc = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1alpha1",
   kind: "AgentModelConfig" as const,
-  metadata: { name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1" }, uid: "u1", creationTimestamp: "2026-01-01T00:00:00Z" },
+  metadata: { name: "chat", annotations: { "acp.choreolabs.com/project-id": "p1" }, uid: "u1", creationTimestamp: "2026-01-01T00:00:00Z" },
   spec: { description: "d", provider: "openai", configuration: { policies }, environmentVariables: [{ key: "url", name: "URL" }] },
   status: {
     url: "https://gw/x", proxyUuid: "px", proxyName: "chat-proxy", providerUuid: "pv",
@@ -45,9 +45,9 @@ describe("agentConfigDocumentFromCreateRequest", () => {
       envMappings: { dev: { providerName: "other", configuration: {} }, default: { providerName: "openai", configuration: { policies } } },
     } as never);
     expect(doc).toEqual({
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1alpha1",
       kind: "AgentModelConfig",
-      metadata: { name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1", "ai-control-plane.choreolabs.com/agent": "bot" } },
+      metadata: { name: "chat", annotations: { "acp.choreolabs.com/project-id": "p1", "acp.choreolabs.com/agent": "bot" } },
       spec: { description: "d", provider: "openai", configuration: { policies }, environmentVariables: undefined },
     });
   });
@@ -66,7 +66,7 @@ describe("agentConfigDocumentFromCreateRequest", () => {
 describe("agentConfigDocumentFromUpdateRequest", () => {
   it("keeps what the update omits", () => {
     const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", "bot", { description: "new" }, modelDoc);
-    expect(doc.metadata).toEqual({ name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1", "ai-control-plane.choreolabs.com/agent": "bot" } });
+    expect(doc.metadata).toEqual({ name: "chat", annotations: { "acp.choreolabs.com/project-id": "p1", "acp.choreolabs.com/agent": "bot" } });
     expect(doc.spec).toEqual({ ...modelDoc.spec, description: "new" });
     expect(doc).not.toHaveProperty("status");
   });

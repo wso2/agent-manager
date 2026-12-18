@@ -39,7 +39,7 @@ const mocks = {
   DELETE: vi.mocked(httpDELETE),
 } as unknown as HttpMocks;
 
-const SCOPES = "/api/v1/mcp-proxies/orders%2Fv1/scopes";
+const SCOPES = "/api/v2/mcp-proxies/orders%2Fv1/scopes";
 const proxy = { orgName: "acme corp", proxyId: "orders/v1" };
 const scope = { ...proxy, scopeAction: "read:orders" };
 const createDoc = documentFromScopeRequest({ action: "read:orders", tools: ["list"] } as never);
@@ -96,7 +96,7 @@ describe("MCP proxy scope document conversions", () => {
     const document = documentFromScopeRequest({
       action: "read:orders", description: "read orders", tools: ["list"],
     } as never);
-    expect(document.apiVersion).toBe("ai-control-plane.choreolabs.com/v1");
+    expect(document.apiVersion).toBe("acp.choreolabs.com/v1alpha1");
     expect(document.kind).toBe("McpProxyScope");
     expect(document.metadata.name).toBe("read:orders");
     expect(document.spec).not.toHaveProperty("action");

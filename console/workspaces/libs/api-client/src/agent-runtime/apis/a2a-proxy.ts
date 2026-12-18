@@ -46,7 +46,7 @@ function a2aProxyPath(params: A2AProxyPathParams, suffix = ""): string {
 export function a2aProxyDocument(params: A2AProxyPathParams, body: SetA2AProxyRequest): A2AProxy {
   const agent = params.agentName ?? "";
   return {
-    apiVersion: "ai-control-plane.choreolabs.com/v1",
+    apiVersion: "acp.choreolabs.com/v1alpha1",
     kind: "A2aProxy",
     metadata: { name: agent, annotations: projectAnnotations(params.projName ?? "") },
     spec: { agent, ...(body.upstreamAuth ? { upstream: { auth: body.upstreamAuth } } : {}) },

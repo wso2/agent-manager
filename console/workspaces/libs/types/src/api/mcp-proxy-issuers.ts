@@ -31,7 +31,7 @@ export interface MCPProxyIssuerSpec {
   tools?: MCPProxyIssuerTool[];
 }
 export interface MCPProxyIssuerDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1alpha1";
   kind: "MCPProxyIssuer";
   metadata: DocumentMetadata;
   spec: MCPProxyIssuerSpec;

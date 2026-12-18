@@ -31,8 +31,8 @@ const getToken = async () => "jwt";
 // mcpDoc is an MCP config document as the server returns it.
 function mcpDoc(uid: string, name: string, spec: object, status?: object) {
   return {
-    apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "AgentMcpConfig",
-    metadata: { name, annotations: { "ai-control-plane.choreolabs.com/project-id": "p" }, uid, creationTimestamp: "2026-11-01" }, spec, status,
+    apiVersion: "acp.choreolabs.com/v1alpha1", kind: "AgentMcpConfig",
+    metadata: { name, annotations: { "acp.choreolabs.com/project-id": "p" }, uid, creationTimestamp: "2026-11-01" }, spec, status,
   };
 }
 
@@ -80,9 +80,9 @@ describe("addAgentMCPProxy", () => {
     const res = await addAgentMCPProxy(agent, { proxyId: "orders-mcp", environmentVariables: vars } as never, getToken);
 
     expect(createAgentMCPConfig).toHaveBeenCalledWith(agent, {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1alpha1",
       kind: "AgentMcpConfig",
-      metadata: { name: "orders-mcp", annotations: { "ai-control-plane.choreolabs.com/project-id": "p", "ai-control-plane.choreolabs.com/agent": "bot" } },
+      metadata: { name: "orders-mcp", annotations: { "acp.choreolabs.com/project-id": "p", "acp.choreolabs.com/agent": "bot" } },
       spec: { description: undefined, proxyName: "orders-mcp", configuration: {}, environmentVariables: vars },
     }, getToken);
     expect(res).toMatchObject({ uuid: "new", type: "mcp" });

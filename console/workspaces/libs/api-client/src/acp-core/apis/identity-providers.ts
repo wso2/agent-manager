@@ -43,7 +43,7 @@ import {
 
 // The organization comes from the access token; `orgName` in the params only keys the cache.
 const IDENTITY_PROVIDERS = `${SERVICE_BASE}/identity-providers`;
-const API_VERSION = "ai-control-plane.choreolabs.com/v1" as const;
+const API_VERSION = "acp.choreolabs.com/v1alpha1" as const;
 const KIND = "IdentityProvider" as const;
 
 const identityProviderPath = (params: GetIdentityProviderPathParams) =>

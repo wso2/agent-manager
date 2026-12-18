@@ -41,7 +41,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpDELETE: vi.fn(),
 }));
 
-const SERVERS = "/api/v1/mcp-servers";
+const SERVERS = "/api/v2/mcp-servers";
 const org = { orgName: "acme corp" };
 const server = { ...org, mcpServerId: "orders/v1" };
 const httpMocks = {
@@ -52,7 +52,7 @@ const httpMocks = {
 } as unknown as HttpMocks;
 
 const doc: MCPServerDocument = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1alpha1",
   kind: "McpServer",
   metadata: { name: "orders", creationTimestamp: "2026-11-01T10:00:00Z" },
   spec: {
@@ -151,7 +151,7 @@ describe("MCP server document conversions", () => {
   });
 
   it("keeps a project server's project through a round trip", () => {
-    const annotations = { "ai-control-plane.choreolabs.com/project-id": "web" };
+    const annotations = { "acp.choreolabs.com/project-id": "web" };
     const flat = mcpServerFromDocument({ ...doc, metadata: { ...doc.metadata, annotations } });
     expect(flat.projectName).toBe("web");
     expect(documentFromMCPServer(flat).metadata).toEqual({ name: "orders", annotations });

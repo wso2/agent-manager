@@ -58,7 +58,7 @@ const m = vi.mocked(api);
 const org = { orgName: "o" };
 const server = { orgName: "o", mcpServerId: "orders" };
 const doc = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1alpha1",
   kind: "McpServer",
   metadata: { name: "orders" },
   spec: { displayName: "Orders", upstream: { url: "https://mcp.example" } },
@@ -68,7 +68,7 @@ const projectDoc = {
   ...doc,
   metadata: {
     name: "web-orders",
-    annotations: { "ai-control-plane.choreolabs.com/project-id": "web" },
+    annotations: { "acp.choreolabs.com/project-id": "web" },
   },
 };
 const flat = api.mcpServerFromDocument(doc as never);

@@ -499,7 +499,7 @@ export function MCPExternalIssuerSecurity({
           ],
         };
         const body: MCPProxyIssuerDocument = {
-          apiVersion: "ai-control-plane.choreolabs.com/v1",
+          apiVersion: "acp.choreolabs.com/v1alpha1",
           kind: "MCPProxyIssuer",
           metadata: previous?.metadata ?? { name: "issuer" },
           spec,
@@ -626,7 +626,7 @@ export function MCPExternalIssuerSecurity({
           (existing.spec.audience ? [existing.spec.audience] : defaultValues));
   };
   const tokenIssuer = (issuer: string): MCPProxyIssuerDocument => ({
-    apiVersion: "ai-control-plane.choreolabs.com/v1",
+    apiVersion: "acp.choreolabs.com/v1alpha1",
     kind: "MCPProxyIssuer",
     metadata: { name: issuer },
     spec: { issuer, audience: draft.audience, tools: visibleRules(rulesOf(issuer)) },

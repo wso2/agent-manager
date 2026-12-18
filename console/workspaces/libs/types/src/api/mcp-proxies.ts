@@ -260,7 +260,7 @@ export type MCPProxySpec = Omit<
 export type MCPProxyUpdateSpec = Partial<MCPProxySpec> & { displayName: string };
 
 export interface MCPProxyDocument<S = MCPProxySpec> {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1alpha1";
   kind: "McpProxy";
   metadata: DocumentMetadata;
   spec: S;

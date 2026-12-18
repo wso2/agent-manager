@@ -57,8 +57,8 @@ const mocks = {
   DELETE: vi.mocked(httpDELETE),
 } as unknown as HttpMocks;
 
-const MODELS = "/api/v1/models";
-const ENDPOINTS = "/api/v1/model-endpoints";
+const MODELS = "/api/v2/models";
+const ENDPOINTS = "/api/v2/model-endpoints";
 const org = { orgName: "acme" };
 const model = { orgName: "acme", modelId: "chat/standard" };
 const endpoint = { orgName: "acme", endpointId: "partners" };
@@ -218,7 +218,7 @@ describe("listing every page", () => {
 describe("Model documents", () => {
   it("wraps specs in the document envelope", () => {
     expect(doc).toEqual({
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1alpha1",
       kind: "Model",
       metadata: { name: "chat-standard" },
       spec,

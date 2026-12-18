@@ -41,7 +41,7 @@ describeHttpCases("thunder instances API", mocks, [
     name: "listThunderInstances",
     call: () => listThunderInstances({ orgName: "acme corp" }, getToken),
     method: "GET",
-    url: "/api/v1/thunder-instances",
+    url: "/api/v2/thunder-instances",
     response: { thunderInstances: [{ envName: "dev", displayName: "Dev" }] },
   },
 ]);

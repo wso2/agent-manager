@@ -56,7 +56,7 @@ import {
   SERVICE_BASE,
 } from "../../shared/utils";
 
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const API_VERSION = "acp.choreolabs.com/v1alpha1";
 
 /** The page asked for when the caller names none: the largest the API serves. */
 const PORTAL_PAGE_LIMIT = 100;

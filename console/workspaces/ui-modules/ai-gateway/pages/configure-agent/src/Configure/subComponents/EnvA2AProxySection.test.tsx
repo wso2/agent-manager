@@ -49,7 +49,7 @@ const a2aProxy = (
   { state, reason = "", gatewayUrl = "", header = "" }:
   { state: A2AProxyStatus; reason?: string; gatewayUrl?: string; header?: string },
 ): A2AProxy => ({
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1alpha1",
   kind: "A2aProxy",
   metadata: { name: "agent" },
   spec: { agent: "agent", ...(header ? { upstream: { auth: { header } } } : {}) },

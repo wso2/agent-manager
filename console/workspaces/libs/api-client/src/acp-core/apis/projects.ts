@@ -32,7 +32,7 @@ import type {
 } from '@agent-management-platform/types';
 
 const PROJECTS = `${SERVICE_BASE}/projects`;
-const API_VERSION = 'ai-control-plane.choreolabs.com/v1';
+const API_VERSION = 'acp.choreolabs.com/v1alpha1';
 
 // projectURL addresses one project.
 function projectURL(projName: string | undefined): string {

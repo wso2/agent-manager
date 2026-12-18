@@ -42,7 +42,7 @@ import { forceSearchParams } from "./models";
 // Model endpoints: the core's documents. Their security, transformers, policies, placement and
 // API keys are the AI Gateway's (ai-gateway/apis/model-gateway).
 const ENDPOINTS = `${SERVICE_BASE}/model-endpoints`;
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const API_VERSION = "acp.choreolabs.com/v1alpha1";
 
 export function modelEndpointDocument(
   name: string,

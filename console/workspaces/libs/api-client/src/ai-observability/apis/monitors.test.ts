@@ -49,7 +49,7 @@ const getToken = async () => "token";
 const ok = (body: unknown = {}) => new Response(JSON.stringify(body), { status: 200 });
 const AGENT = { orgName: "default", projName: "shop", agentName: "my agent" };
 const MONITOR = { ...AGENT, monitorName: "tone" };
-const BASE = "/api/v1/observability/agents/my%20agent/monitors";
+const BASE = "/api/v2/observability/agents/my%20agent/monitors";
 const opts = { searchParams: { project: "shop" }, token: "token" };
 const reader: TraceReader = async () => ({ queryUrl: "http://q", projectId: "p", agentId: "a", token: "t" });
 const WINDOW = { startTime: "2026-12-01T00:00:00Z", endTime: "2026-12-02T00:00:00Z" };

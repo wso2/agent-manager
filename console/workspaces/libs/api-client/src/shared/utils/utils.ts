@@ -28,7 +28,7 @@ export function sleep(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 /** The API: the core's operations and every module's. */
-export const SERVICE_BASE = '/api/v1';
+export const SERVICE_BASE = '/api/v2';
 
 export function encodeRequired(value: string | undefined, label: string): string {
   if (!value) {
@@ -206,11 +206,11 @@ export async function httpGET(
 
 let observerBaseUrl: string | undefined;
 
-/** Set by the runtime-config bootstrap once GET /api/v1/config resolves. */
+/** Set by the runtime-config bootstrap once GET /api/v2/config resolves. */
 export function setObserverBaseUrl(url: string | undefined): void {
   // Strip trailing slashes: requests are built as `${observerBaseUrl}${context}`
   // where context already starts with "/", so a trailing slash here would
-  // produce "//api/v1/..." and 404 on gateways that don't collapse "//".
+  // produce "//api/v2/..." and 404 on gateways that don't collapse "//".
   observerBaseUrl = url?.trim().replace(/\/+$/, "") || undefined;
 }
 

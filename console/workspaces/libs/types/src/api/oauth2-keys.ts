@@ -87,7 +87,7 @@ export interface OAuth2KeyStatus extends DocumentAudit {
 
 /** An OAuth2 key as the API serves it; metadata.name is its handle. */
 export interface OAuth2KeyDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1alpha1";
   kind: "OAuth2Key";
   metadata: DocumentMetadata;
   spec: OAuth2KeySpec;

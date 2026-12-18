@@ -33,7 +33,7 @@ import {
 // The only environment a binding lives in.
 export const DEFAULT_ENVIRONMENT = "default";
 
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const API_VERSION = "acp.choreolabs.com/v1alpha1";
 
 // targetOf is the provider or MCP proxy a mapping binds, whichever key the caller used.
 function targetOf(m?: EnvModelConfigRequest): string | undefined {

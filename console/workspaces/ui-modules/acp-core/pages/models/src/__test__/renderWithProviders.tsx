@@ -67,7 +67,7 @@ export const makeModel = (
   overrides: Partial<ModelDocument["spec"]> = {},
   status?: ModelDocument["status"],
 ): ModelDocument => ({
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1alpha1",
   kind: "Model",
   metadata: { name: "support-router", creationTimestamp: "2026-11-30T10:00:00Z" },
   spec: {
@@ -86,7 +86,7 @@ export const makeEndpoint = (
   overrides: Partial<ModelEndpointDocument["spec"]> = {},
   status?: ModelEndpointDocument["status"],
 ): ModelEndpointDocument => ({
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1alpha1",
   kind: "ModelEndpoint",
   metadata: { name },
   spec: {

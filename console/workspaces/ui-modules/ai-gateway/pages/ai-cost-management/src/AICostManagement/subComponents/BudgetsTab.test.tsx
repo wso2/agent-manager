@@ -63,7 +63,7 @@ const budget = (
   over: Partial<Budget["spec"]> = {},
   status?: Budget["status"],
 ): Budget => ({
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1alpha1",
   kind: "Budget",
   metadata: { name, labels: ["finance", "eu"] },
   spec: {

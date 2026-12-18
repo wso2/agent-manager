@@ -193,7 +193,7 @@ export interface IdentityProviderStatus extends DocumentAudit {
 
 /** An identity provider as the API serves it; metadata.name is its handle. */
 export interface IdentityProviderDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1alpha1";
   kind: "IdentityProvider";
   metadata: DocumentMetadata;
   /** Served without secrets; sent with the ones being set. */

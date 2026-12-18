@@ -18,7 +18,7 @@
 
 // Shadow AI Discovery UI module, for the backend `shadow-ai-discovery` module.
 // Lists the module's page plugins; the console registers modules and runs these
-// pages while GET /api/v1/config lists "shadow-ai-discovery" in its modules.
+// pages while GET /api/v2/config lists "shadow-ai-discovery" in its modules.
 //
 // Import only each page package's `/plugin` entry: the package root pulls in its
 // page components and would put them in the shell's main chunk.

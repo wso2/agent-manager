@@ -42,7 +42,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpDELETE: vi.fn(),
 }));
 
-const BASE = "/api/v1/llm-providers";
+const BASE = "/api/v2/llm-providers";
 const getToken = async () => "jwt";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -54,7 +54,7 @@ const upstream = {
 };
 
 const doc: LLMProviderDocument = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1alpha1",
   kind: "LlmProvider",
   metadata: {
     name: "openai-prod",
@@ -148,7 +148,7 @@ describe("provider document conversion", () => {
     const d = documentFromCreateRequest({
       id: "openai-prod", name: "OpenAI Prod", template: "openai", upstream,
     });
-    expect(d.apiVersion).toBe("ai-control-plane.choreolabs.com/v1");
+    expect(d.apiVersion).toBe("acp.choreolabs.com/v1alpha1");
     expect(d.kind).toBe("LlmProvider");
     expect(d.metadata).toEqual({ name: "openai-prod" });
     expect(d.spec.displayName).toBe("OpenAI Prod");

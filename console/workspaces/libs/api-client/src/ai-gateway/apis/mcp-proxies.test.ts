@@ -89,8 +89,8 @@ describe("getProjectMCPProxy", () => {
   });
 });
 
-const ORG = "/api/v1/orgs/acme%20corp";
-const PROXIES = "/api/v1/mcp-proxies";
+const ORG = "/api/v2/orgs/acme%20corp";
+const PROXIES = "/api/v2/mcp-proxies";
 const proxy = { orgName: "acme corp", proxyId: "orders/v1" };
 const body = { id: "orders", name: "Orders MCP", version: "v1.0" };
 const doc = documentFromProxy(body as never);
@@ -157,7 +157,7 @@ describe("MCP proxy document conversions", () => {
 
   it("names a server's proxy after its server, and the label to spec.displayName", () => {
     const document = documentFromProxy(full as never);
-    expect(document.apiVersion).toBe("ai-control-plane.choreolabs.com/v1");
+    expect(document.apiVersion).toBe("acp.choreolabs.com/v1alpha1");
     expect(document.kind).toBe("McpProxy");
     expect(document.metadata.name).toBe("orders-server");
     expect(document.spec.displayName).toBe("Orders MCP");
@@ -250,17 +250,17 @@ describe("MCP proxy document conversions", () => {
 
   it("carries the project as the project-id annotation, both ways", () => {
     const document = documentFromProxy({ ...full, projectName: "shop" } as never);
-    expect(document.metadata.annotations).toEqual({ "ai-control-plane.choreolabs.com/project-id": "shop" });
+    expect(document.metadata.annotations).toEqual({ "acp.choreolabs.com/project-id": "shop" });
     expect(document.spec).not.toHaveProperty("projectName");
     expect(proxyFromDocument(document).projectName).toBe("shop");
     expect(updateDocumentFromProxy("x", { ...full, projectName: "shop" } as never).metadata.annotations)
-      .toEqual({ "ai-control-plane.choreolabs.com/project-id": "shop" });
+      .toEqual({ "acp.choreolabs.com/project-id": "shop" });
   });
 
   it("reads a URL proxy's upstream and what it serves onto its endpoint", () => {
     const tools = [{ name: "forecast" }];
     const [endpoint] = proxyFromDocument({
-      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "McpProxy", metadata: { name: "weather" },
+      apiVersion: "acp.choreolabs.com/v1alpha1", kind: "McpProxy", metadata: { name: "weather" },
       spec: {
         displayName: "Weather", version: "v1.0", upstream: { url: "https://mcp.example.com/mcp" },
         tools, mcpSpecVersions: ["2025-06-18"], gateways: [],
@@ -273,7 +273,7 @@ describe("MCP proxy document conversions", () => {
 
   it("sends a URL proxy's upstream back on update, keeping the stored credential", () => {
     const read = proxyFromDocument({
-      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "McpProxy", metadata: { name: "weather" },
+      apiVersion: "acp.choreolabs.com/v1alpha1", kind: "McpProxy", metadata: { name: "weather" },
       spec: {
         displayName: "Weather", version: "v1.0", gateways: ["blue"], tools: [{ name: "forecast" }],
         upstream: { url: "https://mcp.example.com/mcp", auth: { type: "api-key", header: "X-Key" } },
@@ -293,7 +293,7 @@ describe("MCP proxy document conversions", () => {
   it("sends no upstream for a server's proxy, whose server is its source", () => {
     const serverProxy = hydrateProxyFromServer(
       proxyFromDocument({
-        apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "McpProxy", metadata: { name: "github" },
+        apiVersion: "acp.choreolabs.com/v1alpha1", kind: "McpProxy", metadata: { name: "github" },
         spec: { displayName: "GitHub", version: "v1.0", mcpServer: "github", gateways: [] },
       } as never),
       { upstream: { url: "https://api.githubcopilot.com/mcp" } } as never,
@@ -305,8 +305,8 @@ describe("MCP proxy document conversions", () => {
 
   it("gives a proxy with neither an MCP server nor a URL no endpoint, as before", () => {
     const leftover = proxyFromDocument({
-      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "McpProxy",
-      metadata: { name: "published", annotations: { "ai-control-plane.choreolabs.com/project-id": "shop" } },
+      apiVersion: "acp.choreolabs.com/v1alpha1", kind: "McpProxy",
+      metadata: { name: "published", annotations: { "acp.choreolabs.com/project-id": "shop" } },
       spec: { displayName: "Published", version: "v1.0" },
     } as never);
     expect(leftover.endpoints).toBeUndefined();

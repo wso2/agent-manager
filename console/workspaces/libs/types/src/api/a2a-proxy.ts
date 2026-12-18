@@ -49,7 +49,7 @@ export interface A2AProxyDocumentStatus {
 
 /** An agent's A2A proxy, named after the agent; the GET returns upstream.auth.header only. */
 export interface A2AProxy {
-  apiVersion: 'ai-control-plane.choreolabs.com/v1';
+  apiVersion: 'acp.choreolabs.com/v1alpha1';
   kind: 'A2aProxy';
   metadata: DocumentMetadata;
   spec: A2AProxySpec;

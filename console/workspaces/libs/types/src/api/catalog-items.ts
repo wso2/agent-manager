@@ -19,7 +19,7 @@
 import type { AgentExternalIdentity } from './agents';
 import type { OrgPathParams } from './common';
 
-// The organization's catalog (GET /api/v1/catalog-items): its agents across
+// The organization's catalog (GET /api/v2/catalog-items): its agents across
 // every project, for organization admins. Only agents are in it for now.
 
 /** What a catalog item is. */

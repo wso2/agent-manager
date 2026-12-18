@@ -28,7 +28,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
 import { ModelNotDeployedAlert, useCreateModelFlow } from "./useCreateModelFlow";
 
 const body = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1alpha1",
   kind: "Model",
   metadata: { name: "chat" },
   spec: { displayName: "Chat", version: "v1.0", modelName: "chat", targets: [] },
