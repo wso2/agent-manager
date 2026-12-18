@@ -1,6 +1,7 @@
 import { chromium, request, type FullConfig } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { MockOidcSignInPage } from '../pages/MockOidcSignInPage';
 import { ThunderSignInPage } from '../pages/ThunderSignInPage';
 import { adminUser, authMode, baseURL, orgName, resolveAdminPassword } from './env';
 
@@ -8,7 +9,8 @@ export const STORAGE_STATE = path.join(__dirname, '..', '.auth', 'admin.json');
 
 // Signs the admin in once, so every spec but the sign-in journeys starts
 // signed in: with file sign-in through the API, with an identity provider
-// through the console's redirect to ThunderID.
+// through the console's redirect to ThunderID or to the mock OpenID Connect
+// provider.
 export default async function globalSetup(_config: FullConfig): Promise<void> {
   // Workers inherit the environment set here.
   process.env.AMP_ADMIN_PASSWORD = resolveAdminPassword();
@@ -22,6 +24,8 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
   mkdirSync(path.dirname(STORAGE_STATE), { recursive: true });
   if (authMode === 'idp') {
     await idpSignIn();
+  } else if (authMode === 'oidc') {
+    await oidcSignIn();
   } else {
     await fileSignIn();
   }
@@ -70,6 +74,27 @@ async function idpSignIn(): Promise<void> {
     }
     await thunder.signInAs(adminUser, process.env.AMP_ADMIN_PASSWORD!);
     // Back in the console, signed in, on the organization overview.
+    await page.waitForURL(new RegExp(`^${new URL(baseURL).origin}/org/${orgName}$`));
+    await page.context().storageState({ path: STORAGE_STATE });
+  } finally {
+    await browser.close();
+  }
+}
+
+// Signs in through the mock OpenID Connect provider in a browser and keeps what
+// the console stored (the OIDC client's session in localStorage).
+async function oidcSignIn(): Promise<void> {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ baseURL });
+    await page.goto('/login');
+    const provider = new MockOidcSignInPage(page);
+    try {
+      await provider.waitFor();
+    } catch {
+      throw new Error(`the console did not send sign-in to the mock provider (at ${page.url()}); the stack must run with auth.mode idp and idp.provider oidc, or unset AMP_AUTH_MODE`);
+    }
+    await provider.signInAs(adminUser);
     await page.waitForURL(new RegExp(`^${new URL(baseURL).origin}/org/${orgName}$`));
     await page.context().storageState({ path: STORAGE_STATE });
   } finally {
