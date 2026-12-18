@@ -27,6 +27,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -173,6 +174,49 @@ func TestImportedBudgetHiddenKeysNotAChange(t *testing.T) {
 	assert.Equal(t, "key-1", *stored.Configuration.Exemptions[1].ID)
 	assert.Equal(t, "key-2", *stored.Configuration.Exemptions[2].ID)
 	assert.Equal(t, "edited", *stored.Configuration.Description)
+}
+
+// pushAfterGet is a budget repository whose Get is followed by a gateway push, as when one
+// lands between an update's read and its write.
+type pushAfterGet struct {
+	gwrepo.BudgetRepository
+	push func(read *gwmodels.Budget)
+}
+
+func (r *pushAfterGet) Get(ctx context.Context, ouID, name string) (*gwmodels.Budget, error) {
+	b, err := r.BudgetRepository.Get(ctx, ouID, name)
+	if err == nil && r.push != nil {
+		read := *b
+		r.push(&read)
+	}
+	return b, err
+}
+
+func TestImportedBudgetEditKeepsGatewayFields(t *testing.T) {
+	f := newImportedGuardFixture(t)
+	f.importBudget(t, "team-a", nil)
+	kind := f.kind(t, "team-a")
+	repo := &pushAfterGet{BudgetRepository: f.budgets}
+	f.svc = NewBudgetService(repo, f.imports, gwrepo.NewGatewayRepo(db.GetDB()), &gwrepomocks.ArtifactRepositoryMock{},
+		nil, &gwtest.Core{GetOrgFunc: func(_ context.Context, id string) (modkit.Org, error) {
+			return modkit.Org{ID: id, Handle: "acme"}, nil
+		}}, f.sender, gwrepo.NewBudgetUsageRepository(db.GetDB()), nil, NewPermissions())
+	repo.push = func(read *gwmodels.Budget) {
+		read.Configuration.Limit.Amount = "250"
+		require.NoError(t, db.GetDB().Transaction(func(tx *gorm.DB) error {
+			return f.budgets.UpdateInTx(context.Background(), tx, read)
+		}))
+		repo.push = nil
+	}
+	name := "Renamed"
+	kind.Spec.DisplayName = &name
+
+	_, err := f.svc.Update(context.Background(), f.ouID, "team-a", kind)
+
+	require.NoError(t, err)
+	got := f.budget(t, "team-a")
+	assert.Equal(t, "Renamed", got.Configuration.DisplayName)
+	assert.Equal(t, "250", got.Configuration.Limit.Amount, "the newer gateway amount stays")
 }
 
 func TestImportedBudgetDeleteWhileOnGateway(t *testing.T) {

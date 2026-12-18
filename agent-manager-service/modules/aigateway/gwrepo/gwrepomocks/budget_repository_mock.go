@@ -47,6 +47,9 @@ import (
 //			UpdateInTxFunc: func(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error {
 //				panic("mock out the UpdateInTx method")
 //			},
+//			UpdateLocalFieldsFunc: func(ctx context.Context, ouID string, budget *gwmodels.Budget) error {
+//				panic("mock out the UpdateLocalFields method")
+//			},
 //		}
 //
 //		// use mockedBudgetRepository in code that requires gwrepo.BudgetRepository
@@ -83,6 +86,9 @@ type BudgetRepositoryMock struct {
 
 	// UpdateInTxFunc mocks the UpdateInTx method.
 	UpdateInTxFunc func(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error
+
+	// UpdateLocalFieldsFunc mocks the UpdateLocalFields method.
+	UpdateLocalFieldsFunc func(ctx context.Context, ouID string, budget *gwmodels.Budget) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -176,6 +182,15 @@ type BudgetRepositoryMock struct {
 			// Budget is the budget argument value.
 			Budget *gwmodels.Budget
 		}
+		// UpdateLocalFields holds details about calls to the UpdateLocalFields method.
+		UpdateLocalFields []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// Budget is the budget argument value.
+			Budget *gwmodels.Budget
+		}
 	}
 	lockCreateForControlPlane     sync.RWMutex
 	lockCreateFromGateway         sync.RWMutex
@@ -187,6 +202,7 @@ type BudgetRepositoryMock struct {
 	lockTakenNames                sync.RWMutex
 	lockUpdate                    sync.RWMutex
 	lockUpdateInTx                sync.RWMutex
+	lockUpdateLocalFields         sync.RWMutex
 }
 
 // CreateForControlPlane calls CreateForControlPlaneFunc.
@@ -586,5 +602,45 @@ func (mock *BudgetRepositoryMock) UpdateInTxCalls() []struct {
 	mock.lockUpdateInTx.RLock()
 	calls = mock.calls.UpdateInTx
 	mock.lockUpdateInTx.RUnlock()
+	return calls
+}
+
+// UpdateLocalFields calls UpdateLocalFieldsFunc.
+func (mock *BudgetRepositoryMock) UpdateLocalFields(ctx context.Context, ouID string, budget *gwmodels.Budget) error {
+	if mock.UpdateLocalFieldsFunc == nil {
+		panic("BudgetRepositoryMock.UpdateLocalFieldsFunc: method is nil but BudgetRepository.UpdateLocalFields was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		OuID   string
+		Budget *gwmodels.Budget
+	}{
+		Ctx:    ctx,
+		OuID:   ouID,
+		Budget: budget,
+	}
+	mock.lockUpdateLocalFields.Lock()
+	mock.calls.UpdateLocalFields = append(mock.calls.UpdateLocalFields, callInfo)
+	mock.lockUpdateLocalFields.Unlock()
+	return mock.UpdateLocalFieldsFunc(ctx, ouID, budget)
+}
+
+// UpdateLocalFieldsCalls gets all the calls that were made to UpdateLocalFields.
+// Check the length with:
+//
+//	len(mockedBudgetRepository.UpdateLocalFieldsCalls())
+func (mock *BudgetRepositoryMock) UpdateLocalFieldsCalls() []struct {
+	Ctx    context.Context
+	OuID   string
+	Budget *gwmodels.Budget
+} {
+	var calls []struct {
+		Ctx    context.Context
+		OuID   string
+		Budget *gwmodels.Budget
+	}
+	mock.lockUpdateLocalFields.RLock()
+	calls = mock.calls.UpdateLocalFields
+	mock.lockUpdateLocalFields.RUnlock()
 	return calls
 }

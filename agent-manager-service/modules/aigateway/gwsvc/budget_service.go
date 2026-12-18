@@ -914,7 +914,8 @@ func (s *budgetService) updateImported(
 		return nil, err
 	}
 	b.Configuration.DisplayName, b.Configuration.Description, b.Configuration.Warnings = displayName, req.Description, warnings
-	if err := s.budgetRepo.Update(ctx, b); err != nil {
+	// Only the columns Agent Control Plane owns: a gateway push since the read must survive.
+	if err := s.budgetRepo.UpdateLocalFields(ctx, ouID, b); err != nil {
 		if errors.Is(err, gwerr.ErrBudgetNotFound) {
 			return nil, budgetNotFound()
 		}

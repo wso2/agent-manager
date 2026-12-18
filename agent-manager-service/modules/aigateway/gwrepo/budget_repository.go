@@ -62,6 +62,10 @@ type BudgetRepository interface {
 	Get(ctx context.Context, ouID, name string) (*gwmodels.Budget, error)
 	// Update replaces a budget's configuration and touches its updated_at.
 	Update(ctx context.Context, budget *gwmodels.Budget) error
+	// UpdateLocalFields replaces only the display name, description and warnings of the budget and touches its
+	// updated_at; the gateways' fields are not read or written. It returns gwerr.ErrBudgetNotFound when no
+	// budget has the ID.
+	UpdateLocalFields(ctx context.Context, ouID string, budget *gwmodels.Budget) error
 	// Delete deletes the organization's budget named name, or returns
 	// gwerr.ErrBudgetNotFound.
 	Delete(ctx context.Context, ouID, name string) error
@@ -315,6 +319,21 @@ func (r *budgetRepository) Update(ctx context.Context, budget *gwmodels.Budget) 
 // following commit order, and the new one is later than the stored one whatever the instances'
 // clocks say.
 func updateBudget(tx *gorm.DB, budget *gwmodels.Budget) error {
+	return updateBudgetColumns(tx, budget, budgetConfigColumns)
+}
+
+func (r *budgetRepository) UpdateLocalFields(ctx context.Context, ouID string, budget *gwmodels.Budget) error {
+	if ouID == "" {
+		return errNoOrganization
+	}
+	budget.OrgID = ouID
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return updateBudgetColumns(tx, budget, budgetLocalColumns)
+	})
+}
+
+// updateBudgetColumns writes the given columns of the budget, with the revision rule of updateBudget.
+func updateBudgetColumns(tx *gorm.DB, budget *gwmodels.Budget, columns []string) error {
 	locked, err := dbx.LockRows(tx, budgetRow{}.TableName(), "updated_at", "id = ? AND org_id = ?", budget.ID, budget.OrgID)
 	if err != nil {
 		return fmt.Errorf("failed to lock budget %q: %w", budget.Name, err)
@@ -334,7 +353,7 @@ func updateBudget(tx *gorm.DB, budget *gwmodels.Budget) error {
 	row.UpdatedAt = now
 	// UpdateColumns writes the revision as given; Updates would replace it with the time of the write.
 	res := tx.Model(&budgetRow{}).Where("id = ? AND org_id = ?", budget.ID, budget.OrgID).
-		Select(budgetConfigColumns).UpdateColumns(&row)
+		Select(columns).UpdateColumns(&row)
 	if res.Error != nil {
 		return fmt.Errorf("failed to update budget %q: %w", budget.Name, res.Error)
 	}
