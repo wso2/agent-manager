@@ -367,11 +367,28 @@ func (r *runtime) MCPTool(tool modkit.MCPTool, perm string, h modkit.MCPToolHand
 	r.mu.Lock()
 	twice := slices.ContainsFunc(r.tools, func(t toolEntry) bool { return t.tool.Name == tool.Name })
 	if !twice {
-		r.tools = append(r.tools, toolEntry{module: r.name, tool: tool, perm: full, action: action, auditRead: route.AuditRead, fn: h})
+		r.tools = append(r.tools, toolEntry{module: r.name, tool: tool, perm: full, action: action, auditRead: route.AuditRead, fn: r.resolvingDenials(h)})
 	}
 	r.mu.Unlock()
 	if twice {
 		r.fail(fmt.Errorf("MCPTool %s registered twice", tool.Name))
+	}
+}
+
+// resolvingDenials names the permission of a modkit.PermissionDenied the handler returns in full, as the core's
+// scopes name it, so the core can record which one was missing. A permission the module does not know is an error.
+func (r *runtime) resolvingDenials(h modkit.MCPToolHandler) modkit.MCPToolHandler {
+	return func(ctx context.Context, args json.RawMessage) (any, error) {
+		out, err := h(ctx, args)
+		var denied *modkit.PermissionDenied
+		if err == nil || !errors.As(err, &denied) {
+			return out, err
+		}
+		full, perr := r.h.permission(r.name, denied.Permission)
+		if perr != nil {
+			return nil, fmt.Errorf("refusal for an unknown permission %q: %w", denied.Permission, perr)
+		}
+		return nil, &modkit.PermissionDenied{Permission: string(full), Message: denied.Message}
 	}
 }
 

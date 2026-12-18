@@ -20,6 +20,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"sync"
 	"testing"
 
@@ -27,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
@@ -141,4 +144,79 @@ func TestModuleToolsAreListedAndCalledPerRequest(t *testing.T) {
 	assert.NotContains(t, listed(t, session), "widgets_count", "and they go with the module")
 	isErr, _ = call(t, session, "widgets_count", nil)
 	assert.True(t, isErr, "a tool of an inactive module is refused as unknown")
+}
+
+// toolAuditSink keeps the audit records written during a test.
+type toolAuditSink struct {
+	mu     sync.Mutex
+	events []audit.Event
+}
+
+func (s *toolAuditSink) Name() string { return "test" }
+
+func (s *toolAuditSink) Write(_ context.Context, events []audit.Event) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.events = append(s.events, events...)
+	return nil
+}
+
+func (s *toolAuditSink) recorded() []audit.Event {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]audit.Event(nil), s.events...)
+}
+
+// A module tool names what it acted on through modkit.AuditResource, as its
+// REST route does. /mcp is not mounted through the route registrar, so the
+// call needs its own audit scope for that to reach the tool's record.
+func TestModuleToolAuditResourceReachesItsRecord(t *testing.T) {
+	sink := &toolAuditSink{}
+	rec := audit.NewRecorder(sink, slog.New(slog.NewTextHandler(io.Discard, nil)), audit.Config{BufferSize: 8, BatchSize: 1})
+	ctx := audit.WithRecorder(context.Background(), rec)
+	ctx = jwtassertion.ContextWithTokenClaims(ctx, &jwtassertion.TokenClaims{OuId: testOrgName, Scope: "amp:widgets:write"})
+	ctx = jwtassertion.ContextWithScopeList(ctx, []string{"amp:widgets:write"})
+
+	tool := moduleTool("widgets_rename", "widgets:write", func(ctx context.Context, _ json.RawMessage) (any, error) {
+		modkit.AuditResource(ctx, "widget", "w-1", "blue-widget")
+		return map[string]bool{"ok": true}, nil
+	})
+	tool.ReadOnly, tool.Action = false, "widgets:rename"
+
+	res := callModuleTool(ctx, &gomcp.CallToolRequest{Params: &gomcp.CallToolParamsRaw{Name: tool.Name}}, tool)
+	require.False(t, res.IsError, res.Content[0].(*gomcp.TextContent).Text)
+	require.NoError(t, rec.Close(context.Background()))
+
+	events := sink.recorded()
+	require.Len(t, events, 1)
+	assert.Equal(t, audit.Action("widgets:rename"), events[0].Action)
+	assert.Equal(t, "widget", events[0].ResourceType)
+	assert.Equal(t, "w-1", events[0].ResourceID)
+	assert.Equal(t, "blue-widget", events[0].ResourceName)
+}
+
+// A permission a module tool finds missing itself (modkit.PermissionDenied) is refused and recorded as an
+// authorization denial naming the scope, as a route's AlsoRequires is, and the tool's action is not recorded as failed.
+func TestModuleToolPermissionDeniedIsRecordedAsADenial(t *testing.T) {
+	sink := &toolAuditSink{}
+	rec := audit.NewRecorder(sink, slog.New(slog.NewTextHandler(io.Discard, nil)), audit.Config{BufferSize: 8, BatchSize: 1})
+	ctx := audit.WithRecorder(context.Background(), rec)
+	ctx = jwtassertion.ContextWithTokenClaims(ctx, &jwtassertion.TokenClaims{OuId: testOrgName, Scope: "amp:widgets:write"})
+	ctx = jwtassertion.ContextWithScopeList(ctx, []string{"amp:widgets:write"})
+
+	tool := moduleTool("widgets_stamp", "widgets:write", func(context.Context, json.RawMessage) (any, error) {
+		return nil, &modkit.PermissionDenied{Permission: "agent:read", Message: "widgets_stamp: stamping also requires agent:read"}
+	})
+	tool.ReadOnly, tool.Action = false, "widgets:stamp"
+
+	res := callModuleTool(ctx, &gomcp.CallToolRequest{Params: &gomcp.CallToolParamsRaw{Name: tool.Name}}, tool)
+	require.True(t, res.IsError)
+	assert.Contains(t, res.Content[0].(*gomcp.TextContent).Text, "stamping also requires agent:read")
+	require.NoError(t, rec.Close(context.Background()))
+
+	events := sink.recorded()
+	require.Len(t, events, 1)
+	assert.Equal(t, audit.ActionAuthzDeny, events[0].Action)
+	assert.Equal(t, audit.OutcomeDeny, events[0].Outcome)
+	assert.Equal(t, rbac.Permission("agent:read").Scope(), events[0].RequiredPermission)
 }

@@ -19,6 +19,7 @@ package tools
 import (
 	"testing"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -31,6 +32,7 @@ func projectToolSpecs() []toolTestSpec {
 			name:                "list_projects",
 			toolset:             "project",
 			permissions:         []rbac.Permission{rbac.ProjectRead},
+			action:              audit.ActionProjectRead,
 			descriptionKeywords: []string{"list", "project"},
 			descriptionMinLen:   20,
 			requiredParams:      nil,
@@ -47,6 +49,7 @@ func projectToolSpecs() []toolTestSpec {
 			name:                "create_project",
 			toolset:             "project",
 			permissions:         []rbac.Permission{rbac.ProjectCreate},
+			action:              audit.ActionProjectCreate,
 			descriptionKeywords: []string{"create", "project"},
 			descriptionMinLen:   20,
 			requiredParams:      []string{"project_name", "display_name"},
@@ -69,6 +72,66 @@ func projectToolSpecs() []toolTestSpec {
 				}
 				if got, want := req.Name, testProjectName; got != want {
 					t.Errorf("CreateProjectRequest.Name: got %q, want %q", got, want)
+				}
+			},
+		},
+		{
+			name:                "get_project",
+			toolset:             "project",
+			permissions:         []rbac.Permission{rbac.ProjectRead},
+			action:              audit.ActionProjectRead,
+			descriptionKeywords: []string{"project"},
+			descriptionMinLen:   20,
+			requiredParams:      []string{"project_name"},
+			testArgs:            map[string]any{"project_name": testProjectName},
+			expectedMethod:      "GetProject",
+			validateCall: func(t *testing.T, args []interface{}) {
+				if args[0] != testOrgName || args[1] != testProjectName {
+					t.Errorf("got %v, want [%q %q]", args, testOrgName, testProjectName)
+				}
+			},
+		},
+		{
+			name:                "update_project",
+			toolset:             "project",
+			permissions:         []rbac.Permission{rbac.ProjectUpdate},
+			action:              audit.Action("project:update"),
+			descriptionKeywords: []string{"project", "display name", "description"},
+			descriptionMinLen:   20,
+			requiredParams:      []string{"project_name"},
+			optionalParams:      []string{"display_name", "description"},
+			testArgs:            map[string]any{"project_name": testProjectName, "description": "  new description  "},
+			expectedMethod:      "UpdateProject",
+			validateCall: func(t *testing.T, args []interface{}) {
+				if args[0] != testOrgName || args[1] != testProjectName {
+					t.Errorf("got %v, want [%q %q ...]", args, testOrgName, testProjectName)
+				}
+				req, ok := args[2].(apiv1.UpdateProjectRequest)
+				if !ok {
+					t.Fatalf("args[2] is %T", args[2])
+				}
+				// The display name was left out, so the stored one is kept.
+				if req.DisplayName != "Stored Project" {
+					t.Errorf("DisplayName: got %q, want the stored one", req.DisplayName)
+				}
+				if req.Description == nil || *req.Description != "new description" {
+					t.Errorf("Description: got %v, want %q", req.Description, "new description")
+				}
+			},
+		},
+		{
+			name:                "delete_project",
+			toolset:             "project",
+			permissions:         []rbac.Permission{rbac.ProjectDelete},
+			action:              audit.ActionProjectDelete,
+			descriptionKeywords: []string{"delete", "project"},
+			descriptionMinLen:   20,
+			requiredParams:      []string{"project_name"},
+			testArgs:            map[string]any{"project_name": testProjectName},
+			expectedMethod:      "DeleteProject",
+			validateCall: func(t *testing.T, args []interface{}) {
+				if args[0] != testOrgName || args[1] != testProjectName {
+					t.Errorf("got %v, want [%q %q]", args, testOrgName, testProjectName)
 				}
 			},
 		},

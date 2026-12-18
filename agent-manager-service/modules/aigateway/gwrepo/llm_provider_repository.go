@@ -194,6 +194,7 @@ func ProviderView(
 		p.Configuration.RateLimiting = cfg.RateLimiting
 		p.Configuration.Policies = cfg.Policies
 		p.Configuration.Security = cfg.Security
+		p.GatewayConfigUpdatedAt = cfg.UpdatedAt
 		if cfg.Exposure != nil {
 			p.Configuration.Exposure = *cfg.Exposure
 		}
@@ -229,6 +230,9 @@ func (r *LLMProviderRepo) SaveGatewayConfig(ctx context.Context, p *gwmodels.LLM
 
 func saveGatewayConfig(db *gorm.DB, p *gwmodels.LLMProvider) error {
 	now := dbx.Now()
+	if err := requireExpectedGatewayConfig(db, p); err != nil {
+		return err
+	}
 	if err := ensureProviderArtifact(db, p, now); err != nil {
 		return err
 	}
@@ -244,6 +248,9 @@ func saveGatewayConfig(db *gorm.DB, p *gwmodels.LLMProvider) error {
 func (r *LLMProviderRepo) SaveGatewayConfigTx(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProvider) error {
 	db := tx.WithContext(ctx)
 	now := dbx.Now()
+	if err := requireExpectedGatewayConfig(db, p); err != nil {
+		return err
+	}
 	if err := ensureProviderArtifact(db, p, now); err != nil {
 		return err
 	}
@@ -261,6 +268,34 @@ func (r *LLMProviderRepo) SaveGatewayConfigTx(ctx context.Context, tx *gorm.DB, 
 	}
 	if err != nil {
 		return fmt.Errorf("failed to save the LLM provider's gateway config: %w", err)
+	}
+	return nil
+}
+
+// requireExpectedGatewayConfig refuses with ErrGatewayConfigChanged when p carries an expected revision that the
+// stored gateway config no longer has. It locks the config row first, so the check holds until the transaction ends
+// and two saves of the same provider cannot both pass it.
+func requireExpectedGatewayConfig(db *gorm.DB, p *gwmodels.LLMProvider) error {
+	if p.ExpectedGatewayConfigUpdatedAt == nil {
+		return nil
+	}
+	if _, err := dbx.LockRows(db, gwmodels.LLMProviderGateway{}.TableName(), "updated_at",
+		"provider_id = ? AND org_id = ?", p.UUID, p.OrgID); err != nil {
+		return fmt.Errorf("failed to lock the LLM provider's gateway config: %w", err)
+	}
+	var stored gwmodels.LLMProviderGateway
+	err := db.Where("provider_id = ? AND org_id = ?", p.UUID, p.OrgID).Take(&stored).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		if !p.ExpectedGatewayConfigUpdatedAt.IsZero() {
+			return gwmodels.ErrGatewayConfigChanged
+		}
+		return nil
+	case err != nil:
+		return fmt.Errorf("failed to read the LLM provider's gateway config: %w", err)
+	}
+	if !stored.UpdatedAt.Equal(*p.ExpectedGatewayConfigUpdatedAt) {
+		return gwmodels.ErrGatewayConfigChanged
 	}
 	return nil
 }

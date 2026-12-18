@@ -29,6 +29,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	reqlogger "github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
@@ -60,6 +61,19 @@ type createExternalAgentInput struct {
 	// returned before traces left the stack, and callers may still send it.
 	Language    string `json:"language"`
 	Environment string `json:"environment"`
+}
+
+type agentRefInput struct {
+	ProjectName string `json:"project_name"`
+	AgentName   string `json:"agent_name"`
+}
+
+type updateAgentInput struct {
+	ProjectName string             `json:"project_name"`
+	AgentName   string             `json:"agent_name"`
+	DisplayName *string            `json:"display_name,omitempty"`
+	Description *string            `json:"description,omitempty"`
+	Labels      *map[string]string `json:"labels,omitempty"`
 }
 
 // output structs and helpers
@@ -98,6 +112,54 @@ type createExternalAgentOutput struct {
 	Note string `json:"note,omitempty"`
 }
 
+// agentRepositoryOutput is where a platform-hosted agent is built from. The URL has what could carry a
+// credential taken out, and the reference to the stored git credential is never returned.
+type agentRepositoryOutput struct {
+	URL     string `json:"url,omitempty"`
+	Branch  string `json:"branch,omitempty"`
+	AppPath string `json:"app_path,omitempty"`
+}
+
+type agentProvisioningOutput struct {
+	Type       string                 `json:"type"`
+	Repository *agentRepositoryOutput `json:"repository,omitempty"`
+}
+
+type agentTypeOutput struct {
+	Type     string `json:"type,omitempty"`
+	SubType  string `json:"sub_type,omitempty"`
+	Language string `json:"language,omitempty"`
+}
+
+// agentConfigurationOutput is what an agent's runtime configuration switches on, without its environment
+// variables, which may hold secrets.
+type agentConfigurationOutput struct {
+	AutoInstrumentation *bool `json:"auto_instrumentation,omitempty"`
+	APIKeySecurity      *bool `json:"api_key_security,omitempty"`
+	OAuthSecurity       *bool `json:"oauth_security,omitempty"`
+}
+
+type agentOutput struct {
+	Name           string                    `json:"name"`
+	DisplayName    string                    `json:"display_name,omitempty"`
+	Description    string                    `json:"description,omitempty"`
+	ProjectName    string                    `json:"project_name"`
+	Status         string                    `json:"status,omitempty"`
+	CreatedAt      time.Time                 `json:"created_at"`
+	CreatedBy      string                    `json:"created_by,omitempty"`
+	Provisioning   agentProvisioningOutput   `json:"provisioning"`
+	Type           agentTypeOutput           `json:"type"`
+	Labels         map[string]string         `json:"labels,omitempty"`
+	IdentitySource string                    `json:"identity_source,omitempty"`
+	Configuration  *agentConfigurationOutput `json:"configuration,omitempty"`
+}
+
+type deletedAgentOutput struct {
+	ProjectName string `json:"project_name"`
+	AgentName   string `json:"agent_name"`
+	Deleted     bool   `json:"deleted"`
+}
+
 const (
 	// spanKeyWait is how long create_external_agent waits for a span key.
 	spanKeyWait = 5 * time.Second
@@ -116,6 +178,7 @@ func (t *Toolsets) registerAgentTools(server *gomcp.Server, reg *toolRegistry) {
 			"offset":       intProperty(fmt.Sprintf("Optional. Pagination offset (default %d, min %d).", utils.DefaultOffset, utils.MinOffset)),
 		}, []string{"project_name"}),
 	}, audit.ActionAgentRead, listAgents(t.AgentToolset), rbac.AgentRead)
+	t.registerAgentLifecycleTools(server, reg)
 
 	if t.ProjectToolset != nil {
 		addTool(reg, server, &gomcp.Tool{
@@ -149,6 +212,159 @@ func (t *Toolsets) registerAgentTools(server *gomcp.Server, reg *toolRegistry) {
 				"environment":  stringProperty("Optional. Environment the span key is scoped to. If omitted, the organization's only environment is used; required when more than one environment is configured. Use list_environments to discover valid names."),
 			}, []string{"project_name", "agent_name", "display_name"}),
 		}, audit.ActionAgentCreate, createExternalAgent(t.AgentToolset, t.EnvironmentToolset), rbac.AgentCreate, rbac.AgentTokenManage)
+	}
+}
+
+// registerAgentLifecycleTools registers the tools that read, change and delete one agent.
+func (t *Toolsets) registerAgentLifecycleTools(server *gomcp.Server, reg *toolRegistry) {
+	agentRef := map[string]any{
+		"project_name": stringProperty("Required. Project the agent is in, from list_projects."),
+		"agent_name":   stringProperty("Required. Agent name, from list_agents or list_project_agent_pairs."),
+	}
+	addTool(reg, server, &gomcp.Tool{
+		Name: "get_agent",
+		Description: "Get one agent's details: display name, description, status, provisioning (platform-hosted " +
+			"`internal` or `external`) with the repository a hosted agent is built from, its type, labels and which " +
+			"runtime security and instrumentation it has switched on. Credentials and environment variables are never returned.",
+		Annotations: readOnlyTool(),
+		InputSchema: createSchema(agentRef, []string{"project_name", "agent_name"}),
+	}, audit.ActionAgentRead, getAgent(t.AgentToolset), rbac.AgentRead)
+
+	addTool(reg, server, &gomcp.Tool{
+		Name: "update_agent",
+		Description: "Change an agent's display name, description or labels. A field left out keeps its current value; " +
+			"labels, when given, replace the agent's whole label set. The agent's name, provisioning and identity cannot change here.",
+		Annotations: writeTool(),
+		InputSchema: createSchema(map[string]any{
+			"project_name": agentRef["project_name"],
+			"agent_name":   agentRef["agent_name"],
+			"display_name": stringProperty("Optional. New display name."),
+			"description":  stringProperty("Optional. New description; an empty string clears it."),
+			"labels": map[string]any{
+				"type":                 "object",
+				"description":          "Optional. The agent's new labels, key to value; they replace the current set. {} removes every label.",
+				"additionalProperties": map[string]any{"type": "string"},
+			},
+		}, []string{"project_name", "agent_name"}),
+	}, audit.ActionAgentUpdate, updateAgent(t.AgentToolset), rbac.AgentUpdate)
+
+	addTool(reg, server, &gomcp.Tool{
+		Name: "delete_agent",
+		Description: "Delete an agent with its configurations, deployments and identities. " +
+			"This cannot be undone.",
+		Annotations: destructiveTool(),
+		InputSchema: createSchema(agentRef, []string{"project_name", "agent_name"}),
+	}, audit.ActionAgentDelete, deleteAgent(t.AgentToolset), rbac.AgentDelete)
+}
+
+// agentRef is the trimmed project and agent names, or an error naming the tools that list them.
+func agentRef(projectName, agentName string) (string, string, error) {
+	projectName, err := requireProjectName(projectName)
+	if err != nil {
+		return "", "", err
+	}
+	agentName = strings.TrimSpace(agentName)
+	if agentName == "" {
+		return "", "", fmt.Errorf("agent_name is required. Call list_agents to see valid agents")
+	}
+	return projectName, agentName, nil
+}
+
+func toAgentOutput(a *models.AgentResponse) agentOutput {
+	out := agentOutput{
+		Name: a.Name, DisplayName: a.DisplayName, Description: a.Description, ProjectName: a.ProjectName,
+		Status: a.Status, CreatedAt: a.CreatedAt, Labels: a.Labels,
+		Provisioning: agentProvisioningOutput{Type: a.Provisioning.Type},
+		Type:         agentTypeOutput{Type: a.Type.Type, SubType: a.Type.SubType, Language: a.Type.Language},
+	}
+	if r := a.Provisioning.Repository; r.Url != "" || r.Branch != "" || r.AppPath != "" {
+		out.Provisioning.Repository = &agentRepositoryOutput{URL: redactURL(r.Url), Branch: r.Branch, AppPath: r.AppPath}
+	}
+	if a.CreatedBy != nil {
+		out.CreatedBy = a.CreatedBy.Display
+	}
+	if a.Identity != nil {
+		out.IdentitySource = string(a.Identity.Source)
+	}
+	if c := a.Configurations; c != nil {
+		out.Configuration = &agentConfigurationOutput{
+			AutoInstrumentation: c.EnableAutoInstrumentation,
+			APIKeySecurity:      c.EnableApiKeySecurity,
+			OAuthSecurity:       c.EnableOAuthSecurity,
+		}
+	}
+	return out
+}
+
+func getAgent(handler AgentToolsetHandler) func(context.Context, *gomcp.CallToolRequest, agentRefInput) (*gomcp.CallToolResult, any, error) {
+	return func(ctx context.Context, _ *gomcp.CallToolRequest, input agentRefInput) (*gomcp.CallToolResult, any, error) {
+		projectName, agentName, err := agentRef(input.ProjectName, input.AgentName)
+		if err != nil {
+			return nil, nil, err
+		}
+		agent, err := handler.GetAgent(ctx, resolveOUID(ctx), projectName, agentName)
+		if err != nil {
+			return nil, nil, wrapToolError("get_agent", err)
+		}
+		if agent == nil {
+			return nil, nil, fmt.Errorf("get_agent: agent service returned an empty response")
+		}
+		return handleToolResult(map[string]any{"agent": toAgentOutput(agent)}, nil)
+	}
+}
+
+func updateAgent(handler AgentToolsetHandler) func(context.Context, *gomcp.CallToolRequest, updateAgentInput) (*gomcp.CallToolResult, any, error) {
+	return func(ctx context.Context, _ *gomcp.CallToolRequest, input updateAgentInput) (*gomcp.CallToolResult, any, error) {
+		projectName, agentName, err := agentRef(input.ProjectName, input.AgentName)
+		if err != nil {
+			return nil, nil, err
+		}
+		if input.DisplayName == nil && input.Description == nil && input.Labels == nil {
+			return nil, nil, fmt.Errorf("give display_name, description or labels to change")
+		}
+		ouID := resolveOUID(ctx)
+		// The update replaces the display name and description, so an omitted one is the stored one, as the REST
+		// route reads the agent before it writes.
+		stored, err := handler.GetAgent(ctx, ouID, projectName, agentName)
+		if err != nil {
+			return nil, nil, wrapToolError("update_agent", err)
+		}
+		if stored == nil {
+			return nil, nil, fmt.Errorf("update_agent: agent service returned an empty response")
+		}
+		req := apiv1.UpdateAgentBasicInfoRequest{DisplayName: stored.DisplayName, Description: stored.Description}
+		if input.DisplayName != nil {
+			req.DisplayName = strings.TrimSpace(*input.DisplayName)
+		}
+		if input.Description != nil {
+			req.Description = strings.TrimSpace(*input.Description)
+		}
+		// Nil labels keep the stored set.
+		req.Labels = input.Labels
+		if err := utils.ValidateAgentBasicInfoUpdatePayload(req); err != nil {
+			return nil, nil, err
+		}
+		agent, err := handler.UpdateAgentBasicInfo(ctx, ouID, projectName, agentName, &req)
+		if err != nil {
+			return nil, nil, wrapToolError("update_agent", err)
+		}
+		if agent == nil {
+			return nil, nil, fmt.Errorf("update_agent: agent service returned an empty response")
+		}
+		return handleToolResult(map[string]any{"agent": toAgentOutput(agent)}, nil)
+	}
+}
+
+func deleteAgent(handler AgentToolsetHandler) func(context.Context, *gomcp.CallToolRequest, agentRefInput) (*gomcp.CallToolResult, any, error) {
+	return func(ctx context.Context, _ *gomcp.CallToolRequest, input agentRefInput) (*gomcp.CallToolResult, any, error) {
+		projectName, agentName, err := agentRef(input.ProjectName, input.AgentName)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := handler.DeleteAgent(ctx, resolveOUID(ctx), projectName, agentName); err != nil {
+			return nil, nil, wrapToolError("delete_agent", err)
+		}
+		return handleToolResult(deletedAgentOutput{ProjectName: projectName, AgentName: agentName, Deleted: true}, nil)
 	}
 }
 

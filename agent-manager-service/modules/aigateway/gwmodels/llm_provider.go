@@ -17,6 +17,7 @@
 package gwmodels
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -42,7 +43,16 @@ type LLMProvider struct {
 	Artifact       *Artifact          `json:"artifact,omitempty"`
 	ModelProviders []LLMModelProvider `json:"modelProviders,omitempty"`
 	InCatalog      bool               `json:"inCatalog"`
+
+	// GatewayConfigUpdatedAt is when the gateway config was last saved, zero while the gateway keeps none. A save
+	// given ExpectedGatewayConfigUpdatedAt refuses with ErrGatewayConfigChanged unless the stored config was last saved
+	// then (zero: none was stored), so an update built from an earlier read cannot overwrite a newer one.
+	GatewayConfigUpdatedAt         time.Time  `json:"-"`
+	ExpectedGatewayConfigUpdatedAt *time.Time `json:"-"`
 }
+
+// ErrGatewayConfigChanged is a provider save's refusal when the stored gateway config is not the one it expected.
+var ErrGatewayConfigChanged = errors.New("the provider's gateway config changed since it was read")
 
 // HasGatewayConfig reports whether the gateway keeps a config of the provider.
 func (p *LLMProvider) HasGatewayConfig() bool { return p != nil && p.Artifact != nil }

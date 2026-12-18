@@ -226,14 +226,26 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	subscribeAgentIdentity(rt, gw.MCPProxyService)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
-	(&gwmcp.Tools{
+	tools := &gwmcp.Tools{
 		Deployments:  gwmcp.NewDeploymentHandler(gw.AgentGateway),
 		LLMProviders: gwmcp.NewLLMProviderHandler(gw.LLMProviderService, gw.LLMProviderDeploymentService),
-		MCPProxies:   gwmcp.NewMCPProxyHandler(gw.MCPProxyService),
-		AgentConfigs: gwmcp.NewAgentConfigHandler(gw.AgentConfigurationService),
-		Core:         rt.Core(),
-		Can:          rt.Can,
-	}).Register(rt)
+		MCPProxies: gwmcp.NewMCPProxyHandler(gw.MCPProxyService, gw.MCPProxyScopeService, gw.MCPProxyIssuerService,
+			gw.AgentConfigurationService),
+		AgentConfigs:  gwmcp.NewAgentConfigHandler(gw.AgentConfigurationService),
+		Gateways:      gwmcp.NewGatewayHandler(gw.PlatformGatewayService),
+		AgentSettings: gwmcp.NewAgentSettingsHandler(gw.AgentGateway, gw.A2AAgentCardService),
+		LLMProxies: gwmcp.NewLLMProxyHandler(rt.Core(), gw.LLMProxyService, gw.LLMProviderService,
+			gw.LLMProxyDeploymentService),
+		Catalog:    gwmcp.NewCatalogHandler(gw.CatalogService),
+		A2AProxies: gwmcp.NewA2AProxyHandler(gw.A2AProxyService),
+		Core:       rt.Core(),
+		Can:        rt.Can,
+	}
+	// The cost tools follow the cost routes, which are off while cost management is.
+	if !gw.CostManagementDisabled {
+		tools.Costs = gwmcp.NewCostHandler(gw.CostService, gw.BudgetService, gw.PricingService, rt.Core())
+	}
+	tools.Register(rt)
 	rt.Go("gateway", func(ctx context.Context) error { return run(ctx, gw) })
 	return nil
 }
