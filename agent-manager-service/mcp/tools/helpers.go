@@ -201,6 +201,11 @@ func withToolAudit[T any](
 	audited := action.Class() != audit.ClassRead
 
 	return func(ctx context.Context, req *gomcp.CallToolRequest, input T) (*gomcp.CallToolResult, any, error) {
+		// Each call gets its own scope, so the check below sees only what this
+		// call recorded. One HTTP request can carry several calls (a JSON-RPC
+		// batch from a client on a protocol version before 2025-06-18), and the
+		// request's scope would let one call's record stand in for the next's.
+		ctx, _ = audit.NewRequestScope(ctx)
 		log := reqlogger.GetLogger(ctx)
 		start := time.Now()
 		result, meta, err := handler(ctx, req, input)
@@ -211,9 +216,10 @@ func withToolAudit[T any](
 			log.Info("mcp tool succeeded", "tool", toolName, "duration_ms", duration)
 		}
 
-		if audited {
-			// A handler that already emitted its own semantic record marks the
-			// request scope, so this does not double-record; see audit.Record.
+		// A handler whose service already recorded this action, with the
+		// resource named, needs no second record without it. A failure is
+		// always recorded here: the service records only what succeeded.
+		if audited && (err != nil || !audit.RecordedInRequest(ctx, action)) {
 			audit.Record(
 				ctx, action,
 				audit.SurfaceOpt(audit.SurfaceMCP),

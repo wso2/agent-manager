@@ -25,12 +25,12 @@ Five surfaces are covered, and the `surface` field on every record says which on
 | `system` | Reconcilers and schedulers, plus startup posture | `system:<component>`, with `onBehalfOf` when a user requested the work earlier |
 | `publisher` | The evaluation job publishing monitor scores | The `amp-publisher-*` audience |
 
-When a semantic event describes a successful request, the coverage tier stands down so the trail carries one record rather than two. On failure the coverage record is always kept — a request rejected before it reached the service emits nothing semantic, and that rejection is exactly what must not go unrecorded.
+When a semantic event with the route's own action describes a successful request, the coverage tier stands down so the trail carries one record rather than two. A semantic event for a step inside the operation does not count: creating an LLM config mints an API key, and the `api-key:create` record does not say a config was added, so the route's record is kept beside it. A route whose semantic event deliberately uses a more precise action than its permission (for example `monitor:start` on a route gated by `monitor:execute`) declares that action in `actionOverrides`. On failure the coverage record is always kept — a request rejected before it reached the service emits nothing semantic, and that rejection is exactly what must not go unrecorded.
 
 ### Which routes and tools
 
 - **Every non-GET route.** A test (`api/audit_coverage_test.go`) fails the build if a mutating route is not audited, so this cannot drift.
-- **Every MCP tool that changes state.** `addTool` requires an `audit.Action` alongside its permissions and panics without one, so a new mutating tool cannot ship unattributed — the same registration-time guarantee the route registrar gives REST. Read-only tools declare a read action and are not recorded.
+- **Every MCP tool that changes state.** `addTool` requires an `audit.Action` alongside its permissions and panics without one, so a new mutating tool cannot ship unattributed — the same registration-time guarantee the route registrar gives REST. The tool's record carries only `tool`, so when the service it calls already recorded the same action during that call, with the resource named, a successful call writes no second record; a failed call always writes one. Each call is checked on its own, even when several share one HTTP request. Read-only tools declare a read action and are not recorded.
 - **Reads only when they disclose credentials or security configuration** — API-key listings, git secrets, gateway tokens, role assignments, identity-provider configuration. Auditing every GET would multiply volume several-fold for little forensic gain.
 - One documented exemption: `POST /orgs/{orgName}/utils/generate-name`, which suggests a name and persists nothing.
 
@@ -328,7 +328,7 @@ The operations below emit a record describing what actually changed, not just th
 | Gateways | `gateway:delete`, `gateway:set-identity-provider`, `gateway:remove-identity-provider` | Fail-closed |
 | Gateways | `gateway:create` / `:update` / `:assign-environment` / `:unassign-environment` | Fail-open |
 | Internal | `gateway:push-manifest`, `api-key:sync` (bulk sync, coalesced per gateway) | Fail-open |
-| Agent config | `agent-config:update` / `:delete` | Fail-open |
+| Agent config | `agent-config:create` / `:update` / `:delete` (LLM and MCP configs, from the REST routes and the MCP attach tools) | Fail-open |
 | A2A card source | `agent:set-card-source` / `agent:remove-card-source` | Fail-open |
 | A2A proxy | `agent:set-a2a-proxy` / `agent:remove-a2a-proxy` | Fail-closed |
 | Per-config API keys | `api-key:create` / `:rotate` / `:revoke` (model-config, mcp-config) | Fail-closed |
@@ -349,8 +349,9 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
-| `agent-config:delete` | config | 2 notice | `agentName`, `configName`, `configType`, `environmentCount` |
-| `agent-config:update` | config | 1 info | `agentName`, `configName`, `configType`, `updatedFields` |
+| `agent-config:create` | config | 2 notice | `agentName`, `configName`, `configType`, `environmentCount`, `providerNames` |
+| `agent-config:delete` | config | 2 notice | `agentName`, `configName`, `configType`, `environmentCount`, `providerNames` |
+| `agent-config:update` | config | 1 info | `agentName`, `configName`, `configType`, `environmentCount`, `providerNames`, `updatedFields` |
 | `agent-identity:provision` | credential | 4 critical | `agentName`, `alreadyExisted`, `clientId`, `environment` |
 | `agent-identity:regenerate-secret` | credential | 4 critical | `agentName`, `clientId`, `environment` |
 | `agent-identity:retry-provisioning` | credential | 4 critical | `agentName`, `environment` |
@@ -441,9 +442,59 @@ Not shown: the three read actions, which are never recorded, and `system:audit-d
 Where two emit sites share an action, the sample shows the first listed; the others differ as noted.
 
 <details>
-<summary><code>agent-config:update</code> — Record · `services/agent_configuration_service.go:3534`</summary>
+<summary><code>agent-config:create</code> — Record · `services/agent_configuration_service.go:4397`</summary>
 
-Model configs only; MCP-config updates produce the coverage envelope alone.
+LLM and MCP configs alike, from either config route or the MCP tools `attach_llm_provider_to_agent` and `attach_mcp_proxy_to_agent` (`surface` is then `mcp`, and the tool writes no second record). The API keys minted for the config have their own `api-key:create` records; this one names no key or secret reference.
+
+```json
+{
+  "log_type": "audit",
+  "event": {
+    "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
+    "schemaVersion": 1,
+    "occurredAt": "2026-09-25T08:13:37Z",
+    "action": "agent-config:create",
+    "actionClass": "config",
+    "severity": 2,
+    "actorType": "user",
+    "actorId": "8c1f04b2-7e39-4a6d-9f5b-2d0ae83c1147",
+    "actorOuId": "ou-9f2",
+    "authMethod": "jwt-bearer",
+    "actorTokenId": "jti-7c1e",
+    "surface": "api",
+    "sourceIp": "203.0.113.77",
+    "userAgent": "amctl/1.2.3",
+    "correlationId": "c0ffee-4d2a-9b1e",
+    "requestMethod": "POST",
+    "requestPath": "/orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs",
+    "ouId": "ou-9f2",
+    "orgHandle": "acme",
+    "resourceType": "agent-config",
+    "resourceId": "cfg-2d7a",
+    "resourceName": "gpt-4o-primary",
+    "projectName": "payments",
+    "outcome": "success",
+    "requiredPermission": "amp:agent:update",
+    "details": {
+      "agentName": "checkout-agent",
+      "configName": "gpt-4o-primary",
+      "configType": "llm",
+      "environmentCount": 3,
+      "providerNames": [
+        "openai-dev",
+        "openai-prod"
+      ]
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><code>agent-config:update</code> — Record · `services/agent_configuration_service.go:4373`</summary>
+
+LLM and MCP configs alike, through either config route. `environmentCount` and `providerNames` describe what the config binds after the update: the requested environment mappings when the update replaces them, otherwise the stored ones. Providers are named by handle, MCP proxies by name.
 
 ```json
 {
@@ -477,6 +528,11 @@ Model configs only; MCP-config updates produce the coverage envelope alone.
     "details": {
       "agentName": "checkout-agent",
       "configName": "gpt-4o-primary",
+      "configType": "llm",
+      "environmentCount": 1,
+      "providerNames": [
+        "openai-prod"
+      ],
       "updatedFields": [
         "description",
         "envMappings"
@@ -489,9 +545,9 @@ Model configs only; MCP-config updates produce the coverage envelope alone.
 </details>
 
 <details>
-<summary><code>agent-config:delete</code> — Record · `services/agent_configuration_service.go:3820`</summary>
+<summary><code>agent-config:delete</code> — Record · `services/agent_configuration_service.go:4416`</summary>
 
-Model configs only; MCP-config deletes produce the coverage envelope alone.
+LLM and MCP configs alike, through either config route. `providerNames` names what the config bound, read before the delete.
 
 ```json
 {
@@ -525,7 +581,12 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
     "details": {
       "agentName": "checkout-agent",
       "configName": "gpt-4o-primary",
-      "environmentCount": 3
+      "configType": "llm",
+      "environmentCount": 3,
+      "providerNames": [
+        "openai-dev",
+        "openai-prod"
+      ]
     }
   }
 }
@@ -798,7 +859,7 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
 <details>
 <summary><code>agent:build</code> — Record · `services/agent_manager.go:2938`</summary>
 
-Builds through MCP (`build_agent`) additionally produce a bare wrapper record carrying only `tool`.
+Builds through MCP (`build_agent`) produce this same record with `surface` `mcp`. The tool adds its own bare record, carrying only `tool`, only when the call fails.
 
 ```json
 {
@@ -888,7 +949,7 @@ Changes through MCP (`update_deployment_state`) produce a bare wrapper record ca
 </details>
 
 <details>
-<summary><code>agent:create</code> — Record · `mcp/tools/helpers.go:195`</summary>
+<summary><code>agent:create</code> — Record · `mcp/tools/helpers.go:218`</summary>
 
 MCP only (`create_external_agent`, `create_internal_agent_python`). REST agent creation is covered by the coverage envelope alone.
 
@@ -969,7 +1030,7 @@ MCP only (`create_external_agent`, `create_internal_agent_python`). REST agent c
 <details>
 <summary><code>agent:deploy</code> — Begin + Complete · `services/agent_manager.go:3281`</summary>
 
-Deploys through MCP (`deploy_agent`) additionally produce a bare wrapper record carrying only `tool`.
+Deploys through MCP (`deploy_agent`) produce this same record with `surface` `mcp`. The tool adds its own bare record, carrying only `tool`, only when the call fails.
 
 ```json
 {
@@ -2100,7 +2161,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
 <details>
 <summary><code>monitor:rerun</code> — Record · `services/monitor_manager.go:1064`</summary>
 
-The route derives `monitor:execute`, so a failed request's envelope is labelled `monitor:execute`.
+The route derives the same action through `actionOverrides`, so a failed request's envelope carries it too.
 
 ```json
 {
@@ -2178,7 +2239,7 @@ The route derives `monitor:execute`, so a failed request's envelope is labelled 
 <details>
 <summary><code>monitor:start</code> — Record · `services/monitor_manager.go:931`</summary>
 
-The route derives `monitor:execute`, so a failed request's envelope is labelled `monitor:execute`.
+The route derives the same action through `actionOverrides`, so a failed request's envelope carries it too.
 
 ```json
 {
@@ -2222,7 +2283,7 @@ The route derives `monitor:execute`, so a failed request's envelope is labelled 
 <details>
 <summary><code>monitor:stop</code> — Record · `services/monitor_manager.go:875`</summary>
 
-The route derives `monitor:execute`, so a failed request's envelope is labelled `monitor:execute`.
+The route derives the same action through `actionOverrides`, so a failed request's envelope carries it too.
 
 ```json
 {
@@ -2306,7 +2367,7 @@ The route derives `monitor:execute`, so a failed request's envelope is labelled 
 </details>
 
 <details>
-<summary><code>project:create</code> — Record · `mcp/tools/helpers.go:195`</summary>
+<summary><code>project:create</code> — Record · `mcp/tools/helpers.go:218`</summary>
 
 MCP only (`create_project`). REST project creation is covered by the coverage envelope alone.
 
