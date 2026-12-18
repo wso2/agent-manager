@@ -12,15 +12,16 @@ Each organization's spans go to one data plane: the install's **shared plane**, 
 
 The trace store is ClickHouse. There are two ways to run it:
 
-- **The bundled ClickHouse**, the default: one ClickHouse in the stack, so traces work on a first run. It keeps its data in a Docker volume you back up yourself.
-- **Your own ClickHouse**: the data plane reads and writes a ClickHouse you run and back up ([Your own ClickHouse](#your-own-clickhouse)).
+- **Your own ClickHouse**, the default: the data plane reads and writes a ClickHouse you run and back up ([Your own ClickHouse](#your-own-clickhouse)).
+- **The bundled ClickHouse**, for a trial: one ClickHouse in the stack, which runs only when you ask for it with `BUNDLED_CLICKHOUSE=1`. It keeps its data in a Docker volume you back up yourself.
 
 ## Start it
 
-Name the module in `COMPOSE_PROFILES` in `deployments/compose/.env`, and start the stack as usual:
+Name the module in `COMPOSE_PROFILES` in `deployments/compose/.env`, and start the stack as usual. For a trial, add `BUNDLED_CLICKHOUSE=1` to run the bundled ClickHouse; otherwise name your own first ([Your own ClickHouse](#your-own-clickhouse)):
 
 ```bash
 COMPOSE_PROFILES=observability   # in .env, with any other optional modules, comma-separated
+BUNDLED_CLICKHOUSE=1             # in .env, for a trial
 ```
 
 ```bash
@@ -28,7 +29,7 @@ docker compose up -d --wait      # from the release bundle's folder (<dist>-<ver
 make up                          # from a source checkout; make dev-up works the same
 ```
 
-The `observability` profile starts the data plane and the bundled ClickHouse, and turns the observability module on in `amp-api` (its `AMP_MODULES` is `ai-gateway,observability`). The data plane's settings are in [`observability.yaml`](../../deployments/compose/observability.yaml); the module's own, where agents send spans and where traces are read, are in `amp.yaml`. From a source checkout, `COMPOSE_PROFILES=observability make up` works without editing `.env`.
+The `observability` profile starts the data plane, with the bundled ClickHouse when `BUNDLED_CLICKHOUSE=1`, and turns the observability module on in `amp-api` (its `AMP_MODULES` is `ai-gateway,observability`). The data plane's settings are in [`observability.yaml`](../../deployments/compose/observability.yaml); the module's own, where agents send spans and where traces are read, are in `amp.yaml`. From a source checkout, `COMPOSE_PROFILES=observability make up` works without editing `.env`: `make` runs the bundled ClickHouse unless `.env` sets `BUNDLED_CLICKHOUSE`.
 
 | Service | What it does |
 |---|---|
@@ -37,7 +38,7 @@ The `observability` profile starts the data plane and the bundled ClickHouse, an
 | `observability-credential` | Mints observability-query's workload credential into a volume only observability-query reads, then exits; a credential already there is kept while `amp-api` still holds it, and replaced when it doesn't (after a database reset, for example) |
 | `observability-query` | Serves traces to signed-in users on `http://localhost:9098` (`AMP_QUERY_PORT`, on `127.0.0.1` only), signs agents' span keys with a private key it keeps in its own volume, `observability-signing`, and serves their public keys to the collector. It also schedules monitor runs and serves them, from [a database of its own](#observability-querys-own-database) in the `observability-data` volume |
 | `otel-collector` | Receives spans over OTLP/HTTP on `http://localhost:4318` (`AMP_OTLP_PORT`, on `127.0.0.1` only); starts once observability-query is healthy |
-| `clickhouse` | The bundled trace store, on internal networks only |
+| `clickhouse` | The bundled trace store, with `BUNDLED_CLICKHOUSE=1`, on internal networks only |
 
 `observability-init` runs on every start and keeps what an earlier run generated, so the passwords stay valid. Running containers keep the files they started with: after changing `observability.yaml`, run `make down` (or `docker compose down`) and start again. The bundled ClickHouse needs Docker Engine 26 or later (it mounts one file of a volume with `subpath`).
 
@@ -45,9 +46,9 @@ The `observability` profile starts the data plane and the bundled ClickHouse, an
 
 ## Your own ClickHouse
 
-The release bundle runs the bundled ClickHouse unless you turn it off. To use your own, use an `https://` URL: TLS is verified for https URLs; an http store URL sends data unencrypted, so use http only on a private network, such as the bundled ClickHouse's. `init`, `migrate` and observability-query each log a warning when the store's URL is http. From the bundle's folder:
+The release bundle runs no ClickHouse of its own unless `BUNDLED_CLICKHOUSE=1`. Name yours with an `https://` URL: TLS is verified for https URLs; an http store URL sends data unencrypted, so use http only on a private network, such as the bundled ClickHouse's. `init`, `migrate` and observability-query each log a warning when the store's URL is http. From the bundle's folder:
 
-1. Name your ClickHouse in `observability.yaml`, and leave the bundled one out in `.env`:
+1. Name your ClickHouse in `observability.yaml`, and turn the module on in `.env`:
 
    ```yaml
    # observability.yaml
@@ -58,7 +59,6 @@ The release bundle runs the bundled ClickHouse unless you turn it off. To use yo
    ```bash
    # .env
    COMPOSE_PROFILES=observability
-   BUNDLED_CLICKHOUSE=0
    ```
 
    `clickhouse.database` (`otel` unless set) and `clickhouse.ttl_days` (30 unless set) go in `observability.yaml` too. No password goes in either file: `observability-init` generates the store's.
@@ -266,7 +266,7 @@ On Kubernetes the data plane installs from a chart of its own, [`deployments/hel
 | `OBSERVABILITY_QUERY_CREDENTIAL` in `.env` | A Secret you make, named by `agentManager.credential.existingSecret` |
 | `docker-compose.evaluation.yml`, which adds the evaluation runner | `runner.enabled`, with the release's runner image; the runner port is in a Service of its own, and the runners' copy of the runner token in a Secret only they mount |
 | `SSL_CERT_FILE` for a company CA | `agentManager.caSecret` |
-| Your own ClickHouse | The bundled ClickHouse for trials, or your own with `clickhouse.bundled: false`, its URL in `config` and its five passwords in a Secret |
+| Your own ClickHouse | Your own by default, its URL in `config` and its five passwords in a Secret, or the bundled ClickHouse for trials with `clickhouse.bundled: true` |
 
 The chart's README covers each value, exposing the collector and observability-query with an Ingress or a LoadBalancer, your own ClickHouse, and the Secrets that stay after `helm uninstall`.
 

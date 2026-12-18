@@ -17,7 +17,7 @@ Startup, in order:
 
 The stack runs no identity provider; [ThunderID](#thunderid-for-development-and-ci) is an overlay for development and CI.
 
-The base stack keeps no traces. `COMPOSE_PROFILES=observability` in `.env` adds the observability data plane, whose OTel collector agents send spans to directly, with a bundled ClickHouse, or your own: see [Traces](#traces).
+The base stack keeps no traces. `COMPOSE_PROFILES=observability` in `.env` adds the observability data plane, whose OTel collector agents send spans to directly, with your own ClickHouse, or a bundled one for a trial with `BUNDLED_CLICKHOUSE=1`: see [Traces](#traces).
 
 ## Run
 
@@ -55,12 +55,12 @@ The AI Gateway is always on. `COMPOSE_PROFILES` in `.env` names the optional mod
 
 | `COMPOSE_PROFILES` | Adds |
 |---|---|
-| `observability` | Traces: the OTel collector, observability-query and the bundled ClickHouse ([Traces](#traces)) |
+| `observability` | Traces: the OTel collector, observability-query and, with `BUNDLED_CLICKHOUSE=1`, the bundled ClickHouse ([Traces](#traces)) |
 | `ai-hub` | The API portals MCP proxies are published to, and the subscriptions they send by webhook (subscription plans are core resources); no containers, portals are added in the console |
 
 `amp.yaml` lists every module with its settings; under Compose its `modules:` list is replaced by that one, and a module that is off keeps its settings unused. `AMP_MODULES` in `.env` replaces the whole list, for tests (`none` for none).
 
-Two workloads are bundled for a first run and can be left out once you bring your own: `BUNDLED_GATEWAY=0` stops the bundled gateway (the AI Gateway module stays on, so your own gateways still connect; also set `default_gateway_name` in `amp.yaml` to empty so none is registered), and `BUNDLED_CLICKHOUSE=0` stops the bundled ClickHouse when `observability.yaml` names your own. A stack with the AI Gateway module off needs `BUNDLED_GATEWAY=0` as well: the controller has nothing to connect to, exits and restarts, so `docker compose up --wait` fails on it. [amp-core](#amp-core-no-ai-gateway) does this for you.
+The bundled gateway runs for a first run and can be left out once you bring your own: `BUNDLED_GATEWAY=0` stops it (the AI Gateway module stays on, so your own gateways still connect; also set `default_gateway_name` in `amp.yaml` to empty so none is registered). The bundled ClickHouse is off unless `BUNDLED_CLICKHOUSE=1`, for a trial; otherwise `observability.yaml` names your own. `make up` from a checkout runs it unless `.env` sets `BUNDLED_CLICKHOUSE`. A stack with the AI Gateway module off needs `BUNDLED_GATEWAY=0` as well: the controller has nothing to connect to, exits and restarts, so `docker compose up --wait` fails on it. [amp-core](#amp-core-no-ai-gateway) does this for you.
 
 From a source checkout, `make up` at the repository root builds the Agent Manager images and starts the whole stack; `make dev-up` instead runs the API from source under air (hot reload, via `docker-compose.dev.yml`, built without the embedded console) and the console with `make console` on :3000 (Vite, hot reload). `make help` lists the rest (`down`, `logs`, `reset`, …). Without make, run this from `deployments/compose`:
 
@@ -165,9 +165,9 @@ docker compose -p amp-core -f docker-compose.yml -f docker-compose.build.yml -f 
 
 ### Traces
 
-Set `COMPOSE_PROFILES=observability` in `.env` (or run `COMPOSE_PROFILES=observability make up`) and start the stack: the observability data plane starts with the bundled ClickHouse, and the observability module is on. Its settings are in [`observability.yaml`](observability.yaml). Agents send spans over OTLP/HTTP to the OTel collector at `http://localhost:4318` (`AMP_OTLP_PORT`), with their span key, which observability-query signs, as `Authorization: Bearer`, and the console and `amctl` read them from observability-query at `http://localhost:9098` (`AMP_QUERY_PORT`) with the user's token; both are published on 127.0.0.1 only, and `amp-api` is in neither path. observability-query also schedules monitor runs and serves them, from a database of its own: a SQLite file in the `observability-data` volume, or your PostgreSQL (`query.database_url` in `observability.yaml`). `make smoke-observability` checks it. `make down` and `make reset` stop it with the rest.
+Set `COMPOSE_PROFILES=observability` in `.env` (or run `COMPOSE_PROFILES=observability make up`) and start the stack: the observability data plane starts, and the observability module is on. Add `BUNDLED_CLICKHOUSE=1` to `.env` for the bundled ClickHouse, or name your own in `observability.yaml`. Its settings are in [`observability.yaml`](observability.yaml). Agents send spans over OTLP/HTTP to the OTel collector at `http://localhost:4318` (`AMP_OTLP_PORT`), with their span key, which observability-query signs, as `Authorization: Bearer`, and the console and `amctl` read them from observability-query at `http://localhost:9098` (`AMP_QUERY_PORT`) with the user's token; both are published on 127.0.0.1 only, and `amp-api` is in neither path. observability-query also schedules monitor runs and serves them, from a database of its own: a SQLite file in the `observability-data` volume, or your PostgreSQL (`query.database_url` in `observability.yaml`). `make smoke-observability` checks it. `make down` and `make reset` stop it with the rest.
 
-To use your own ClickHouse, set its URL as `clickhouse.url` in `observability.yaml`, set `BUNDLED_CLICKHOUSE=0` in `.env`, and apply the setup SQL `make observability-store-setup` prints once. [Traces](../../docs/platform/observability.md) has the steps, and covers reading traces, how the collector checks keys, rotating the signing key and turning it off.
+To use your own ClickHouse, set its URL as `clickhouse.url` in `observability.yaml`, leave `BUNDLED_CLICKHOUSE` unset in `.env`, and apply the setup SQL `make observability-store-setup` prints once. [Traces](../../docs/platform/observability.md) has the steps, and covers reading traces, how the collector checks keys, rotating the signing key and turning it off.
 
 To score monitor runs, add an evaluation runner: uncomment `COMPOSE_FILE=docker-compose.yml:docker-compose.evaluation.yml` in `.env` and start the stack again. That adds [`docker-compose.evaluation.yml`](docker-compose.evaluation.yml); it is a file of its own because the runner runs evaluators' code and takes 1 GB of memory. The release bundle runs the released runner image. In a checkout, build it first from the repository's root, `make -C evaluation-job docker-build TAG=dev`; `make up` reads the same line. Add `--scale evaluation-runner=3` to run more runners. The runner asks observability-query for work on its runner port, 8081, which no host port publishes, with the runner token `observability-init` makes; judge calls go to the AI Gateway, the one host `query.judge_hosts` lets runs call (the file sets it to `${GATEWAY_HOST}:19080`; a proxy with a virtual host of its own needs that host added there). [Evaluation](../../docs/platform/observability.md#how-a-run-is-scored) has the rest.
 

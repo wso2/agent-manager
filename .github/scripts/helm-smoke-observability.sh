@@ -105,8 +105,9 @@ amp_args=(upgrade --install "$AMP_RELEASE" "$AMP_CHART" -n "$AMP_NS" --create-na
     --set "modules.observability.queryUrl=http://localhost:$QUERY_PORT"
     --set "modules.observability.gatewayOtlpEndpoint=$GATEWAY_OTLP"
     --wait --timeout "${HELM_TIMEOUT}s")
+# The smoke reads spans back from the bundled ClickHouse, which is off by default.
 obs_args=(upgrade --install "$OBS_RELEASE" "$OBS_CHART" -n "$OBS_NS" --create-namespace
-    -f "$OBS_VALUES" --wait --timeout "${HELM_TIMEOUT}s")
+    -f "$OBS_VALUES" --set clickhouse.bundled=true --wait --timeout "${HELM_TIMEOUT}s")
 
 dump() {
     local ns pod

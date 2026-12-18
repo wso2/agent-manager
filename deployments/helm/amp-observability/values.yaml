@@ -61,9 +61,9 @@ config:
 
 # The trace store.
 clickhouse:
-  # true: the bundled ClickHouse, one replica, for trials. false: your own,
-  # at config's clickhouse.url, with existingSecret.
-  bundled: true
+  # false: your own, at config's clickhouse.url, with existingSecret. true:
+  # the bundled ClickHouse, one replica, for trials.
+  bundled: false
   # Your own ClickHouse: a Secret in this namespace with its five logins'
   # passwords, under the keys migrator-password, reader-password,
   # cleaner-password, scorer-password and writer-password.

@@ -274,7 +274,7 @@ refuses "a flat dotted config key" "config.query.allowed_origins is not a sectio
 refuses "a config value that is no single value" "config.query.public_url is not a single value" -f "$defaults" --set config.query.public_url.x=https://x
 refuses "a URL beside the bundled ClickHouse" clickhouse.bundled -f "$defaults" --set 'config.clickhouse.url=https://ch:8443'
 refuses "logins beside the bundled ClickHouse" clickhouse.existingSecret -f "$defaults" --set clickhouse.existingSecret=x
-refuses "your own ClickHouse without its URL" config.clickhouse.url -f "$defaults" --set clickhouse.bundled=false --set clickhouse.existingSecret=x
+refuses "your own ClickHouse without its URL" "set clickhouse.bundled=true" -f "$defaults" --set clickhouse.bundled=false --set clickhouse.existingSecret=x
 refuses "your own ClickHouse without its logins" clickhouse.existingSecret -f "$external" --set clickhouse.existingSecret=
 refuses "an Ingress without a host" query.ingress.host -f "$defaults" --set query.ingress.enabled=true
 refuses "two copies on SQLite" query.database.url -f "$defaults" --set query.replicas=2

@@ -78,10 +78,11 @@ The commands below put Agent Manager's release `amp` in namespace `amp` and the 
      --set agentManager.credential.existingSecret=observability-query-credential \
      --set config.query.keys_url=https://amp.example.com/auth/external/jwks.json \
      --set config.query.allowed_origins=https://amp.example.com \
+     --set clickhouse.bundled=true \
      --wait
    ```
 
-   `<version>` is the Agent Manager release. `query.keys_url` is Agent Manager's public keys at its public host, which check signed-in users' tokens. Use https: whoever answers there decides which tokens are accepted. With both in one cluster, `http://amp.amp.svc:8080/auth/external/jwks.json` also reaches them, without TLS. `query.allowed_origins` is the console's origin, which may read traces from a browser. With your own ClickHouse, leave out `--wait` ([Your own ClickHouse](#your-own-clickhouse)).
+   `<version>` is the Agent Manager release. `query.keys_url` is Agent Manager's public keys at its public host, which check signed-in users' tokens. Use https: whoever answers there decides which tokens are accepted. With both in one cluster, `http://amp.amp.svc:8080/auth/external/jwks.json` also reaches them, without TLS. `query.allowed_origins` is the console's origin, which may read traces from a browser. `clickhouse.bundled=true` runs the bundled ClickHouse, for a trial. For your own ClickHouse, leave it and `--wait` out and name yours instead ([Your own ClickHouse](#your-own-clickhouse)).
 
 5. Check that observability-query connected:
 
@@ -108,7 +109,7 @@ With Agent Manager in another cluster, `config.query.core_host` stands for both 
 | `runner.replicas` | `1` | Copies of the runner. Each scores one batch at a time. |
 | `runner.extraEnv` | | More of [the runner's settings](../../../evaluation-job/README.md#settings), as env entries. |
 | `runner.resources` | 1 CPU, `1Gi` | The runner's requests and limits. Keep a memory limit: without one the runner turns custom code off. |
-| `clickhouse.bundled` | `true` | Run the bundled ClickHouse. `false`: your own, at `config`'s `clickhouse.url`. |
+| `clickhouse.bundled` | `false` | `false`: your own ClickHouse, at `config`'s `clickhouse.url`, with `clickhouse.existingSecret`. `true`: the bundled ClickHouse, for trials. |
 | `clickhouse.existingSecret` | | Your own ClickHouse's five passwords ([Your own ClickHouse](#your-own-clickhouse)). |
 | `clickhouse.persistence.size`, `.storageClass` | `10Gi` | The bundled ClickHouse's volume. |
 | `migrate.timeoutSeconds` | `900` | How long the schema Job tries to reach the store. |
@@ -141,7 +142,7 @@ AI gateways send their spans over OTLP/gRPC to the collector's Service on port 4
 
 The bundled ClickHouse's logins accept only loopback and private addresses (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`). On a cluster whose pods have other addresses, such as `100.64.0.0/10`, use your own ClickHouse and change the `HOST` list in its setup SQL.
 
-Set `clickhouse.bundled: false` and name your ClickHouse in `config`, with an https URL:
+This is the default: name your ClickHouse in `config`, with an https URL, and its logins' Secret:
 
 ```yaml
 clickhouse:

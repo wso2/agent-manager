@@ -152,12 +152,13 @@ jobs:
           profiles() { docker compose config --format json | jq -r '.services["gateway-runtime"].environment.AMP_PROFILES'; }
           test "$(profiles)" = ""
           test "$(COMPOSE_PROFILES=observability,ai-hub profiles)" = observability,ai-hub
-          # The bundled gateway and ClickHouse run unless set to 0; amp-core
-          # leaves the gateway and the whole observability data plane out.
+          # The bundled gateway runs unless set to 0, and the bundled
+          # ClickHouse only when set to 1; amp-core leaves the gateway and
+          # the whole observability data plane out.
           bundled() { docker compose "$@" --profile observability config --format json |
             jq -r '[.services["gateway-runtime"].deploy.replicas, .services.clickhouse.deploy.replicas] | join(",")'; }
-          test "$(bundled)" = "1,1"
-          test "$(BUNDLED_GATEWAY=0 BUNDLED_CLICKHOUSE=0 bundled)" = "0,0"
+          test "$(bundled)" = "1,0"
+          test "$(BUNDLED_GATEWAY=0 BUNDLED_CLICKHOUSE=1 bundled)" = "0,1"
           test "$(bundled -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.core.yml)" = "0,0"
           test "$(COMPOSE_PROFILES=observability docker compose -f docker-compose.yml -f docker-compose.build.yml \
             -f docker-compose.core.yml config --format json |
@@ -439,13 +440,13 @@ jobs:
           grep -q '^AMP_API_IMAGE=ghcr.io/wso2/amp-api:v0.0.0-check$' .env
           grep -q '^AMP_OBSERVABILITY_IMAGE=ghcr.io/wso2/amp-observability:v0.0.0-check$' .env
           # Observability, as .env.example says: the data plane runs from the
-          # released images and amp holds no store setting; with your own
-          # ClickHouse the bundled one stays out.
+          # released images and amp holds no store setting; the bundled
+          # ClickHouse runs only when .env.example's line asks for it.
           printf '%s\n' COMPOSE_PROFILES=observability >> .env
           cfg="$(docker compose config --format json)"
           test "$(jq -r '.services["observability-query"].image' <<<"$cfg")" = ghcr.io/wso2/amp-observability:v0.0.0-check
           test "$(jq -r '.services["observability-credential"].image' <<<"$cfg")" = ghcr.io/wso2/amp-api:v0.0.0-check
-          test "$(jq -r '.services.clickhouse.deploy.replicas' <<<"$cfg")" = 1
+          test "$(jq -r '.services.clickhouse.deploy.replicas' <<<"$cfg")" = 0
           test "$(jq -r '.services["amp-api"].environment.AMP_MODULES' <<<"$cfg")" = ai-gateway,observability
           test -z "$(jq -r '.services["amp-api"].environment | keys[] | select(startswith("MODULE_OBSERVABILITY_"))' <<<"$cfg")"
           # No evaluation runner until .env.example's COMPOSE_FILE line is
@@ -455,8 +456,9 @@ jobs:
           sed -i 's/^#\(COMPOSE_FILE=docker-compose\.yml:docker-compose\.evaluation\.yml\)$/\1/' .env
           test "$(docker compose config --format json | jq -r '.services["evaluation-runner"].image')" = \
             ghcr.io/wso2/amp-evaluation-runner:v0.0.0-check
-          printf '%s\n' BUNDLED_CLICKHOUSE=0 >> .env
-          test "$(docker compose config --format json | jq -r '.services.clickhouse.deploy.replicas')" = 0
+          grep -qx '#BUNDLED_CLICKHOUSE=1' .env
+          sed -i 's/^#\(BUNDLED_CLICKHOUSE=1\)$/\1/' .env
+          test "$(docker compose config --format json | jq -r '.services.clickhouse.deploy.replicas')" = 1
           # Hybrid mode's folder, pinned too, with the same line for its runner.
           test -e observability/docker-compose.yml && test -e observability/.env.example && test ! -e observability/.env
           grep -q '^AMP_OBSERVABILITY_IMAGE=ghcr.io/wso2/amp-observability:v0.0.0-check$' observability/.env.example

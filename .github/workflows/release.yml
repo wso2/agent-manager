@@ -362,6 +362,7 @@ jobs:
           # Every module on, so every suite runs: a suite whose module is off
           # skips itself. Observability also starts its data plane.
           export COMPOSE_PROFILES=observability,ai-hub
+          export BUNDLED_CLICKHOUSE=1
           sudo sysctl -w vm.max_map_count=262144
           docker compose up -d --wait --wait-timeout 600
 
@@ -465,7 +466,10 @@ jobs:
           cp .env.example .env
           if [ "$SMOKE" = observability ]; then
             export COMPOSE_PROFILES=observability
-            # The evaluation runner, turned on by .env.example's own line.
+            # The bundled ClickHouse and the evaluation runner, turned on by
+            # .env.example's own lines.
+            sed -i 's/^#\(BUNDLED_CLICKHOUSE=1\)$/\1/' .env
+            grep -q '^BUNDLED_CLICKHOUSE=1$' .env
             sed -i 's/^#\(COMPOSE_FILE=docker-compose\.yml:docker-compose\.evaluation\.yml\)$/\1/' .env
             grep -q '^COMPOSE_FILE=' .env
           fi

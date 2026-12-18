@@ -120,8 +120,8 @@ runs:
           fi
         }
         if [ "$OBSERVABILITY" = "true" ]; then
-          # Starts the data plane and turns the module on.
-          export COMPOSE_PROFILES=observability
+          # Starts the data plane, with the bundled ClickHouse, and turns the module on.
+          export COMPOSE_PROFILES=observability BUNDLED_CLICKHOUSE=1
         fi
         # Replaces the list COMPOSE_PROFILES gives amp-api, which reads it
         # once at boot (docker-compose.yml passes it through).

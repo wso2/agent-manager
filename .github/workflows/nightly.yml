@@ -186,6 +186,7 @@ jobs:
           # Every module on, so every suite runs: a suite whose module is off
           # skips itself. Observability also starts its data plane.
           export COMPOSE_PROFILES=observability,ai-hub
+          export BUNDLED_CLICKHOUSE=1
           docker compose up -d --wait --wait-timeout 600
 
       - name: Run e2e tests

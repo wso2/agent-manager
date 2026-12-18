@@ -82,6 +82,10 @@ THUNDER     ?=
 # The evaluation runner's file, when COMPOSE_FILE in the stack's .env names
 # it: the -f flags below replace that line.
 EVALUATION_FILE := $(if $(shell grep -sE '^COMPOSE_FILE=.*docker-compose\.evaluation\.yml' $(STACK_DIR)/.env),-f $(STACK_DIR)/docker-compose.evaluation.yml)
+# A checkout runs the bundled ClickHouse with observability on, unless the
+# environment or the stack's .env sets BUNDLED_CLICKHOUSE.
+BUNDLED_CLICKHOUSE ?= $(or $(shell sed -n 's/^BUNDLED_CLICKHOUSE=//p' $(STACK_DIR)/.env 2>/dev/null | tail -n 1),1)
+export BUNDLED_CLICKHOUSE
 BASE_COMPOSE := docker compose --project-directory $(STACK_DIR) -f $(STACK_DIR)/docker-compose.yml -f $(STACK_DIR)/docker-compose.build.yml $(EVALUATION_FILE)
 THUNDER_COMPOSE := $(BASE_COMPOSE) -f .github/compose/thunder.yml
 COMPOSE     := $(if $(THUNDER),$(THUNDER_COMPOSE),$(BASE_COMPOSE))

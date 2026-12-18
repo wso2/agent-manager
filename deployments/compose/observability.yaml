@@ -9,9 +9,9 @@
 # Each setting sits under its section, as in amp.yaml: clickhouse.url is
 # url under clickhouse. Uncomment a line to set it.
 
-# The trace store: the bundled ClickHouse. For your own, set its HTTP(S) URL
-# here, BUNDLED_CLICKHOUSE=0 in .env, and create its logins once with
-# `make observability-store-setup`.
+# The trace store: your ClickHouse's HTTP(S) URL, whose logins you create
+# once with `make observability-store-setup`. This address is the bundled
+# ClickHouse's, which runs for a trial with BUNDLED_CLICKHOUSE=1 in .env.
 clickhouse:
   url: http://clickhouse:8123
   #database: otel

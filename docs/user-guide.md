@@ -9,7 +9,7 @@ How to install and run AMP 2.x and register your agents. AMP 2.x is a developmen
 | Agent Manager (`amp`) | Console, REST API and MCP server | http://localhost:9000 |
 | AI Gateway | Agent traffic, LLM and MCP calls | port 19080 |
 
-Your agents run wherever you host them. You register them in AMP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. Agents send traces to the observability module's data plane when it runs (`COMPOSE_PROFILES=observability` in `.env`; with `AMP_MODULES` set there, as when the gateway is off, list `observability` in it too), and you read them on the agent's **Traces** page; see [Traces](platform/observability.md).
+Your agents run wherever you host them. You register them in AMP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. Agents send traces to the observability module's data plane when it runs (`COMPOSE_PROFILES=observability` in `.env`, with `BUNDLED_CLICKHOUSE=1` for a trial or your own ClickHouse in `observability.yaml`; with `AMP_MODULES` set there, as when the gateway is off, list `observability` in it too), and you read them on the agent's **Traces** page; see [Traces](platform/observability.md).
 
 ![AMP 2.x architecture](platform/architecture.png)
 

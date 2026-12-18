@@ -21,9 +21,9 @@
 # - .env (optional): what Compose runs. COMPOSE_PROFILES names the optional
 #   modules (observability, ai-hub, shadow-ai-discovery; the AI Gateway is
 #   always on), which both starts their containers and turns the modules on.
-#   BUNDLED_GATEWAY and BUNDLED_CLICKHOUSE set to 0 leave out the bundled
-#   gateway and ClickHouse when you bring your own. Also images, host ports
-#   and host names.
+#   BUNDLED_GATEWAY set to 0 leaves out the bundled gateway when you bring
+#   your own, and BUNDLED_CLICKHOUSE set to 1 adds the bundled ClickHouse
+#   for a trial. Also images, host ports and host names.
 # - observability.yaml: the observability data plane (its trace store, and
 #   who may read traces).
 # - gateway/: the bundled gateway's own configuration templates.
@@ -266,8 +266,8 @@ services:
   # store, and observability-query serves them to signed-in users. amp-api
   # keeps only the control part: it tells agents where to send spans and
   # tells observability-query of a deleted agent, and never opens the trace store.
-  # Its settings are in observability.yaml; the bundled ClickHouse runs unless
-  # BUNDLED_CLICKHOUSE=0, for your own ClickHouse.
+  # Its settings are in observability.yaml, which names your ClickHouse; for a
+  # trial, BUNDLED_CLICKHOUSE=1 runs the bundled one.
   #
   # observability-init runs `amp-observability init`, which writes each
   # reader's files into a folder of its own; each folder is a volume that only
@@ -311,7 +311,7 @@ services:
       - observability-collector-files:/out/collector
     network_mode: none
 
-  # The bundled trace store, left out with BUNDLED_CLICKHOUSE=0. It starts
+  # The bundled trace store, for a trial: off unless BUNDLED_CLICKHOUSE=1. It starts
   # with the users file observability-init writes, with password hashes, and
   # is reachable only on internal networks: from the schema step and
   # observability-query on one, and from the collector on another. amp-api
@@ -320,7 +320,7 @@ services:
     image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:25.8.33.6}
     profiles: [observability]
     deploy:
-      replicas: ${BUNDLED_CLICKHOUSE:-1}
+      replicas: ${BUNDLED_CLICKHOUSE:-0}
     volumes:
       - clickhouse-data:/var/lib/clickhouse
       # The users file observability-init writes, as one file: the image

@@ -228,10 +228,10 @@ value to set.
 {{- end -}}
 {{- else -}}
 {{- if not (dig "clickhouse" "url" "" $set) -}}
-{{- fail "config.clickhouse.url is required with clickhouse.bundled=false: your ClickHouse's HTTP(S) URL, https://clickhouse.example.com:8443." -}}
+{{- fail "config.clickhouse.url is required: your ClickHouse's HTTP(S) URL, https://clickhouse.example.com:8443. For a trial, set clickhouse.bundled=true instead to run the bundled ClickHouse." -}}
 {{- end -}}
 {{- if not $ch.existingSecret -}}
-{{- fail "clickhouse.existingSecret is required with clickhouse.bundled=false: a Secret with your ClickHouse logins' passwords, under migrator-password, reader-password, cleaner-password, scorer-password and writer-password (README.md)." -}}
+{{- fail "clickhouse.existingSecret is required: a Secret with your ClickHouse logins' passwords, under migrator-password, reader-password, cleaner-password, scorer-password and writer-password (README.md). For a trial, set clickhouse.bundled=true instead to run the bundled ClickHouse." -}}
 {{- end -}}
 {{- end -}}
 {{- /* The keys that check users' tokens, as serve checks them. */ -}}
