@@ -260,6 +260,7 @@ On Kubernetes the data plane installs from a chart of its own, [`deployments/hel
 | `observability-migrate` | A schema Job on every install and upgrade |
 | `observability-signing`, observability-query's key volume | One Secret, made once, that every copy of observability-query mounts |
 | `OBSERVABILITY_QUERY_CREDENTIAL` in `.env` | A Secret you make, named by `agentManager.credential.existingSecret` |
+| `docker-compose.evaluation.yml`, which adds the evaluation runner | `runner.enabled`, with a runner image you build and push; the runner port is in a Service of its own, and the runners' copy of the runner token in a Secret only they mount |
 | `SSL_CERT_FILE` for a company CA | `agentManager.caSecret` |
 | Your own ClickHouse | The bundled ClickHouse for trials, or your own with `clickhouse.bundled: false`, its URL in `config` and its five passwords in a Secret |
 
@@ -639,7 +640,7 @@ The filter by score is part of the trace list's one ClickHouse query: a subquery
 
 ### The evaluation runner
 
-The runner is the `amp-evaluation-runner` image ([`evaluation-job/`](../../evaluation-job/README.md)). In Compose it comes with the file [`docker-compose.evaluation.yml`](../../deployments/compose/docker-compose.evaluation.yml) ([README](../../deployments/compose/README.md)), and in hybrid mode with the one in the `observability` folder. One runner starts; `--scale evaluation-runner=3` runs three.
+The runner is the `amp-evaluation-runner` image ([`evaluation-job/`](../../evaluation-job/README.md)). In Compose it comes with the file [`docker-compose.evaluation.yml`](../../deployments/compose/docker-compose.evaluation.yml) ([README](../../deployments/compose/README.md)), and in hybrid mode with the one in the `observability` folder. One runner starts; `--scale evaluation-runner=3` runs three. On Kubernetes the data plane's chart runs it with `runner.enabled` ([The evaluation runner](../../deployments/helm/amp-observability/README.md#the-evaluation-runner)).
 
 - **The runner port.** `query.runner-listen` (`:8081`) serves the three runner routes and nothing else, and observability-query's user port answers 404 for them. No host port publishes it, and it belongs in no Service, Ingress or proxy that carries the user API.
 - **The runner token.** Every call carries it, and a wrong or missing one answers 401 with no detail. `observability-init` makes it once and keeps it: one copy in observability-query's folder (`query.runner-token-file`), one in the `observability-runner-files` volume that only the runners mount, owned by the runner's user, mode 0600. The runner reads it from `EVALUATION_RUNNER_TOKEN_FILE`; the user custom code runs as can't read it. It is in no `.env` and no log.

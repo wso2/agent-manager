@@ -1,0 +1,13 @@
+# ci/default-values.yaml with the evaluation runner on, from the image
+# `make -C evaluation-job docker-build TAG=dev` builds: what the pull request
+# smoke installs, which builds that image from the checkout.
+agentManager:
+  internalUrl: https://amp.amp.svc:9243
+  caSecret: amp-ca
+  credential:
+    existingSecret: observability-query-credential
+config:
+  query.keys-url: http://amp.amp.svc:8080/auth/external/jwks.json
+  query.allowed-origins: http://localhost:9000
+runner:
+  enabled: true

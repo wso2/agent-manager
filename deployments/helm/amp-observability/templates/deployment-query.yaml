@@ -63,6 +63,9 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            # Where evaluation runners ask for work: in a Service of its own.
+            - name: runner
+              containerPort: 8081
           readinessProbe:
             httpGet:
               path: /healthz

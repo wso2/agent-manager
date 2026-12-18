@@ -51,6 +51,7 @@ query: {{ $f }}-query-files
 migrate: {{ $f }}-migrate-files
 store: {{ $f }}-store-files
 collector: {{ $f }}-collector-files
+runner: {{ $f }}-runner-files
 signing: {{ $f }}-signing-key
 {{- end -}}
 

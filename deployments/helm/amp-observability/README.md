@@ -25,6 +25,7 @@ It runs:
 - the **OTel collector**, which takes agents' spans over OTLP/HTTP, checks their span keys and writes the spans to the trace store;
 - **observability-query**, which serves traces to signed-in users, signs agents' span keys and serves their public keys to the collector;
 - **ClickHouse**, the trace store: a bundled one for trials, or your own;
+- **evaluation runners**, which score monitor runs, once you turn them on ([The evaluation runner](#the-evaluation-runner));
 - an **init Job**, which writes each part's settings and passwords into a Secret of its own, and a **schema Job**, which applies the trace store's schema.
 
 Agent Manager runs from the product chart ([`deployments/helm/amp`](../amp/README.md)), with its observability module on. The data plane opens the only connection between the two: observability-query connects to Agent Manager's internal server with a workload credential. Agent Manager never calls the data plane.
@@ -65,6 +66,8 @@ The commands below put Agent Manager's release `amp` in namespace `amp` and the 
 
    The module must be on for this to work.
 
+   For [an organization's own plane](../../../docs/platform/observability.md#an-organizations-own-plane), the credential comes from the console instead: an admin of the organization opens **Infrastructure**, then **Observability plane**, chooses **Connect your own** and then **Create credential**. Put that credential in the same Secret. The plane's addresses are given in the console there, not in the product chart's values.
+
 4. Install the chart:
 
    ```bash
@@ -99,7 +102,12 @@ With Agent Manager in another cluster, `config.query\.core-host` stands for both
 | `agentManager.insecureSkipVerify` | `false` | Skip checking the internal server's certificate, only for a trial against the one Agent Manager made itself. Not with `caSecret`. |
 | `agentManager.credential.existingSecret` | | The Secret holding observability-query's workload credential. Required. |
 | `agentManager.credential.key` | `credential` | Its key. |
-| `config` | | The data plane's settings, as in [`observability.yaml`](../../compose/observability.yaml): `query.keys-url`, `query.allowed-origins`, `query.core-host`, `clickhouse.url`, `clickhouse.database`, `clickhouse.ttl-days` and the identity provider's keys ([Data-plane settings](../../../docs/platform/observability.md#data-plane-settings)). No password goes here. The chart sets the keys only it knows, and refuses them here. |
+| `config` | | The data plane's settings, as in [`observability.yaml`](../../compose/observability.yaml): `query.keys-url`, `query.allowed-origins`, `query.core-host`, `clickhouse.url`, `clickhouse.database`, `clickhouse.ttl-days`, the identity provider's keys, the MCP server's `query.public-url` and `query.mcp-authorization-server`, and `query.judge-hosts` ([Data-plane settings](../../../docs/platform/observability.md#data-plane-settings)). No password goes here. The chart sets the keys only it knows, and refuses them here. |
+| `runner.enabled` | `false` | Run evaluation runners ([The evaluation runner](#the-evaluation-runner)). |
+| `runner.image` | `amp-evaluation-runner:dev` | The runner's image, which you build and push: none is released. |
+| `runner.replicas` | `1` | Copies of the runner. Each scores one batch at a time. |
+| `runner.extraEnv` | | More of [the runner's settings](../../../evaluation-job/README.md#settings), as env entries. |
+| `runner.resources` | 1 CPU, `1Gi` | The runner's requests and limits. Keep a memory limit: without one the runner turns custom code off. |
 | `clickhouse.bundled` | `true` | Run the bundled ClickHouse. `false`: your own, at `config`'s `clickhouse.url`. |
 | `clickhouse.existingSecret` | | Your own ClickHouse's five passwords ([Your own ClickHouse](#your-own-clickhouse)). |
 | `clickhouse.persistence.size`, `.storageClass` | `10Gi` | The bundled ClickHouse's volume. |
@@ -125,7 +133,7 @@ Until it connects, observability-query signs no span key, so agents get none, an
 
 ## Exposing the data plane
 
-Agents send spans to the collector's Service, `<fullname>-collector`, on port 4318. Browsers and amctl read traces from observability-query's Service, `<fullname>-query`, on port 8080. To reach them from outside the cluster, set `collector.ingress` and `query.ingress` (or a Service of type `LoadBalancer`), with TLS, and give their addresses to Agent Manager's module as `otlpUrl` and `queryUrl`. [Before exposing the data plane beyond localhost](../../../docs/platform/observability.md#before-exposing-the-data-plane-beyond-localhost) lists what to check.
+Agents send spans to the collector's Service, `<fullname>-collector`, on port 4318. Browsers and amctl read traces from observability-query's Service, `<fullname>-query`, on port 8080; the same port, and so `query.ingress`, carries the MCP server at `/mcp` ([From an MCP client](../../../docs/platform/observability.md#from-an-mcp-client)). To reach them from outside the cluster, set `collector.ingress` and `query.ingress` (or a Service of type `LoadBalancer`), with TLS, and give their addresses to Agent Manager's module as `otlpUrl` and `queryUrl`. [Before exposing the data plane beyond localhost](../../../docs/platform/observability.md#before-exposing-the-data-plane-beyond-localhost) lists what to check.
 
 AI gateways send their spans over OTLP/gRPC to the collector's Service on port 4319 (`collector.service.gatewayPort`), with a gateway key that observability-query signs and keeps in its own database, so every copy serves and cancels the same keys. Give that address, as gateways reach it, to Agent Manager's module as `gatewayOtlpUrl`: `http://amp-observability-collector.observability.svc:4319` for gateways in the cluster. For a gateway outside it, use a Service of type `LoadBalancer` or a proxy that passes gRPC, with TLS: each export carries the gateway key ([Gateway spans](../../../docs/platform/observability.md#gateway-spans)).
 
@@ -162,14 +170,63 @@ kubectl -n observability wait --for=condition=available deployment -l app.kubern
 
 The notes in [Your own ClickHouse](../../../docs/platform/observability.md#your-own-clickhouse) on rerunning the SQL and on the logins' `HOST` apply. To change a password, update the Secret, run `helm upgrade`, apply the SQL again and restart observability-query and the collector.
 
+## The evaluation runner
+
+Evaluation runners score monitor runs: each asks observability-query for a batch of traces, scores it and sends the scores back ([`evaluation-job`](../../../evaluation-job/README.md)). No runner image is released, so the chart runs none until you turn them on. Without a runner, a monitor run waits, then fails after 30 minutes.
+
+1. Build the image from a checkout, from the repository's root, and push it where the cluster pulls from:
+
+   ```bash
+   make -C evaluation-job docker-build TAG=<tag>
+   docker tag amp-evaluation-runner:<tag> <registry>/amp-evaluation-runner:<tag>
+   docker push <registry>/amp-evaluation-runner:<tag>
+   ```
+
+2. Turn the runners on:
+
+   ```bash
+   helm upgrade amp-observability <chart> -n observability --reuse-values \
+     --set runner.enabled=true \
+     --set runner.image.repository=<registry>/amp-evaluation-runner \
+     --set runner.image.tag=<tag>
+   ```
+
+   `amp module health observability` then says a runner asked for work.
+
+3. For LLM judges, name the AI Gateway in `query.judge-hosts`, as `host:port`, the way a judge connection names it: the address the console shows for an LLM proxy. Unset, every LLM judge fails, and built-in and custom code evaluators still run. The product chart's bundled gateway answers at `http://<release>-gateway-runtime:8080` by default, a name only Agent Manager's own namespace resolves. For a data plane in another namespace, give the gateway its full name in the product chart, then name it here:
+
+   ```bash
+   helm upgrade amp <chart> -n amp --reuse-values \
+     --set aiGateway.defaultGateway.vhost=http://amp-gateway-runtime.amp.svc:8080 \
+     --set gateway.listener.host=amp-gateway-runtime.amp.svc
+   helm upgrade amp-observability <chart> -n observability --reuse-values \
+     --set 'config.query\.judge-hosts=amp-gateway-runtime.amp.svc:8080'
+   ```
+
+What the chart runs, and where it differs from Compose:
+
+- **The runner port.** Runners reach observability-query's runner port (8081) through a Service of its own, `<fullname>-query-runner`, which is always `ClusterIP` and in no Ingress. Each call carries the runner token, from the Secret `<fullname>-runner-files`, which only runner pods mount.
+- **The container** is the one Compose runs: root with only the SETUID, SETGID and KILL capabilities, no privilege escalation, a read-only root, and `/tmp` and `/sandbox` in memory. An init container gives `/sandbox` to the sandbox user first, with CHOWN only. A namespace whose Pod Security level is `restricted` refuses these pods; `baseline` admits them.
+- **Custom code** runs only when the runner's container has a process limit of its own. Compose sets one (`pids_limit`); a pod can't. Where the container runtime sets none, the runner turns custom code off, and built-in evaluators and LLM judges still run. The runner's health says which:
+
+  ```bash
+  kubectl -n observability exec deploy/amp-observability-runner -- python -c \
+    "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz').read().decode())"
+  ```
+
+- Compose's `ipc: none` has no form in a pod: the pod has an IPC namespace of its own, which nothing else joins.
+
+**Who should reach what.** The chart writes no NetworkPolicy, like the product chart. If your cluster enforces them, allow into observability-query port 8080 from anywhere and port 8081 from the runner pods only; into the bundled ClickHouse from observability-query, the collector and the schema Job only; and nothing into the runners. Allow the runners out only to observability-query's port 8081, DNS and the AI Gateway.
+
 ## The data plane's Secrets
 
 The init Job runs before every install, upgrade and rollback. It runs `amp-observability init` with the settings from `config` and writes, in the release namespace:
 
 - `<fullname>-query-files`, `-migrate-files`, `-collector-files` and `-store-files`: each reader's settings and its own passwords, and the store's user file and setup SQL. Only the pod that reads a Secret mounts it. With the bundled ClickHouse the passwords are made on the first install and kept: the Job reads them back from these Secrets each time. With your own, they come from `clickhouse.existingSecret`. `-query-files` also holds the runner token, made on the first install and kept the same way in both cases.
+- `<fullname>-runner-files`: the runners' copy of the runner token, which only runner pods mount.
 - `<fullname>-signing-key`, the private key observability-query signs agents' span keys with, and the key it encrypts the stored judge keys with, both made once and never replaced. Back it up, but not to the same place as observability-query's database: a new signing key makes every span key signed before it fail, and whoever holds the encryption key and the database can read the judge keys.
 
-The Job's ServiceAccount may read and update only the four Secrets of files, read `clickhouse.existingSecret`, and create Secrets. It can't read or change the signing and encryption keys: it creates their Secret, and keeps the one there if it already exists. It runs `amp-observability` for `init` and `docker.io/alpine/k8s` for kubectl; for a private registry, set `initJob.image` as well as the other images.
+The Job's ServiceAccount may read and update only the five Secrets of files, read `clickhouse.existingSecret`, and create Secrets. It can't read or change the signing and encryption keys: it creates their Secret, and keeps the one there if it already exists. It runs `amp-observability` for `init` and `docker.io/alpine/k8s` for kubectl; for a private registry, set `initJob.image` as well as the other images.
 
 The Secrets do not belong to the release: `helm uninstall` leaves them, the bundled ClickHouse's volume and observability-query's, so a reinstall keeps the passwords, the keys, the traces and the runs. To start fresh, delete them after the uninstall:
 
@@ -195,4 +252,4 @@ kubectl -n observability rollout restart deployment/amp-observability-query
 
 ## Testing
 
-`.github/scripts/test-observability-chart.sh` renders the chart and checks names, Secrets, mounts, settings and the values it refuses. `.github/scripts/helm-smoke-observability.sh` installs the product chart with the module on and this chart in another namespace on k3d, and runs `deployments/compose/scripts/smoke-observability.sh --kubernetes`: a span sent through the collector with an agent key, read back through observability-query. It then upgrades this chart, checks that the schema Job ran again and the Secrets stayed as they were, and smokes again. The Helm smoke workflow runs both on pull requests that touch the charts.
+`.github/scripts/test-observability-chart.sh` renders the chart and checks names, Secrets, mounts, settings, the evaluation runner and the values it refuses. `.github/scripts/helm-smoke-observability.sh` installs the product chart with the module on and this chart in another namespace on k3d, and runs `deployments/compose/scripts/smoke-observability.sh --kubernetes`: a span sent through the collector with an agent key, read back through observability-query. It then upgrades this chart, checks that the schema Job ran again and the Secrets stayed as they were, and smokes again. The Helm smoke workflow runs both on pull requests that touch the charts, with a runner image built from the checkout and the runner on (`ci/runner-values.yaml`): after the install and the upgrade a runner must have asked observability-query for work.

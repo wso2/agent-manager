@@ -18,8 +18,8 @@
 # test-observability-chart.sh — renders the observability data plane's chart
 # (deployments/helm/amp-observability) with helm template and checks what it
 # renders: the names, the init Job and the Secrets it writes, the settings it
-# hands init, each workload's mounts and images, both ClickHouse modes, and
-# the values it refuses. It also checks the init Job's signing key with openssl.
+# hands init, each workload's mounts and images, both ClickHouse modes, the
+# evaluation runner, and the values it refuses. It also checks the init Job's signing key with openssl.
 #
 # Needs helm, jq and openssl. Changes nothing. Runs from any directory.
 set -euo pipefail
@@ -28,6 +28,7 @@ REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 chart="$REPO_ROOT/deployments/helm/amp-observability"
 defaults="$chart/ci/default-values.yaml"
 external="$chart/ci/external-values.yaml"
+runner="$chart/ci/runner-values.yaml"
 fail=0
 pass=0
 
@@ -92,7 +93,7 @@ init="$(doc "$def" Job amp-observability-init)"
 check "init: a pre-install, pre-upgrade and pre-rollback hook" grep -q 'helm.sh/hook: pre-install,pre-upgrade,pre-rollback' <<<"$init"
 check "init: its account is there for each of its hooks" \
 	test "$(grep -c 'helm.sh/hook: pre-install,pre-upgrade,pre-rollback' <<<"$def")" = 4
-for d in query migrate store collector; do
+for d in query migrate store collector runner; do
 	check "init: writes amp-observability-$d-files" grep -q "save amp-observability-$d-files $d\$" <<<"$init"
 done
 for d in query migrate collector; do
@@ -104,7 +105,7 @@ check "init: the encryption key in the same Secret" grep -q -- '--from-file=encr
 none "init: never reads the signing key" "$init" 'kubectl get secret amp-observability-signing-key'
 check "init: runs amp-observability init" grep -q 'exec amp-observability init /work/out --config /work/observability.yaml' <<<"$init"
 role="$(doc "$def" Role amp-observability-init)"
-check "init: reads and updates only its Secrets" grep -q 'resourceNames: \[amp-observability-query-files, amp-observability-migrate-files, amp-observability-store-files, amp-observability-collector-files\]' <<<"$role"
+check "init: reads and updates only its Secrets" grep -q 'resourceNames: \[amp-observability-query-files, amp-observability-migrate-files, amp-observability-store-files, amp-observability-collector-files, amp-observability-runner-files\]' <<<"$role"
 check "init: its account is a hook" grep -q 'helm.sh/hook-weight: "-10"' <<<"$(doc "$def" ServiceAccount amp-observability-init)"
 
 # The settings init gets: the values' config, with what the chart knows.
@@ -146,7 +147,7 @@ check "query: the credential" grep -q 'secretName: observability-query-credentia
 check "query: Agent Manager's CA" grep -q 'secretName: amp-ca' <<<"$q"
 check "query: trusts the CA beside the system's" grep -q 'value: /amp/core-ca' <<<"$(grep -A1 'name: SSL_CERT_DIR' <<<"$q")"
 check "query: read-only root" grep -q 'readOnlyRootFilesystem: true' <<<"$q"
-none "query: no other reader's Secret" "$q" -E 'secretName: amp-observability-(migrate|store|collector)-files'
+none "query: no other reader's Secret" "$q" -E 'secretName: amp-observability-(migrate|store|collector|runner)-files'
 q2="$(doc "$skip" Deployment amp-observability-query)"
 none "query: no CA unless named" "$q2" -e SSL_CERT_DIR -e core-ca
 check "query: SQLite on its volume" grep -q 'claimName: amp-observability-query-data' <<<"$q"
@@ -180,7 +181,42 @@ check "collector service: the gateway port" grep -A1 -q 'name: otlp-gateway' <<<
 check "collector service: 4319 by default" grep -q 'port: 4319' <<<"$cs"
 check "collector service: a moved gateway port" grep -q 'port: 14319' \
 	<<<"$(doc "$(helm template amp-observability "$chart" -f "$defaults" --set collector.service.gatewayPort=14319)" Service amp-observability-collector)"
-none "collector: no other reader's Secret" "$c" -E 'secretName: amp-observability-(query|migrate|store)-files|signing-key'
+none "collector: no other reader's Secret" "$c" -E 'secretName: amp-observability-(query|migrate|store|runner)-files|signing-key'
+
+# --- the evaluation runner ---------------------------------------------------------
+none "runner: off by default" "$(names "$def")" -E '^(Deployment amp-observability-runner|Service amp-observability-query-runner)$'
+run="$(helm template amp-observability "$chart" -n observability -f "$runner")"
+r="$(doc "$run" Deployment amp-observability-runner)"
+check "runner: asks the runner port's Service" grep -q 'value: "http://amp-observability-query-runner:8081"' <<<"$(grep -A1 'name: EVALUATION_CONTROLLER_URL' <<<"$r")"
+check "runner: reads the token from its file" grep -q 'value: /amp/runner/runner-token' <<<"$(grep -A1 'name: EVALUATION_RUNNER_TOKEN_FILE' <<<"$r")"
+check "runner: the runners' Secret" grep -q 'secretName: amp-observability-runner-files' <<<"$r"
+check "runner: no other Secret" test "$(grep -c 'secretName:' <<<"$r")" = 1
+check "runner: the token file is its owner's alone" grep -q 'defaultMode: 0400' <<<"$r"
+none "runner: no fsGroup, which would open the token file to the group" "$r" fsGroup
+check "runner: only SETUID, SETGID and KILL" grep -q 'add: \[SETUID, SETGID, KILL\]' <<<"$r"
+check "runner: every container drops the rest" test "$(grep -c 'drop: \[ALL\]' <<<"$r")" = 2
+check "runner: no privilege escalation" test "$(grep -c 'allowPrivilegeEscalation: false' <<<"$r")" = 2
+check "runner: read-only root" test "$(grep -c 'readOnlyRootFilesystem: true' <<<"$r")" = 2
+check "runner: no service account token" grep -q 'automountServiceAccountToken: false' <<<"$r"
+check "runner: /sandbox gets its owner before the runner starts" grep -q 'chown 47110:47110 /sandbox' <<<"$r"
+check "runner: the owner's container has CHOWN only" grep -q 'add: \[CHOWN\]' <<<"$r"
+check "runner: /tmp, /sandbox and /dev/mqueue in memory" test "$(grep -c 'medium: Memory' <<<"$r")" = 3
+check "runner: /dev/mqueue is read-only" grep -q 'readOnly: true' <<<"$(grep -A1 'mountPath: /dev/mqueue' <<<"$r")"
+check "runner: a memory limit" grep -q 'memory: 1Gi' <<<"$r"
+rs="$(doc "$run" Service amp-observability-query-runner)"
+check "runner service: the runner port" grep -q 'targetPort: runner' <<<"$rs"
+check "runner service: selects observability-query" grep -q 'app.kubernetes.io/component: query' <<<"$rs"
+check "query: names the runner port" grep -q 'containerPort: 8081' <<<"$q"
+none "query service: no runner port" "$(doc "$run" Service amp-observability-query)" 8081
+runlb="$(helm template obs "$chart" -n observability -f "$external" --set runner.enabled=true --set query.service.type=LoadBalancer)"
+check "runner service: ClusterIP whatever observability-query's is" grep -q 'type: ClusterIP' <<<"$(doc "$runlb" Service obs-amp-observability-query-runner)"
+none "ingress: none names the runner port" "$(doc "$runlb" Ingress obs-amp-observability-query)$(doc "$runlb" Ingress obs-amp-observability-collector)" -e runner -e 8081
+renv="$(doc "$(helm template amp-observability "$chart" -f "$runner" --set runner.replicas=3 \
+	--set 'runner.extraEnv[0].name=EVALUATION_RUNNER_CUSTOM_CODE' --set-string 'runner.extraEnv[0].value=off')" Deployment amp-observability-runner)"
+check "runner: replicas" grep -q 'replicas: 3' <<<"$renv"
+check "runner: more settings" grep -q 'value: "off"' <<<"$(grep -A1 'name: EVALUATION_RUNNER_CUSTOM_CODE' <<<"$renv")"
+rimg="$(helm template amp-observability "$chart" -f "$runner" --set runner.image.repository=r/runner --set runner.image.tag=t5)"
+check "runner: its image from the values" test "$(grep -c 'image: "r/runner:t5"' <<<"$rimg")" = 2
 
 # --- the bundled ClickHouse ------------------------------------------------------
 ch="$(doc "$def" StatefulSet amp-observability-clickhouse)"

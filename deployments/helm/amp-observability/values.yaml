@@ -123,6 +123,33 @@ query:
     limits:
       memory: 512Mi
 
+# The evaluation runners, which score monitor runs: built-in evaluators and
+# LLM judges in the harness, custom code in its sandbox. Off by default: no
+# runner image is released, so build one from a checkout
+# (make -C evaluation-job docker-build TAG=<tag>), push it where the cluster
+# pulls from and name it in image (README.md, "The evaluation runner").
+# Without a runner, monitor runs wait, then fail after 30 minutes.
+runner:
+  enabled: false
+  image:
+    repository: amp-evaluation-runner
+    tag: dev
+    pullPolicy: IfNotPresent
+  # A runner scores one batch at a time: more copies score more at once.
+  replicas: 1
+  # More of the runner's own settings (evaluation-job/README.md), as env
+  # entries: EVALUATION_RUNNER_CUSTOM_CODE with the value "off" turns custom
+  # code off.
+  extraEnv: []
+  # Keep a memory limit: without one the runner turns custom code off.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
 # The OTel collector: takes agents' spans over OTLP/HTTP and AI gateways'
 # over OTLP/gRPC, checks their span keys and gateway keys and writes the
 # spans to the trace store.
