@@ -300,7 +300,7 @@ jobs:
           test -z "$(docker compose config -q 2>&1)"
           sed 's/^OBSERVABILITY_QUERY_CREDENTIAL=.*/OBSERVABILITY_QUERY_CREDENTIAL=sample-credential/' .env.example > .env
           trap 'rm -f .env' EXIT
-          test "$(grep -v '^#' .env | sed '/^$/d' | cut -d= -f1 | sort | tr '\n' ' ')" = "AMP_OBSERVABILITY_IMAGE OBSERVABILITY_QUERY_CREDENTIAL "
+          test "$(grep -v '^#' .env | sed '/^$/d' | cut -d= -f1 | sort | tr '\n' ' ')" = "AMP_EVALUATION_RUNNER_IMAGE AMP_OBSERVABILITY_IMAGE OBSERVABILITY_QUERY_CREDENTIAL "
           cfg="$(docker compose config --format json)"
           test "$(docker compose config --services | sort | tr '\n' ' ' | sed 's/ $//')" = "observability-init observability-migrate observability-query otel-collector"
           test "$(jq -r '.services["observability-init"].command | join(" ")' <<<"$cfg")" = "init /out --config /etc/amp/observability.yaml"
