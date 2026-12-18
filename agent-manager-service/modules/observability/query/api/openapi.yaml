@@ -835,12 +835,15 @@ components:
   schemas:
     ErrorResponse:
       type: object
-      required: [error, message]
+      description: The error body every Agent Manager API answers with.
+      required: [message, code]
       properties:
-        error:
-          type: string
         message:
           type: string
+          description: What went wrong, for a person to read
+        code:
+          type: string
+          description: A code for programs, from the status, such as BAD_REQUEST or NOT_FOUND
 
     Pagination:
       type: object
@@ -851,7 +854,7 @@ components:
           description: Maximum items requested for this page
         total:
           type: integer
-          description: Spans across all pages
+          description: Items across all pages
 
     TracePagination:
       type: object
@@ -872,9 +875,12 @@ components:
 
     TraceListResponse:
       type: object
-      required: [traces, pagination]
+      required: [count, list, pagination]
       properties:
-        traces:
+        count:
+          type: integer
+          description: Traces on this page
+        list:
           type: array
           items:
             $ref: "#/components/schemas/TraceOverview"
@@ -988,9 +994,12 @@ components:
 
     TraceExportResponse:
       type: object
-      required: [traces, pagination, spansTruncated]
+      required: [count, list, pagination, spansTruncated]
       properties:
-        traces:
+        count:
+          type: integer
+          description: Traces exported
+        list:
           type: array
           items:
             $ref: "#/components/schemas/FullTrace"
@@ -1018,9 +1027,12 @@ components:
 
     SpanSummaryListResponse:
       type: object
-      required: [spans, pagination]
+      required: [count, list, pagination]
       properties:
-        spans:
+        count:
+          type: integer
+          description: Spans on this page
+        list:
           type: array
           items:
             $ref: "#/components/schemas/SpanSummary"
@@ -1311,16 +1323,18 @@ components:
 
     RunListResponse:
       type: object
-      required: [runs, total]
+      required: [count, list, pagination]
       properties:
-        runs:
+        count:
+          type: integer
+          description: Runs on this page
+        list:
           type: array
           maxItems: 100
           items:
             $ref: "#/components/schemas/RunResponse"
-        total:
-          type: integer
-          description: How many runs the monitor has
+        pagination:
+          $ref: "#/components/schemas/Pagination"
 
     RunResponse:
       type: object
@@ -1509,13 +1523,16 @@ components:
 
     RunScoresResponse:
       type: object
-      required: [monitorId, runId, scores, pagination]
+      required: [monitorId, runId, count, list, pagination]
       properties:
         monitorId:
           type: string
         runId:
           type: string
-        scores:
+        count:
+          type: integer
+          description: Scores on this page
+        list:
           type: array
           items:
             $ref: "#/components/schemas/RunScore"

@@ -82,8 +82,9 @@ type ScoreSummary struct {
 
 // RunListResponse is a page of a monitor's runs, newest first.
 type RunListResponse struct {
-	Runs  []RunResponse `json:"runs"`
-	Total int           `json:"total"`
+	Count      int           `json:"count"`
+	List       []RunResponse `json:"list"`
+	Pagination Pagination    `json:"pagination"`
 }
 
 // response is the run's response, with totals when it has them.
@@ -205,10 +206,11 @@ func (h runRoutes) list(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	resp := RunListResponse{Runs: make([]RunResponse, 0, len(rows)), Total: int(total)}
+	resp := RunListResponse{List: make([]RunResponse, 0, len(rows)), Pagination: Pagination{Limit: limit, Total: int(total)}}
 	for _, row := range rows {
-		resp.Runs = append(resp.Runs, row.response(mon.Name, totals[row.ID]))
+		resp.List = append(resp.List, row.response(mon.Name, totals[row.ID]))
 	}
+	resp.Count = len(resp.List)
 	writeJSON(w, http.StatusOK, resp)
 }
 

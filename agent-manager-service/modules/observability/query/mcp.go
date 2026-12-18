@@ -150,7 +150,9 @@ func (t tools) get(ctx context.Context, req *mcp.CallToolRequest, target string)
 	w := &response{header: http.Header{}, status: http.StatusOK}
 	t.reads.ServeHTTP(w, r)
 	if w.status != http.StatusOK {
-		var e ErrorResponse
+		var e struct {
+			Message string `json:"message"`
+		}
 		_ = json.Unmarshal(w.body.Bytes(), &e)
 		return nil, errors.New(cmp.Or(e.Message, http.StatusText(w.status)))
 	}

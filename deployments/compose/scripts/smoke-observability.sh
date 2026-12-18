@@ -358,7 +358,7 @@ stored() {
   local _
   for _ in $(seq "${2:-30}"); do
     read_query "${3:-$DIR/user.h}" "$LIST&limit=1000" >/dev/null
-    jq -e --arg t "$1" '.traces | any(.traceId == $t)' "$BODY" >/dev/null 2>&1 && { echo yes; return; }
+    jq -e --arg t "$1" '.list | any(.traceId == $t)' "$BODY" >/dev/null 2>&1 && { echo yes; return; }
     sleep 1
   done
   echo no
@@ -380,7 +380,7 @@ gateway_parents() {
   local _ got=
   for _ in $(seq 30); do
     read_query "$DIR/user.h" "/traces/$1/spans?$SCOPE&$WINDOW" >/dev/null
-    got=$(jq -r '[.spans[]? | select(.source == "gateway") | .parentSpanId] | join(",")' "$BODY" 2>/dev/null)
+    got=$(jq -r '[.list[]? | select(.source == "gateway") | .parentSpanId] | join(",")' "$BODY" 2>/dev/null)
     [ -n "$got" ] && break
     sleep 1
   done

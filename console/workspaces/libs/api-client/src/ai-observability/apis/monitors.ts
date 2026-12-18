@@ -226,7 +226,9 @@ export async function listMonitorRuns(
     searchParams.offset = String(queryParams.offset);
   }
   const res = await nullIfNotFound(queryGET(runsPath(monitorId), searchParams, reader));
-  return res ? res.json() : { runs: [], total: 0 };
+  if (!res) return { runs: [], total: 0 };
+  const page: { list: MonitorRunResponse[]; pagination: { total: number } } = await res.json();
+  return { runs: page.list, total: page.pagination.total };
 }
 
 /** One run of the monitor, from observability-query. */

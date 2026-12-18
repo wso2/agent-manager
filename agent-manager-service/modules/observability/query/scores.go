@@ -146,7 +146,8 @@ type TraceEvaluation struct {
 type RunScoresResponse struct {
 	MonitorID  string          `json:"monitorId"`
 	RunID      string          `json:"runId"`
-	Scores     []RunScore      `json:"scores"`
+	Count      int             `json:"count"`
+	List       []RunScore      `json:"list"`
 	Pagination ScorePagination `json:"pagination"`
 }
 
@@ -465,16 +466,17 @@ func (h handlers) runScores(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	resp := RunScoresResponse{MonitorID: mon.ID, RunID: runID, Scores: []RunScore{}, Pagination: ScorePagination{Limit: limit}}
+	resp := RunScoresResponse{MonitorID: mon.ID, RunID: runID, List: []RunScore{}, Pagination: ScorePagination{Limit: limit}}
 	if len(rows) > limit {
 		rows = rows[:limit]
 		resp.Pagination.NextCursor = encodeScoreCursor(rows[limit-1])
 	}
 	for _, s := range rows {
-		resp.Scores = append(resp.Scores, RunScore{
+		resp.List = append(resp.List, RunScore{
 			ScoreValue: scoreValue(s), TraceID: s.TraceID, SpanID: s.SpanID, SpanLabel: s.SpanLabel, TraceStartTime: formatTime(s.TraceStart),
 		})
 	}
+	resp.Count = len(resp.List)
 	h.ok(w, r, resp)
 }
 

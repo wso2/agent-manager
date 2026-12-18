@@ -359,7 +359,7 @@ describe("module list responses", () => {
 
   it("reads the trace list's paging state from pagination", () => {
     const got = toTraceList({
-      traces: [trace],
+      list: [trace],
       pagination: {
         limit: 1,
         total: 5,
@@ -370,12 +370,12 @@ describe("module list responses", () => {
   });
 
   it("counts the page when the total is unknown", () => {
-    expect(toTraceList({ traces: [trace], pagination: { limit: 10 } }).totalCount).toBe(1);
+    expect(toTraceList({ list: [trace], pagination: { limit: 10 } }).totalCount).toBe(1);
   });
 
   it.each([false, true])("reads an export with spansTruncated=%s", (spansTruncated) => {
     const got = toTraceExport({
-      traces: [],
+      list: [],
       pagination: { limit: 100, total: 3 },
       spansTruncated,
       failedTraceIds: ["x"],
@@ -391,7 +391,7 @@ describe("module list responses", () => {
       endTime: "2026-10-02T10:00:00Z",
       durationNs: 1,
     };
-    expect(toSpanList({ spans: [span], pagination: { limit: 10, total: 4 } })).toEqual({
+    expect(toSpanList({ list: [span], pagination: { limit: 10, total: 4 } })).toEqual({
       spans: [span],
       totalCount: 4,
     });
