@@ -121,5 +121,22 @@ func roleProbes() []roleProbe {
 		// Admin positive controls cover the privilege-granting IAM boundary.
 		{"admin", "acp:role:update", true, http.MethodPut, fixedPath("/api/v2/identities/roles/" + absentResourceName)},
 		{"admin", "acp:org:invite_member", true, http.MethodPost, fixedPath("/api/v2/identities/users/invite")},
+
+		// Observability: the AI Lead writes evaluators, every role runs monitors, the admin alone
+		// sets the judge and the plane; a span key needs the core agent:token_manage.
+		{"developer", "acp:observability:evaluator:create", false, http.MethodPost, fixedPath("/api/v2/observability/evaluators")},
+		{"ai-lead", "acp:observability:evaluator:create", true, http.MethodPost, fixedPath("/api/v2/observability/evaluators")},
+		{"ai-lead", "acp:observability:judge:manage", false, http.MethodGet, fixedPath("/api/v2/observability/judge-connection")},
+		{"admin", "acp:observability:judge:manage", true, http.MethodGet, fixedPath("/api/v2/observability/judge-connection")},
+		{"platform-engineer", "acp:observability:plane:manage", false, http.MethodGet, fixedPath("/api/v2/observability/plane")},
+		{"admin", "acp:observability:plane:manage", true, http.MethodGet, fixedPath("/api/v2/observability/plane")},
+		{"developer", "acp:observability:monitor:create", true, http.MethodPost, fixedPath(obsAgentPath("/monitors"))},
+		{"ai-lead", "acp:agent:token_manage", false, http.MethodPost, fixedPath(obsAgentPath("/span-key"))},
+		{"developer", "acp:agent:token_manage", true, http.MethodPost, fixedPath(obsAgentPath("/span-key"))},
 	}
+}
+
+// obsAgentPath is an observability route below an absent agent of an absent project.
+func obsAgentPath(suffix string) string {
+	return "/api/v2/observability/agents/" + absentResourceName + suffix + "?project=" + absentResourceName
 }

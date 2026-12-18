@@ -17,21 +17,24 @@
 package cliagent
 
 import (
-	"encoding/json"
-
 	. "github.com/onsi/gomega"
 
 	"github.com/wso2/agent-manager/test/e2e/framework/amctl"
 )
 
-// Traces is the data shape of `amctl agent traces --json`. We only assert on
-// presence, so individual traces stay raw.
+// Traces is the data shape of `amctl agent traces --json`.
 type Traces struct {
-	Traces     []json.RawMessage `json:"traces"`
-	TotalCount int               `json:"totalCount"`
+	Traces     []TraceOverview `json:"traces"`
+	TotalCount int             `json:"totalCount"`
 }
 
-// AgentTraces runs `amctl agent traces <name> --env <env>`.
-func AgentTraces(g Gomega, h *amctl.Harness, org, project, name, env string) Traces {
+// TraceOverview is one trace in Traces.
+type TraceOverview struct {
+	TraceID      string `json:"traceId"`
+	RootSpanName string `json:"rootSpanName"`
+}
+
+// AgentTraces runs `amctl agent traces <name>`.
+func AgentTraces(g Gomega, h *amctl.Harness, org, project, name string) Traces {
 	return amctl.DecodeData[Traces](g, h.Run("agent", "traces", name, "--org", org, "--project", project, "--json"))
 }

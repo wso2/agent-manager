@@ -26,6 +26,7 @@ package modules
 import (
 	"net/http"
 	"regexp"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -80,5 +81,12 @@ var _ = Describe("Modules", Label("modules"), func() {
 
 	It("serves the AI Gateway's routes", func() {
 		framework.Call(Default, Client, http.MethodGet, framework.AIGW("/gateways"), nil, http.StatusOK)
+	})
+
+	It("serves the observability module's routes", func() {
+		if !slices.Contains(configModules(Default), "observability") {
+			Skip("the observability module is off")
+		}
+		framework.Call(Default, Client, http.MethodGet, "/api/v2/observability/setup", nil, http.StatusOK)
 	})
 })
