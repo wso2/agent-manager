@@ -143,10 +143,31 @@ func TestAGRoutesModelConfigLifecycle(t *testing.T) {
 	got = expect(t, a.do(http.MethodGet, agAgentPath("/model-configs/"+id), nil), http.StatusOK)
 	assert.Equal(t, "renamed", agPart(t, got, "spec")["description"])
 
+	// A variable is renamed by its key; a name another variable has, or one that is not a variable name, is refused.
+	vars, ok := agPart(t, got, "spec")["environmentVariables"].([]any)
+	require.True(t, ok)
+	require.Len(t, vars, 2)
+	first, second := vars[0].(map[string]any), vars[1].(map[string]any)
+	withVars := func(v ...map[string]any) map[string]any {
+		return agConfigDoc("AgentModelConfig", "chat2", map[string]any{"provider": "agprov", "environmentVariables": v})
+	}
+	expect(t, a.do(http.MethodPut, agAgentPath("/model-configs/"+id), withVars(map[string]any{"key": first["key"], "name": "CHAT_RENAMED"})), http.StatusOK)
+	got = expect(t, a.do(http.MethodGet, agAgentPath("/model-configs/"+id), nil), http.StatusOK)
+	names := map[any]any{}
+	for _, v := range agPart(t, got, "spec")["environmentVariables"].([]any) {
+		names[v.(map[string]any)["key"]] = v.(map[string]any)["name"]
+	}
+	assert.Equal(t, "CHAT_RENAMED", names[first["key"]])
+	assert.Equal(t, second["name"], names[second["key"]], "a variable left out keeps its name")
+	rec := a.do(http.MethodPut, agAgentPath("/model-configs/"+id), withVars(map[string]any{"key": second["key"], "name": "CHAT_RENAMED"}))
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	rec = a.do(http.MethodPut, agAgentPath("/model-configs/"+id), withVars(map[string]any{"key": second["key"], "name": "not a name"}))
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+
 	mcpList := expect(t, a.do(http.MethodGet, agAgentPath("/mcp-configs"), nil), http.StatusOK)
 	assert.Empty(t, agList(t, mcpList), "an LLM configuration is not listed as an MCP one")
 
-	rec := a.do(http.MethodDelete, agAgentPath("/model-configs/"+id), nil)
+	rec = a.do(http.MethodDelete, agAgentPath("/model-configs/"+id), nil)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	rec = a.do(http.MethodGet, agAgentPath("/model-configs/"+id), nil)
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())

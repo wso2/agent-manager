@@ -465,3 +465,53 @@ func TestEndpointMustServeItsModels(t *testing.T) {
 	err = f.configs.CheckModelUpdate(ctx, f.sync.ouID, m.Core, next, false)
 	require.ErrorIs(t, err, gwerr.ErrModelEndpointUnservable, "a Model moved to an endpoint that can't serve its targets")
 }
+
+// The Model kinds render only what has a gateway config, and an artifact that is gone is a permanent failure.
+func TestModelKindsRender(t *testing.T) {
+	f := newModelDeployFixture(t)
+	ctx := context.Background()
+	gormDB := db.GetDB()
+	models, endpoints := NewModelKind(gormDB, f.core), NewModelEndpointKind(gormDB, f.core)
+	ref := func(id uuid.UUID) gwmodels.ArtifactRef {
+		return gwmodels.ArtifactRef{OUID: f.sync.ouID, ArtifactUUID: id}
+	}
+
+	missing := uuid.New()
+	assert.Equal(t, missing.String(), models.GatewayArtifactID(ref(missing)))
+	assert.Equal(t, missing.String(), endpoints.GatewayArtifactID(ref(missing)))
+	_, err := models.Render(ctx, ref(missing))
+	assert.ErrorContains(t, err, "not found")
+	_, err = endpoints.Render(ctx, ref(missing))
+	assert.ErrorContains(t, err, "not found")
+
+	// Known to the core, with no gateway config yet.
+	bare := uuid.Must(uuid.NewV7())
+	f.core.AddModel(f.sync.ouID, modkit.Model{ID: bare.String(), Handle: "bare", Version: "v1.0", ModelName: "bare"})
+	t.Cleanup(func() { gormDB.Exec(`DELETE FROM mod_ai_gateway_artifacts WHERE id = ?`, bare) })
+	_, err = models.Render(ctx, ref(bare))
+	assert.ErrorContains(t, err, "has no gateway config")
+	bareEndpoint := uuid.Must(uuid.NewV7())
+	f.core.AddModelEndpoint(f.sync.ouID, modkit.ModelEndpoint{ID: bareEndpoint.String(), Handle: "bare-ep", Context: "/bare", InboundFormat: "openai"})
+	t.Cleanup(func() { gormDB.Exec(`DELETE FROM mod_ai_gateway_artifacts WHERE id = ?`, bareEndpoint) })
+	_, err = endpoints.Render(ctx, ref(bareEndpoint))
+	assert.ErrorContains(t, err, "has no gateway config")
+
+	// An endpoint whose transformer names a provider renders it by its handle.
+	provider := f.routedProvider(t)
+	e := f.newEndpoint(t)
+	_, _, err = f.configs.SaveEndpointGateway(ctx, f.sync.ouID, e.Handle(), "alice", EndpointGatewayInput{
+		TransformersSet: true, SecurityEnabled: ptr(true),
+		Transformers: []gwmodels.ModelEndpointTransformer{
+			{ProviderID: ptr(provider.Configuration.Handle), Type: "openai-to-anthropic-transformer", Version: ptr("v0")},
+		},
+	}, nil)
+	require.NoError(t, err)
+	rendered, err := endpoints.Render(ctx, ref(e.UUID))
+	require.NoError(t, err)
+	assert.Contains(t, string(rendered.Content), provider.Configuration.Handle)
+
+	m := f.newModel(t, provider)
+	rendered, err = models.Render(ctx, ref(m.UUID))
+	require.NoError(t, err)
+	assert.Contains(t, string(rendered.Content), m.Handle())
+}
