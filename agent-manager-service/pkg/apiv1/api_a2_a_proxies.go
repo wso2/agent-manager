@@ -40,7 +40,7 @@ func (r ApiCreateA2AProxyRequest) Execute() (*A2aProxyDocument, *http.Response, 
 /*
 CreateA2AProxy Route an external agent through the gateway
 
-Creates an A2A proxy for the external agent named by spec.agent, in the project named by the `ai-control-plane.choreolabs.com/project-id` annotation. metadata.name must equal spec.agent. The agent is published through the ingress gateway, with routes derived from its registered card URL. External agents only.
+Creates an A2A proxy for the external agent named by spec.agent, in the project named by the `acp.choreolabs.com/project-id` annotation. metadata.name must equal spec.agent. The agent is published through the ingress gateway, with routes derived from its registered card URL. External agents only.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateA2AProxyRequest

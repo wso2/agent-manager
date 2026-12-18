@@ -354,7 +354,7 @@ func TestGatewayRoutes_CreateRejectsBadInput(t *testing.T) {
 
 // gatewayDoc builds a Gateway document body with the given name and raw spec.
 func gatewayDoc(name, rawSpec string) string {
-	return `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Gateway","metadata":{"name":"` + name + `"},"spec":` + rawSpec + `}`
+	return `{"apiVersion":"acp.choreolabs.com/v1","kind":"Gateway","metadata":{"name":"` + name + `"},"spec":` + rawSpec + `}`
 }
 
 var edgeDoc = gatewayDoc("edge", `{"displayName":"Edge","endpoint":"https://edge.example.com"}`)

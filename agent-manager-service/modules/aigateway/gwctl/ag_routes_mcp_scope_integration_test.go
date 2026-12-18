@@ -47,7 +47,7 @@ func agScopeDoc(action string, spec map[string]any) map[string]any {
 		spec = map[string]any{}
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "McpProxyScope",
 		"metadata":   map[string]any{"name": action},
 		"spec":       spec,
@@ -67,7 +67,7 @@ func TestAGRoutesMCPProxyScopeLifecycle(t *testing.T) {
 	created := expectInto[apiv1.McpProxyScopeDocument](t, a.do(http.MethodPost, base, agScopeDoc("read", map[string]any{
 		"description": "read the forecast", "tools": []string{"get_forecast"},
 	})), http.StatusCreated)
-	assert.Equal(t, "ai-control-plane.choreolabs.com/v1", created.ApiVersion)
+	assert.Equal(t, "acp.choreolabs.com/v1", created.ApiVersion)
 	assert.Equal(t, "McpProxyScope", created.Kind)
 	assert.Equal(t, "read", created.Metadata.Name)
 	assert.Equal(t, "forecast:read", *created.Spec.Scope)

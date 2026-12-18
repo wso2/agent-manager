@@ -56,11 +56,11 @@ const WINDOW = { startTime: "2026-12-01T00:00:00Z", endTime: "2026-12-02T00:00:0
 
 // A monitor, a page of them and a page of runs, as the APIs answer them.
 const ANNOTATIONS = {
-  "ai-control-plane.choreolabs.com/project-id": "shop",
-  "ai-control-plane.choreolabs.com/agent": "my agent",
+  "acp.choreolabs.com/project-id": "shop",
+  "acp.choreolabs.com/agent": "my agent",
 };
 const DOC = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "Monitor",
   metadata: { name: "tone", uid: "m-1", annotations: ANNOTATIONS },
   spec: { displayName: "Tone", type: "future", evaluators: [] },

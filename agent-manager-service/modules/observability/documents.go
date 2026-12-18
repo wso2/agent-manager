@@ -22,7 +22,7 @@ import (
 )
 
 // apiVersion is every document's apiVersion, as the core's.
-const apiVersion = "ai-control-plane.choreolabs.com/v1"
+const apiVersion = "acp.choreolabs.com/v1"
 
 // The kinds of the module's documents.
 const (

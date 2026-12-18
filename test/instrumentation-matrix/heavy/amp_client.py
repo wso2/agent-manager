@@ -188,7 +188,7 @@ class AmpClient:
         self._request(
             "POST", "/api/v2/projects",
             json={
-                "apiVersion": "ai-control-plane.choreolabs.com/v1",
+                "apiVersion": "acp.choreolabs.com/v1",
                 "kind": "Project",
                 "metadata": {"name": name},
                 "spec": {"displayName": name},
@@ -198,11 +198,11 @@ class AmpClient:
         self._request(
             "POST", "/api/v2/agents",
             json={
-                "apiVersion": "ai-control-plane.choreolabs.com/v1",
+                "apiVersion": "acp.choreolabs.com/v1",
                 "kind": "Agent",
                 "metadata": {
                     "name": name,
-                    "annotations": {"ai-control-plane.choreolabs.com/project-id": name},
+                    "annotations": {"acp.choreolabs.com/project-id": name},
                 },
                 "spec": {
                     "displayName": name,

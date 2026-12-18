@@ -183,7 +183,7 @@ remote_gateways() {
     for gw in "${REMOTES[@]}"; do
         if ! kubectl -n "$GATEWAY_NAMESPACE" get secret "$gw-token" >/dev/null 2>&1; then
             code="$(jq -n --arg n "$gw" --arg e "http://$gw-gateway-runtime.$GATEWAY_NAMESPACE.svc:8080" \
-                '{apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Gateway", metadata: {name: $n}, spec: {displayName: $n, endpoint: $e}}' |
+                '{apiVersion: "acp.choreolabs.com/v1", kind: "Gateway", metadata: {name: $n}, spec: {displayName: $n, endpoint: $e}}' |
                 curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$API_PORT/api/v2/gateways" \
                     -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d @-)"
             case "$code" in 201 | 409) ;; *) echo "registering gateway $gw: HTTP $code" >&2; return 1 ;; esac

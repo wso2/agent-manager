@@ -40,7 +40,7 @@ export class AmpApi {
   async createProject(name: string, displayName = name): Promise<void> {
     const res = await this.ctx.post(this.projectPath(), {
       data: {
-        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        apiVersion: 'acp.choreolabs.com/v1',
         kind: 'Project',
         metadata: { name },
         spec: { displayName },
@@ -87,11 +87,11 @@ export class AmpApi {
   async createExternalAgent(project: string, name: string, displayName = name): Promise<void> {
     const res = await this.ctx.post('/api/v2/agents', {
       data: {
-        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        apiVersion: 'acp.choreolabs.com/v1',
         kind: 'Agent',
         metadata: {
           name,
-          annotations: { 'ai-control-plane.choreolabs.com/project-id': project },
+          annotations: { 'acp.choreolabs.com/project-id': project },
         },
         spec: {
           displayName,
@@ -122,7 +122,7 @@ export class AmpApi {
   async createBudget(name: string, displayName: string): Promise<void> {
     const res = await this.ctx.post(`${this.gw}/budgets`, {
       data: {
-        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        apiVersion: 'acp.choreolabs.com/v1',
         kind: 'Budget',
         metadata: { name },
         spec: { displayName, limit: { amount: '100.00', period: 'month', action: 'allow' } },
@@ -168,7 +168,7 @@ export class AmpApi {
   /** Creates a plan through the API, as a document; metadata.name is its handle. */
   async createPlan(handle: string, spec: Record<string, unknown>): Promise<void> {
     const res = await this.post(this.plans, {
-      apiVersion: 'ai-control-plane.choreolabs.com/v1',
+      apiVersion: 'acp.choreolabs.com/v1',
       kind: 'SubscriptionPlan',
       metadata: { name: handle },
       spec,
@@ -201,7 +201,7 @@ export class AmpApi {
     plans: string[],
   ): Promise<void> {
     const server = await this.post('/api/v2/mcp-servers', {
-      apiVersion: 'ai-control-plane.choreolabs.com/v1',
+      apiVersion: 'acp.choreolabs.com/v1',
       kind: 'McpServer',
       metadata: { name: handle },
       spec: {
@@ -212,7 +212,7 @@ export class AmpApi {
     });
     expect(server.status, JSON.stringify(server.body)).toBe(201);
     const res = await this.post('/api/v2/mcp-proxies', {
-      apiVersion: 'ai-control-plane.choreolabs.com/v1',
+      apiVersion: 'acp.choreolabs.com/v1',
       kind: 'McpProxy',
       metadata: { name: handle },
       spec: {

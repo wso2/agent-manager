@@ -80,7 +80,7 @@ func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 		Status: aihub.PortalStatusActive,
 	}, nil))
 	call(http.MethodPost, "/mcp-servers", map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpServer",
+		"apiVersion": "acp.choreolabs.com/v1", "kind": "McpServer",
 		"metadata": map[string]any{"name": server},
 		"spec": map[string]any{
 			"displayName": "Server", "upstream": map[string]any{"url": "https://1.1.1.1/mcp"},
@@ -88,7 +88,7 @@ func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 		},
 	}, http.StatusCreated)
 	call(http.MethodPost, "/mcp-proxies", map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpProxy",
+		"apiVersion": "acp.choreolabs.com/v1", "kind": "McpProxy",
 		"metadata": map[string]any{"name": proxy},
 		"spec": map[string]any{
 			"displayName": "Proxy", "version": "v1.0", "context": "/" + proxy, "mcpServer": server,

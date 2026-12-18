@@ -39,7 +39,7 @@ const (
 	epDel       = "DELETE /model-endpoints/partners"
 	epGwGet     = "GET /model-endpoints/partners/gateway-config"
 	epGwPut     = "PUT /model-endpoints/partners/gateway-config"
-	v1          = "ai-control-plane.choreolabs.com/v1"
+	v1          = "acp.choreolabs.com/v1"
 	conflictMsg = "Models still name the endpoint"
 )
 

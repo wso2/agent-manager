@@ -122,7 +122,7 @@ func projectsPath(format string, a ...any) string {
 // projectDocument is a Project document body.
 func projectDocument(name, displayName string, description *string) apiv1.ProjectDocument {
 	return apiv1.ProjectDocument{
-		ApiVersion: "ai-control-plane.choreolabs.com/v1",
+		ApiVersion: "acp.choreolabs.com/v1",
 		Kind:       "Project",
 		Metadata:   apiv1.DocumentMetadata{Name: name},
 		Spec:       apiv1.ProjectSpec{DisplayName: displayName, Description: description},

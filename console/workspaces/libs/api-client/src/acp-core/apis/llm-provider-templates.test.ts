@@ -61,7 +61,7 @@ const org = { orgName: "acme corp" };
 
 describe("template document conversion", () => {
   const tdoc = {
-    apiVersion: "ai-control-plane.choreolabs.com/v1" as const,
+    apiVersion: "acp.choreolabs.com/v1" as const,
     kind: "LlmProviderTemplate" as const,
     metadata: {
       name: "openai",
@@ -108,7 +108,7 @@ describe("template document conversion", () => {
   it("builds a document with the handle as metadata.name", () => {
     const d = templateDocumentFromRequest({ id: "custom", name: "Custom", description: "d" });
     expect(d).toEqual({
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "LlmProviderTemplate",
       metadata: { name: "custom" },
       spec: { displayName: "Custom", description: "d" },
@@ -124,7 +124,7 @@ const MANAGED = {
     editableFields: ["description"],
   };
 const detachedTemplate = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1" as const,
+  apiVersion: "acp.choreolabs.com/v1" as const,
   kind: "LlmProviderTemplate" as const,
   metadata: { name: "t" },
   status: { managed: MANAGED },

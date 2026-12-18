@@ -41,7 +41,7 @@ func (r ApiCreateAgentRequest) Execute() (*AgentDocument, *http.Response, error)
 /*
 CreateAgent Create a new agent
 
-The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata. An agent created with spec.identity gets no identity in the control plane's identity provider; the request is refused with 409 when another agent of the organization already uses that identity.
+The project is named by the `acp.choreolabs.com/project-id` annotation in metadata. An agent created with spec.identity gets no identity in the control plane's identity provider; the request is refused with 409 when another agent of the organization already uses that identity.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateAgentRequest
@@ -203,7 +203,7 @@ func (r ApiCreateAgentMCPConfigRequest) Execute() (*AgentMcpConfigDocument, *htt
 /*
 CreateAgentMCPConfig Create agent MCP configuration
 
-Creates an MCP configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata, and the agent by the `ai-control-plane.choreolabs.com/agent` annotation, which must match agentName in the path.
+Creates an MCP configuration for an agent in the default environment. The project is named by the `acp.choreolabs.com/project-id` annotation in metadata, and the agent by the `acp.choreolabs.com/agent` annotation, which must match agentName in the path.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName Agent name
@@ -394,7 +394,7 @@ func (r ApiCreateAgentModelConfigRequest) Execute() (*AgentModelConfigDocument, 
 /*
 CreateAgentModelConfig Create agent model configuration
 
-Creates a model configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata, and the agent by the `ai-control-plane.choreolabs.com/agent` annotation, which must match agentName in the path.
+Creates a model configuration for an agent in the default environment. The project is named by the `acp.choreolabs.com/project-id` annotation in metadata, and the agent by the `acp.choreolabs.com/agent` annotation, which must match agentName in the path.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName Agent name

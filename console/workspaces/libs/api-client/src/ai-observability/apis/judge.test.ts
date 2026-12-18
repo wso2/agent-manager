@@ -39,7 +39,7 @@ const CONNECTION = {
 
 /** CONNECTION as the API answers it, a JudgeConnection document. */
 const DOCUMENT = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "JudgeConnection",
   metadata: { name: "default" },
   spec: {

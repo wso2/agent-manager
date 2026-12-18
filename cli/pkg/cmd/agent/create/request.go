@@ -273,7 +273,7 @@ func droppedExternalFlags(opts *CreateOptions) []string {
 // agentDocument wraps a create request in the Agent document the server takes.
 func agentDocument(project string, req amsvc.CreateAgentRequest) amsvc.AgentDocument {
 	doc := amsvc.AgentDocument{
-		ApiVersion: amsvc.AgentDocumentApiVersionAiControlPlaneChoreolabsComv1,
+		ApiVersion: amsvc.AgentDocumentApiVersionAcpChoreolabsComv1,
 		Kind:       amsvc.AgentDocumentKindAgent,
 		Metadata:   amsvc.DocumentMetadata{Name: req.Name, Annotations: cmdutil.ProjectAnnotations(project)},
 		Spec: amsvc.AgentSpec{

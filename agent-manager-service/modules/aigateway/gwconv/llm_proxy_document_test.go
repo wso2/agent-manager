@@ -35,7 +35,7 @@ func proxyBody(t *testing.T, mutate func(map[string]any)) []byte {
 	spec := map[string]any{"provider": "openai", "version": "v1", "context": "/px", "description": "d"}
 	doc := map[string]any{
 		"apiVersion": GroupVersion, "kind": KindLlmProxy,
-		"metadata": map[string]any{"name": "px", "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": "p"}}, "spec": spec,
+		"metadata": map[string]any{"name": "px", "annotations": map[string]any{"acp.choreolabs.com/project-id": "p"}}, "spec": spec,
 	}
 	if mutate != nil {
 		mutate(doc)
@@ -61,12 +61,12 @@ func TestLLMProxyFromDocumentRefusals(t *testing.T) {
 		"wrong apiVersion": func(d map[string]any) { d["apiVersion"] = "x/v1" },
 		"wrong kind":       func(d map[string]any) { d["kind"] = "LlmProvider" },
 		"no name": func(d map[string]any) {
-			d["metadata"] = map[string]any{"annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": "p"}}
+			d["metadata"] = map[string]any{"annotations": map[string]any{"acp.choreolabs.com/project-id": "p"}}
 		},
 		"no project": func(d map[string]any) { d["metadata"] = map[string]any{"name": "px"} },
 		"unsupported annotation": func(d map[string]any) {
 			d["metadata"] = map[string]any{"name": "px", "annotations": map[string]any{
-				"ai-control-plane.choreolabs.com/project-id": "p", "team": "x",
+				"acp.choreolabs.com/project-id": "p", "team": "x",
 			}}
 		},
 		"no provider": func(d map[string]any) { d["spec"].(map[string]any)["provider"] = "" },
@@ -115,7 +115,7 @@ func TestLLMProxyUpdateFromDocumentGatewaysKeyCase(t *testing.T) {
 
 // A document that names spec twice, or in another case, would validate one object and convert the other.
 func TestLLMProxyUpdateFromDocumentRefusesARepeatedSpec(t *testing.T) {
-	body := `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProxy","metadata":{"name":"px","annotations":{"ai-control-plane.choreolabs.com/project-id":"p"}},` +
+	body := `{"apiVersion":"acp.choreolabs.com/v1","kind":"LlmProxy","metadata":{"name":"px","annotations":{"acp.choreolabs.com/project-id":"p"}},` +
 		`"spec":{"provider":"openai","version":"v1","gateways":[]},"Spec":{"description":"d"}}`
 	_, _, err := LLMProxyUpdateFromDocument([]byte(body))
 	require.ErrorIs(t, err, ErrDocument)

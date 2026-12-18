@@ -31,7 +31,7 @@ import (
 )
 
 // GroupVersion is the document schema version.
-const GroupVersion = "ai-control-plane.choreolabs.com/v1"
+const GroupVersion = "acp.choreolabs.com/v1"
 
 // resourceStatus renders one entry per gateway, replacing v1's single status string plus flat ID
 // list, which could not say which gateway had failed. nil means "not reported" and leaves status

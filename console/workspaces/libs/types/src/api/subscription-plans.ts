@@ -93,7 +93,7 @@ export interface SubscriptionPlan {
   deprecatedAt?: string;
 }
 
-export const SUBSCRIPTION_PLAN_API_VERSION = "ai-control-plane.choreolabs.com/v1";
+export const SUBSCRIPTION_PLAN_API_VERSION = "acp.choreolabs.com/v1";
 export const SUBSCRIPTION_PLAN_KIND = "SubscriptionPlan";
 
 export interface SubscriptionPlanDocumentMetadata {

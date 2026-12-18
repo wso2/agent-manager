@@ -99,7 +99,7 @@ export interface LLMProviderTemplateGatewayConfig {
 }
 
 export interface LLMProviderTemplateDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1";
   kind: "LlmProviderTemplate";
   metadata: DocumentMetadata;
   spec: LLMProviderTemplateSpec;
@@ -369,7 +369,7 @@ export interface GatewayPlacement {
 }
 
 export interface LLMProviderDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1";
   kind: "LlmProvider";
   metadata: DocumentMetadata;
   spec: LLMProviderSpec;

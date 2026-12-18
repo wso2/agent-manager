@@ -212,12 +212,12 @@ func newIdentityProviderWorld(t *testing.T) identityProviderWorld {
 }
 
 func identityProviderDoc(name string, spec map[string]any) map[string]any {
-	return map[string]any{"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "IdentityProvider", "metadata": map[string]any{"name": name}, "spec": spec}
+	return map[string]any{"apiVersion": "acp.choreolabs.com/v1", "kind": "IdentityProvider", "metadata": map[string]any{"name": name}, "spec": spec}
 }
 
 func oauth2KeyDoc(name, identityProvider string, properties map[string]any) map[string]any {
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "OAuth2Key", "metadata": map[string]any{"name": name},
+		"apiVersion": "acp.choreolabs.com/v1", "kind": "OAuth2Key", "metadata": map[string]any{"name": name},
 		"spec": map[string]any{"identityProvider": identityProvider, "properties": properties},
 	}
 }

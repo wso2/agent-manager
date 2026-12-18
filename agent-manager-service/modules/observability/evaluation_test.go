@@ -934,7 +934,7 @@ func TestDocumentsAreChecked(t *testing.T) {
 		name, method, target string
 		body                 map[string]any
 	}{
-		{"another apiVersion", http.MethodPost, monitorsURL, top(futureMonitor("m", acc), "apiVersion", "ai-control-plane.choreolabs.com/v2")},
+		{"another apiVersion", http.MethodPost, monitorsURL, top(futureMonitor("m", acc), "apiVersion", "acp.choreolabs.com/v2")},
 		{"another kind", http.MethodPost, monitorsURL, top(futureMonitor("m", acc), "kind", kindEvaluator)},
 		{"another project", http.MethodPost, monitorsURL, annotated(futureMonitor("m", acc), "other", "bot")},
 		{"another agent", http.MethodPost, monitorsURL, annotated(futureMonitor("m", acc), "shop", "other")},

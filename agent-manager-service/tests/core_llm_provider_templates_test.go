@@ -57,7 +57,7 @@ func templateDocument(handle, displayName string, metadata map[string]any) map[s
 		spec["metadata"] = metadata
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "LlmProviderTemplate",
 		"metadata":   map[string]any{"name": handle},
 		"spec":       spec,

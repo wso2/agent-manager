@@ -33,13 +33,13 @@ const testBudgetName = "team-budget"
 
 func testBudget(name string) apiv1.Budget {
 	return apiv1.Budget{
-		ApiVersion: "ai-control-plane.choreolabs.com/v1", Kind: "Budget",
+		ApiVersion: "acp.choreolabs.com/v1", Kind: "Budget",
 		Metadata: apiv1.BudgetMetadata{Name: name},
 		Spec:     apiv1.BudgetSpec{Limit: apiv1.BudgetLimit{Amount: "100.00", Period: "monthly", Action: "block"}},
 	}
 }
 
-const testBudgetJSON = `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Budget","metadata":{"name":"team-budget"},` +
+const testBudgetJSON = `{"apiVersion":"acp.choreolabs.com/v1","kind":"Budget","metadata":{"name":"team-budget"},` +
 	`"spec":{"limit":{"amount":"100.00","period":"monthly","action":"block"}},"status":{"createdBy":"someone"}}`
 
 func (m *MockToolsetHandler) Costs(_ context.Context, ouID, groupBy string, filters []string) (*apiv1.CostReport, error) {

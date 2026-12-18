@@ -69,7 +69,7 @@ test.describe('Add an AI Hub', () => {
     // The same portal can't be added again in this organization, however the URL is typed.
     const again = await api.ctx.post(`${hub}/ai-hubs`, {
       data: {
-        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        apiVersion: 'acp.choreolabs.com/v1',
         kind: 'ApiPortal',
         metadata: { name: uniqueName('again') },
         spec: {

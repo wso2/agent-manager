@@ -120,7 +120,7 @@ const BudgetFilterLLMProvider = "llmProvider"
 
 // BudgetAPIVersion is the apiVersion of the control plane's Budget document, which pipelines
 // keep in files. Agent Manager stores only its spec, as BudgetConfig.
-const BudgetAPIVersion = "ai-control-plane.choreolabs.com/v1"
+const BudgetAPIVersion = "acp.choreolabs.com/v1"
 
 // GatewayBudgetAPIVersion is the apiVersion of a gateway's Budget kind.
 const GatewayBudgetAPIVersion = "gateway.choreolabs.com/v1"

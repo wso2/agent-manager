@@ -45,7 +45,7 @@ const testDefaultEnvID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
 
 // gatewayDoc builds a Gateway document body with the given name and raw spec.
 func gatewayDoc(name, rawSpec string) string {
-	return `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Gateway","metadata":{"name":"` + name + `"},"spec":` + rawSpec + `}`
+	return `{"apiVersion":"acp.choreolabs.com/v1","kind":"Gateway","metadata":{"name":"` + name + `"},"spec":` + rawSpec + `}`
 }
 
 func gatewayRequest(method, target, body, gatewayID string) (*http.Request, context.Context) {
@@ -130,7 +130,7 @@ func TestRegisterGateway_RefusesBadDocuments(t *testing.T) {
 	}{
 		"not json":      {`{`, "Invalid request body"},
 		"api version":   {`{"apiVersion":"x/v1","kind":"Gateway","metadata":{"name":"g"},"spec":{"displayName":"G"}}`, "apiVersion must be"},
-		"kind":          {`{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProvider","metadata":{"name":"g"},"spec":{"displayName":"G"}}`, "kind must be"},
+		"kind":          {`{"apiVersion":"acp.choreolabs.com/v1","kind":"LlmProvider","metadata":{"name":"g"},"spec":{"displayName":"G"}}`, "kind must be"},
 		"no name":       {gatewayDoc(" ", `{"displayName":"G","endpoint":"https://g.example.com"}`), "metadata.name is required"},
 		"no label":      {gatewayDoc("g", `{"endpoint":"https://g.example.com"}`), "spec.displayName is required"},
 		"managed":       {gatewayDoc("g", `{"displayName":"G","hosting":"MANAGED","endpoint":"https://g.example.com"}`), "provisioned by the platform"},

@@ -56,9 +56,9 @@ func agentDocument(project string, flat map[string]any) map[string]any {
 		}
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "Agent",
-		"metadata":   map[string]any{"name": flat["name"], "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project}},
+		"metadata":   map[string]any{"name": flat["name"], "annotations": map[string]any{"acp.choreolabs.com/project-id": project}},
 		"spec":       spec,
 	}
 }

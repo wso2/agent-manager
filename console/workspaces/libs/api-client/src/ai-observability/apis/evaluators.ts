@@ -35,7 +35,7 @@ import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } 
 /** The observability module's evaluators; the organization comes from the token. */
 const EVALUATORS = `${SERVICE_BASE}/observability/evaluators`;
 
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const API_VERSION = "acp.choreolabs.com/v1";
 
 /** An evaluator document named name. */
 function evaluatorDocument(name: string, spec: EvaluatorSpec): EvaluatorDocument {

@@ -101,7 +101,7 @@ func proxyResp(header string) map[string]any {
 		spec["upstream"] = map[string]any{"auth": map[string]any{"header": header}}
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "A2aProxy",
+		"apiVersion": "acp.choreolabs.com/v1", "kind": "A2aProxy",
 		"metadata": map[string]any{"name": "triage-bot"}, "spec": spec,
 		"status": map[string]any{"state": "DEPLOYED", "gatewayUrl": "https://gw"},
 	}

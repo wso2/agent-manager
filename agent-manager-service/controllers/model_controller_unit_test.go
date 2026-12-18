@@ -101,8 +101,8 @@ func (failingManaged) AdminDetach(context.Context, string, string, string) error
 }
 
 const (
-	modelDocBody    = `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Model","metadata":{"name":"chat"},"spec":{"modelName":"chat","targets":[{"provider":"p","name":"gpt-4o"}]}}`
-	endpointDocBody = `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"ModelEndpoint","metadata":{"name":"partners"},"spec":{"context":"/partners/v1"}}`
+	modelDocBody    = `{"apiVersion":"acp.choreolabs.com/v1","kind":"Model","metadata":{"name":"chat"},"spec":{"modelName":"chat","targets":[{"provider":"p","name":"gpt-4o"}]}}`
+	endpointDocBody = `{"apiVersion":"acp.choreolabs.com/v1","kind":"ModelEndpoint","metadata":{"name":"partners"},"spec":{"context":"/partners/v1"}}`
 )
 
 // A store or managed-status failure on any Model or model endpoint route is a 500 that does not show the error.

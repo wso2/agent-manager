@@ -65,7 +65,7 @@ func gwCreateProviderWith(t *testing.T, a *routeAPI, handle string, extra map[st
 		spec[k] = v
 	}
 	doc := seedProvider(t, a, map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "LlmProvider",
+		"apiVersion": "acp.choreolabs.com/v1", "kind": "LlmProvider",
 		"metadata": map[string]any{"name": handle}, "spec": spec,
 	})
 	return *doc.Metadata.Uid

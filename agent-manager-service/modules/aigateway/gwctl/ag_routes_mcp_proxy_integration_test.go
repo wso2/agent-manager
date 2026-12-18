@@ -48,7 +48,7 @@ func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 
 	created := expectInto[apiv1.McpProxyDocument](t,
 		a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("weather", gatewayID)), http.StatusCreated)
-	assert.Equal(t, "ai-control-plane.choreolabs.com/v1", created.ApiVersion)
+	assert.Equal(t, "acp.choreolabs.com/v1", created.ApiVersion)
 	assert.Equal(t, "McpProxy", created.Kind)
 	assert.Equal(t, "weather", created.Metadata.Name)
 	assert.Equal(t, "MCP weather", created.Spec.DisplayName)

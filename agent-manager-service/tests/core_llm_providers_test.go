@@ -61,7 +61,7 @@ func providerDocument(handle, displayName, template string, main, sandbox map[st
 		upstream["sandbox"] = sandbox
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "LlmProvider",
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{

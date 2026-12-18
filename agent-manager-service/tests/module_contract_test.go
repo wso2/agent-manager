@@ -207,8 +207,8 @@ func TestModuleContract(t *testing.T) {
 	agentPath := func(name, suffix string) string { return agentsPath + "/" + name + suffix + "?project=" + project }
 	agentDoc := func(name string, spec map[string]any) map[string]any {
 		return map[string]any{
-			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
-			"metadata": map[string]any{"name": name, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project}}, "spec": spec,
+			"apiVersion": "acp.choreolabs.com/v1", "kind": "Agent",
+			"metadata": map[string]any{"name": name, "annotations": map[string]any{"acp.choreolabs.com/project-id": project}}, "spec": spec,
 		}
 	}
 	createAgent := func(t *testing.T, name string) {
@@ -333,7 +333,7 @@ func TestModuleContract(t *testing.T) {
 	t.Run("a failing template finalize hook rolls the template delete back", func(t *testing.T) {
 		templates := "/api/v2/llm-provider-templates"
 		doc := map[string]any{
-			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "LlmProviderTemplate",
+			"apiVersion": "acp.choreolabs.com/v1", "kind": "LlmProviderTemplate",
 			"metadata": map[string]any{"name": "finalize-fails"}, "spec": map[string]any{"displayName": "Fails"},
 		}
 		code, body := w.call(t, w.full, http.MethodPost, templates, doc)

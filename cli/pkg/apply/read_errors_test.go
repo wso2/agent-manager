@@ -144,3 +144,12 @@ func TestReadParseErrorAfterAmpDocument(t *testing.T) {
 	writeDoc(t, filepath.Join(dir, "a.yaml"), first+"---\nkey: [unclosed\n")
 	wantErr(t, dir, "a.yaml", "document 1")
 }
+
+// A document under the retired group is refused rather than skipped, so an old
+// file does not apply nothing without saying why.
+func TestReadRefusesRetiredGroup(t *testing.T) {
+	dir := t.TempDir()
+	writeDoc(t, filepath.Join(dir, "agent.yaml"),
+		"apiVersion: "+retiredAPIVersion+"\nkind: "+KindAgent+"\nmetadata:\n  name: a\n")
+	wantErr(t, dir, "agent.yaml", "retired apiVersion", APIVersion, AnnotationProject, AnnotationAgent)
+}

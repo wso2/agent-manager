@@ -30,7 +30,7 @@ import (
 // The document envelope the control plane's resources share, as the AI Gateway's
 // documents do (gwconv.GroupVersion).
 const (
-	GroupVersion  = "ai-control-plane.choreolabs.com/v1"
+	GroupVersion  = "acp.choreolabs.com/v1"
 	KindAPIPortal = "ApiPortal"
 )
 

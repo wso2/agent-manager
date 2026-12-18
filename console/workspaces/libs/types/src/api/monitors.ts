@@ -91,7 +91,7 @@ export interface MonitorListResponse {
 
 /** A monitor as the API reads and writes it. */
 export interface MonitorDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1";
   kind: "Monitor";
   /** name is the monitor's handle; annotations name its project and agent. */
   metadata: DocumentMetadata;
@@ -301,7 +301,7 @@ export interface JudgeConnectionRequest {
  * returned.
  */
 export interface JudgeConnectionDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1";
   kind: "JudgeConnection";
   metadata?: DocumentMetadata;
   spec: JudgeConnectionRequest;

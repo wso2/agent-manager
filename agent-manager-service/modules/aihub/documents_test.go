@@ -175,7 +175,7 @@ func TestAPIPortalRoutesRefuseBadDocuments(t *testing.T) {
 		},
 		{
 			"update: another portal's name", c.UpdateAPIPortal, http.MethodPut,
-			`{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"ApiPortal","metadata":{"name":"other"},"spec":{}}`,
+			`{"apiVersion":"acp.choreolabs.com/v1","kind":"ApiPortal","metadata":{"name":"other"},"spec":{}}`,
 			"does not match",
 		},
 	}

@@ -66,7 +66,7 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 	It("adds, reads and updates a custom provider template", func() {
 		doc := func(spec framework.Obj) framework.Obj {
 			return framework.Obj{
-				"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "LlmProviderTemplate",
+				"apiVersion": "acp.choreolabs.com/v1", "kind": "LlmProviderTemplate",
 				"metadata": framework.Obj{"name": templateID}, "spec": spec,
 			}
 		}

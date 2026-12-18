@@ -17,7 +17,7 @@ import (
 // checks if the MonitorDocument type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &MonitorDocument{}
 
-// MonitorDocument A monitor of an agent, as a document. metadata.name is the monitor's name, a DNS label unique among the agent's monitors; metadata.uid its ID. The `ai-control-plane.choreolabs.com/project-id` and `ai-control-plane.choreolabs.com/agent` annotations are required and must name the project query parameter and the agent in the path.
+// MonitorDocument A monitor of an agent, as a document. metadata.name is the monitor's name, a DNS label unique among the agent's monitors; metadata.uid its ID. The `acp.choreolabs.com/project-id` and `acp.choreolabs.com/agent` annotations are required and must name the project query parameter and the agent in the path.
 type MonitorDocument struct {
 	ApiVersion string `json:"apiVersion"`
 	// Must match the route; never ignored.

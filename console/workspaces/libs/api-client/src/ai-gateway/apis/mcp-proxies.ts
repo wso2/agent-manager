@@ -42,7 +42,7 @@ import {
 import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 
 const PROXIES = `${SERVICE_BASE}/mcp-proxies`;
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const API_VERSION = "acp.choreolabs.com/v1";
 const KIND = "McpProxy";
 
 export async function listMCPProxies(

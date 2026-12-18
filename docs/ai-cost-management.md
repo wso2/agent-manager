@@ -60,7 +60,7 @@ A budget is a `Budget` document. This one caps the `ticket-triage` agent in the 
 ```bash
 curl -X POST "http://localhost:9000/api/v2/budgets" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{
-  "apiVersion": "ai-control-plane.choreolabs.com/v1",
+  "apiVersion": "acp.choreolabs.com/v1",
   "kind": "Budget",
   "metadata": { "name": "ticket-triage-daily-cap", "labels": ["customer-support"] },
   "spec": {
