@@ -70,7 +70,7 @@ func testExporter() *Exporter {
 // settings and the exporter.
 func testStore() Store {
 	return Store{Logins: logins, UsersFile: usersFile(), SetupFile: hashesFile("setup"), Exporter: testExporter(), Settings: map[string]map[string]string{
-		MigrateDir: {"store.url": "http://store:8123", "store.migrator-user": "amp_migrator"},
+		MigrateDir: {"store.url": "http://store:8123", "store.migrator_user": "amp_migrator"},
 	}}
 }
 
@@ -179,9 +179,10 @@ func TestWriteWritesEachFoldersSettings(t *testing.T) {
 	dir := t.TempDir()
 	cfg := testConfig(nil)
 	require.NoError(t, Write(cfg, dir))
-	var got map[string]string
+	// Nested under each key's section, as observability.yaml is written.
+	var got map[string]map[string]string
 	require.NoError(t, yaml.Unmarshal([]byte(readFile(t, dir, filepath.Join(MigrateDir, SettingsFile))), &got))
-	assert.Equal(t, cfg.Store.Settings[MigrateDir], got)
+	assert.Equal(t, map[string]map[string]string{"store": {"url": "http://store:8123", "migrator_user": "amp_migrator"}}, got)
 	_, err := os.Stat(filepath.Join(dir, QueryDir, SettingsFile))
 	assert.ErrorIs(t, err, fs.ErrNotExist, "a folder with no settings got a settings file")
 

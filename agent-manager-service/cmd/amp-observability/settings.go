@@ -19,6 +19,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -33,41 +34,41 @@ import (
 
 // initSettings are the keys init reads besides its backend's.
 var initSettings = []backends.Setting{
-	{Key: "query.file-owner", Description: "init: uid:gid observability-query's folder and files are given, the user it runs as; unset, they are left as created."},
-	{Key: "migrate.file-owner", Description: "init: uid:gid the schema step's folder and files are given, the user it runs as; unset, they are left as created."},
-	{Key: "store.file-owner", Description: "init: uid:gid the trace store's folder and files are given, the user its image runs as; unset, they are left as created."},
-	{Key: "collector.file-owner", Description: "init: uid:gid the OTel collector's folder and files are given, the user its image runs as; unset, they are left as created."},
-	{Key: "runner.file-owner", Description: "init: uid:gid the evaluation runners' folder and their copy of the runner token are given, the user the runner runs as; unset, they are left as created."},
-	{Key: "collector.keys-url", Default: obsinit.DefaultKeysURL, Description: "init: observability-query's public keys address as the collector reaches it, http or https; the collector checks agent keys and gateway keys against it and keeps the keys for 5 minutes. The default is observability-query's service name in Compose."},
+	{Key: "query.file_owner", Description: "init: uid:gid observability-query's folder and files are given, the user it runs as; unset, they are left as created."},
+	{Key: "migrate.file_owner", Description: "init: uid:gid the schema step's folder and files are given, the user it runs as; unset, they are left as created."},
+	{Key: "store.file_owner", Description: "init: uid:gid the trace store's folder and files are given, the user its image runs as; unset, they are left as created."},
+	{Key: "collector.file_owner", Description: "init: uid:gid the OTel collector's folder and files are given, the user its image runs as; unset, they are left as created."},
+	{Key: "runner.file_owner", Description: "init: uid:gid the evaluation runners' folder and their copy of the runner token are given, the user the runner runs as; unset, they are left as created."},
+	{Key: "collector.keys_url", Default: obsinit.DefaultKeysURL, Description: "init: observability-query's public keys address as the collector reaches it, http or https; the collector checks agent keys and gateway keys against it and keeps the keys for 5 minutes. The default is observability-query's service name in Compose."},
 }
 
 // serveSettings are the keys serve reads besides its backend's. Init copies
 // those that are set into observability-query's settings file.
 var serveSettings = []backends.Setting{
 	{Key: "query.listen", Default: defaultListen, Description: "serve: the address observability-query listens on, host:port."},
-	{Key: "query.runner-listen", Default: defaultRunnerListen, Description: "serve: the address of the runner port, host:port, where evaluation runners ask for work. It serves the three runner routes and nothing else, each needing the runner token, and must differ from query.listen. Never publish it or put it behind what carries the user API: only the runners' own network reaches it."},
-	{Key: "query.runner-token-file", Default: obsinit.RunnerTokenFile, Description: "serve: the file holding the runner token, which init makes once and keeps, with a copy in the runners' folder. To change the token, delete both files and restart the plane."},
-	{Key: "query.runner-batch-traces", Default: strconv.Itoa(query.DefaultRunnerBatchTraces), Description: "serve: the most traces in one batch handed to a runner, 1 to 1000; the runner's own limit (EVALUATION_RUNNER_MAX_TRACES) must not be lower."},
-	{Key: "query.runner-batch-mb", Default: strconv.Itoa(query.DefaultRunnerBatchBytes >> 20), Description: "serve: the most MiB of JSON in one batch handed to a runner, 1 to 64; the runner's own limit (EVALUATION_RUNNER_MAX_BODY_MB) must not be lower."},
-	{Key: "query.judge-hosts", Description: "serve: the hosts LLM judges may be called at, comma separated, each host:port as the judge connection names it (gateway.example.com:443), compared without looking the name up; an address with no port has its scheme's, 80 or 443. A run whose judge connection names another host fails. Unset, every LLM judge fails; code evaluators still run. On one machine, the Compose file sets the bundled AI Gateway's host."},
-	{Key: "query.core-host", Description: "serve: Agent Manager's host name alone, with no scheme, port or path (amp.example.com). A shortcut: where they are unset, with amp.example.com, query.channel-url is wss://amp.example.com:9243/api/internal/v1/ws/observability/connect, query.keys-url is https://amp.example.com/auth/external/jwks.json and query.allowed-origins is https://amp.example.com."},
-	{Key: "query.allowed-origins", Description: "serve: the console origins, comma separated (scheme://host[:port]), that may read traces from a browser; unset, the origin query.core-host stands for when that is set, else no browser may."},
-	{Key: "query.signing-key-file", Default: obsinit.SigningKeyFile, Description: "serve: observability-query's private key, which signs agents' span keys: made on the first start, mode 0600, and kept. Its folder must be observability-query's to write and no other container's to read. Back it up: a new key makes every span key signed before it fail. The gateway keys' public halves are in observability-query's own database."},
-	{Key: "query.orgs-file", Default: defaultOrgsFile, Description: "serve: the file that keeps the organizations amp-api says this plane serves, so after a restart reads go on before amp-api answers. Its folder must be observability-query's to write; when it can't be written, the list is held in memory only, a warning is logged, and after a restart reads wait for amp-api."},
-	{Key: "query.encryption-key-file", Default: obsinit.EncryptionKeyFile, Description: "serve: the key observability-query encrypts the judge connection's key with in its own database: with Compose, made on the first start, mode 0600, and kept; on Kubernetes, kept in a Secret beside the signing key. Back it up, but not to the same place as the database: whoever holds both can read the stored judge keys. When it is lost, amp-api sends the judge key again the next time the channel opens."},
-	{Key: "query.database-file", Default: obsinit.DatabaseFile, Description: "serve: observability-query's own database as a SQLite file, used unless query.database-url is set: made on the first start with its tables. It holds the copy of the evaluation settings amp-api sends, when each monitor runs next, the runs and their totals (kept 400 days, or as long as the traces if that is longer) and the run reports amp-api has not confirmed, and the gateway keys' public halves; the scores are in the trace store. Its folder must be observability-query's to write and no other container's to read. Back it up. One observability-query only: several copies need query.database-url."},
-	{Key: "query.database-url", Description: "serve: observability-query's own database as PostgreSQL, postgres://host[:port]/name?sslmode=verify-full with no login; unset, the SQLite file is used. The URL may carry only sslmode, sslrootcert, sslcert, sslkey, connect_timeout and application_name. A database of its own, never Agent Manager's: observability-query makes its tables there on its first start. Back it up."},
-	{Key: "query.database-user", Description: "serve: the PostgreSQL login of query.database-url; it owns the tables."},
-	{Key: "query.database-password", Secret: true, Description: "serve: the password of query.database-user."},
-	{Key: "query.keys-url", Description: "serve: the core's public keys address, http or https (http://amp-api:8080/auth/external/jwks.json), which checks user tokens with file login; unused with an identity provider. observability-query downloads them every 5 minutes, with no credential, and keeps the last good ones in memory. Use https beyond one machine: whoever answers here decides which user tokens are accepted."},
-	{Key: "query.key-manager-jwks-url", Description: "serve: the identity provider's public keys address, http or https, as observability-query reaches it. Unset, it is the jwks_uri of the discovery document of the issuer in query.key-manager-issuer; set it when that address can't be reached from here."},
-	{Key: "query.key-manager-issuer", Default: fileLoginIssuer, Description: "serve: the issuers of the user tokens that may read traces, comma separated, as the core's KEY_MANAGER_ISSUER. The default is file login's, whose tokens the core's public keys check. An http or https URL is an identity provider's issuer: its tokens are checked with the keys its discovery document (/.well-known/openid-configuration) names, so file login's issuer must not be one."},
-	{Key: "query.key-manager-audience", Default: fileLoginAudience, Description: "serve: the audiences of the user tokens that may read traces, comma separated, as the core's KEY_MANAGER_AUDIENCE; a token needs one of them. The default is file login's."},
-	{Key: "query.public-url", Description: "serve: observability-query's address as MCP clients reach it, https (http only on localhost), with no path (https://obs.example.com). Its MCP server is this address with /mcp added, and user tokens for that audience are accepted too."},
-	{Key: "query.mcp-authorization-server", Description: "serve: the sign-in server MCP clients get a token for observability-query's MCP server from, https (http only on localhost), such as the identity provider's issuer; needs query.public-url. Set, /.well-known/oauth-protected-resource/mcp names it and a 401 from /mcp points there. Unset, an MCP client must bring a token it already has. observability-query creates no client at the sign-in server."},
-	{Key: "query.channel-url", Description: "serve: amp-api's channel address on its internal port, wss only (wss://amp-api:9243/api/internal/v1/ws/observability/connect); observability-query opens one WebSocket there, with its credential in a header, and gets the span keys and gateway keys to sign, the gateway keys to cancel and the agents whose spans to delete, sends the store's health, and looks up the project and agent names of MCP tool calls over it."},
-	{Key: "query.credential-file", Description: "serve: the file holding observability-query's workload credential (amp module credential observability observability-query --out), which opens the channel."},
-	{Key: "query.core-insecure-skip-verify", Default: "false", Description: "serve: true or false. true skips checking the core's internal certificate and logs a warning at start: only for a core whose certificate is self-signed, as in the Compose stack. false checks it against the system's trust store and the channel URL's host."},
+	{Key: "query.runner_listen", Default: defaultRunnerListen, Description: "serve: the address of the runner port, host:port, where evaluation runners ask for work. It serves the three runner routes and nothing else, each needing the runner token, and must differ from query.listen. Never publish it or put it behind what carries the user API: only the runners' own network reaches it."},
+	{Key: "query.runner_token_file", Default: obsinit.RunnerTokenFile, Description: "serve: the file holding the runner token, which init makes once and keeps, with a copy in the runners' folder. To change the token, delete both files and restart the plane."},
+	{Key: "query.runner_batch_traces", Default: strconv.Itoa(query.DefaultRunnerBatchTraces), Description: "serve: the most traces in one batch handed to a runner, 1 to 1000; the runner's own limit (EVALUATION_RUNNER_MAX_TRACES) must not be lower."},
+	{Key: "query.runner_batch_mb", Default: strconv.Itoa(query.DefaultRunnerBatchBytes >> 20), Description: "serve: the most MiB of JSON in one batch handed to a runner, 1 to 64; the runner's own limit (EVALUATION_RUNNER_MAX_BODY_MB) must not be lower."},
+	{Key: "query.judge_hosts", Description: "serve: the hosts LLM judges may be called at, comma separated, each host:port as the judge connection names it (gateway.example.com:443), compared without looking the name up; an address with no port has its scheme's, 80 or 443. A run whose judge connection names another host fails. Unset, every LLM judge fails; code evaluators still run. On one machine, the Compose file sets the bundled AI Gateway's host."},
+	{Key: "query.core_host", Description: "serve: Agent Manager's host name alone, with no scheme, port or path (amp.example.com). A shortcut: where they are unset, with amp.example.com, query.channel_url is wss://amp.example.com:9243/api/internal/v1/ws/observability/connect, query.keys_url is https://amp.example.com/auth/external/jwks.json and query.allowed_origins is https://amp.example.com."},
+	{Key: "query.allowed_origins", Description: "serve: the console origins, comma separated (scheme://host[:port]), that may read traces from a browser; unset, the origin query.core_host stands for when that is set, else no browser may."},
+	{Key: "query.signing_key_file", Default: obsinit.SigningKeyFile, Description: "serve: observability-query's private key, which signs agents' span keys: made on the first start, mode 0600, and kept. Its folder must be observability-query's to write and no other container's to read. Back it up: a new key makes every span key signed before it fail. The gateway keys' public halves are in observability-query's own database."},
+	{Key: "query.orgs_file", Default: defaultOrgsFile, Description: "serve: the file that keeps the organizations amp-api says this plane serves, so after a restart reads go on before amp-api answers. Its folder must be observability-query's to write; when it can't be written, the list is held in memory only, a warning is logged, and after a restart reads wait for amp-api."},
+	{Key: "query.encryption_key_file", Default: obsinit.EncryptionKeyFile, Description: "serve: the key observability-query encrypts the judge connection's key with in its own database: with Compose, made on the first start, mode 0600, and kept; on Kubernetes, kept in a Secret beside the signing key. Back it up, but not to the same place as the database: whoever holds both can read the stored judge keys. When it is lost, amp-api sends the judge key again the next time the channel opens."},
+	{Key: "query.database_file", Default: obsinit.DatabaseFile, Description: "serve: observability-query's own database as a SQLite file, used unless query.database_url is set: made on the first start with its tables. It holds the copy of the evaluation settings amp-api sends, when each monitor runs next, the runs and their totals (kept 400 days, or as long as the traces if that is longer) and the run reports amp-api has not confirmed, and the gateway keys' public halves; the scores are in the trace store. Its folder must be observability-query's to write and no other container's to read. Back it up. One observability-query only: several copies need query.database_url."},
+	{Key: "query.database_url", Description: "serve: observability-query's own database as PostgreSQL, postgres://host[:port]/name?sslmode=verify-full with no login; unset, the SQLite file is used. The URL may carry only sslmode, sslrootcert, sslcert, sslkey, connect_timeout and application_name. A database of its own, never Agent Manager's: observability-query makes its tables there on its first start. Back it up."},
+	{Key: "query.database_user", Description: "serve: the PostgreSQL login of query.database_url; it owns the tables."},
+	{Key: "query.database_password", Secret: true, Description: "serve: the password of query.database_user."},
+	{Key: "query.keys_url", Description: "serve: the core's public keys address, http or https (http://amp-api:8080/auth/external/jwks.json), which checks user tokens with file login; unused with an identity provider. observability-query downloads them every 5 minutes, with no credential, and keeps the last good ones in memory. Use https beyond one machine: whoever answers here decides which user tokens are accepted."},
+	{Key: "query.key_manager_jwks_url", Description: "serve: the identity provider's public keys address, http or https, as observability-query reaches it. Unset, it is the jwks_uri of the discovery document of the issuer in query.key_manager_issuer; set it when that address can't be reached from here."},
+	{Key: "query.key_manager_issuer", Default: fileLoginIssuer, Description: "serve: the issuers of the user tokens that may read traces, comma separated, as the core's KEY_MANAGER_ISSUER. The default is file login's, whose tokens the core's public keys check. An http or https URL is an identity provider's issuer: its tokens are checked with the keys its discovery document (/.well-known/openid-configuration) names, so file login's issuer must not be one."},
+	{Key: "query.key_manager_audience", Default: fileLoginAudience, Description: "serve: the audiences of the user tokens that may read traces, comma separated, as the core's KEY_MANAGER_AUDIENCE; a token needs one of them. The default is file login's."},
+	{Key: "query.public_url", Description: "serve: observability-query's address as MCP clients reach it, https (http only on localhost), with no path (https://obs.example.com). Its MCP server is this address with /mcp added, and user tokens for that audience are accepted too."},
+	{Key: "query.mcp_authorization_server", Description: "serve: the sign-in server MCP clients get a token for observability-query's MCP server from, https (http only on localhost), such as the identity provider's issuer; needs query.public_url. Set, /.well-known/oauth-protected-resource/mcp names it and a 401 from /mcp points there. Unset, an MCP client must bring a token it already has. observability-query creates no client at the sign-in server."},
+	{Key: "query.channel_url", Description: "serve: amp-api's channel address on its internal port, wss only (wss://amp-api:9243/api/internal/v1/ws/observability/connect); observability-query opens one WebSocket there, with its credential in a header, and gets the span keys and gateway keys to sign, the gateway keys to cancel and the agents whose spans to delete, sends the store's health, and looks up the project and agent names of MCP tool calls over it."},
+	{Key: "query.credential_file", Description: "serve: the file holding observability-query's workload credential (amp module credential observability observability-query --out), which opens the channel."},
+	{Key: "query.core_insecure_skip_verify", Default: "false", Description: "serve: true or false. true skips checking the core's internal certificate and logs a warning at start: only for a core whose certificate is self-signed, as in the Compose stack. false checks it against the system's trust store and the channel URL's host."},
 }
 
 // settings are every key the data plane reads: each backend's, then the
@@ -112,7 +113,9 @@ func loadSettings(path string, known []backends.Setting) (func(string) string, e
 	return func(key string) string { return values[key] }, nil
 }
 
-// readSettingsFile reads a YAML mapping of keys to scalar values.
+// readSettingsFile reads a YAML mapping of sections, each a mapping of names
+// to scalar values (clickhouse: {url: ...}), as amp.yaml is written. A key is
+// named by its dotted path, clickhouse.url.
 func readSettingsFile(path string, known []backends.Setting) (map[string]string, error) {
 	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
 	if err != nil {
@@ -120,25 +123,35 @@ func readSettingsFile(path string, known []backends.Setting) (map[string]string,
 	}
 	var raw map[string]any
 	if err := yaml.Unmarshal(b, &raw); err != nil {
-		return nil, fmt.Errorf("observability: settings file %s is not a YAML mapping of keys to values", path)
+		return nil, fmt.Errorf("observability: settings file %s is not a YAML mapping of sections to settings", path)
 	}
 	out := map[string]string{}
-	for k, v := range raw {
-		i := slices.IndexFunc(known, func(s backends.Setting) bool { return s.Key == k })
+	for _, section := range slices.Sorted(maps.Keys(raw)) {
+		names, ok := raw[section].(map[string]any)
 		switch {
-		case i < 0:
-			return nil, fmt.Errorf("observability: settings file %s: unknown setting %q", path, k)
-		case known[i].Secret:
-			return nil, fmt.Errorf("observability: settings file %s: %s is a secret; set it through %s_FILE instead", path, k, backends.EnvName(k))
+		case raw[section] == nil && !strings.Contains(section, "."):
+			continue
+		case !ok || strings.Contains(section, "."):
+			return nil, fmt.Errorf("observability: settings file %s: unknown setting %q; settings are nested under their section, as clickhouse: then url:", path, section)
 		}
-		switch v := v.(type) {
-		case string:
-			out[k] = v
-		case int, bool, float64:
-			out[k] = fmt.Sprint(v)
-		case nil:
-		default:
-			return nil, fmt.Errorf("observability: settings file %s: %s must be a single value", path, k)
+		for _, name := range slices.Sorted(maps.Keys(names)) {
+			k := section + "." + name
+			i := slices.IndexFunc(known, func(s backends.Setting) bool { return s.Key == k })
+			switch {
+			case i < 0:
+				return nil, fmt.Errorf("observability: settings file %s: unknown setting %q", path, k)
+			case known[i].Secret:
+				return nil, fmt.Errorf("observability: settings file %s: %s is a secret; set it through %s_FILE instead", path, k, backends.EnvName(k))
+			}
+			switch v := names[name].(type) {
+			case string:
+				out[k] = v
+			case int, bool, float64:
+				out[k] = fmt.Sprint(v)
+			case nil:
+			default:
+				return nil, fmt.Errorf("observability: settings file %s: %s must be a single value", path, k)
+			}
 		}
 	}
 	return out, nil

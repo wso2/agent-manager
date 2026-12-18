@@ -44,7 +44,7 @@ func TestMCPSettings(t *testing.T) {
 		{"https://obs.example.com", "https://idp.example.com/oauth2/token?", "QUERY_MCP_AUTHORIZATION_SERVER"},
 		{"", "https://idp.example.com", "set MODULE_OBSERVABILITY_QUERY_PUBLIC_URL"},
 	} {
-		values := map[string]string{"query.public-url": c.public, "query.mcp-authorization-server": c.server}
+		values := map[string]string{"query.public_url": c.public, "query.mcp_authorization_server": c.server}
 		public, server, err := mcpSettings(func(k string) string { return values[k] })
 		switch {
 		case c.want == "" && err != nil:

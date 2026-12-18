@@ -75,7 +75,7 @@ func loginName(name string) string { return "amp_" + name }
 // cleaner, scorer and migrator logins, and the collector's exporter to that
 // database, which inserts as the writer login.
 func clickHouseInit(config func(string) string) (obsinit.Store, error) {
-	days, err := ttlDays(config("clickhouse.ttl-days"))
+	days, err := ttlDays(config("clickhouse.ttl_days"))
 	if err != nil {
 		return obsinit.Store{}, err
 	}
@@ -101,15 +101,15 @@ func clickHouseInit(config func(string) string) (obsinit.Store, error) {
 				"clickhouse.url":          config("clickhouse.url"),
 				"clickhouse.database":     database,
 				"clickhouse.user":         loginName("reader"),
-				"clickhouse.cleaner-user": loginName("cleaner"),
-				"clickhouse.scorer-user":  loginName("scorer"),
-				"clickhouse.ttl-days":     strconv.Itoa(days),
+				"clickhouse.cleaner_user": loginName("cleaner"),
+				"clickhouse.scorer_user":  loginName("scorer"),
+				"clickhouse.ttl_days":     strconv.Itoa(days),
 			},
 			obsinit.MigrateDir: {
 				"clickhouse.url":           config("clickhouse.url"),
 				"clickhouse.database":      database,
-				"clickhouse.ttl-days":      strconv.Itoa(days),
-				"clickhouse.migrator-user": loginName("migrator"),
+				"clickhouse.ttl_days":      strconv.Itoa(days),
+				"clickhouse.migrator_user": loginName("migrator"),
 			},
 		},
 	}, nil
@@ -129,16 +129,16 @@ var clickHouseSettings = []Setting{
 	{Key: "clickhouse.database", Default: clickhouse.DefaultDatabase, Description: "The database the span and score tables are in: letters, digits and underscores. The collector init configures writes to it, and the users file init writes grants on it."},
 	{Key: "clickhouse.user", Description: "The reader login, which observability-query reads traces and scores as; required with url."},
 	{Key: "clickhouse.password", Description: "The reader login's password.", Secret: true},
-	{Key: "clickhouse.cleaner-user", Description: "The login observability-query deletes a deleted agent's spans and scores as; unset, they are kept until the TTL."},
-	{Key: "clickhouse.cleaner-password", Description: "The cleaner login's password.", Secret: true},
-	{Key: "clickhouse.scorer-user", Description: "The login observability-query saves monitor runs' scores as; it may only insert into the score table. Required with url."},
-	{Key: "clickhouse.scorer-password", Description: "The scorer login's password.", Secret: true},
-	{Key: "clickhouse.migrator-user", Description: "The login that applies the schema; used only by `amp-observability migrate`."},
-	{Key: "clickhouse.migrator-password", Description: "The migrator login's password.", Secret: true},
-	{Key: "clickhouse.ttl-days", Default: strconv.Itoa(defaultTTLDays), Description: "Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans and scores written or merged after the next migrate. Scores are kept as long, counted from their trace's start; observability-query keeps ended runs and their totals 400 days, or as long if that is longer."},
+	{Key: "clickhouse.cleaner_user", Description: "The login observability-query deletes a deleted agent's spans and scores as; unset, they are kept until the TTL."},
+	{Key: "clickhouse.cleaner_password", Description: "The cleaner login's password.", Secret: true},
+	{Key: "clickhouse.scorer_user", Description: "The login observability-query saves monitor runs' scores as; it may only insert into the score table. Required with url."},
+	{Key: "clickhouse.scorer_password", Description: "The scorer login's password.", Secret: true},
+	{Key: "clickhouse.migrator_user", Description: "The login that applies the schema; used only by `amp-observability migrate`."},
+	{Key: "clickhouse.migrator_password", Description: "The migrator login's password.", Secret: true},
+	{Key: "clickhouse.ttl_days", Default: strconv.Itoa(defaultTTLDays), Description: "Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans and scores written or merged after the next migrate. Scores are kept as long, counted from their trace's start; observability-query keeps ended runs and their totals 400 days, or as long if that is longer."},
 }
 
-// defaultTTLDays is how long ClickHouse keeps spans when ttl-days is unset.
+// defaultTTLDays is how long ClickHouse keeps spans when clickhouse.ttl_days is unset.
 const defaultTTLDays = 30
 
 // errNoReader refuses a ClickHouse URL without the reader login, which
@@ -163,13 +163,13 @@ func clickHouseOpen(config func(string) string) (store.TraceStore, error) {
 
 // errHalfCleaner refuses a cleaner login without its password, or a password
 // without its login, which would fail only at the first span delete.
-var errHalfCleaner = errors.New("observability: set both clickhouse.cleaner-user and clickhouse.cleaner-password, or neither (" +
-	EnvName("clickhouse.cleaner-user") + ", " + EnvName("clickhouse.cleaner-password") + ")")
+var errHalfCleaner = errors.New("observability: set both clickhouse.cleaner_user and clickhouse.cleaner_password, or neither (" +
+	EnvName("clickhouse.cleaner_user") + ", " + EnvName("clickhouse.cleaner_password") + ")")
 
 // clickHouseCleaner is the ClickHouse store as the cleaner login, or nil
 // when that login isn't configured.
 func clickHouseCleaner(config func(string) string) (store.Cleaner, error) {
-	user, password := config("clickhouse.cleaner-user"), config("clickhouse.cleaner-password")
+	user, password := config("clickhouse.cleaner_user"), config("clickhouse.cleaner_password")
 	switch {
 	case user == "" && password == "":
 		return nil, nil //nolint:nilnil // no cleaner login: spans stay until the TTL
@@ -187,16 +187,16 @@ func clickHouseCleaner(config func(string) string) (store.Cleaner, error) {
 
 // errNoScorer refuses to start scoring without the scorer login, the only
 // login that may insert scores.
-var errNoScorer = errors.New("observability: clickhouse.scorer-user is not set (" + EnvName("clickhouse.scorer-user") + "); observability-query saves scores as that login")
+var errNoScorer = errors.New("observability: clickhouse.scorer_user is not set (" + EnvName("clickhouse.scorer_user") + "); observability-query saves scores as that login")
 
 // errNoScorerPassword refuses a scorer login without its password, which
 // would fail only at the first save of a run's scores.
-var errNoScorerPassword = errors.New("observability: set clickhouse.scorer-password with clickhouse.scorer-user (" +
-	EnvName("clickhouse.scorer-password") + ", " + EnvName("clickhouse.scorer-user") + ")")
+var errNoScorerPassword = errors.New("observability: set clickhouse.scorer_password with clickhouse.scorer_user (" +
+	EnvName("clickhouse.scorer_password") + ", " + EnvName("clickhouse.scorer_user") + ")")
 
 // clickHouseScorer is the ClickHouse score store as the scorer login.
 func clickHouseScorer(config func(string) string) (store.ScoreStore, error) {
-	user, password := config("clickhouse.scorer-user"), config("clickhouse.scorer-password")
+	user, password := config("clickhouse.scorer_user"), config("clickhouse.scorer_password")
 	switch {
 	case user == "":
 		return nil, errNoScorer
@@ -231,17 +231,17 @@ func clickHouseSchemaReader(config func(string) string) (store.Schema, error) {
 
 // errNoMigrator refuses to migrate without the migrator login, which
 // ClickHouse would otherwise take as its default user.
-var errNoMigrator = errors.New("observability: clickhouse.migrator-user is not set (" + EnvName("clickhouse.migrator-user") + ")")
+var errNoMigrator = errors.New("observability: clickhouse.migrator_user is not set (" + EnvName("clickhouse.migrator_user") + ")")
 
 // clickHouseMigrator is the ClickHouse schema, applied as the migrator login.
 func clickHouseMigrator(config func(string) string) (store.Schema, error) {
-	days, err := ttlDays(config("clickhouse.ttl-days"))
+	days, err := ttlDays(config("clickhouse.ttl_days"))
 	if err != nil {
 		return nil, err
 	}
 	cfg := clickhouse.SchemaConfig{
 		URL: config("clickhouse.url"), Database: config("clickhouse.database"),
-		User: config("clickhouse.migrator-user"), Password: config("clickhouse.migrator-password"),
+		User: config("clickhouse.migrator_user"), Password: config("clickhouse.migrator_password"),
 		TTLDays: days,
 	}
 	if cfg.User == "" {
@@ -254,9 +254,9 @@ func clickHouseMigrator(config func(string) string) (store.Schema, error) {
 	return s, nil
 }
 
-// clickHouseRetention is how long ClickHouse keeps spans: clickhouse.ttl-days.
+// clickHouseRetention is how long ClickHouse keeps spans: clickhouse.ttl_days.
 func clickHouseRetention(config func(string) string) (time.Duration, error) {
-	days, err := ttlDays(config("clickhouse.ttl-days"))
+	days, err := ttlDays(config("clickhouse.ttl_days"))
 	return time.Duration(days) * 24 * time.Hour, err
 }
 
@@ -267,7 +267,7 @@ func ttlDays(v string) (int, error) {
 	}
 	days, err := strconv.Atoi(v)
 	if err != nil || days <= 0 {
-		return 0, fmt.Errorf("observability: clickhouse.ttl-days must be a positive number of days, not %q (%s)", v, EnvName("clickhouse.ttl-days"))
+		return 0, fmt.Errorf("observability: clickhouse.ttl_days must be a positive number of days, not %q (%s)", v, EnvName("clickhouse.ttl_days"))
 	}
 	return days, nil
 }

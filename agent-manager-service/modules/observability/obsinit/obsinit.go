@@ -314,13 +314,34 @@ func privateDir(dir string, o *initfiles.Owner) error {
 	return os.Chmod(dir, 0o700)
 }
 
-// renderSettings writes a settings file: one key per setting.
+// renderSettings writes a settings file as observability.yaml is written:
+// each dotted key nested under its section.
 func renderSettings(settings map[string]string) ([]byte, error) {
-	body, err := yaml.Marshal(settings)
-	if err != nil {
+	nested := map[string]any{}
+	for k, v := range settings {
+		section, name, ok := strings.Cut(k, ".")
+		if !ok {
+			nested[k] = v
+			continue
+		}
+		names, _ := nested[section].(map[string]string)
+		if names == nil {
+			names = map[string]string{}
+			nested[section] = names
+		}
+		names[name] = v
+	}
+	var body bytes.Buffer
+	body.WriteString("# Written by amp-observability init. No passwords.\n")
+	enc := yaml.NewEncoder(&body)
+	enc.SetIndent(2)
+	if err := enc.Encode(nested); err != nil {
 		return nil, err
 	}
-	return append([]byte("# Written by amp-observability init. No passwords.\n"), body...), nil
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return body.Bytes(), nil
 }
 
 // holdsNone refuses content that holds one of the passwords.

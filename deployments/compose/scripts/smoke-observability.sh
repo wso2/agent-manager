@@ -171,8 +171,10 @@ else
   # Reads files from CONTAINER's volumes as root, in a throwaway container of
   # the data plane's image: CONTAINER COMMAND...
   in_volumes_of() { local c=$1; shift; docker run --rm --volumes-from "$c" --user 0:0 --network none --entrypoint "$1" "$OBS_IMAGE" "${@:2}"; }
+  # A settings file, each setting on a line as its dotted key (clickhouse.url).
+  flat_settings() { awk '/^[a-z_]+:$/{sec=substr($0, 1, length($0)-1); next} /^  [^ ]/{sub(/^  /, ""); print sec "." $0; next} {print}'; }
   # The schema step's settings, which observability-init writes.
-  MIGRATE_SETTINGS=$(in_volumes_of "$MIGRATE_C" cat /amp/migrate/settings.yaml)
+  MIGRATE_SETTINGS=$(in_volumes_of "$MIGRATE_C" cat /amp/migrate/settings.yaml | flat_settings)
   # The span table, in the database the store's settings name (clickhouse.database).
   SPAN_TABLE="$(sed -n "s/^clickhouse.database: *[\"']*\([A-Za-z0-9_]*\).*/\1/p" <<<"$MIGRATE_SETTINGS").otel_traces"
   # The compose command that started amp-api: its project, folder and files.
@@ -521,7 +523,7 @@ if [ "$KUBERNETES" = no ]; then
   # observability-query skips the check of amp-api's self-signed certificate
   # only because its setting says so, logged that warning once since it last
   # started, and connected without a restart.
-  check query-skips-core-cert-check-by-setting true "$(in_volumes_of "$QUERY_C" cat /amp/query/settings.yaml | sed -n 's/^query.core-insecure-skip-verify: "*\([a-z]*\)"*$/\1/p')"
+  check query-skips-core-cert-check-by-setting true "$(in_volumes_of "$QUERY_C" cat /amp/query/settings.yaml | flat_settings | sed -n 's/^query.core_insecure_skip_verify: "*\([a-z]*\)"*$/\1/p')"
   check query-warned-of-skipped-cert-check-once 1 "$(docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$QUERY_C")" "$QUERY_C" 2>&1 | grep -c "not checking amp-api's certificate (MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)")"
   check query-restarts 0 "$(docker inspect -f '{{.RestartCount}}' "$QUERY_C")"
   check query-connected-to-core yes "$(yes_no grep -q 'connected to the core' <(docker logs "$QUERY_C" 2>&1))"

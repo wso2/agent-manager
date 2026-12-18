@@ -187,7 +187,7 @@ jobs:
           # stack's self-signed certificate and consoles; observability.yaml,
           # which hybrid mode shares, sets neither.
           test "$(grep -l CORE_INSECURE_SKIP_VERIFY docker-compose*.yml observability/docker-compose.yml || true)" = docker-compose.yml
-          test -z "$(grep -E '^query\.(allowed-origins|core-insecure-skip-verify):' observability.yaml || true)"
+          test -z "$(grep -E '^ +(allowed_origins|core_insecure_skip_verify):' observability.yaml || true)"
           # The trace-reading consoles follow the API port.
           origins() { AMP_API_PORT=9100 CONSOLE_ORIGINS="$1" docker compose --profile observability config --format json |
             jq -r '.services["observability-init"].environment.MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS'; }
@@ -491,34 +491,40 @@ jobs:
           done < <(jq -r '.services["observability-init"].environment | to_entries[]
             | select((.key | endswith("_FILE_OWNER") | not) and .value != "")
             | "\(.key)=\(.value)"' <<<"$cfg")
-          sed -e 's#^clickhouse.url: .*#clickhouse.url: https://clickhouse.example.com:8443#' \
-            -e 's/^#clickhouse.database: .*/clickhouse.database: traces_ci/' \
-            -e 's/^#clickhouse.ttl-days: .*/clickhouse.ttl-days: 7/' \
+          sed -e 's#^  url: http://clickhouse:8123$#  url: https://clickhouse.example.com:8443#' \
+            -e 's/^  #database: .*/  database: traces_ci/' \
+            -e 's/^  #ttl_days: .*/  ttl_days: 7/' \
             deployments/compose/observability.yaml > "$work/observability.yaml"
           (cd agent-manager-service && go run ./cmd/amp-observability init "$work/out" --config "$work/observability.yaml")
-          # Each reader's settings, and no password in any of them.
-          migrate="$work/out/migrate/settings.yaml" query="$work/out/query/settings.yaml"
+          # Each reader's settings, nested under their sections, put one to a
+          # line as their dotted keys; and no password in any of them.
+          grep -qx 'clickhouse:' "$work/out/query/settings.yaml"
+          grep -qx '  channel_url: wss://amp-api:9243/api/internal/v1/ws/observability/connect' "$work/out/query/settings.yaml"
+          flat() { awk '/^[a-z_]+:$/{sec=substr($0, 1, length($0)-1); next} /^  [^ ]/{sub(/^  /, ""); print sec "." $0; next} {print}' "$1"; }
+          migrate="$work/migrate.flat" query="$work/query.flat"
+          flat "$work/out/migrate/settings.yaml" > "$migrate"
+          flat "$work/out/query/settings.yaml" > "$query"
           grep -qx 'clickhouse.url: https://clickhouse.example.com:8443' "$migrate"
           grep -qx 'clickhouse.database: traces_ci' "$migrate"
-          grep -qx 'clickhouse.ttl-days: "7"' "$migrate"
+          grep -qx 'clickhouse.ttl_days: "7"' "$migrate"
           grep -qx 'clickhouse.url: https://clickhouse.example.com:8443' "$query"
-          grep -qx 'query.channel-url: wss://amp-api:9243/api/internal/v1/ws/observability/connect' "$query"
-          grep -qx 'query.keys-url: http://amp-api:8080/auth/external/jwks.json' "$query"
-          grep -qx 'query.credential-file: /amp/credential/observability-query' "$query"
-          grep -qx 'query.allowed-origins: http://localhost:9000,http://localhost:3000' "$query"
+          grep -qx 'query.channel_url: wss://amp-api:9243/api/internal/v1/ws/observability/connect' "$query"
+          grep -qx 'query.keys_url: http://amp-api:8080/auth/external/jwks.json' "$query"
+          grep -qx 'query.credential_file: /amp/credential/observability-query' "$query"
+          grep -qx 'query.allowed_origins: http://localhost:9000,http://localhost:3000' "$query"
           # docker-compose.yml skips the check of amp-api's self-signed
           # certificate, for observability-query alone.
-          grep -qx 'query.core-insecure-skip-verify: "true"' "$query"
-          test -z "$(grep core-insecure "$migrate" || true)"
+          grep -qx 'query.core_insecure_skip_verify: "true"' "$query"
+          test -z "$(grep core_insecure "$migrate" || true)"
           # No key names a password; values, such as URLs, are not read. A key
           # that names a secret's file, such as the runner token's, is fine.
           for f in "$migrate" "$query"; do
-            test -z "$(grep -v '^#' "$f" | cut -d: -f1 | grep -iE 'password|secret|token' | grep -v -- '-file$' || true)"
+            test -z "$(grep -v '^#' "$f" | cut -d: -f1 | grep -iE 'password|secret|token' | grep -v '_file$' || true)"
           done
           # The runner port and the runner token's file, and the token itself,
           # 0600, the same in observability-query's folder and the runners'.
-          grep -qx 'query.runner-listen: :8081' "$query"
-          grep -qx 'query.runner-token-file: /amp/query/runner-token' "$query"
+          grep -qx 'query.runner_listen: :8081' "$query"
+          grep -qx 'query.runner_token_file: /amp/query/runner-token' "$query"
           test "$(wc -c < "$work/out/query/runner-token")" -ge 64
           cmp "$work/out/query/runner-token" "$work/out/runner/runner-token"
           test "$(stat -c %a "$work/out/query/runner-token" "$work/out/runner/runner-token" | sort -u)" = 600

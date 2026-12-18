@@ -22,13 +22,18 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
@@ -61,7 +66,7 @@ func writeFile(t *testing.T, name, body string) string {
 
 func TestSettingsPrecedence(t *testing.T) {
 	clearSettings(t)
-	file := writeFile(t, "settings.yaml", "clickhouse.url: http://file:8123\nclickhouse.database: fromfile\nclickhouse.ttl-days: 7\n")
+	file := writeFile(t, "settings.yaml", "clickhouse:\n  url: http://file:8123\n  database: fromfile\n  ttl_days: 7\n")
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE", "fromenv")
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD_FILE", writeFile(t, "pw", "s3cret\n"))
 	config, err := loadSettings(file, settings())
@@ -71,9 +76,9 @@ func TestSettingsPrecedence(t *testing.T) {
 	for key, want := range map[string]string{
 		"clickhouse.url":               "http://file:8123",
 		"clickhouse.database":          "fromenv",
-		"clickhouse.ttl-days":          "7",
-		"clickhouse.migrator-password": "s3cret",
-		"clickhouse.migrator-user":     "",
+		"clickhouse.ttl_days":          "7",
+		"clickhouse.migrator_password": "s3cret",
+		"clickhouse.migrator_user":     "",
 	} {
 		if got := config(key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
@@ -81,14 +86,75 @@ func TestSettingsPrecedence(t *testing.T) {
 	}
 }
 
+// TestEveryKeyReadsNested: every key is read from its section in a nested
+// file, and its environment variable, named as before, still wins.
+func TestEveryKeyReadsNested(t *testing.T) {
+	var file strings.Builder
+	sections := map[string][]string{}
+	for _, s := range settings() {
+		if !s.Secret {
+			section, name, _ := strings.Cut(s.Key, ".")
+			sections[section] = append(sections[section], fmt.Sprintf("  %s: file-%s\n", name, s.Key))
+		}
+	}
+	for _, section := range slices.Sorted(maps.Keys(sections)) {
+		file.WriteString(section + ":\n" + strings.Join(sections[section], ""))
+	}
+	path := writeFile(t, "settings.yaml", file.String())
+
+	clearSettings(t)
+	config, err := loadSettings(path, settings())
+	require.NoError(t, err)
+	for _, s := range settings() {
+		if !s.Secret {
+			assert.Equal(t, "file-"+s.Key, config(s.Key), "%s from the file", s.Key)
+		}
+	}
+
+	clearSettings(t)
+	for _, s := range settings() {
+		t.Setenv(backends.EnvName(s.Key), "env-"+s.Key)
+	}
+	config, err = loadSettings(path, settings())
+	require.NoError(t, err)
+	for _, s := range settings() {
+		assert.Equal(t, "env-"+s.Key, config(s.Key), "%s from %s", s.Key, backends.EnvName(s.Key))
+	}
+}
+
+// TestEnvNamesKeepTheirNames: the nested snake_case keys give each variable
+// the name it had.
+func TestEnvNamesKeepTheirNames(t *testing.T) {
+	var got []string
+	for _, s := range settings() {
+		got = append(got, strings.TrimPrefix(backends.EnvName(s.Key), "MODULE_OBSERVABILITY_"))
+	}
+	assert.ElementsMatch(t, []string{
+		"CLICKHOUSE_URL", "CLICKHOUSE_DATABASE", "CLICKHOUSE_USER", "CLICKHOUSE_PASSWORD",
+		"CLICKHOUSE_CLEANER_USER", "CLICKHOUSE_CLEANER_PASSWORD", "CLICKHOUSE_SCORER_USER", "CLICKHOUSE_SCORER_PASSWORD",
+		"CLICKHOUSE_MIGRATOR_USER", "CLICKHOUSE_MIGRATOR_PASSWORD", "CLICKHOUSE_TTL_DAYS",
+		"QUERY_CORE_INSECURE_SKIP_VERIFY",
+		"QUERY_FILE_OWNER", "MIGRATE_FILE_OWNER", "STORE_FILE_OWNER", "COLLECTOR_FILE_OWNER", "RUNNER_FILE_OWNER",
+		"COLLECTOR_KEYS_URL",
+		"QUERY_LISTEN", "QUERY_RUNNER_LISTEN", "QUERY_RUNNER_TOKEN_FILE", "QUERY_RUNNER_BATCH_TRACES", "QUERY_RUNNER_BATCH_MB",
+		"QUERY_JUDGE_HOSTS", "QUERY_CORE_HOST", "QUERY_ALLOWED_ORIGINS", "QUERY_SIGNING_KEY_FILE", "QUERY_ORGS_FILE",
+		"QUERY_ENCRYPTION_KEY_FILE", "QUERY_DATABASE_FILE", "QUERY_DATABASE_URL", "QUERY_DATABASE_USER", "QUERY_DATABASE_PASSWORD",
+		"QUERY_KEYS_URL", "QUERY_KEY_MANAGER_JWKS_URL", "QUERY_KEY_MANAGER_ISSUER", "QUERY_KEY_MANAGER_AUDIENCE",
+		"QUERY_PUBLIC_URL", "QUERY_MCP_AUTHORIZATION_SERVER", "QUERY_CHANNEL_URL", "QUERY_CREDENTIAL_FILE",
+	}, got)
+}
+
 func TestSettingsRefusals(t *testing.T) {
 	for name, tc := range map[string]struct {
 		file, env, envValue, want string
 	}{
-		"unknown key":      {file: "clickhouse.urll: x\n", want: `unknown setting "clickhouse.urll"`},
-		"secret in a file": {file: "clickhouse.migrator-password: x\n", want: "set it through MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD_FILE"},
+		"flat dotted key":  {file: "clickhouse.url: hunter2-value\n", want: `unknown setting "clickhouse.url"`},
+		"unknown key":      {file: "clickhouse:\n  urll: hunter2-value\n", want: `unknown setting "clickhouse.urll"`},
+		"unknown section":  {file: "clickhous:\n  url: hunter2-value\n", want: `unknown setting "clickhous.url"`},
+		"value as section": {file: "clickhouse: hunter2-value\n", want: `unknown setting "clickhouse"`},
+		"secret in a file": {file: "clickhouse:\n  migrator_password: hunter2-value\n", want: "clickhouse.migrator_password is a secret; set it through MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD_FILE"},
 		"not a mapping":    {file: "- a\n- b\n", want: "not a YAML mapping"},
-		"nested value":     {file: "clickhouse.url:\n  a: b\n", want: "clickhouse.url must be a single value"},
+		"nested value":     {file: "clickhouse:\n  url:\n    a: hunter2-value\n", want: "clickhouse.url must be a single value"},
 		"unreadable _FILE": {env: "MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD_FILE", envValue: "/nonexistent/pw", want: "MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD_FILE"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -100,16 +166,18 @@ func TestSettingsRefusals(t *testing.T) {
 			if tc.env != "" {
 				t.Setenv(tc.env, tc.envValue)
 			}
-			if _, err := loadSettings(path, settings()); err == nil || !strings.Contains(err.Error(), tc.want) {
+			_, err := loadSettings(path, settings())
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("loadSettings = %v, want an error with %q", err, tc.want)
 			}
+			assert.NotContains(t, err.Error(), "hunter2-value", "the error holds the value")
 		})
 	}
 }
 
 func TestSettingsErrorsHoldNoValue(t *testing.T) {
 	clearSettings(t)
-	path := writeFile(t, "settings.yaml", "clickhouse.migrator-password: hunter2-secret\n")
+	path := writeFile(t, "settings.yaml", "clickhouse:\n  migrator_password: hunter2-secret\n")
 	_, err := loadSettings(path, settings())
 	if err == nil || strings.Contains(err.Error(), "hunter2-secret") {
 		t.Fatalf("loadSettings = %v, want a refusal that doesn't print the value", err)
@@ -119,7 +187,7 @@ func TestSettingsErrorsHoldNoValue(t *testing.T) {
 // TestFlagsGoEitherSideOfTheDir: init takes --config before or after DIR.
 func TestFlagsGoEitherSideOfTheDir(t *testing.T) {
 	clearSettings(t)
-	file := writeFile(t, "settings.yaml", "clickhouse.url: http://clickhouse:8123\n")
+	file := writeFile(t, "settings.yaml", "clickhouse:\n  url: http://clickhouse:8123\n")
 	for _, args := range [][]string{{"init", "--config", file, "DIR"}, {"init", "DIR", "--config", file}, {"init", "DIR", "--config=" + file}} {
 		dir := t.TempDir()
 		for i, a := range args {
@@ -252,8 +320,8 @@ func TestInitWritesClickHousesLoginsAndTheSchemaStepsSettings(t *testing.T) {
 	for key, want := range map[string]string{
 		"clickhouse.url":           "http://clickhouse:8123",
 		"clickhouse.database":      "otel",
-		"clickhouse.ttl-days":      "30",
-		"clickhouse.migrator-user": "amp_migrator",
+		"clickhouse.ttl_days":      "30",
+		"clickhouse.migrator_user": "amp_migrator",
 	} {
 		if got := config(key); got != want {
 			t.Errorf("schema step's %s = %q, want %q", key, got, want)

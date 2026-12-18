@@ -55,22 +55,22 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 		"clickhouse.database":             "otel",
 		"clickhouse.user":                 "amp_reader",
 		"query.listen":                    ":8080",
-		"query.runner-listen":             ":8081",
-		"query.runner-token-file":         "/amp/query/runner-token",
-		"clickhouse.ttl-days":             "30",
-		"query.runner-batch-traces":       "20",
-		"query.runner-batch-mb":           "8",
-		"query.signing-key-file":          "/amp/signing/signing-key.pem",
-		"query.encryption-key-file":       "/amp/signing/encryption-key",
-		"query.database-file":             "/amp/data/observability.db",
-		"query.database-password":         "",
-		"query.allowed-origins":           "http://localhost:9000,http://localhost:3000",
-		"query.channel-url":               "wss://amp-api:9243/api/internal/v1/ws/observability/connect",
-		"query.keys-url":                  "http://amp-api:8080/auth/external/jwks.json",
-		"query.credential-file":           "/amp/credential/credential",
-		"query.core-insecure-skip-verify": "true",
-		"clickhouse.cleaner-user":         "amp_cleaner",
-		"clickhouse.scorer-user":          "amp_scorer",
+		"query.runner_listen":             ":8081",
+		"query.runner_token_file":         "/amp/query/runner-token",
+		"clickhouse.ttl_days":             "30",
+		"query.runner_batch_traces":       "20",
+		"query.runner_batch_mb":           "8",
+		"query.signing_key_file":          "/amp/signing/signing-key.pem",
+		"query.encryption_key_file":       "/amp/signing/encryption-key",
+		"query.database_file":             "/amp/data/observability.db",
+		"query.database_password":         "",
+		"query.allowed_origins":           "http://localhost:9000,http://localhost:3000",
+		"query.channel_url":               "wss://amp-api:9243/api/internal/v1/ws/observability/connect",
+		"query.keys_url":                  "http://amp-api:8080/auth/external/jwks.json",
+		"query.credential_file":           "/amp/credential/credential",
+		"query.core_insecure_skip_verify": "true",
+		"clickhouse.cleaner_user":         "amp_cleaner",
+		"clickhouse.scorer_user":          "amp_scorer",
 	} {
 		if got := config(key); got != want {
 			t.Errorf("query's %s = %q, want %q", key, got, want)
@@ -87,70 +87,70 @@ func TestUserTokens(t *testing.T) {
 	if err != nil || idp != (identityProvider{}) || !slices.Equal(users.Issuers, []string{"amp-file-auth"}) || !slices.Equal(users.Audiences, []string{"urn:wso2:amp"}) {
 		t.Errorf("no settings: %+v, %+v, %v; want file login's", users, idp, err)
 	}
-	users, idp, err = userTokens(config(map[string]string{"query.key-manager-issuer": "my-file-auth", "query.key-manager-audience": "urn:mine"}))
+	users, idp, err = userTokens(config(map[string]string{"query.key_manager_issuer": "my-file-auth", "query.key_manager_audience": "urn:mine"}))
 	if err != nil || idp != (identityProvider{}) || !slices.Equal(users.Issuers, []string{"my-file-auth"}) || !slices.Equal(users.Audiences, []string{"urn:mine"}) {
 		t.Errorf("file login under another name: %+v, %+v, %v", users, idp, err)
 	}
 	users, idp, err = userTokens(config(map[string]string{
-		"query.key-manager-jwks-url": "http://idp.internal:8080/oauth2/jwks", "query.key-manager-issuer": "https://idp.example.com",
-		"query.key-manager-audience": "urn:wso2:amp, amctl",
+		"query.key_manager_jwks_url": "http://idp.internal:8080/oauth2/jwks", "query.key_manager_issuer": "https://idp.example.com",
+		"query.key_manager_audience": "urn:wso2:amp, amctl",
 	}))
 	if err != nil || idp != (identityProvider{keysURL: "http://idp.internal:8080/oauth2/jwks"}) || !slices.Equal(users.Issuers, []string{"https://idp.example.com"}) ||
 		!slices.Equal(users.Audiences, []string{"urn:wso2:amp", "amctl"}) {
 		t.Errorf("an identity provider with a keys address: %+v, %+v, %v", users, idp, err)
 	}
-	users, idp, err = userTokens(config(map[string]string{"query.key-manager-issuer": "https://idp.example.com", "query.key-manager-audience": "amp"}))
+	users, idp, err = userTokens(config(map[string]string{"query.key_manager_issuer": "https://idp.example.com", "query.key_manager_audience": "amp"}))
 	if err != nil || idp != (identityProvider{issuer: "https://idp.example.com"}) || !slices.Equal(users.Issuers, []string{"https://idp.example.com"}) {
 		t.Errorf("an identity provider with no keys address: %+v, %+v, %v; want its issuer, for discovery", users, idp, err)
 	}
-	users, idp, err = userTokens(config(map[string]string{"query.key-manager-issuer": "local, amp"}))
+	users, idp, err = userTokens(config(map[string]string{"query.key_manager_issuer": "local, amp"}))
 	if err != nil || idp != (identityProvider{}) || !slices.Equal(users.Issuers, []string{"local", "amp"}) {
 		t.Errorf("file login's issuers renamed: %+v, %+v, %v; want no identity provider", users, idp, err)
 	}
 	for _, issuers := range []string{"https://a.example.com,https://b.example.com", "amp-file-auth,https://idp.example.com"} {
-		if _, _, err := userTokens(config(map[string]string{"query.key-manager-issuer": issuers})); err == nil ||
+		if _, _, err := userTokens(config(map[string]string{"query.key_manager_issuer": issuers})); err == nil ||
 			!strings.Contains(err.Error(), "MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_ISSUER names an identity provider and other issuers, so set MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_JWKS_URL") {
 			t.Errorf("issuers %q and no keys address: err = %v", issuers, err)
 		}
 	}
-	if _, _, err := userTokens(config(map[string]string{"query.key-manager-jwks-url": "http://idp.internal/jwks"})); err == nil ||
+	if _, _, err := userTokens(config(map[string]string{"query.key_manager_jwks_url": "http://idp.internal/jwks"})); err == nil ||
 		!strings.Contains(err.Error(), "set MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_ISSUER to the identity provider's issuer too") {
 		t.Errorf("a keys address with file login's issuer: err = %v", err)
 	}
 	for key, env := range map[string]string{
-		"query.key-manager-issuer": "MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_ISSUER", "query.key-manager-audience": "MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_AUDIENCE",
+		"query.key_manager_issuer": "MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_ISSUER", "query.key_manager_audience": "MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_AUDIENCE",
 	} {
 		if _, _, err := userTokens(config(map[string]string{key: " , "})); err == nil || !strings.Contains(err.Error(), env+" names none") {
 			t.Errorf("%s with no names: err = %v", env, err)
 		}
 	}
-	if _, _, err := userTokens(config(map[string]string{"query.key-manager-audience": "urn:wso2:amp, *"})); err == nil ||
+	if _, _, err := userTokens(config(map[string]string{"query.key_manager_audience": "urn:wso2:amp, *"})); err == nil ||
 		!strings.Contains(err.Error(), "MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_AUDIENCE may not be a bare *") {
 		t.Errorf("a bare * audience: err = %v", err)
 	}
 }
 
-// TestCoreHostDefaults: query.core-host stands for the three addresses where
+// TestCoreHostDefaults: query.core_host stands for the three addresses where
 // they are unset, and changes nothing else.
 func TestCoreHostDefaults(t *testing.T) {
-	const host = "query.core-host"
+	const host = "query.core_host"
 	derived := map[string]string{
-		"query.channel-url":     "wss://amp.example.com:9243/api/internal/v1/ws/observability/connect",
-		"query.keys-url":        "https://amp.example.com/auth/external/jwks.json",
-		"query.allowed-origins": "https://amp.example.com",
+		"query.channel_url":     "wss://amp.example.com:9243/api/internal/v1/ws/observability/connect",
+		"query.keys_url":        "https://amp.example.com/auth/external/jwks.json",
+		"query.allowed_origins": "https://amp.example.com",
 	}
 	explicit := map[string]string{
-		"query.channel-url":     "wss://amp-internal.example.com:8443/api/internal/v1/ws/observability/connect",
-		"query.keys-url":        "http://amp-api:8080/auth/external/jwks.json",
-		"query.allowed-origins": "https://console.example.com,http://localhost:3000",
+		"query.channel_url":     "wss://amp-internal.example.com:8443/api/internal/v1/ws/observability/connect",
+		"query.keys_url":        "http://amp-api:8080/auth/external/jwks.json",
+		"query.allowed_origins": "https://console.example.com,http://localhost:3000",
 	}
 	type testCase struct{ set, want map[string]string }
 	cases := map[string]testCase{
 		"the host alone":           {set: map[string]string{host: "amp.example.com"}, want: derived},
-		"nothing set":              {want: map[string]string{"query.channel-url": "", "query.keys-url": "", "query.allowed-origins": ""}},
+		"nothing set":              {want: map[string]string{"query.channel_url": "", "query.keys_url": "", "query.allowed_origins": ""}},
 		"all three and no host":    {set: explicit, want: explicit},
 		"all three and the host":   {set: merged(explicit, map[string]string{host: "amp.example.com"}), want: explicit},
-		"another setting is as is": {set: map[string]string{host: "amp.example.com", "query.listen": ":9000"}, want: map[string]string{"query.listen": ":9000", host: "amp.example.com", "query.signing-key-file": ""}},
+		"another setting is as is": {set: map[string]string{host: "amp.example.com", "query.listen": ":9000"}, want: map[string]string{"query.listen": ":9000", host: "amp.example.com", "query.signing_key_file": ""}},
 	}
 	for key, value := range explicit {
 		cases["an explicit "+key] = testCase{
@@ -177,7 +177,7 @@ func TestCoreHostDefaults(t *testing.T) {
 			t.Errorf("%q: %v", good, err)
 			continue
 		}
-		if got, want := config("query.allowed-origins"), "https://"+strings.ToLower(good); got != want {
+		if got, want := config("query.allowed_origins"), "https://"+strings.ToLower(good); got != want {
 			t.Errorf("%q: the origin = %q, want %q", good, got, want)
 		}
 	}
@@ -395,11 +395,11 @@ func TestRunnerSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := newRunners(config(map[string]string{"query.runner-token-file": good}), log); err != nil {
+	if _, err := newRunners(config(map[string]string{"query.runner_token_file": good}), log); err != nil {
 		t.Errorf("a runner token file was refused: %v", err)
 	}
 	for _, path := range []string{blank, short, filepath.Join(dir, "missing")} {
-		_, err := newRunners(config(map[string]string{"query.runner-token-file": path}), log)
+		_, err := newRunners(config(map[string]string{"query.runner_token_file": path}), log)
 		if err == nil {
 			t.Errorf("the runner token file %s was accepted", filepath.Base(path))
 		} else if strings.Contains(err.Error(), token[:16]) {
@@ -414,11 +414,11 @@ func TestRunnerSettings(t *testing.T) {
 	if err != nil || cfg.BatchTraces != query.DefaultRunnerBatchTraces || cfg.BatchBytes != query.DefaultRunnerBatchBytes {
 		t.Errorf("batch settings = %+v, %v; want the defaults", cfg, err)
 	}
-	cfg, err = workerSettings(config(map[string]string{"query.runner-batch-traces": "5", "query.runner-batch-mb": "2"}))
+	cfg, err = workerSettings(config(map[string]string{"query.runner_batch_traces": "5", "query.runner_batch_mb": "2"}))
 	if err != nil || cfg.BatchTraces != 5 || cfg.BatchBytes != 2<<20 {
 		t.Errorf("batch settings = %+v, %v; want 5 traces and 2 MiB", cfg, err)
 	}
-	for _, bad := range []map[string]string{{"query.runner-batch-traces": "0"}, {"query.runner-batch-traces": "many"}, {"query.runner-batch-mb": "65"}} {
+	for _, bad := range []map[string]string{{"query.runner_batch_traces": "0"}, {"query.runner_batch_traces": "many"}, {"query.runner_batch_mb": "65"}} {
 		if _, err := workerSettings(config(bad)); err == nil {
 			t.Errorf("batch settings %v were accepted", bad)
 		}
@@ -426,12 +426,12 @@ func TestRunnerSettings(t *testing.T) {
 	if len(cfg.JudgeHosts) != 0 {
 		t.Errorf("judge hosts = %v; want none when unset", cfg.JudgeHosts)
 	}
-	cfg, err = workerSettings(config(map[string]string{"query.judge-hosts": "Gateway.Example.com:443, [::1]:19080"}))
+	cfg, err = workerSettings(config(map[string]string{"query.judge_hosts": "Gateway.Example.com:443, [::1]:19080"}))
 	if want := map[string]bool{"gateway.example.com:443": true, "[::1]:19080": true}; err != nil || !maps.Equal(cfg.JudgeHosts, want) {
 		t.Errorf("judge hosts = %v, %v; want %v", cfg.JudgeHosts, err, want)
 	}
 	for _, bad := range []string{"gateway.example.com", "https://gateway.example.com:443", ":443", "gateway.example.com:0", "gateway.example.com:http"} {
-		if _, err := workerSettings(config(map[string]string{"query.judge-hosts": bad})); err == nil || !strings.Contains(err.Error(), "MODULE_OBSERVABILITY_QUERY_JUDGE_HOSTS") {
+		if _, err := workerSettings(config(map[string]string{"query.judge_hosts": bad})); err == nil || !strings.Contains(err.Error(), "MODULE_OBSERVABILITY_QUERY_JUDGE_HOSTS") {
 			t.Errorf("judge hosts %q: %v, want an error naming the setting", bad, err)
 		}
 	}

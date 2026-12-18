@@ -73,12 +73,12 @@ The commands below put Agent Manager's release `amp` in namespace `amp` and the 
      --set agentManager.internalUrl=https://amp.amp.svc:9243 \
      --set agentManager.caSecret=amp-ca \
      --set agentManager.credential.existingSecret=observability-query-credential \
-     --set 'config.query\.keys-url=https://amp.example.com/auth/external/jwks.json' \
-     --set 'config.query\.allowed-origins=https://amp.example.com' \
+     --set config.query.keys_url=https://amp.example.com/auth/external/jwks.json \
+     --set config.query.allowed_origins=https://amp.example.com \
      --wait
    ```
 
-   `<version>` is the Agent Manager release. `query.keys-url` is Agent Manager's public keys at its public host, which check signed-in users' tokens. Use https: whoever answers there decides which tokens are accepted. With both in one cluster, `http://amp.amp.svc:8080/auth/external/jwks.json` also reaches them, without TLS. `query.allowed-origins` is the console's origin, which may read traces from a browser. With your own ClickHouse, leave out `--wait` ([Your own ClickHouse](#your-own-clickhouse)).
+   `<version>` is the Agent Manager release. `query.keys_url` is Agent Manager's public keys at its public host, which check signed-in users' tokens. Use https: whoever answers there decides which tokens are accepted. With both in one cluster, `http://amp.amp.svc:8080/auth/external/jwks.json` also reaches them, without TLS. `query.allowed_origins` is the console's origin, which may read traces from a browser. With your own ClickHouse, leave out `--wait` ([Your own ClickHouse](#your-own-clickhouse)).
 
 5. Check that observability-query connected:
 
@@ -88,7 +88,7 @@ The commands below put Agent Manager's release `amp` in namespace `amp` and the 
 
    It shows `ok` once observability-query is connected, and `degraded` while none is.
 
-With Agent Manager in another cluster, `config.query\.core-host` stands for both settings above: with `amp.example.com` the keys are at `https://amp.example.com/auth/external/jwks.json` and the console's origin is `https://amp.example.com`. `agentManager.internalUrl` still names the internal server, `https://amp-internal.example.com:443` for example.
+With Agent Manager in another cluster, `config.query.core_host` stands for both settings above: with `amp.example.com` the keys are at `https://amp.example.com/auth/external/jwks.json` and the console's origin is `https://amp.example.com`. `agentManager.internalUrl` still names the internal server, `https://amp-internal.example.com:443` for example.
 
 ## Settings
 
@@ -99,7 +99,7 @@ With Agent Manager in another cluster, `config.query\.core-host` stands for both
 | `agentManager.insecureSkipVerify` | `false` | Skip checking the internal server's certificate, only for a trial against the one Agent Manager made itself. Not with `caSecret`. |
 | `agentManager.credential.existingSecret` | | The Secret holding observability-query's workload credential. Required. |
 | `agentManager.credential.key` | `credential` | Its key. |
-| `config` | | The data plane's settings, as in [`observability.yaml`](../../compose/observability.yaml): `query.keys-url`, `query.allowed-origins`, `query.core-host`, `clickhouse.url`, `clickhouse.database`, `clickhouse.ttl-days` and the identity provider's keys ([Data-plane settings](../../../docs/platform/observability.md#data-plane-settings)). No password goes here. The chart sets the keys only it knows, and refuses them here. |
+| `config` | | The data plane's settings, nested under their sections as in [`observability.yaml`](../../compose/observability.yaml) (`--set config.query.keys_url=...`): `query.keys_url`, `query.allowed_origins`, `query.core_host`, `clickhouse.url`, `clickhouse.database`, `clickhouse.ttl_days` and the identity provider's keys ([Data-plane settings](../../../docs/platform/observability.md#data-plane-settings)). No password goes here. The chart sets the keys only it knows, and refuses them here. |
 | `clickhouse.bundled` | `true` | Run the bundled ClickHouse. `false`: your own, at `config`'s `clickhouse.url`. |
 | `clickhouse.existingSecret` | | Your own ClickHouse's five passwords ([Your own ClickHouse](#your-own-clickhouse)). |
 | `clickhouse.persistence.size`, `.storageClass` | `10Gi` | The bundled ClickHouse's volume. |
@@ -140,7 +140,8 @@ clickhouse:
   bundled: false
   existingSecret: clickhouse-logins
 config:
-  clickhouse.url: https://clickhouse.example.com:8443
+  clickhouse:
+    url: https://clickhouse.example.com:8443
 ```
 
 The data plane uses five logins: `amp_migrator` (the schema), `amp_reader`, `amp_cleaner` and `amp_scorer` (observability-query) and `amp_writer` (the collector). Choose their passwords and put them in a Secret in the release namespace:

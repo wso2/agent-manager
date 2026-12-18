@@ -80,7 +80,7 @@ networks:
     internal: true
   # The runners' route out to the AI Gateway, which is on Agent Manager's
   # machine: judge calls go there. Nothing else is on this network.
-  # query.judge-hosts in ../observability.yaml names the hosts a run may call;
+  # query.judge_hosts in ../observability.yaml names the hosts a run may call;
   # as a second layer, allow the runner out only to the gateway's host in this
   # machine's firewall.
   observability-judge: {}

@@ -749,7 +749,7 @@ func TestRunnerTokenIsNeededAndNoSecretIsLogged(t *testing.T) {
 	assert.NotContains(t, logs, s.token, "the runner token was logged")
 }
 
-// TestOnlyAListedJudgeHostIsCalled: a judge connection whose host and port are in query.judge-hosts goes to the runner,
+// TestOnlyAListedJudgeHostIsCalled: a judge connection whose host and port are in query.judge_hosts goes to the runner,
 // compared lower-cased and with the scheme's port when the address names none; another host, or no list, fails the
 // run with the host and the setting to add it to.
 func TestOnlyAListedJudgeHostIsCalled(t *testing.T) {
@@ -790,7 +790,7 @@ func TestOnlyAListedJudgeHostIsCalled(t *testing.T) {
 		var failure runFailure
 		require.ErrorAs(t, err, &failure, "%v %s", tc.hosts, tc.baseURL)
 		assert.Equal(t, "the judge connection's host "+tc.refused+" is not one this plane's runners may call: "+
-			"whoever runs the plane adds it to query.judge-hosts", failure.Error())
+			"whoever runs the plane adds it to query.judge_hosts", failure.Error())
 	}
 }
 

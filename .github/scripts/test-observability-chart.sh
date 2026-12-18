@@ -63,8 +63,11 @@ names() { # names <manifests>: "<kind> <metadata.name>" for each object
 doc() { # doc <manifests> <kind> <name>: one object's document
 	awk -v k="kind: $2" -v n="  name: $3" 'BEGIN{RS="\n---\n"} index($0, "\n" k "\n") && index($0, "\n" n "\n")' <<<"$1"
 }
-settings() { # settings <manifests>: the observability.yaml the init Job hands init
+raw_settings() { # raw_settings <manifests>: the observability.yaml the init Job hands init
 	grep -A1 'name: SETTINGS' <<<"$1" | sed -n 's/^ *value: //p' | jq -r .
+}
+settings() { # settings <manifests>: that file, each setting on a line as its dotted key
+	raw_settings "$1" | awk '/^[a-z_]+:$/{sec=substr($0, 1, length($0)-1); next} /^  [^ ]/{sub(/^  /, ""); print sec "." $0; next} {print}'
 }
 
 def="$(helm template amp-observability "$chart" -n observability -f "$defaults")"
@@ -109,17 +112,22 @@ check "init: its account is a hook" grep -q 'helm.sh/hook-weight: "-10"' <<<"$(d
 
 # The settings init gets: the values' config, with what the chart knows.
 s="$(settings "$def")"
-check "settings: the channel on the internal URL" grep -qx 'query.channel-url: wss://amp.amp.svc:9243/api/internal/v1/ws/observability/connect' <<<"$s"
-check "settings: the credential's file" grep -qx 'query.credential-file: /amp/credential/credential' <<<"$s"
-check "settings: the certificate is checked" grep -qx 'query.core-insecure-skip-verify: "false"' <<<"$s"
-check "settings: the collector reads observability-query's Service" grep -qx 'collector.keys-url: http://amp-observability-query:8080/keys' <<<"$s"
+check "settings: the channel on the internal URL" grep -qx 'query.channel_url: wss://amp.amp.svc:9243/api/internal/v1/ws/observability/connect' <<<"$s"
+check "settings: the credential's file" grep -qx 'query.credential_file: /amp/credential/credential' <<<"$s"
+check "settings: the certificate is checked" grep -qx 'query.core_insecure_skip_verify: "false"' <<<"$s"
+check "settings: the collector reads observability-query's Service" grep -qx 'collector.keys_url: http://amp-observability-query:8080/keys' <<<"$s"
 check "settings: the bundled ClickHouse" grep -qx 'clickhouse.url: http://amp-observability-clickhouse:8123' <<<"$s"
-check "settings: config's keys" grep -qx 'query.keys-url: http://amp.amp.svc:8080/auth/external/jwks.json' <<<"$s"
+check "settings: config's keys" grep -qx 'query.keys_url: http://amp.amp.svc:8080/auth/external/jwks.json' <<<"$s"
 none "settings: no empty key" "$s" -E ': ""$'
-check "settings: a moved port follows" grep -qx 'collector.keys-url: http://amp-observability-query:9090/keys' \
+# Nested under each key's section, as observability.yaml is written.
+r="$(raw_settings "$def")"
+check "settings: nested under query" grep -qx 'query:' <<<"$r"
+check "settings: a key under its section" grep -qx '  keys_url: http://amp.amp.svc:8080/auth/external/jwks.json' <<<"$r"
+none "settings: no dotted key" "$r" -E '^[a-z_]+\.[a-z_]+:'
+check "settings: a moved port follows" grep -qx 'collector.keys_url: http://amp-observability-query:9090/keys' \
 	<<<"$(settings "$(helm template amp-observability "$chart" -f "$defaults" --set query.service.port=9090)")"
 skip="$(helm template amp-observability "$chart" -f "$defaults" --set agentManager.caSecret= --set agentManager.insecureSkipVerify=true)"
-check "settings: insecureSkipVerify" grep -qx 'query.core-insecure-skip-verify: "true"' <<<"$(settings "$skip")"
+check "settings: insecureSkipVerify" grep -qx 'query.core_insecure_skip_verify: "true"' <<<"$(settings "$skip")"
 
 # The signing key it makes is a P-256 key in PKCS #8, as observability-query reads it.
 work="$(mktemp -d)"
@@ -161,8 +169,8 @@ check "query: PostgreSQL's password from its Secret" grep -q 'secretName: obs-db
 check "query: PostgreSQL's password file" grep -q 'value: /amp/database/password' <<<"$(grep -A1 'name: MODULE_OBSERVABILITY_QUERY_DATABASE_PASSWORD_FILE' <<<"$pgq")"
 none "query: no volume with PostgreSQL" "$pgq" -e 'mountPath: /amp/data$' -e Recreate
 none "query: no claim with PostgreSQL" "$(names "$pgdef")" '^PersistentVolumeClaim '
-check "settings: PostgreSQL's URL" grep -qx 'query.database-url: postgres://pg.db.svc:5432/obs?sslmode=verify-full' <<<"$(settings "$pgdef")"
-check "settings: PostgreSQL's login" grep -qx 'query.database-user: obs' <<<"$(settings "$pgdef")"
+check "settings: PostgreSQL's URL" grep -qx 'query.database_url: postgres://pg.db.svc:5432/obs?sslmode=verify-full' <<<"$(settings "$pgdef")"
+check "settings: PostgreSQL's login" grep -qx 'query.database_user: obs' <<<"$(settings "$pgdef")"
 none "settings: no database without its URL" "$s" query.database
 check "query: the credential's key" grep -q 'key: token' \
 	<<<"$(doc "$(helm template amp-observability "$chart" -f "$defaults" --set agentManager.credential.key=token)" Deployment amp-observability-query)"
@@ -194,7 +202,7 @@ check "images: every workload's from the values ($images)" test "$images" = "r/c
 
 # --- a change restarts the workloads --------------------------------------------
 sum() { sed -n 's/^ *checksum\/settings: //p' <<<"$1" | sort -u; }
-changed="$(helm template amp-observability "$chart" -f "$defaults" --set-string 'config.clickhouse\.ttl-days=7')"
+changed="$(helm template amp-observability "$chart" -f "$defaults" --set-string 'config.clickhouse.ttl_days=7')"
 check "checksum: one per release" test "$(sum "$def" | wc -l | tr -d ' ')" = 1
 check "checksum: follows the settings" test "$(sum "$def")" != "$(sum "$changed")"
 
@@ -202,7 +210,7 @@ check "checksum: follows the settings" test "$(sum "$def")" != "$(sum "$changed"
 none "external: no bundled ClickHouse" "$(names "$ext")" clickhouse
 s="$(settings "$ext")"
 check "external: its URL" grep -qx 'clickhouse.url: https://clickhouse.example.com:8443' <<<"$s"
-check "external: the host shortcut" grep -qx 'query.core-host: amp.example.com' <<<"$s"
+check "external: the host shortcut" grep -qx 'query.core_host: amp.example.com' <<<"$s"
 eint="$(doc "$ext" Job obs-amp-observability-init)"
 check "external: init takes its passwords" grep -q 'take query reader-password' <<<"$eint"
 check "external: init takes the scorer's password" grep -q 'take query scorer-password' <<<"$eint"
@@ -216,41 +224,42 @@ lb="$(helm template amp-observability "$chart" -f "$defaults" --set query.servic
 check "service: LoadBalancer" test "$(grep -c 'type: LoadBalancer' <<<"$lb")" = 2
 
 # --- refused values -----------------------------------------------------------------
-min=(--set agentManager.credential.existingSecret=c --set 'config.query\.keys-url=http://amp.amp.svc:8080/auth/external/jwks.json')
+min=(--set agentManager.credential.existingSecret=c --set 'config.query.keys_url=http://amp.amp.svc:8080/auth/external/jwks.json')
 refuses "no internal URL" agentManager.internalUrl "${min[@]}"
 refuses "an http internal URL" agentManager.internalUrl "${min[@]}" --set agentManager.internalUrl=http://amp.amp.svc:9243
 refuses "an internal URL with a path" agentManager.internalUrl "${min[@]}" --set agentManager.internalUrl=https://amp.amp.svc:9243/x
 refuses "no credential" agentManager.credential.existingSecret -f "$defaults" --set agentManager.credential.existingSecret=
 refuses "a CA and no check" "set one" -f "$defaults" --set agentManager.insecureSkipVerify=true
-refuses "no user keys" config.query.keys-url -f "$defaults" --set 'config.query\.keys-url='
-refuses "the chart's channel" "set agentManager.internalUrl" -f "$defaults" --set 'config.query\.channel-url=wss://x:1/y'
-refuses "a config key with unescaped dots" "not a single value" -f "$defaults" --set config.query.allowed-origins=https://x
-refuses "a URL beside the bundled ClickHouse" clickhouse.bundled -f "$defaults" --set 'config.clickhouse\.url=https://ch:8443'
+refuses "no user keys" config.query.keys_url -f "$defaults" --set 'config.query.keys_url='
+refuses "the chart's channel" "set agentManager.internalUrl" -f "$defaults" --set 'config.query.channel_url=wss://x:1/y'
+refuses "a flat dotted config key" "config.query.allowed_origins is not a section" -f "$defaults" --set 'config.query\.allowed_origins=https://x'
+refuses "a config value that is no single value" "config.query.allowed_origins.x is not a single value" -f "$defaults" --set config.query.allowed_origins.x.y=https://x
+refuses "a URL beside the bundled ClickHouse" clickhouse.bundled -f "$defaults" --set 'config.clickhouse.url=https://ch:8443'
 refuses "logins beside the bundled ClickHouse" clickhouse.existingSecret -f "$defaults" --set clickhouse.existingSecret=x
 refuses "your own ClickHouse without its URL" config.clickhouse.url -f "$defaults" --set clickhouse.bundled=false --set clickhouse.existingSecret=x
 refuses "your own ClickHouse without its logins" clickhouse.existingSecret -f "$external" --set clickhouse.existingSecret=
 refuses "an Ingress without a host" query.ingress.host -f "$defaults" --set query.ingress.enabled=true
 refuses "two copies on SQLite" query.database.url -f "$defaults" --set query.replicas=2
 refuses "PostgreSQL without its login" query.database.existingSecret -f "$defaults" --set 'query.database.url=postgres://pg/obs'
-refuses "the chart's database file" "PersistentVolumeClaim" -f "$defaults" --set 'config.query\.database-file=/x'
-refuses "the chart's encryption key" "encryption key" -f "$defaults" --set 'config.query\.encryption-key-file=/x'
+refuses "the chart's database file" "PersistentVolumeClaim" -f "$defaults" --set 'config.query.database_file=/x'
+refuses "the chart's encryption key" "encryption key" -f "$defaults" --set 'config.query.encryption_key_file=/x'
 check "an identity provider needs no keys URL" helm template amp-observability "$chart" -f "$defaults" \
-	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=https://idp.example.com' >/dev/null
+	--set 'config.query.keys_url=' --set 'config.query.key_manager_issuer=https://idp.example.com' >/dev/null
 check "an issuer with its keys address needs no keys URL" helm template amp-observability "$chart" -f "$defaults" \
-	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=my-idp' \
-	--set 'config.query\.key-manager-jwks-url=https://idp.example.com/keys' >/dev/null
-refuses "an issuer that is no URL, with no keys" config.query.keys-url -f "$defaults" \
-	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=my-idp'
-refuses "a keys address with file sign-in's issuer" config.query.key-manager-issuer -f "$defaults" \
-	--set 'config.query\.key-manager-jwks-url=https://idp.example.com/keys'
-refuses "a password in config" "config.clickhouse.cleaner-password is a password" -f "$defaults" \
-	--set 'config.clickhouse\.cleaner-password=from-a-file'
-refuses "an identity provider beside other issuers, with no keys address" config.query.key-manager-jwks-url -f "$defaults" \
-	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=https://idp.example.com\,amp-file-auth'
+	--set 'config.query.keys_url=' --set 'config.query.key_manager_issuer=my-idp' \
+	--set 'config.query.key_manager_jwks_url=https://idp.example.com/keys' >/dev/null
+refuses "an issuer that is no URL, with no keys" config.query.keys_url -f "$defaults" \
+	--set 'config.query.keys_url=' --set 'config.query.key_manager_issuer=my-idp'
+refuses "a keys address with file sign-in's issuer" config.query.key_manager_issuer -f "$defaults" \
+	--set 'config.query.key_manager_jwks_url=https://idp.example.com/keys'
+refuses "a password in config" "config.clickhouse.cleaner_password is a password" -f "$defaults" \
+	--set 'config.clickhouse.cleaner_password=from-a-file'
+refuses "an identity provider beside other issuers, with no keys address" config.query.key_manager_jwks_url -f "$defaults" \
+	--set 'config.query.keys_url=' --set 'config.query.key_manager_issuer=https://idp.example.com\,amp-file-auth'
 check "an upper-case issuer URL is an identity provider" helm template amp-observability "$chart" -f "$defaults" \
-	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=HTTPS://idp.example.com' >/dev/null
+	--set 'config.query.keys_url=' --set 'config.query.key_manager_issuer=HTTPS://idp.example.com' >/dev/null
 check "blank issuers are not counted" helm template amp-observability "$chart" -f "$defaults" \
-	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=https://idp.example.com\, \,' >/dev/null
+	--set 'config.query.keys_url=' --set 'config.query.key_manager_issuer=https://idp.example.com\, \,' >/dev/null
 
 echo "== observability chart: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

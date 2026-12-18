@@ -890,7 +890,7 @@ Scores are kept in ClickHouse beside the spans, never here or in observability-q
 
 - **Where.** One row per organization, agent, monitor, evaluator, trace and span in the `amp_scores` table; the row of the run made later wins.
 - **The filter by score.** It is a subquery on that table inside the trace list's one ClickHouse query, so a filtered list pages like any other.
-- **Expiry.** The table's TTL deletes a row `clickhouse.ttl-days` after its trace started, as the trace's spans are. Run totals stay with their run, which is deleted 400 days after it was made, or after `clickhouse.ttl-days` if that is longer, once it ended and `amp-api` confirmed its report. The last run report here stays.
+- **Expiry.** The table's TTL deletes a row `clickhouse.ttl_days` after its trace started, as the trace's spans are. Run totals stay with their run, which is deleted 400 days after it was made, or after `clickhouse.ttl_days` if that is longer, once it ended and `amp-api` confirmed its report. The last run report here stays.
 - **When ClickHouse is down.** No run is scored, and trace and score reads answer 500. This database goes on as usual.
 
 - `mod_observability_key_requests`: one row per call that waits for an agent's span key. id (PK, the `key.sign` message's ID), org_id, slot, plane_id, sealed_key (nullable: the signed key, sealed to a one-time key only the waiting call holds), created_at. Unique (org_id, slot), which caps an organization's waiting calls at 20; index (created_at). The waiting call deletes its row and its message when the key is read or the wait ends, and a new call first deletes rows older than a minute.

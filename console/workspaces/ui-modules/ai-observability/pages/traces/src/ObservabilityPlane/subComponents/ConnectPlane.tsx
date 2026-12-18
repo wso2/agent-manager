@@ -250,7 +250,7 @@ export function ConnectPlane() {
               <CommandBlock display={shown.env} copyValue={copied.env} copyLabel=".env lines" />
               <Text>
                 In observability.yaml, one folder up, set this Agent Manager&apos;s host and your
-                ClickHouse:
+                ClickHouse, under the sections the file already has:
               </Text>
               <CommandBlock
                 display={shown.yaml}
@@ -259,7 +259,7 @@ export function ConnectPlane() {
               />
               <Text>
                 If users sign in to Agent Manager through an identity provider, add its issuer and
-                audiences too, the same as Agent Manager uses:
+                audiences under query too, the same as Agent Manager uses:
               </Text>
               <CommandBlock
                 display={shown.idp}
