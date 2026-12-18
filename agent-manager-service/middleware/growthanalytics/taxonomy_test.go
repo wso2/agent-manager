@@ -477,12 +477,16 @@ func TestTaxonomyOrgWritesAreTracked(t *testing.T) {
 				return true
 			}
 			checked++
-			for _, arg := range call.Args[1:] {
-				if handler, ok := arg.(*ast.CallExpr); ok && isGrowthAnalyticsTrack(handler) {
-					return true
+			wrappers := 0
+			ast.Inspect(call, func(node ast.Node) bool {
+				if handler, ok := node.(*ast.CallExpr); ok && isGrowthAnalyticsTrack(handler) {
+					wrappers++
 				}
+				return true
+			})
+			if wrappers != 1 {
+				t.Errorf("%s: organization write %q has %d growth analytics wrappers, want one", fset.Position(call.Pos()), pattern, wrappers)
 			}
-			t.Errorf("%s: organization write %q has no growth analytics event", fset.Position(call.Pos()), pattern)
 			return true
 		})
 	}
