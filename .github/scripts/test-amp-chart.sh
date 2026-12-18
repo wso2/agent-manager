@@ -78,9 +78,9 @@ none "shadow-ai-discovery: no scanner image by default" "$(helm template amp "$c
 check "modules: none" test "$(modules --set modules.ai-gateway.enabled=false)" = none
 refuses "observability needs its URLs" modules.observability --set modules.observability.enabled=true
 obs="$(helm template amp "$chart" -f "$chart/ci/observability-values.yaml")"
-check "observability: the gateways' collector address" grep -q 'gateway-otlp-endpoint: http://otel-collector.observability:4319' <<<"$obs"
-unset_url="$(helm template amp "$chart" -f "$chart/ci/observability-values.yaml" --set modules.observability.gatewayOtlpUrl=)"
-none "observability: no gateways' collector address unless set" "$unset_url" gateway-otlp-endpoint
+check "observability: the gateways' collector address" grep -q 'gateway_otlp_endpoint: http://otel-collector.observability:4319' <<<"$obs"
+unset_url="$(helm template amp "$chart" -f "$chart/ci/observability-values.yaml" --set modules.observability.gatewayOtlpEndpoint=)"
+none "observability: no gateways' collector address unless set" "$unset_url" gateway_otlp_endpoint
 
 # --- the bundled gateway left out ------------------------------------------
 off="$(helm template amp "$chart" --set gateway.enabled=false)"

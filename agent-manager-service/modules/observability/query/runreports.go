@@ -149,7 +149,7 @@ func (row runRow) report(totals []runTotalRow, next *time.Time) obsproto.RunRepo
 	}
 	for _, t := range byEvaluator(totals) {
 		out.Totals = append(out.Totals, obsproto.RunTotal{
-			Evaluator: t.DisplayName, Identifier: t.Identifier, Level: t.Level, Total: t.Total, Skipped: t.Skipped, Failed: t.Failed, Mean: t.Mean,
+			Evaluator: t.Name, Identifier: t.Identifier, Level: t.Level, Total: t.Total, Skipped: t.Skipped, Failed: t.Failed, Mean: t.Mean,
 		})
 	}
 	if raw, _ := json.Marshal(out); len(raw) > maxRunReportBytes {

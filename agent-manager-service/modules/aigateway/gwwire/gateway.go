@@ -23,9 +23,9 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwkey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
@@ -56,7 +56,7 @@ type Gateway struct {
 	BudgetController             gwctl.BudgetController
 	CostController               gwctl.CostController
 	PricingController            gwctl.PricingController
-	GatewaySpanKeyController     gwctl.GatewaySpanKeyController
+	GatewayKeyController         gwctl.GatewayKeyController
 	ModelController              gwctl.ModelController
 
 	A2ACardReconciler        gwsvc.A2ACardReconcilerService
@@ -80,7 +80,7 @@ type Gateway struct {
 	SubscriptionPlans            *gwsvc.SubscriptionPlans
 	Permissions                  *gwsvc.Permissions
 	Secrets                      *gwsecret.Store
-	SpanKeys                     *gwspankey.Service
+	GatewayKeys                  *gwkey.Service
 	ModelGatewayService          *gwsvc.ModelGatewayService
 	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
 	// ModelDeploymentService       *gwsvc.ModelDeploymentService

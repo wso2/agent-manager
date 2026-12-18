@@ -30,8 +30,10 @@ import (
 // maxMonitorEvaluators caps the evaluators of one monitor.
 const maxMonitorEvaluators = 50
 
-// MonitorEvaluator is one evaluator of a monitor, with the name its scores go under, its settings and its alert rule.
+// MonitorEvaluator is one evaluator of a monitor: its fixed name, which its scores go under, the evaluator, its label,
+// its settings and its alert rule.
 type MonitorEvaluator struct {
+	Name        string         `json:"name"`
 	Identifier  string         `json:"identifier"`
 	DisplayName string         `json:"displayName"`
 	Config      map[string]any `json:"config"`
@@ -44,7 +46,7 @@ func checkMonitorEvaluators(tx *gorm.DB, orgID string, evals []MonitorEvaluator)
 	if len(evals) == 0 || len(evals) > maxMonitorEvaluators {
 		return badRequest(fmt.Sprintf("a monitor needs 1 to %d evaluators", maxMonitorEvaluators))
 	}
-	names := map[string]int{}
+	names, labels := map[string]int{}, map[string]int{}
 	var custom []string
 	for i := range evals {
 		ev := &evals[i]
@@ -52,6 +54,8 @@ func checkMonitorEvaluators(tx *gorm.DB, orgID string, evals []MonitorEvaluator)
 		ev.DisplayName = strings.TrimSpace(ev.DisplayName)
 		prefix := fmt.Sprintf("evaluators[%d]", i)
 		switch {
+		case len(ev.Name) > 63 || !monitorNamePattern.MatchString(ev.Name):
+			return badRequest(prefix + ": name must be a DNS label: lowercase letters, digits and hyphens, at most 63 characters")
 		case ev.Identifier == "" || len(ev.Identifier) > 128:
 			return badRequest(prefix + ": identifier must have 1 to 128 characters")
 		case !lengthOK(ev.DisplayName, 1, 128):
@@ -61,10 +65,14 @@ func checkMonitorEvaluators(tx *gorm.DB, orgID string, evals []MonitorEvaluator)
 		}
 		// Kept as it is stored, so the answer and the next comparison see the same rule.
 		ev.AlertBelow = fraction(ppm(ev.AlertBelow))
-		if j, dup := names[ev.DisplayName]; dup {
+		if j, dup := names[ev.Name]; dup {
+			return badRequest(fmt.Sprintf("%s: name %q is also evaluators[%d]'s", prefix, ev.Name, j))
+		}
+		names[ev.Name] = i
+		if j, dup := labels[ev.DisplayName]; dup {
 			return badRequest(fmt.Sprintf("%s: displayName %q is also evaluators[%d]'s", prefix, ev.DisplayName, j))
 		}
-		names[ev.DisplayName] = i
+		labels[ev.DisplayName] = i
 		if catalog.Get(ev.Identifier) == nil && !slices.Contains(custom, ev.Identifier) {
 			custom = append(custom, ev.Identifier)
 		}
@@ -169,4 +177,80 @@ func checkSetting(p catalog.ConfigParam, value any) error {
 		}
 	}
 	return nil
+}
+
+// keepsEvaluators refuses a change that keeps an evaluator's name but gives it another evaluator: its scores would mix.
+func keepsEvaluators(saved, next []MonitorEvaluator) error {
+	was := make(map[string]string, len(saved))
+	for _, ev := range saved {
+		was[ev.Name] = ev.Identifier
+	}
+	for i, ev := range next {
+		if id, ok := was[ev.Name]; ok && id != ev.Identifier {
+			return badRequest(fmt.Sprintf("evaluators[%d]: %q is evaluator %q; give a different evaluator a new name", i, ev.Name, id))
+		}
+	}
+	return nil
+}
+
+// nameEvaluators names each evaluator sent without a name: the saved one with the same evaluator and display name
+// keeps its name, and a new one is named after its evaluator, with -2, -3 ... for another use of it.
+func nameEvaluators(saved, next []MonitorEvaluator) {
+	used := map[string]bool{}
+	for _, ev := range next {
+		used[ev.Name] = ev.Name != ""
+	}
+	taken := map[string]string{}
+	for _, ev := range saved {
+		taken[ev.Name] = ev.Identifier
+	}
+	for i := range next {
+		ev := &next[i]
+		if ev.Name != "" {
+			continue
+		}
+		for _, s := range saved {
+			if !used[s.Name] && s.Identifier == ev.Identifier && s.DisplayName == strings.TrimSpace(ev.DisplayName) {
+				ev.Name = s.Name
+				break
+			}
+		}
+		if ev.Name == "" {
+			base := evaluatorSlug(ev.Identifier)
+			for n := 1; ev.Name == ""; n++ {
+				name := base
+				if n > 1 {
+					name = fmt.Sprintf("%s-%d", base, n)
+				}
+				if id, ok := taken[name]; !used[name] && (!ok || id == ev.Identifier) {
+					ev.Name = name
+				}
+			}
+		}
+		used[ev.Name] = true
+	}
+}
+
+// evaluatorSlug is an evaluator's identifier as a DNS label: lowercase letters, digits and single hyphens, short
+// enough for a suffix.
+func evaluatorSlug(identifier string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(identifier) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	s := strings.Trim(b.String(), "-")
+	if len(s) > 56 {
+		s = strings.Trim(s[:56], "-")
+	}
+	if s == "" {
+		return "evaluator"
+	}
+	return s
 }

@@ -38,11 +38,11 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwkey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -88,13 +88,13 @@ func (c *auditCapture) named() (audit.Event, bool) {
 // gatewayFixture serves the gateway routes through the real RouteRegistrar and a real
 // service over a fake repository holding one managed and one self-hosted gateway.
 type gatewayFixture struct {
-	mux        *http.ServeMux
-	audits     *auditCapture
-	managed    *gwmodels.Gateway
-	selfHosted *gwmodels.Gateway
-	token      *gwmodels.GatewayToken
-	spanKeys   *fakeSpanKeys
-	mutations  []string
+	mux         *http.ServeMux
+	audits      *auditCapture
+	managed     *gwmodels.Gateway
+	selfHosted  *gwmodels.Gateway
+	token       *gwmodels.GatewayToken
+	gatewayKeys *fakeGatewayKeys
+	mutations   []string
 }
 
 func newGatewayFixture(t *testing.T) *gatewayFixture {
@@ -167,38 +167,38 @@ func newGatewayFixture(t *testing.T) *gatewayFixture {
 	}
 	ctrl := gwctl.NewGatewayController(gwsvc.NewPlatformGatewayService(repo), ocClient, nil)
 	f.mux = http.NewServeMux()
-	f.spanKeys = &fakeSpanKeys{f: f}
+	f.gatewayKeys = &fakeGatewayKeys{f: f}
 	RegisterGatewayRoutes(coreRouter{middleware.NewRouteRegistrar(f.mux, nil, f.audits)}, ctrl,
-		gwctl.NewGatewaySpanKeyController(f.spanKeys))
+		gwctl.NewGatewayKeyController(f.gatewayKeys))
 	return f
 }
 
-// fakeSpanKeys is a gateway key service holding one key, "key-1", of the self-hosted gateway. It records the
+// fakeGatewayKeys is a gateway key service holding one key, "key-1", of the self-hosted gateway. It records the
 // fixture's mutations as each cancel of deleted gateways' keys finds them.
-type fakeSpanKeys struct {
+type fakeGatewayKeys struct {
 	f              *gatewayFixture
 	cancelsDeleted [][]string
 }
 
-func (k *fakeSpanKeys) Make(_ context.Context, orgID, _ string) (gwspankey.Made, error) {
+func (k *fakeGatewayKeys) Make(_ context.Context, orgID, _ string) (gwkey.Made, error) {
 	if orgID != gatewayTestOU {
-		return gwspankey.Made{}, gwerr.ErrGatewayNotFound
+		return gwkey.Made{}, gwerr.ErrGatewayNotFound
 	}
-	return gwspankey.Made{ID: "key-2", Key: "header.claims.signature", CreatedAt: time.Now()}, nil
+	return gwkey.Made{ID: "key-2", Key: "header.claims.signature", CreatedAt: time.Now()}, nil
 }
 
-func (k *fakeSpanKeys) List(context.Context, string, string) ([]gwspankey.Key, error) {
-	return []gwspankey.Key{{ID: "key-1", OrgID: gatewayTestOU, GatewayID: "gw", CreatedAt: time.Now()}}, nil
+func (k *fakeGatewayKeys) List(context.Context, string, string) ([]gwkey.Key, error) {
+	return []gwkey.Key{{ID: "key-1", OrgID: gatewayTestOU, GatewayID: "gw", CreatedAt: time.Now()}}, nil
 }
 
-func (k *fakeSpanKeys) Cancel(_ context.Context, _, _, keyID string) error {
+func (k *fakeGatewayKeys) Cancel(_ context.Context, _, _, keyID string) error {
 	if keyID != "key-1" {
-		return gwspankey.ErrKeyNotFound
+		return gwkey.ErrKeyNotFound
 	}
 	return nil
 }
 
-func (k *fakeSpanKeys) CancelDeleted(context.Context) error {
+func (k *fakeGatewayKeys) CancelDeleted(context.Context) error {
 	k.cancelsDeleted = append(k.cancelsDeleted, append([]string(nil), k.f.mutations...))
 	return nil
 }
@@ -234,9 +234,9 @@ func TestGatewayRoutes_SelfHostedGatewaySucceeds(t *testing.T) {
 		{"list tokens", http.MethodGet, tokenPath, "", gwperm.TokenManage, http.StatusOK, false},
 		{"rotate token", http.MethodPost, tokenPath, "", gwperm.TokenManage, http.StatusCreated, true},
 		{"revoke token", http.MethodDelete, tokenPath + "/" + f.token.UUID.String(), "", gwperm.TokenManage, http.StatusNoContent, true},
-		{"list gateway keys", http.MethodGet, "/" + id + "/span-keys", "", gwperm.TokenManage, http.StatusOK, false},
-		{"make gateway key", http.MethodPost, "/" + id + "/span-keys", "", gwperm.TokenManage, http.StatusCreated, true},
-		{"cancel gateway key", http.MethodDelete, "/" + id + "/span-keys/key-1", "", gwperm.TokenManage, http.StatusNoContent, true},
+		{"list gateway keys", http.MethodGet, "/" + id + "/gateway-keys", "", gwperm.TokenManage, http.StatusOK, false},
+		{"make gateway key", http.MethodPost, "/" + id + "/gateway-keys", "", gwperm.TokenManage, http.StatusCreated, true},
+		{"cancel gateway key", http.MethodDelete, "/" + id + "/gateway-keys/key-1", "", gwperm.TokenManage, http.StatusNoContent, true},
 		{"delete", http.MethodDelete, "/" + id, "", gwperm.Delete, http.StatusNoContent, true},
 	}
 	for _, tt := range tests {
@@ -263,7 +263,7 @@ func TestGatewayRoutes_SelfHostedGatewaySucceeds(t *testing.T) {
 
 func TestGatewayRoutes_GatewayKeys(t *testing.T) {
 	f := newGatewayFixture(t)
-	path := "/" + f.selfHosted.UUID.String() + "/span-keys"
+	path := "/" + f.selfHosted.UUID.String() + "/gateway-keys"
 
 	rec := f.call(http.MethodPost, path, "", gwperm.TokenManage)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -280,9 +280,18 @@ func TestGatewayRoutes_GatewayKeys(t *testing.T) {
 	rec = f.call(http.MethodPost, path, "", gwperm.Read)
 	assert.Equal(t, http.StatusForbidden, rec.Code, "making a key needs token_manage")
 
+	// No other path serves the keys.
+	old := "/" + f.selfHosted.UUID.String() + "/span-keys"
+	for _, call := range []struct{ method, path string }{
+		{http.MethodGet, old}, {http.MethodPost, old}, {http.MethodDelete, old + "/key-1"},
+	} {
+		rec = f.call(call.method, call.path, "", gwperm.TokenManage)
+		assert.Equal(t, http.StatusNotFound, rec.Code, "%s %s", call.method, call.path)
+	}
+
 	rec = f.call(http.MethodDelete, "/"+f.selfHosted.UUID.String(), "", gwperm.Delete)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	assert.Equal(t, [][]string{{"delete"}}, f.spanKeys.cancelsDeleted,
+	assert.Equal(t, [][]string{{"delete"}}, f.gatewayKeys.cancelsDeleted,
 		"deleting a gateway queues its keys' cancel once, after it is deleted")
 }
 

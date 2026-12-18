@@ -3,10 +3,9 @@ info:
   title: observability-query API
   description: |
     The trace, score and run routes of observability-query, the observability module's query
-    service, which runs outside Agent Manager. A trace or span has the Agent Manager
-    Observer's shape; a list holds its items and a `pagination` object with the page's
-    paging state. The trace list and export take the observer's trace filters, with its
-    rules and 400 messages; the list pages with `cursor`.
+    service, which runs outside Agent Manager. A list holds its items and a `pagination`
+    object with the page's paging state. The trace list and export take trace filters,
+    with their rules and 400 messages; the list pages with `cursor`.
 
     The run routes serve the runs of a monitor: observability-query makes them on the
     monitor's schedule and keeps them in its own database. Monitors themselves are
@@ -35,8 +34,8 @@ info:
     url: http://www.apache.org/licenses/LICENSE-2.0.html
 
 servers:
-  - url: http://localhost:9098
-    description: The query URL, as Agent Manager's `GET /api/v1/observability/setup` gives it
+  - url: http://localhost:9098/api/v1
+    description: The query URL, as Agent Manager's `GET /api/v1/observability/setup` gives it, with `/api/v1`
 
 security:
   - bearerAuth: []
@@ -714,7 +713,7 @@ components:
     evaluator:
       name: evaluator
       in: query
-      description: Keep only these evaluators, by their names in the monitor; repeat it or separate names with commas (at most 50).
+      description: Keep only these evaluators, by their names or display names in the monitor; repeat it or separate them with commas (at most 50).
       style: form
       explode: true
       schema:
@@ -835,12 +834,15 @@ components:
   schemas:
     ErrorResponse:
       type: object
-      required: [error, message]
+      description: The error body every Agent Manager API answers with.
+      required: [message, code]
       properties:
-        error:
-          type: string
         message:
           type: string
+          description: What went wrong, for a person to read
+        code:
+          type: string
+          description: A code for programs, from the status, such as BAD_REQUEST or NOT_FOUND
 
     Pagination:
       type: object
@@ -851,7 +853,7 @@ components:
           description: Maximum items requested for this page
         total:
           type: integer
-          description: Spans across all pages
+          description: Items across all pages
 
     TracePagination:
       type: object
@@ -872,9 +874,12 @@ components:
 
     TraceListResponse:
       type: object
-      required: [traces, pagination]
+      required: [count, list, pagination]
       properties:
-        traces:
+        count:
+          type: integer
+          description: Traces on this page
+        list:
           type: array
           items:
             $ref: "#/components/schemas/TraceOverview"
@@ -988,9 +993,12 @@ components:
 
     TraceExportResponse:
       type: object
-      required: [traces, pagination, spansTruncated]
+      required: [count, list, pagination, spansTruncated]
       properties:
-        traces:
+        count:
+          type: integer
+          description: Traces exported
+        list:
           type: array
           items:
             $ref: "#/components/schemas/FullTrace"
@@ -1018,9 +1026,12 @@ components:
 
     SpanSummaryListResponse:
       type: object
-      required: [spans, pagination]
+      required: [count, list, pagination]
       properties:
-        spans:
+        count:
+          type: integer
+          description: Spans on this page
+        list:
           type: array
           items:
             $ref: "#/components/schemas/SpanSummary"
@@ -1106,8 +1117,8 @@ components:
     SpanSource:
       type: string
       description: |
-        `gateway` for a span an AI gateway sent through the gateway intake (its `amp.span.source`
-        attribute is `gateway`), else `agent`.
+        `gateway` for a span an AI gateway sent through the gateway intake (its
+        `agent-manager/span-source` attribute is `gateway`), else `agent`.
       enum: [agent, gateway]
 
     EnrichedSpan:
@@ -1121,7 +1132,7 @@ components:
     AmpAttributes:
       type: object
       required: [kind, status]
-      description: What the span's attributes say about it, read as the Agent Manager Observer read them
+      description: What the span's attributes say about it
       properties:
         kind:
           type: string
@@ -1311,16 +1322,18 @@ components:
 
     RunListResponse:
       type: object
-      required: [runs, total]
+      required: [count, list, pagination]
       properties:
-        runs:
+        count:
+          type: integer
+          description: Runs on this page
+        list:
           type: array
           maxItems: 100
           items:
             $ref: "#/components/schemas/RunResponse"
-        total:
-          type: integer
-          description: How many runs the monitor has
+        pagination:
+          $ref: "#/components/schemas/Pagination"
 
     RunResponse:
       type: object
@@ -1509,13 +1522,16 @@ components:
 
     RunScoresResponse:
       type: object
-      required: [monitorId, runId, scores, pagination]
+      required: [monitorId, runId, count, list, pagination]
       properties:
         monitorId:
           type: string
         runId:
           type: string
-        scores:
+        count:
+          type: integer
+          description: Scores on this page
+        list:
           type: array
           items:
             $ref: "#/components/schemas/RunScore"

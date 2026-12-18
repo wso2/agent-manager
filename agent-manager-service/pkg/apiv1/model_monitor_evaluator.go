@@ -19,9 +19,11 @@ var _ MappedNullable = &MonitorEvaluator{}
 
 // MonitorEvaluator struct for MonitorEvaluator
 type MonitorEvaluator struct {
+	// The evaluator's fixed key in the monitor, which its scores, totals and alert rule go under: a DNS label, unique in the monitor. Left out, the server keeps the name of the saved evaluator with the same identifier and display name, or names it after its identifier (latency-performance, then latency-performance-2). A change that keeps a name must keep its identifier.
+	Name *string `json:"name,omitempty"`
 	// A built-in evaluator's or one of the organization's custom evaluators.
 	Identifier string `json:"identifier"`
-	// The name the evaluator's scores go under, unique in the monitor.
+	// The evaluator's label in the monitor, unique in it. It may change; the scores keep their name.
 	DisplayName string `json:"displayName"`
 	// The evaluator's settings.
 	Config map[string]interface{} `json:"config,omitempty"`
@@ -46,6 +48,38 @@ func NewMonitorEvaluator(identifier string, displayName string) *MonitorEvaluato
 func NewMonitorEvaluatorWithDefaults() *MonitorEvaluator {
 	this := MonitorEvaluator{}
 	return &this
+}
+
+// GetName returns the Name field value if set, zero value otherwise.
+func (o *MonitorEvaluator) GetName() string {
+	if o == nil || IsNil(o.Name) {
+		var ret string
+		return ret
+	}
+	return *o.Name
+}
+
+// GetNameOk returns a tuple with the Name field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *MonitorEvaluator) GetNameOk() (*string, bool) {
+	if o == nil || IsNil(o.Name) {
+		return nil, false
+	}
+	return o.Name, true
+}
+
+// HasName returns a boolean if a field has been set.
+func (o *MonitorEvaluator) HasName() bool {
+	if o != nil && !IsNil(o.Name) {
+		return true
+	}
+
+	return false
+}
+
+// SetName gets a reference to the given string and assigns it to the Name field.
+func (o *MonitorEvaluator) SetName(v string) {
+	o.Name = &v
 }
 
 // GetIdentifier returns the Identifier field value
@@ -170,6 +204,9 @@ func (o MonitorEvaluator) MarshalJSON() ([]byte, error) {
 
 func (o MonitorEvaluator) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.Name) {
+		toSerialize["name"] = o.Name
+	}
 	toSerialize["identifier"] = o.Identifier
 	toSerialize["displayName"] = o.DisplayName
 	if !IsNil(o.Config) {

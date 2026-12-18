@@ -25,7 +25,7 @@ type AgentSetup struct {
 	OtlpEndpoint *string `json:"otlpEndpoint,omitempty"`
 	// observability-query's URL, where traces are read with the sign-in token. Absent with no plane.
 	QueryUrl *string `json:"queryUrl,omitempty"`
-	// The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319: `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send their spans there with their gateway key as `Authorization: Bearer`. Absent with no plane, and for the shared plane when the module's `gateway-otlp-endpoint` setting is unset.
+	// The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319: `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send their spans there with their gateway key as `Authorization: Bearer`. Absent with no plane, and for the shared plane when the module's `gateway_otlp_endpoint` setting is unset.
 	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
 }
 

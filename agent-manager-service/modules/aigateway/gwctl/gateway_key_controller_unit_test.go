@@ -31,40 +31,40 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwkey"
 )
 
-// spanKeyStub stands in for the gateway key service, recording what it was asked.
-type spanKeyStub struct {
+// gatewayKeyStub stands in for the gateway key service, recording what it was asked.
+type gatewayKeyStub struct {
 	err      error
 	org, gw  string
 	keyID    string
-	madeKeys []gwspankey.Key
+	madeKeys []gwkey.Key
 }
 
-func (s *spanKeyStub) Make(_ context.Context, orgID, gatewayID string) (gwspankey.Made, error) {
+func (s *gatewayKeyStub) Make(_ context.Context, orgID, gatewayID string) (gwkey.Made, error) {
 	s.org, s.gw = orgID, gatewayID
 	if s.err != nil {
-		return gwspankey.Made{}, s.err
+		return gwkey.Made{}, s.err
 	}
-	return gwspankey.Made{ID: "key-1", Key: "signed", CreatedAt: time.Unix(0, 0).UTC()}, nil
+	return gwkey.Made{ID: "key-1", Key: "signed", CreatedAt: time.Unix(0, 0).UTC()}, nil
 }
 
-func (s *spanKeyStub) List(_ context.Context, orgID, gatewayID string) ([]gwspankey.Key, error) {
+func (s *gatewayKeyStub) List(_ context.Context, orgID, gatewayID string) ([]gwkey.Key, error) {
 	s.org, s.gw = orgID, gatewayID
 	return s.madeKeys, s.err
 }
 
-func (s *spanKeyStub) Cancel(_ context.Context, orgID, gatewayID, keyID string) error {
+func (s *gatewayKeyStub) Cancel(_ context.Context, orgID, gatewayID, keyID string) error {
 	s.org, s.gw, s.keyID = orgID, gatewayID, keyID
 	return s.err
 }
 
-func (s *spanKeyStub) CancelDeleted(context.Context) error { return s.err }
+func (s *gatewayKeyStub) CancelDeleted(context.Context) error { return s.err }
 
-// spanKeyRequest targets gateway gw-1, and key keyID when set, in org ou-org.
-func spanKeyRequest(method, keyID string) *http.Request {
-	req := httptest.NewRequest(method, "/gateways/gw-1/span-keys", nil)
+// gatewayKeyRequest targets gateway gw-1, and key keyID when set, in org ou-org.
+func gatewayKeyRequest(method, keyID string) *http.Request {
+	req := httptest.NewRequest(method, "/gateways/gw-1/gateway-keys", nil)
 	req.SetPathValue("gatewayID", " gw-1 ")
 	if keyID != "" {
 		req.SetPathValue("keyID", keyID)
@@ -72,21 +72,21 @@ func spanKeyRequest(method, keyID string) *http.Request {
 	return req.WithContext(modkit.WithOrgID(req.Context(), "ou-org"))
 }
 
-func TestGatewaySpanKeyRoutesAnswerWithTheServiceResult(t *testing.T) {
-	stub := &spanKeyStub{madeKeys: []gwspankey.Key{
+func TestGatewayKeyRoutesAnswerWithTheServiceResult(t *testing.T) {
+	stub := &gatewayKeyStub{madeKeys: []gwkey.Key{
 		{ID: "key-1", OrgID: "ou-org", GatewayID: "gw-1", CreatedAt: time.Unix(0, 0).UTC()},
 		{ID: "key-2", OrgID: "ou-org", GatewayID: "gw-1", CreatedAt: time.Unix(1, 0).UTC(), Sent: true},
 	}}
-	c := NewGatewaySpanKeyController(stub)
+	c := NewGatewayKeyController(stub)
 
 	rec := httptest.NewRecorder()
-	c.MakeGatewaySpanKey(rec, spanKeyRequest(http.MethodPost, ""))
+	c.MakeGatewayKey(rec, gatewayKeyRequest(http.MethodPost, ""))
 	require.Equal(t, http.StatusCreated, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"key":"signed"`)
 	assert.Equal(t, [2]string{"ou-org", "gw-1"}, [2]string{stub.org, stub.gw})
 
 	rec = httptest.NewRecorder()
-	c.ListGatewaySpanKeys(rec, spanKeyRequest(http.MethodGet, ""))
+	c.ListGatewayKeys(rec, gatewayKeyRequest(http.MethodGet, ""))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.NotContains(t, rec.Body.String(), `"key"`, "a listed key shows no key")
 	var list struct {
@@ -102,18 +102,18 @@ func TestGatewaySpanKeyRoutesAnswerWithTheServiceResult(t *testing.T) {
 	assert.True(t, list.List[1].SentOverConnection, "a sent key is not marked")
 
 	rec = httptest.NewRecorder()
-	c.CancelGatewaySpanKey(rec, spanKeyRequest(http.MethodDelete, "key-1"))
+	c.CancelGatewayKey(rec, gatewayKeyRequest(http.MethodDelete, "key-1"))
 	assert.Equal(t, http.StatusNoContent, rec.Code)
 	assert.Equal(t, "key-1", stub.keyID)
 }
 
-func TestGatewaySpanKeyRoutesMapServiceErrors(t *testing.T) {
+func TestGatewayKeyRoutesMapServiceErrors(t *testing.T) {
 	cases := map[string]struct {
 		err  error
 		code int
 	}{
 		"no gateway": {gwerr.ErrGatewayNotFound, http.StatusNotFound},
-		"no key":     {gwspankey.ErrKeyNotFound, http.StatusNotFound},
+		"no key":     {gwkey.ErrKeyNotFound, http.StatusNotFound},
 		"no answer":  {spankeyv1.ErrNoAnswer, http.StatusServiceUnavailable},
 		"busy":       {spankeyv1.ErrBusy, http.StatusTooManyRequests},
 		"no plane":   {spankeyv1.ErrNoPlane, http.StatusConflict},
@@ -121,17 +121,17 @@ func TestGatewaySpanKeyRoutesMapServiceErrors(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			c := NewGatewaySpanKeyController(&spanKeyStub{err: tc.err})
+			c := NewGatewayKeyController(&gatewayKeyStub{err: tc.err})
 			for _, call := range []struct {
 				route  func(http.ResponseWriter, *http.Request)
 				method string
 			}{
-				{c.MakeGatewaySpanKey, http.MethodPost},
-				{c.ListGatewaySpanKeys, http.MethodGet},
-				{c.CancelGatewaySpanKey, http.MethodDelete},
+				{c.MakeGatewayKey, http.MethodPost},
+				{c.ListGatewayKeys, http.MethodGet},
+				{c.CancelGatewayKey, http.MethodDelete},
 			} {
 				rec := httptest.NewRecorder()
-				call.route(rec, spanKeyRequest(call.method, "key-1"))
+				call.route(rec, gatewayKeyRequest(call.method, "key-1"))
 				assert.Equal(t, tc.code, rec.Code, call.method)
 				assert.NotContains(t, rec.Body.String(), "database down", "the cause is not shown")
 			}
@@ -139,19 +139,19 @@ func TestGatewaySpanKeyRoutesMapServiceErrors(t *testing.T) {
 	}
 }
 
-// TestSpanKeyRoutesAnswerObservabilityOffAsTheCoreDoes: with the observability
+// TestGatewayKeyRoutesAnswerObservabilityOffAsTheCoreDoes: with the observability
 // module off, making or cancelling a key answers 501 module_disabled naming it.
-func TestSpanKeyRoutesAnswerObservabilityOffAsTheCoreDoes(t *testing.T) {
-	c := NewGatewaySpanKeyController(&spanKeyStub{err: gwspankey.ErrObservabilityOff})
+func TestGatewayKeyRoutesAnswerObservabilityOffAsTheCoreDoes(t *testing.T) {
+	c := NewGatewayKeyController(&gatewayKeyStub{err: gwkey.ErrObservabilityOff})
 	for _, call := range []struct {
 		route  func(http.ResponseWriter, *http.Request)
 		method string
 	}{
-		{c.MakeGatewaySpanKey, http.MethodPost},
-		{c.CancelGatewaySpanKey, http.MethodDelete},
+		{c.MakeGatewayKey, http.MethodPost},
+		{c.CancelGatewayKey, http.MethodDelete},
 	} {
 		rec := httptest.NewRecorder()
-		call.route(rec, spanKeyRequest(call.method, "key-1"))
+		call.route(rec, gatewayKeyRequest(call.method, "key-1"))
 		require.Equal(t, http.StatusNotImplemented, rec.Code, call.method)
 		var body map[string]string
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
@@ -160,12 +160,12 @@ func TestSpanKeyRoutesAnswerObservabilityOffAsTheCoreDoes(t *testing.T) {
 	}
 }
 
-// TestSpanKeyRoutesAskToTryAgainWhenTheDataPlaneDoesNotAnswer: a key the
+// TestGatewayKeyRoutesAskToTryAgainWhenTheDataPlaneDoesNotAnswer: a key the
 // data plane didn't sign in time answers 503 with Retry-After and says so.
-func TestSpanKeyRoutesAskToTryAgainWhenTheDataPlaneDoesNotAnswer(t *testing.T) {
-	c := NewGatewaySpanKeyController(&spanKeyStub{err: spankeyv1.ErrNoAnswer})
+func TestGatewayKeyRoutesAskToTryAgainWhenTheDataPlaneDoesNotAnswer(t *testing.T) {
+	c := NewGatewayKeyController(&gatewayKeyStub{err: spankeyv1.ErrNoAnswer})
 	rec := httptest.NewRecorder()
-	c.MakeGatewaySpanKey(rec, spanKeyRequest(http.MethodPost, ""))
+	c.MakeGatewayKey(rec, gatewayKeyRequest(http.MethodPost, ""))
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	assert.Equal(t, "5", rec.Header().Get("Retry-After"))
 	assert.Contains(t, rec.Body.String(), "didn't answer")

@@ -80,21 +80,26 @@ vi.mock("@agent-management-platform/api-client", async (importOriginal) => {
   };
 });
 
+import { FeatureManagementProvider } from "@agent-management-platform/feature-management";
 import { ConfirmationDialogProvider } from "@agent-management-platform/shared-component";
 import { ObservabilityPlane } from "./ObservabilityPlane";
 import { JOIN_NOTE, PLANE_MANAGE_SCOPE } from "./planeForm";
 
 const ADMIN = new Set([PLANE_MANAGE_SCOPE]);
 
-const page = (path = "/org/acme/observability-plane") => (
-  <MemoryRouter initialEntries={[path]}>
-    <ConfirmationDialogProvider>
-      <Routes>
-        <Route path="/org/:orgId/observability-plane/*" element={<ObservabilityPlane />} />
-      </Routes>
-    </ConfirmationDialogProvider>
-  </MemoryRouter>
+/** The page; sharing turns on joining and adding organizations, which are off by default. */
+const page = (path = "/org/acme/observability-plane", sharing = false) => (
+  <FeatureManagementProvider featureFlags={{ enableObservabilityPlaneSharing: sharing }}>
+    <MemoryRouter initialEntries={[path]}>
+      <ConfirmationDialogProvider>
+        <Routes>
+          <Route path="/org/:orgId/observability-plane/*" element={<ObservabilityPlane />} />
+        </Routes>
+      </ConfirmationDialogProvider>
+    </MemoryRouter>
+  </FeatureManagementProvider>
 );
+const sharingPage = () => page(undefined, true);
 
 const plane = (over: Partial<Plane> = {}): Plane => ({
   id: "plane-1",
@@ -138,10 +143,30 @@ describe("ObservabilityPlane", () => {
   it("has one Connect your own button and a join form when no plane serves the organization", () => {
     state.scopes = ADMIN;
     state.setup = { plane: "none" };
-    render(page());
+    render(sharingPage());
     expect(screen.getByText("No observability plane serves your organization")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Connect your own" })).toHaveLength(1);
     expect(screen.getByText("Join a plane another organization runs")).toBeInTheDocument();
+  });
+
+  it("hides joining and adding organizations while sharing is off", () => {
+    state.scopes = ADMIN;
+    state.setup = { plane: "none" };
+    const { unmount } = render(page());
+    expect(screen.getAllByRole("button", { name: "Connect your own" })).toHaveLength(1);
+    expect(screen.queryByText("Join a plane another organization runs")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Join code")).not.toBeInTheDocument();
+    expect(screen.queryByText(/joins one/)).not.toBeInTheDocument();
+    unmount();
+
+    state.setup = { plane: "own" };
+    state.plane = plane();
+    render(page());
+    expect(screen.getByText("Acme EU plane")).toBeInTheDocument();
+    expect(screen.queryByText("Organizations on this plane")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add an organization" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New credential" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
   });
 
   it("says the same and offers no button without the permission", () => {
@@ -192,6 +217,8 @@ describe("ObservabilityPlane", () => {
       ],
     ]);
     expect(screen.getAllByText(state.credential)).toHaveLength(1);
+    expect(screen.getByText("cp .env.example .env")).toBeInTheDocument();
+    expect(screen.queryByText(/echo "OBSERVABILITY_QUERY_CREDENTIAL/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Create credential" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Waiting for your plane")).toBeInTheDocument();
 
@@ -215,7 +242,7 @@ describe("ObservabilityPlane", () => {
       queryUrl: "http://localhost:9098",
     };
     const code = crypto.randomUUID();
-    render(page());
+    render(sharingPage());
     fireEvent.change(screen.getByLabelText("Join code"), { target: { value: ` ${code} ` } });
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
     const dialog = screen.getByRole("dialog");
@@ -232,7 +259,7 @@ describe("ObservabilityPlane", () => {
     state.setup = { plane: "own" };
     state.plane = plane();
     state.credential = crypto.randomUUID();
-    render(page());
+    render(sharingPage());
     expect(screen.getByText("Acme EU plane")).toBeInTheDocument();
     expect(screen.getByText("Connected")).toBeInTheDocument();
     expect(screen.getByText("https://otel.acme.example.com")).toBeInTheDocument();
@@ -308,7 +335,7 @@ describe("ObservabilityPlane", () => {
     state.setup = { plane: "none" };
     state.fail = "the join code is wrong or has expired";
     const code = crypto.randomUUID();
-    render(page());
+    render(sharingPage());
     fireEvent.change(screen.getByLabelText("Join code"), { target: { value: code } });
     await confirmVia("Join", "Join");
     expect(screen.getByText(state.fail)).toBeInTheDocument();

@@ -16,36 +16,42 @@
  * under the License.
  */
 
-import type {
-  BatchTimeSeriesResponse,
-  CreateMonitorPathParams,
-  CreateMonitorRequest,
-  DeleteMonitorPathParams,
-  GetMonitorPathParams,
-  GroupedScoresQueryParams,
-  GroupedScoresResponse,
-  ListMonitorRunsQueryParams,
-  ListMonitorsPathParams,
-  MonitorListResponse,
-  MonitorResponse,
-  MonitorRunListResponse,
-  MonitorRunResponse,
-  MonitorScoresQueryParams,
-  MonitorScoresResponse,
-  MonitorScoresTimeSeriesQueryParams,
-  RerunMonitorPathParams,
-  StartMonitorPathParams,
-  StopMonitorPathParams,
-  TimeRange,
-  UpdateMonitorPathParams,
-  UpdateMonitorRequest,
+import {
+  AMP_AGENT_ANNOTATION,
+  agentAnnotations,
+  projectOf,
+  type BatchTimeSeriesResponse,
+  type CreateMonitorPathParams,
+  type CreateMonitorRequest,
+  type DeleteMonitorPathParams,
+  type GetMonitorPathParams,
+  type GroupedScoresQueryParams,
+  type GroupedScoresResponse,
+  type ListMonitorRunsQueryParams,
+  type ListMonitorsPathParams,
+  type MonitorDocument,
+  type MonitorDocumentList,
+  type MonitorListResponse,
+  type MonitorResponse,
+  type MonitorRunListResponse,
+  type MonitorRunResponse,
+  type MonitorScoresQueryParams,
+  type MonitorScoresResponse,
+  type MonitorScoresTimeSeriesQueryParams,
+  type MonitorSpec,
+  type RerunMonitorPathParams,
+  type StartMonitorPathParams,
+  type StopMonitorPathParams,
+  type TimeRange,
+  type UpdateMonitorPathParams,
+  type UpdateMonitorRequest,
 } from "@agent-management-platform/types";
 import {
   encodeRequired,
   httpDELETE,
   httpGET,
-  httpPATCH,
   httpPOST,
+  httpPUT,
   nullIfNotFound,
   SERVICE_BASE,
 } from "../../shared/utils";
@@ -67,14 +73,67 @@ function monitorPath(params: GetMonitorPathParams, suffix = ""): string {
   return monitorsPath(params, `/${encodeRequired(params.monitorName, "monitorName")}${suffix}`);
 }
 
+const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+
+/** The most monitors one list page holds. */
+const MONITOR_PAGE = 100;
+
+/** A monitor document of the agent in params. */
+function monitorDocument(
+  params: ListMonitorsPathParams,
+  name: string,
+  spec: MonitorSpec,
+): MonitorDocument {
+  if (!params.agentName) throw new Error("Missing required parameter: agentName");
+  const annotations = agentAnnotations(projectQuery(params).project, params.agentName);
+  return { apiVersion: API_VERSION, kind: "Monitor", metadata: { name, annotations }, spec };
+}
+
+/** The monitor a document holds, as the console shows it. */
+export function monitorFromDocument(doc: MonitorDocument): MonitorResponse {
+  const { metadata, spec, status } = doc;
+  return {
+    id: metadata.uid ?? "",
+    name: metadata.name,
+    displayName: spec.displayName,
+    description: spec.description,
+    type: spec.type,
+    projectName: projectOf(metadata),
+    agentName: metadata.annotations?.[AMP_AGENT_ANNOTATION] ?? "",
+    agentId: status?.agentId ?? "",
+    evaluators: spec.evaluators,
+    intervalMinutes: spec.intervalMinutes,
+    traceStart: spec.traceStart,
+    traceEnd: spec.traceEnd,
+    samplingRate: spec.samplingRate ?? 1,
+    alertChannels: spec.alertChannels ?? [],
+    status: status?.state ?? "Unknown",
+    latestRun: status?.latestRun,
+    nextRunTime: status?.nextRunTime,
+    createdAt: metadata.creationTimestamp ?? "",
+  };
+}
+
+/** Every monitor of the agent, read a page at a time. */
 export async function listMonitors(
   params: ListMonitorsPathParams,
   getToken?: () => Promise<string>
 ): Promise<MonitorListResponse> {
-  const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
-  const res = await httpGET(monitorsPath(params), { searchParams, token });
-  return res.json();
+  const monitors: MonitorResponse[] = [];
+  for (let offset = 0; ; offset += MONITOR_PAGE) {
+    const searchParams = {
+      ...projectQuery(params),
+      limit: String(MONITOR_PAGE),
+      offset: String(offset),
+    };
+    const res = await httpGET(monitorsPath(params), { searchParams, token });
+    const page: MonitorDocumentList = await res.json();
+    monitors.push(...page.list.map(monitorFromDocument));
+    if (page.list.length === 0 || offset + page.list.length >= page.pagination.total) {
+      return { monitors, total: page.pagination.total };
+    }
+  }
 }
 
 export async function createMonitor(
@@ -84,8 +143,10 @@ export async function createMonitor(
 ): Promise<MonitorResponse> {
   const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(monitorsPath(params), body, { searchParams, token });
-  return res.json();
+  const { name, ...spec } = body;
+  const doc = monitorDocument(params, name, spec);
+  const res = await httpPOST(monitorsPath(params), doc, { searchParams, token });
+  return monitorFromDocument(await res.json());
 }
 
 export async function getMonitor(
@@ -95,9 +156,10 @@ export async function getMonitor(
   const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
   const res = await httpGET(monitorPath(params), { searchParams, token });
-  return res.json();
+  return monitorFromDocument(await res.json());
 }
 
+/** Changes the monitor: the fields body leaves out keep their saved values. */
 export async function updateMonitor(
   params: UpdateMonitorPathParams,
   body: UpdateMonitorRequest,
@@ -105,8 +167,17 @@ export async function updateMonitor(
 ): Promise<MonitorResponse> {
   const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPATCH(monitorPath(params), body, { searchParams, token });
-  return res.json();
+  const current = await httpGET(monitorPath(params), { searchParams, token });
+  const saved: MonitorDocument = await current.json();
+  const spec: MonitorSpec = {
+    ...body,
+    displayName: body.displayName ?? saved.spec.displayName,
+    type: saved.spec.type,
+    evaluators: body.evaluators ?? saved.spec.evaluators,
+  };
+  const doc = monitorDocument(params, saved.metadata.name, spec);
+  const res = await httpPUT(monitorPath(params), doc, { searchParams, token });
+  return monitorFromDocument(await res.json());
 }
 
 export async function deleteMonitor(
@@ -125,7 +196,7 @@ export async function stopMonitor(
   const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
   const res = await httpPOST(monitorPath(params, "/stop"), {}, { searchParams, token });
-  return res.json();
+  return monitorFromDocument(await res.json());
 }
 
 export async function startMonitor(
@@ -135,7 +206,7 @@ export async function startMonitor(
   const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
   const res = await httpPOST(monitorPath(params, "/start"), {}, { searchParams, token });
-  return res.json();
+  return monitorFromDocument(await res.json());
 }
 
 /** A monitor's run path in observability-query, by the monitor's ID. */
@@ -165,7 +236,9 @@ export async function listMonitorRuns(
     searchParams.offset = String(queryParams.offset);
   }
   const res = await nullIfNotFound(queryGET(runsPath(monitorId), searchParams, reader));
-  return res ? res.json() : { runs: [], total: 0 };
+  if (!res) return { runs: [], total: 0 };
+  const page: { list: MonitorRunResponse[]; pagination: { total: number } } = await res.json();
+  return { runs: page.list, total: page.pagination.total };
 }
 
 /** One run of the monitor, from observability-query. */

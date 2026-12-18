@@ -64,7 +64,7 @@ func send(srv *Server, method, target, token string) *httptest.ResponseRecorder 
 
 // runPaths are a monitor's run routes for one of its runs, by name.
 func runPaths(m monitorCopy, runID string) map[string][2]string {
-	base := "/monitors/" + m.ID + "/runs"
+	base := apiPrefix + "/monitors/" + m.ID + "/runs"
 	ids := "?projectId=" + m.ProjectID + "&agentId=" + m.AgentID
 	return map[string][2]string{
 		"list": {http.MethodGet, base + ids},
@@ -159,8 +159,8 @@ func TestAnotherOrganizationsRunsStayHidden(t *testing.T) {
 	require.Len(t, runsOf(t, db, other.ID), 1)
 
 	mine := decode[RunListResponse](t, send(srv, http.MethodGet, runPaths(mon, run)["list"][1], tokenWith(t, core, orgOne, all...)), http.StatusOK)
-	require.Equal(t, 1, mine.Total)
-	require.Equal(t, run, mine.Runs[0].ID)
+	require.Equal(t, 1, mine.Pagination.Total)
+	require.Equal(t, run, mine.List[0].ID)
 }
 
 // TestRunTotalsNeedScoreAndTraceRead: a run's totals show only to a token that may also read scores and traces; any
@@ -172,7 +172,7 @@ func TestRunTotalsNeedScoreAndTraceRead(t *testing.T) {
 	run := addRun(t, db, mon, testNow.Add(-time.Hour))
 	mean := 500_000
 	require.NoError(t, db.Create(&runTotalRow{
-		OrgID: orgOne, RunID: run, DisplayName: "Speed", Hour: testNow.Add(-2 * time.Hour).Truncate(time.Hour),
+		OrgID: orgOne, RunID: run, Name: "Speed", Hour: testNow.Add(-2 * time.Hour).Truncate(time.Hour),
 		Identifier: "latency_performance", Level: "trace", Total: 2, MeanPPM: &mean,
 	}).Error)
 	paths := runPaths(mon, run)
@@ -188,9 +188,9 @@ func TestRunTotalsNeedScoreAndTraceRead(t *testing.T) {
 	} {
 		token := tokenWith(t, core, orgOne, c.scopes...)
 		list := decode[RunListResponse](t, send(srv, http.MethodGet, paths["list"][1], token), http.StatusOK)
-		require.Len(t, list.Runs, 1, c.name)
+		require.Len(t, list.List, 1, c.name)
 		one := decode[RunResponse](t, send(srv, http.MethodGet, paths["get"][1], token), http.StatusOK)
-		for _, got := range []RunResponse{list.Runs[0], one} {
+		for _, got := range []RunResponse{list.List[0], one} {
 			require.Equal(t, run, got.ID, c.name)
 			require.Equal(t, c.totals, len(got.Scores) == 1, "%s: %+v", c.name, got.Scores)
 		}
@@ -206,7 +206,8 @@ func rerunMessage(t *testing.T, orgID, monitorID, runID string) obsproto.Message
 }
 
 // TestRerunMakesANewRunOverTheSameWindow: a run.rerun message adds a pending run with the first run's window and
-// evaluators, even after the monitor's evaluators changed, and the run routes list it before the first.
+// evaluators, even after the monitor's evaluators changed, and only one when it is sent again; the run routes list it
+// before the first.
 func TestRerunMakesANewRunOverTheSameWindow(t *testing.T) { eachDB(t, rerunMakesANewRun) }
 
 func rerunMakesANewRun(t *testing.T, db *gorm.DB) {
@@ -219,16 +220,18 @@ func rerunMakesANewRun(t *testing.T, db *gorm.DB) {
 	// One evaluator's totals over two hours add up to 4 given, 1 skipped and a mean of 0.75.
 	hour := testNow.Add(-3 * time.Hour).Truncate(time.Hour)
 	require.NoError(t, db.Create(&[]runTotalRow{
-		{OrgID: orgOne, RunID: first, DisplayName: "Speed", Hour: hour, Identifier: "latency_performance", Level: "trace", Total: 2, Skipped: 1, MeanPPM: &half},
-		{OrgID: orgOne, RunID: first, DisplayName: "Speed", Hour: hour.Add(time.Hour), Identifier: "latency_performance", Level: "trace", Total: 2, MeanPPM: &most},
+		{OrgID: orgOne, RunID: first, Name: "Speed", Hour: hour, Identifier: "latency_performance", Level: "trace", Total: 2, Skipped: 1, MeanPPM: &half},
+		{OrgID: orgOne, RunID: first, Name: "Speed", Hour: hour.Add(time.Hour), Identifier: "latency_performance", Level: "trace", Total: 2, MeanPPM: &most},
 	}).Error)
 	require.NoError(t, db.Model(&monitorCopy{}).Where("id = ?", mon.ID).
 		Update("evaluators", `[{"identifier":"answer_relevancy","displayName":"Relevance"}]`).Error)
 	paths := runPaths(mon, first)
 
-	require.NoError(t, Reruns(db, slog.New(slog.DiscardHandler))(context.Background(), rerunMessage(t, orgOne, mon.ID, first)))
+	msg := rerunMessage(t, orgOne, mon.ID, first)
+	require.NoError(t, Reruns(db, slog.New(slog.DiscardHandler))(context.Background(), msg))
+	require.NoError(t, Reruns(db, slog.New(slog.DiscardHandler))(context.Background(), msg), "the message sent again")
 	runs := runsOf(t, db, mon.ID)
-	require.Len(t, runs, 2)
+	require.Len(t, runs, 2, "a message sent again makes no second run")
 	orig, again := runs[0], runs[1]
 	require.Equal(t, first, orig.ID)
 	require.Equal(t, runPending, again.State)
@@ -236,20 +239,20 @@ func rerunMakesANewRun(t *testing.T, db *gorm.DB) {
 	require.Equal(t, speed[0].DisplayName, again.Evaluators[0].DisplayName, "the first run's evaluators")
 
 	list := decode[RunListResponse](t, send(srv, http.MethodGet, paths["list"][1], token), http.StatusOK)
-	require.Equal(t, 2, list.Total)
-	require.Equal(t, []string{again.ID, first}, []string{list.Runs[0].ID, list.Runs[1].ID}, "newest first")
-	require.Empty(t, list.Runs[0].Scores)
-	require.Equal(t, mon.Name, list.Runs[1].MonitorName)
-	require.Equal(t, []ScoreSummary{{EvaluatorName: "Speed", Level: "trace", Count: 4, SkippedCount: 1, Aggregations: map[string]any{"mean": 0.75}}}, list.Runs[1].Scores)
+	require.Equal(t, 2, list.Pagination.Total)
+	require.Equal(t, []string{again.ID, first}, []string{list.List[0].ID, list.List[1].ID}, "newest first")
+	require.Empty(t, list.List[0].Scores)
+	require.Equal(t, mon.Name, list.List[1].MonitorName)
+	require.Equal(t, []ScoreSummary{{EvaluatorName: "Speed", Level: "trace", Count: 4, SkippedCount: 1, Aggregations: map[string]any{"mean": 0.75}}}, list.List[1].Scores)
 
 	one := decode[RunResponse](t, send(srv, http.MethodGet, runPaths(mon, first)["get"][1], token), http.StatusOK)
 	require.Equal(t, runSuccess, one.Status)
-	require.Equal(t, list.Runs[1].Scores, one.Scores)
+	require.Equal(t, list.List[1].Scores, one.Scores)
 
 	page := decode[RunListResponse](t, send(srv, http.MethodGet, paths["list"][1]+"&limit=1&offset=1", token), http.StatusOK)
-	require.Equal(t, 2, page.Total)
-	require.Len(t, page.Runs, 1)
-	require.Equal(t, first, page.Runs[0].ID)
+	require.Equal(t, 2, page.Pagination.Total)
+	require.Len(t, page.List, 1)
+	require.Equal(t, first, page.List[0].ID)
 	for _, bad := range []string{"&limit=0", "&limit=many", "&offset=-1"} {
 		require.Equal(t, http.StatusBadRequest, send(srv, http.MethodGet, paths["list"][1]+bad, token).Code, bad)
 	}

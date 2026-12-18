@@ -210,9 +210,14 @@ func (a *planeAPI) call(h http.HandlerFunc, org, body, pathOrg string) answer {
 	return answer{code: w.Code, body: w.Body.String(), header: w.Header(), details: rec.details}
 }
 
+// planeDoc is an ObservabilityPlane document with the spec given as JSON.
+func planeDoc(spec string) string {
+	return fmt.Sprintf(`{"apiVersion":%q,"kind":%q,"spec":%s}`, apiVersion, kindPlane, spec)
+}
+
 // connectBodyOf is a connect body for a plane named after org.
 func connectBodyOf(org string) string {
-	return fmt.Sprintf(`{"name":"plane of %[1]s","otlpEndpoint":"https://otel-%[1]s.example.com","gatewayOtlpEndpoint":"https://gateway-otel-%[1]s.example.com:4319","queryUrl":"https://traces-%[1]s.example.com"}`, org[:2])
+	return planeDoc(fmt.Sprintf(`{"name":"plane of %[1]s","otlpEndpoint":"https://otel-%[1]s.example.com","gatewayOtlpEndpoint":"https://gateway-otel-%[1]s.example.com:4319","queryUrl":"https://traces-%[1]s.example.com"}`, org[:2]))
 }
 
 // connectPlane connects a plane as org's admin and returns its ID and credential.
@@ -222,7 +227,7 @@ func (a *planeAPI) connectPlane(t *testing.T, org string) (string, string) {
 	require.Equal(t, http.StatusCreated, got.code, got.body)
 	var made PlaneCredential
 	require.NoError(t, json.Unmarshal([]byte(got.body), &made))
-	return made.Plane.ID, made.Credential
+	return made.Plane.Metadata.UID, made.Credential
 }
 
 // open connects a plane's channel and reads its full copy and the messages its first open queued.
@@ -243,14 +248,15 @@ func (a *planeAPI) joinCode(t *testing.T, org string) string {
 	return code.Code
 }
 
-// planeView reads the caller's plane.
-func (a *planeAPI) planeView(t *testing.T, org string) PlaneView {
+// planeStatus reads the status of the caller's plane.
+func (a *planeAPI) planeStatus(t *testing.T, org string) PlaneStatus {
 	t.Helper()
 	got := a.call(a.p.getPlane, org, "", "")
 	require.Equal(t, http.StatusOK, got.code, got.body)
-	var v PlaneView
-	require.NoError(t, json.Unmarshal([]byte(got.body), &v))
-	return v
+	var doc PlaneDocument
+	require.NoError(t, json.Unmarshal([]byte(got.body), &doc))
+	require.NotNil(t, doc.Status)
+	return *doc.Status
 }
 
 // planeOfOrg is the plane that serves org now.
@@ -415,9 +421,9 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 	var made PlaneCredential
 	require.NoError(t, json.Unmarshal([]byte(got.body), &made))
 	require.NotEmpty(t, made.Credential)
-	assert.False(t, made.Plane.Serving)
-	assert.Nil(t, made.Plane.FirstOpenedAt)
-	assert.Equal(t, "admin-0a", made.Plane.ConnectedBy)
+	assert.False(t, made.Plane.Status.Serving)
+	assert.Nil(t, made.Plane.Status.FirstOpenedAt)
+	assert.Equal(t, "admin-0a", made.Plane.Status.ConnectedBy)
 	assert.Equal(t, shared, a.setupOf(t, shared, orgA), "connecting alone moves nothing")
 	assert.Empty(t, a.moved())
 	require.Len(t, a.host.issued, 1)
@@ -425,7 +431,7 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 	for k, v := range got.details {
 		assert.NotContains(t, fmt.Sprint(v), made.Credential, "the audit record's %s holds the credential", k)
 	}
-	assert.Equal(t, made.Plane.CredentialID, got.details["credentialId"])
+	assert.Equal(t, made.Plane.Status.CredentialID, got.details["credentialId"])
 	assert.Equal(t, http.StatusConflict, a.call(a.p.connect, orgA, connectBodyOf(orgA), "").code, "one plane per organization")
 	_, err := a.keys.GatewayKey(context.Background(), spankeyv1.GatewayKeyRequest{OrgID: orgA, GatewayID: gateway1})
 	assert.ErrorIs(t, err, spankeyv1.ErrNoAnswer)
@@ -440,7 +446,7 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 
 	p := a.connect(t, made.Credential, "q-0", true)
 	full := p.fullCopy()
-	assert.Equal(t, made.Plane.ID, full.Plane)
+	assert.Equal(t, made.Plane.Metadata.UID, full.Plane)
 	assert.Equal(t, obsproto.PlaneOrgs{Orgs: []string{orgA}}, orgsIn(t, full.Parts[obsproto.PartOrgs]))
 	assert.Equal(t, []string{orgA}, a.moved())
 	cancel := sharedConn.next()
@@ -448,14 +454,28 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 	assert.JSONEq(t, `{"orgId":"`+orgA+`"}`, string(cancel.Body))
 	assert.Equal(t, setupOwn, a.setupOf(t, shared, orgA).Plane)
 	assert.Equal(t, shared, a.setupOf(t, shared, orgB))
-	require.Eventually(t, func() bool { return a.planeView(t, orgA).Connected }, 5*time.Second, 10*time.Millisecond)
-	v := a.planeView(t, orgA)
+	require.Eventually(t, func() bool { return a.planeStatus(t, orgA).Connected }, 5*time.Second, 10*time.Millisecond)
+	v := a.planeStatus(t, orgA)
 	assert.True(t, v.Serving)
 	assert.NotNil(t, v.FirstOpenedAt)
 	assert.Equal(t, []PlaneOrganization{{ID: orgA, Handle: "acme", Owner: true, JoinedAt: v.Organizations[0].JoinedAt}}, v.Organizations)
-	assert.NotContains(t, a.call(a.p.getPlane, orgA, "", "").body, made.Credential)
+	read := a.call(a.p.getPlane, orgA, "", "").body
+	assert.NotContains(t, read, made.Credential)
+	var doc PlaneDocument
+	require.NoError(t, json.Unmarshal([]byte(read), &doc))
+	connected := doc.Metadata.CreationTimestamp
+	require.NotNil(t, connected)
+	assert.Equal(t, PlaneDocument{
+		APIVersion: apiVersion, Kind: kindPlane,
+		Metadata: &DocumentMetadata{Name: made.Plane.Metadata.UID, UID: made.Plane.Metadata.UID, CreationTimestamp: connected},
+		Spec: PlaneSpec{
+			Name: "plane of " + orgA[:2], OTLPEndpoint: "https://otel-" + orgA[:2] + ".example.com",
+			GatewayOTLPEndpoint: "https://gateway-otel-" + orgA[:2] + ".example.com:4319", QueryURL: "https://traces-" + orgA[:2] + ".example.com",
+		},
+		Status: doc.Status,
+	}, doc)
 	a.p.core = func() modkit.CoreAPI { return orgFailsCore{planesCore{}} }
-	assert.Empty(t, a.planeView(t, orgA).Organizations[0].Handle, "with no handle to read the ID shows")
+	assert.Empty(t, a.planeStatus(t, orgA).Organizations[0].Handle, "with no handle to read the ID shows")
 	assert.Contains(t, a.logs.String(), "reading the plane owner's handle failed")
 	a.p.core = func() modkit.CoreAPI { return planesCore{} }
 
@@ -474,14 +494,14 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 		require.NoError(t, db.Model(table).Count(&n).Error)
 		assert.Zero(t, n)
 	}
-	assert.Empty(t, waiting(t, db, made.Plane.ID), "the plane's waiting messages are removed")
+	assert.Empty(t, waiting(t, db, made.Plane.Metadata.UID), "the plane's waiting messages are removed")
 	var states int64
-	require.NoError(t, db.Model(&planeState{}).Where("plane_id = ?", made.Plane.ID).Count(&states).Error)
+	require.NoError(t, db.Model(&planeState{}).Where("plane_id = ?", made.Plane.Metadata.UID).Count(&states).Error)
 	assert.Zero(t, states)
 	status, _, _ := refusal(t, a.url, planeHeaders(made.Credential, "q-0"))
 	assert.Equal(t, http.StatusUnauthorized, status, "a disconnected plane's credential is revoked")
 	assert.Equal(t, http.StatusNotFound, a.call(a.p.getPlane, orgA, "", "").code)
-	assert.Equal(t, made.Plane.CredentialID, gone.details["revokedCredentialId"])
+	assert.Equal(t, made.Plane.Status.CredentialID, gone.details["revokedCredentialId"])
 	assert.NotContains(t, a.logs.String(), made.Credential)
 }
 
@@ -525,7 +545,7 @@ func TestAPlaneCredentialOpensOnlyItsOwnChannel(t *testing.T) {
 	for k, v := range fresh.details {
 		assert.NotContains(t, fmt.Sprint(v), made.Credential, "the audit record's %s holds the credential", k)
 	}
-	assert.Equal(t, made.Plane.CredentialID, fresh.details["credentialId"])
+	assert.Equal(t, made.Plane.Status.CredentialID, fresh.details["credentialId"])
 	assert.NotContains(t, a.logs.String(), made.Credential)
 }
 
@@ -657,8 +677,9 @@ func TestJoinCodes(t *testing.T) {
 	joined := join(orgB, code.Code)
 	require.Equal(t, http.StatusOK, joined.code, joined.body)
 	assert.Equal(t, map[string]any{"ownerOrgId": orgA}, joined.details)
-	var v PlaneView
-	require.NoError(t, json.Unmarshal([]byte(joined.body), &v))
+	var doc PlaneDocument
+	require.NoError(t, json.Unmarshal([]byte(joined.body), &doc))
+	v := doc.Status
 	assert.True(t, v.Serving)
 	assert.False(t, v.Owner)
 	assert.Empty(t, v.CredentialID, "a member doesn't see the credential's ID")
@@ -679,14 +700,15 @@ func TestJoinCodes(t *testing.T) {
 	assert.Equal(t, http.StatusOK, join(orgD, a.joinCode(t, orgA)).code)
 	assert.Equal(t, http.StatusBadRequest, join(orgC, replaced).code, "a new code replaces the last")
 
-	owner := a.planeView(t, orgA)
+	owner := a.planeStatus(t, orgA)
 	require.Len(t, owner.Organizations, 3)
 	assert.Equal(t, []string{orgA, orgB, orgD}, []string{owner.Organizations[0].ID, owner.Organizations[1].ID, owner.Organizations[2].ID})
 	assert.Equal(t, "acme", owner.Organizations[0].Handle, "the owner shows its handle too")
 	assert.Equal(t, "globex", owner.Organizations[1].Handle)
 	assert.Equal(t, "admin-0a", owner.ConnectedBy)
-	assert.Empty(t, a.planeView(t, orgB).ConnectedBy, "a member doesn't see who connected the plane")
+	assert.Empty(t, a.planeStatus(t, orgB).ConnectedBy, "a member doesn't see who connected the plane")
 	assert.NotContains(t, a.logs.String(), code.Code)
+	assert.NotContains(t, a.call(a.p.getPlane, orgA, "", "").body, code.Code, "the plane document holds no join code")
 }
 
 // TestOwnerCantDisconnectWhileOthersAreOn: the owner removes the other organizations first, only the owner may, and a
@@ -739,16 +761,27 @@ func TestConnectChecksItsBody(t *testing.T) {
 		"queryUrl":            "http://traces.example.com/s3cret",
 		"extra":               "s3cret",
 	} {
-		body := map[string]string{}
+		spec := map[string]string{}
 		for k, v := range good {
-			body[k] = v
+			spec[k] = v
 		}
-		body[field] = bad
-		raw, err := json.Marshal(body)
+		spec[field] = bad
+		raw, err := json.Marshal(spec)
 		require.NoError(t, err)
-		got := a.call(a.p.connect, orgA, string(raw), "")
+		got := a.call(a.p.connect, orgA, planeDoc(string(raw)), "")
 		assert.Equal(t, http.StatusBadRequest, got.code, field)
 		assert.NotContains(t, got.body, "s3cret", field)
+	}
+	raw, err := json.Marshal(good)
+	require.NoError(t, err)
+	for name, body := range map[string]string{
+		"another kind":       fmt.Sprintf(`{"apiVersion":%q,"kind":"Monitor","spec":%s}`, apiVersion, raw),
+		"another apiVersion": fmt.Sprintf(`{"apiVersion":"v2","kind":%q,"spec":%s}`, kindPlane, raw),
+		"a flat body":        string(raw),
+	} {
+		got := a.call(a.p.connect, orgA, body, "")
+		assert.Equal(t, http.StatusBadRequest, got.code, name)
+		assert.Contains(t, got.body, `"code":"BAD_REQUEST"`, name)
 	}
 	assert.Empty(t, a.host.issued, "no credential is made for a refused body")
 	var n int64
@@ -818,7 +851,7 @@ func TestAConnectedPlanesReportStaysOnItsRow(t *testing.T) {
 		}
 	}
 
-	v := a.planeView(t, orgA)
+	v := a.planeStatus(t, orgA)
 	require.NotNil(t, v.Report)
 	assert.Equal(t, "clickhouse", v.Report.Store)
 	assert.Equal(t, &reachable, v.Report.StoreReachable)
@@ -829,6 +862,35 @@ func TestAConnectedPlanesReportStaysOnItsRow(t *testing.T) {
 	assert.True(t, strings.HasPrefix(channelHealth(context.Background(), db, time.Now()), channelNotConnected),
 		"the channel line is the shared plane's, which is not connected")
 	assert.NotEqual(t, planeA, obsproto.SharedPlane)
+}
+
+// TestAMoveLocksBothPlanesInIDOrder: a join from the shared plane locks the connected plane's row first, as a leave
+// does, so the two can't deadlock.
+func TestAMoveLocksBothPlanesInIDOrder(t *testing.T) {
+	db := queueDB(t)
+	a := planesOn(t, db, &fakeCore{}, true)
+	planeA, _ := a.connectPlane(t, orgA)
+	var mu sync.Mutex
+	var locked []string
+	require.NoError(t, db.Callback().Update().After("gorm:update").Register("test:plane-locks", func(d *gorm.DB) {
+		if d.Statement.Table == (planeState{}).TableName() && len(d.Statement.Vars) > 0 {
+			mu.Lock()
+			locked = append(locked, fmt.Sprint(d.Statement.Vars[len(d.Statement.Vars)-1]))
+			mu.Unlock()
+		}
+	}))
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return a.move(context.Background(), tx, orgB, "", planeA)
+	}))
+	mu.Lock()
+	defer mu.Unlock()
+	var order []string
+	for _, p := range locked {
+		if !slices.Contains(order, p) {
+			order = append(order, p)
+		}
+	}
+	assert.Equal(t, []string{planeA, obsproto.SharedPlane}, order)
 }
 
 // TestAFailedMoveLeavesTheOrganizationWhereItWas: a move whose news can't be recorded is undone with its transaction.
@@ -1043,7 +1105,7 @@ func TestPlaneRoutesRefuseACallerThatNamesNoOrganization(t *testing.T) {
 func TestConnectRefusesAMissingOrOverlongAddress(t *testing.T) {
 	a := planesOn(t, queueDB(t), &fakeCore{}, true)
 	body := func(otlp string) string {
-		return fmt.Sprintf(`{"name":"plane","otlpEndpoint":%q,"gatewayOtlpEndpoint":"https://gw.example.com:4319","queryUrl":"https://traces.example.com"}`, otlp)
+		return planeDoc(fmt.Sprintf(`{"name":"plane","otlpEndpoint":%q,"gatewayOtlpEndpoint":"https://gw.example.com:4319","queryUrl":"https://traces.example.com"}`, otlp))
 	}
 	got := a.call(a.p.connect, orgA, body(""), "")
 	assert.Equal(t, http.StatusBadRequest, got.code)
@@ -1074,7 +1136,7 @@ func TestThePlaneViewShowsItsLastReport(t *testing.T) {
 	require.NoError(t, db.Model(&plane{}).Where("id = ?", planeID).Updates(map[string]any{
 		"store": "clickhouse", "store_reachable": false, "reported_at": reported, "newest_span": newest, "report_error": "the store didn't answer",
 	}).Error)
-	v := a.planeView(t, orgA)
+	v := a.planeStatus(t, orgA)
 	require.NotNil(t, v.LastSeenAt)
 	assert.True(t, v.LastSeenAt.Equal(reported))
 	assert.False(t, v.Connected)

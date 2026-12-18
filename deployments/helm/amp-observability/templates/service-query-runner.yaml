@@ -1,0 +1,19 @@
+{{- if .Values.runner.enabled }}
+# observability-query's runner port, for this release's runners only: always
+# ClusterIP, apart from the Service browsers reach, and in no Ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "obs.fullname" . }}-query-runner
+  labels:
+    {{- include "obs.labels" . | nindent 4 }}
+    app.kubernetes.io/component: query
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "obs.selectorLabels" (list . "query") | nindent 4 }}
+  ports:
+    - name: runner
+      port: 8081
+      targetPort: runner
+{{- end }}

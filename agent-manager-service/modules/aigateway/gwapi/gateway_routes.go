@@ -21,7 +21,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 )
 
-func RegisterGatewayRoutes(rr Router, ctrl gwctl.GatewayController, spanKeys gwctl.GatewaySpanKeyController) {
+func RegisterGatewayRoutes(rr Router, ctrl gwctl.GatewayController, gatewayKeys gwctl.GatewayKeyController) {
 	rr.HandleFuncWithValidationAndAuthz("POST /gateways", gwperm.Create,
 		rr.Track("amp.deployment-ops.register-gateway", actionDims("registered-gateway"), ctrl.RegisterGateway))
 	rr.HandleFuncWithValidationAndAuthz("GET /gateways", gwperm.Read, ctrl.ListGateways)
@@ -29,7 +29,7 @@ func RegisterGatewayRoutes(rr Router, ctrl gwctl.GatewayController, spanKeys gwc
 	rr.HandleFuncWithValidationAndAuthz("PUT /gateways/{gatewayID}", gwperm.Update,
 		rr.Track("amp.deployment-ops.register-gateway", actionDims("updated-gateway"), ctrl.UpdateGateway))
 	rr.HandleFuncWithValidationAndAuthz("DELETE /gateways/{gatewayID}", gwperm.Delete,
-		spanKeys.CancelDeletedAfter(rr.Track("amp.deployment-ops.register-gateway", actionDims("deleted-gateway"), ctrl.DeleteGateway)))
+		gatewayKeys.CancelDeletedAfter(rr.Track("amp.deployment-ops.register-gateway", actionDims("deleted-gateway"), ctrl.DeleteGateway)))
 	rr.HandleFuncWithValidationAndAuthz("GET /gateways/{gatewayID}/health", gwperm.Read, ctrl.CheckGatewayHealth)
 	rr.HandleFuncWithValidationAndAuthz("GET /gateways/{gatewayID}/tokens", gwperm.TokenManage, ctrl.ListGatewayTokens)
 	rr.HandleFuncWithValidationAndAuthz("POST /gateways/{gatewayID}/tokens", gwperm.TokenManage,
@@ -39,7 +39,7 @@ func RegisterGatewayRoutes(rr Router, ctrl gwctl.GatewayController, spanKeys gwc
 	rr.HandleFuncWithValidationAndAuthz("GET /gateways/status", gwperm.Read, ctrl.GetGatewayStatus)
 
 	// Gateway keys, the pass a gateway sends its spans with
-	rr.HandleFuncWithValidationAndAuthz("GET /gateways/{gatewayID}/span-keys", gwperm.TokenManage, spanKeys.ListGatewaySpanKeys)
-	rr.HandleFuncWithValidationAndAuthz("POST /gateways/{gatewayID}/span-keys", gwperm.TokenManage, spanKeys.MakeGatewaySpanKey)
-	rr.HandleFuncWithValidationAndAuthz("DELETE /gateways/{gatewayID}/span-keys/{keyID}", gwperm.TokenManage, spanKeys.CancelGatewaySpanKey)
+	rr.HandleFuncWithValidationAndAuthz("GET /gateways/{gatewayID}/gateway-keys", gwperm.TokenManage, gatewayKeys.ListGatewayKeys)
+	rr.HandleFuncWithValidationAndAuthz("POST /gateways/{gatewayID}/gateway-keys", gwperm.TokenManage, gatewayKeys.MakeGatewayKey)
+	rr.HandleFuncWithValidationAndAuthz("DELETE /gateways/{gatewayID}/gateway-keys/{keyID}", gwperm.TokenManage, gatewayKeys.CancelGatewayKey)
 }

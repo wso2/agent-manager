@@ -369,7 +369,7 @@ func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 		"GET " + monitors:                                   perm(observability.MonitorRead),
 		"POST " + monitors:                                  perm(observability.MonitorCreate),
 		"GET " + monitor:                                    perm(observability.MonitorRead),
-		"PATCH " + monitor:                                  perm(observability.MonitorUpdate),
+		"PUT " + monitor:                                    perm(observability.MonitorUpdate),
 		"DELETE " + monitor:                                 perm(observability.MonitorDelete),
 		"POST " + monitor + "/start":                        perm(observability.MonitorExecute),
 		"POST " + monitor + "/stop":                         perm(observability.MonitorExecute),

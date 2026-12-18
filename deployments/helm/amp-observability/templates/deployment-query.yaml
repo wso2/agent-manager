@@ -45,7 +45,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["serve", "--config", "/amp/query/settings.yaml"]
           env:
-            - name: MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE
+            - name: MODULE_OBSERVABILITY_CLICKHOUSE_READER_PASSWORD_FILE
               value: /amp/query/reader-password
             - name: MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE
               value: /amp/query/cleaner-password
@@ -63,6 +63,9 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            # Where evaluation runners ask for work: in a Service of its own.
+            - name: runner
+              containerPort: 8081
           readinessProbe:
             httpGet:
               path: /healthz
@@ -90,6 +93,9 @@ spec:
             - name: credential
               mountPath: /amp/credential
               readOnly: true
+            # The organizations amp-api says the plane serves, kept across a container restart.
+            - name: state
+              mountPath: /amp/state
             {{- if $db.url }}
             - name: database
               mountPath: /amp/database
@@ -119,6 +125,8 @@ spec:
             items:
               - key: {{ $am.credential.key | default "credential" }}
                 path: credential
+        - name: state
+          emptyDir: {}
         {{- if $db.url }}
         - name: database
           secret:

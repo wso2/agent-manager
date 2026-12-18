@@ -260,7 +260,7 @@ type AgentKey struct {
 // spans with.
 type agentKeyClaims struct {
 	jwt.RegisteredClaims
-	ComponentUID   string `json:"component_uid"`
+	AgentUID       string `json:"agent_uid"`
 	EnvironmentUID string `json:"environment_uid"`
 	ProjectUID     string `json:"project_uid,omitempty"`
 	OrgID          string `json:"org_id"`
@@ -283,10 +283,11 @@ func (s *Signer) SignAgentKey(k AgentKey, lifetime time.Duration) (string, error
 	now := s.now()
 	tok := jwt.NewWithClaims(jwt.SigningMethodES256, agentKeyClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer: obsproto.AgentKeyIssuer, Subject: k.Agent, ID: uuid.NewString(),
+			Issuer: obsproto.KeyIssuer, Subject: k.Agent, ID: uuid.NewString(),
+			Audience: jwt.ClaimStrings{obsproto.AgentKeyAudience},
 			IssuedAt: jwt.NewNumericDate(now), NotBefore: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(lifetime)),
 		},
-		ComponentUID: k.AgentID, EnvironmentUID: k.EnvironmentID, ProjectUID: k.ProjectID, OrgID: k.OrgID,
+		AgentUID: k.AgentID, EnvironmentUID: k.EnvironmentID, ProjectUID: k.ProjectID, OrgID: k.OrgID,
 		Organization: k.Organization, Project: k.Project, Agent: k.Agent,
 	})
 	tok.Header["kid"] = s.kid

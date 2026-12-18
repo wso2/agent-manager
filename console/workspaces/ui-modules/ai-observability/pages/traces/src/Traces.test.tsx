@@ -253,6 +253,21 @@ const toolFailedBox = () =>
 const chip = (label: string) => screen.queryByTitle(label);
 const clearAllButton = () => screen.queryByRole("button", { name: "Clear all" });
 
+describe("trace list load errors", () => {
+  it("shows why the list didn't load, not an empty list, and keeps rows an earlier load gave", () => {
+    hookOverrides = { data: { traces: [], totalCount: 0 }, error: new Error("the trace store didn't answer") };
+    const { rerenderPage } = renderPage();
+    expect(screen.getByText("Couldn't load the traces")).toBeInTheDocument();
+    expect(screen.getByText("the trace store didn't answer")).toBeInTheDocument();
+    expect(screen.queryByText("No traces found!")).not.toBeInTheDocument();
+
+    hookOverrides = { error: new Error("the trace store didn't answer") };
+    rerenderPage();
+    expect(screen.queryByText("Couldn't load the traces")).not.toBeInTheDocument();
+    expect(screen.getByText("t-ok")).toBeInTheDocument();
+  });
+});
+
 describe("trace score filter", () => {
   it("reads the score params, drops bad ones, and writes them back", () => {
     const parsed = parseTraceFilters(new URLSearchParams(

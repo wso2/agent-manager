@@ -30,7 +30,7 @@ func TestCredentialRoutesAreFailClosed(t *testing.T) {
 	failClosed := map[string]bool{
 		"api_key:create": true, "api_key:rotate": true, "api_key:revoke": true,
 		"gateway_token:rotate": true, "gateway_token:revoke": true, "gateway:delete": true,
-		"gateway_span_key:create": true, "gateway_span_key:cancel": true,
+		"gateway_key:create": true, "gateway_key:cancel": true,
 		"a2a_proxy:create": true, "a2a_proxy:update": true, "a2a_proxy:delete": true, "agent:remove_card_source": true,
 		"mcp_proxy_issuer:create": true, "mcp_proxy_issuer:update": true, "mcp_proxy_issuer:delete": true,
 	}

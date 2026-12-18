@@ -32,9 +32,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwkey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
@@ -156,15 +156,15 @@ var controllerProviderSet = wire.NewSet(
 	gwctl.NewBudgetController,
 	gwctl.NewCostController,
 	gwctl.NewPricingController,
-	gwctl.NewGatewaySpanKeyController,
+	gwctl.NewGatewayKeyController,
 	gwctl.NewModelController,
-	ProvideSpanKeys,
-	wire.Bind(new(gwctl.GatewaySpanKeyService), new(*gwspankey.Service)),
+	ProvideGatewayKeys,
+	wire.Bind(new(gwctl.GatewayKeyService), new(*gwkey.Service)),
 )
 
-// ProvideSpanKeys builds the gateway key service of the module's settings.
-func ProvideSpanKeys(db *gorm.DB, s gwconfig.Settings, core modkit.CoreAPI, logger *slog.Logger) *gwspankey.Service {
-	return gwspankey.NewService(db, s, core, logger)
+// ProvideGatewayKeys builds the gateway key service of the module's settings.
+func ProvideGatewayKeys(db *gorm.DB, s gwconfig.Settings, core modkit.CoreAPI, logger *slog.Logger) *gwkey.Service {
+	return gwkey.NewService(db, s, core, logger)
 }
 
 // Initialize builds the gateway on the module's database handle and logger,

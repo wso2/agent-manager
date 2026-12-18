@@ -19,7 +19,7 @@ var _ MappedNullable = &ObservabilityPlaneCredential{}
 
 // ObservabilityPlaneCredential struct for ObservabilityPlaneCredential
 type ObservabilityPlaneCredential struct {
-	Plane ObservabilityPlane `json:"plane"`
+	Plane ObservabilityPlaneDocument `json:"plane"`
 	// The credential the plane's observability-query opens its channel with. Shown only now; amp-api keeps only its hash.
 	Credential string `json:"credential"`
 }
@@ -28,7 +28,7 @@ type ObservabilityPlaneCredential struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewObservabilityPlaneCredential(plane ObservabilityPlane, credential string) *ObservabilityPlaneCredential {
+func NewObservabilityPlaneCredential(plane ObservabilityPlaneDocument, credential string) *ObservabilityPlaneCredential {
 	this := ObservabilityPlaneCredential{}
 	this.Plane = plane
 	this.Credential = credential
@@ -44,9 +44,9 @@ func NewObservabilityPlaneCredentialWithDefaults() *ObservabilityPlaneCredential
 }
 
 // GetPlane returns the Plane field value
-func (o *ObservabilityPlaneCredential) GetPlane() ObservabilityPlane {
+func (o *ObservabilityPlaneCredential) GetPlane() ObservabilityPlaneDocument {
 	if o == nil {
-		var ret ObservabilityPlane
+		var ret ObservabilityPlaneDocument
 		return ret
 	}
 
@@ -55,7 +55,7 @@ func (o *ObservabilityPlaneCredential) GetPlane() ObservabilityPlane {
 
 // GetPlaneOk returns a tuple with the Plane field value
 // and a boolean to check if the value has been set.
-func (o *ObservabilityPlaneCredential) GetPlaneOk() (*ObservabilityPlane, bool) {
+func (o *ObservabilityPlaneCredential) GetPlaneOk() (*ObservabilityPlaneDocument, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -63,7 +63,7 @@ func (o *ObservabilityPlaneCredential) GetPlaneOk() (*ObservabilityPlane, bool) 
 }
 
 // SetPlane sets field value
-func (o *ObservabilityPlaneCredential) SetPlane(v ObservabilityPlane) {
+func (o *ObservabilityPlaneCredential) SetPlane(v ObservabilityPlaneDocument) {
 	o.Plane = v
 }
 

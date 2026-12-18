@@ -23,6 +23,7 @@ import {
   DrawerHeader,
   DrawerWrapper,
   PageLayout,
+  StateNotice,
   useTimeRangeParams,
 } from "@agent-management-platform/views";
 import { generatePath, useParams, useSearchParams } from "react-router-dom";
@@ -38,6 +39,7 @@ import {
   Workflow,
   RefreshCcw,
   Download,
+  ServerCrash,
 } from "@wso2/oxygen-ui-icons-react";
 import {
   useTraceList,
@@ -63,6 +65,7 @@ import { type TraceTime, sameTraceTime, withTraceTime } from "./traceTime";
 import { type TraceColumn, parseTraceColumns, withTraceColumns } from "./traceColumns";
 import {
   Alert,
+  Button,
   CircularProgress,
   IconButton,
   Snackbar,
@@ -223,6 +226,7 @@ export const TracesComponent: React.FC = () => {
     isLoadingMore,
     hasMore,
     loadError,
+    error: listError,
   } = useTraceList(
     organization,
     projectId,
@@ -492,22 +496,33 @@ export const TracesComponent: React.FC = () => {
             </>
           }
         >
-          <TracesView
-            traces={traceData?.traces ?? []}
-            isLoading={prereqsPending || isLoading}
-            selectedTrace={selectedTrace}
-            isLoadingMore={isLoadingMore}
-            hasMore={hasMore}
-            hasActiveFilters={hasActiveFilters}
-            loadError={loadError}
-            visibleColumns={visibleColumns}
-            onTraceSelect={handleTraceSelect}
-            onLoadMore={loadMore}
-            onConversationSelect={handleConversationSelect}
-            sortOrder={sortOrder}
-            onSortOrderChange={handleSortOrderChange}
-            showScores={canReadScores}
-          />
+          {/* A failed load is not an empty list; rows kept from an earlier load stay. */}
+          {listError && !(traceData?.traces ?? []).length ? (
+            <StateNotice
+              icon={ServerCrash}
+              tone="error"
+              title="Couldn't load the traces"
+              description={listError instanceof Error ? listError.message : "Retry in a moment."}
+              actions={<Button onClick={handleRefresh}>Retry</Button>}
+            />
+          ) : (
+            <TracesView
+              traces={traceData?.traces ?? []}
+              isLoading={prereqsPending || isLoading}
+              selectedTrace={selectedTrace}
+              isLoadingMore={isLoadingMore}
+              hasMore={hasMore}
+              hasActiveFilters={hasActiveFilters}
+              loadError={loadError}
+              visibleColumns={visibleColumns}
+              onTraceSelect={handleTraceSelect}
+              onLoadMore={loadMore}
+              onConversationSelect={handleConversationSelect}
+              sortOrder={sortOrder}
+              onSortOrderChange={handleSortOrderChange}
+              showScores={canReadScores}
+            />
+          )}
         </TraceFilterBar>
         <DrawerWrapper
           open={!!selectedTrace}

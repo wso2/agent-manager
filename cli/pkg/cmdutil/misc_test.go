@@ -103,11 +103,11 @@ func TestObserverErrorFromResponse(t *testing.T) {
 		wantStat int
 	}{
 		{"transport", errors.New("dial tcp: refused"), clierr.Transport, "dial tcp: refused", 0},
-		{"401", &observersvc.HTTPError{StatusCode: 401}, clierr.Unauthorized, "observer returned 401", 401},
-		{"403", &observersvc.HTTPError{StatusCode: 403}, clierr.Forbidden, "observer returned 403", 403},
+		{"401", &observersvc.HTTPError{StatusCode: 401}, clierr.Unauthorized, "the trace service returned 401", 401},
+		{"403", &observersvc.HTTPError{StatusCode: 403}, clierr.Forbidden, "the trace service returned 403", 403},
 		{"404 with body", &observersvc.HTTPError{StatusCode: 404, Body: &observersvc.ErrorResponse{Message: "trace not found"}}, clierr.NotFound, "trace not found", 404},
-		{"400", &observersvc.HTTPError{StatusCode: 400}, clierr.Validation, "observer returned 400", 400},
-		{"500", &observersvc.HTTPError{StatusCode: 500}, clierr.ServerError, "observer returned 500", 500},
+		{"400", &observersvc.HTTPError{StatusCode: 400}, clierr.Validation, "the trace service returned 400", 400},
+		{"500", &observersvc.HTTPError{StatusCode: 500}, clierr.ServerError, "the trace service returned 500", 500},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

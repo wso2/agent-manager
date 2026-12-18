@@ -15,77 +15,50 @@ import (
 	"time"
 )
 
-// checks if the CreateMonitorRequest type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &CreateMonitorRequest{}
+// checks if the MonitorSpec type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &MonitorSpec{}
 
-// CreateMonitorRequest struct for CreateMonitorRequest
-type CreateMonitorRequest struct {
-	// A DNS label, unique among the agent's monitors.
-	Name        string  `json:"name"`
+// MonitorSpec struct for MonitorSpec
+type MonitorSpec struct {
 	DisplayName string  `json:"displayName"`
 	Description *string `json:"description,omitempty"`
-	// `future` runs every interval from now on; `past` runs once over a past window.
+	// `future` runs every interval from now on; `past` runs once over a past window. Can't change once created.
 	Type       string             `json:"type"`
 	Evaluators []MonitorEvaluator `json:"evaluators"`
-	// A future monitor's interval; 60 when left out.
+	// A future monitor's interval; 60 when left out on create.
 	IntervalMinutes *int32 `json:"intervalMinutes,omitempty"`
 	// The start of a past monitor's window, within the last 30 days.
 	TraceStart *time.Time `json:"traceStart,omitempty"`
 	// The end of a past monitor's window, not in the future.
 	TraceEnd *time.Time `json:"traceEnd,omitempty"`
-	// The share of traces scored, above 0 and at most 1; 1 when left out.
+	// The share of traces scored, above 0 and at most 1; 1 when left out on create.
 	SamplingRate *float64 `json:"samplingRate,omitempty"`
-	// The organization's notification channels, by handle, that the monitor's alerts go to. Each must be available to the monitor's project. Needed when an evaluator has alertBelow; none when left out.
+	// The organization's notification channels, by handle, that the monitor's alerts go to. Each must be available to the monitor's project. Needed when an evaluator has alertBelow; none when left out on create.
 	AlertChannels []string `json:"alertChannels,omitempty"`
 }
 
-// NewCreateMonitorRequest instantiates a new CreateMonitorRequest object
+// NewMonitorSpec instantiates a new MonitorSpec object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewCreateMonitorRequest(name string, displayName string, type_ string, evaluators []MonitorEvaluator) *CreateMonitorRequest {
-	this := CreateMonitorRequest{}
-	this.Name = name
+func NewMonitorSpec(displayName string, type_ string, evaluators []MonitorEvaluator) *MonitorSpec {
+	this := MonitorSpec{}
 	this.DisplayName = displayName
 	this.Type = type_
 	this.Evaluators = evaluators
 	return &this
 }
 
-// NewCreateMonitorRequestWithDefaults instantiates a new CreateMonitorRequest object
+// NewMonitorSpecWithDefaults instantiates a new MonitorSpec object
 // This constructor will only assign default values to properties that have it defined,
 // but it doesn't guarantee that properties required by API are set
-func NewCreateMonitorRequestWithDefaults() *CreateMonitorRequest {
-	this := CreateMonitorRequest{}
+func NewMonitorSpecWithDefaults() *MonitorSpec {
+	this := MonitorSpec{}
 	return &this
 }
 
-// GetName returns the Name field value
-func (o *CreateMonitorRequest) GetName() string {
-	if o == nil {
-		var ret string
-		return ret
-	}
-
-	return o.Name
-}
-
-// GetNameOk returns a tuple with the Name field value
-// and a boolean to check if the value has been set.
-func (o *CreateMonitorRequest) GetNameOk() (*string, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return &o.Name, true
-}
-
-// SetName sets field value
-func (o *CreateMonitorRequest) SetName(v string) {
-	o.Name = v
-}
-
 // GetDisplayName returns the DisplayName field value
-func (o *CreateMonitorRequest) GetDisplayName() string {
+func (o *MonitorSpec) GetDisplayName() string {
 	if o == nil {
 		var ret string
 		return ret
@@ -96,7 +69,7 @@ func (o *CreateMonitorRequest) GetDisplayName() string {
 
 // GetDisplayNameOk returns a tuple with the DisplayName field value
 // and a boolean to check if the value has been set.
-func (o *CreateMonitorRequest) GetDisplayNameOk() (*string, bool) {
+func (o *MonitorSpec) GetDisplayNameOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -104,12 +77,12 @@ func (o *CreateMonitorRequest) GetDisplayNameOk() (*string, bool) {
 }
 
 // SetDisplayName sets field value
-func (o *CreateMonitorRequest) SetDisplayName(v string) {
+func (o *MonitorSpec) SetDisplayName(v string) {
 	o.DisplayName = v
 }
 
 // GetDescription returns the Description field value if set, zero value otherwise.
-func (o *CreateMonitorRequest) GetDescription() string {
+func (o *MonitorSpec) GetDescription() string {
 	if o == nil || IsNil(o.Description) {
 		var ret string
 		return ret
@@ -119,7 +92,7 @@ func (o *CreateMonitorRequest) GetDescription() string {
 
 // GetDescriptionOk returns a tuple with the Description field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateMonitorRequest) GetDescriptionOk() (*string, bool) {
+func (o *MonitorSpec) GetDescriptionOk() (*string, bool) {
 	if o == nil || IsNil(o.Description) {
 		return nil, false
 	}
@@ -127,7 +100,7 @@ func (o *CreateMonitorRequest) GetDescriptionOk() (*string, bool) {
 }
 
 // HasDescription returns a boolean if a field has been set.
-func (o *CreateMonitorRequest) HasDescription() bool {
+func (o *MonitorSpec) HasDescription() bool {
 	if o != nil && !IsNil(o.Description) {
 		return true
 	}
@@ -136,12 +109,12 @@ func (o *CreateMonitorRequest) HasDescription() bool {
 }
 
 // SetDescription gets a reference to the given string and assigns it to the Description field.
-func (o *CreateMonitorRequest) SetDescription(v string) {
+func (o *MonitorSpec) SetDescription(v string) {
 	o.Description = &v
 }
 
 // GetType returns the Type field value
-func (o *CreateMonitorRequest) GetType() string {
+func (o *MonitorSpec) GetType() string {
 	if o == nil {
 		var ret string
 		return ret
@@ -152,7 +125,7 @@ func (o *CreateMonitorRequest) GetType() string {
 
 // GetTypeOk returns a tuple with the Type field value
 // and a boolean to check if the value has been set.
-func (o *CreateMonitorRequest) GetTypeOk() (*string, bool) {
+func (o *MonitorSpec) GetTypeOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -160,12 +133,12 @@ func (o *CreateMonitorRequest) GetTypeOk() (*string, bool) {
 }
 
 // SetType sets field value
-func (o *CreateMonitorRequest) SetType(v string) {
+func (o *MonitorSpec) SetType(v string) {
 	o.Type = v
 }
 
 // GetEvaluators returns the Evaluators field value
-func (o *CreateMonitorRequest) GetEvaluators() []MonitorEvaluator {
+func (o *MonitorSpec) GetEvaluators() []MonitorEvaluator {
 	if o == nil {
 		var ret []MonitorEvaluator
 		return ret
@@ -176,7 +149,7 @@ func (o *CreateMonitorRequest) GetEvaluators() []MonitorEvaluator {
 
 // GetEvaluatorsOk returns a tuple with the Evaluators field value
 // and a boolean to check if the value has been set.
-func (o *CreateMonitorRequest) GetEvaluatorsOk() ([]MonitorEvaluator, bool) {
+func (o *MonitorSpec) GetEvaluatorsOk() ([]MonitorEvaluator, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -184,12 +157,12 @@ func (o *CreateMonitorRequest) GetEvaluatorsOk() ([]MonitorEvaluator, bool) {
 }
 
 // SetEvaluators sets field value
-func (o *CreateMonitorRequest) SetEvaluators(v []MonitorEvaluator) {
+func (o *MonitorSpec) SetEvaluators(v []MonitorEvaluator) {
 	o.Evaluators = v
 }
 
 // GetIntervalMinutes returns the IntervalMinutes field value if set, zero value otherwise.
-func (o *CreateMonitorRequest) GetIntervalMinutes() int32 {
+func (o *MonitorSpec) GetIntervalMinutes() int32 {
 	if o == nil || IsNil(o.IntervalMinutes) {
 		var ret int32
 		return ret
@@ -199,7 +172,7 @@ func (o *CreateMonitorRequest) GetIntervalMinutes() int32 {
 
 // GetIntervalMinutesOk returns a tuple with the IntervalMinutes field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateMonitorRequest) GetIntervalMinutesOk() (*int32, bool) {
+func (o *MonitorSpec) GetIntervalMinutesOk() (*int32, bool) {
 	if o == nil || IsNil(o.IntervalMinutes) {
 		return nil, false
 	}
@@ -207,7 +180,7 @@ func (o *CreateMonitorRequest) GetIntervalMinutesOk() (*int32, bool) {
 }
 
 // HasIntervalMinutes returns a boolean if a field has been set.
-func (o *CreateMonitorRequest) HasIntervalMinutes() bool {
+func (o *MonitorSpec) HasIntervalMinutes() bool {
 	if o != nil && !IsNil(o.IntervalMinutes) {
 		return true
 	}
@@ -216,12 +189,12 @@ func (o *CreateMonitorRequest) HasIntervalMinutes() bool {
 }
 
 // SetIntervalMinutes gets a reference to the given int32 and assigns it to the IntervalMinutes field.
-func (o *CreateMonitorRequest) SetIntervalMinutes(v int32) {
+func (o *MonitorSpec) SetIntervalMinutes(v int32) {
 	o.IntervalMinutes = &v
 }
 
 // GetTraceStart returns the TraceStart field value if set, zero value otherwise.
-func (o *CreateMonitorRequest) GetTraceStart() time.Time {
+func (o *MonitorSpec) GetTraceStart() time.Time {
 	if o == nil || IsNil(o.TraceStart) {
 		var ret time.Time
 		return ret
@@ -231,7 +204,7 @@ func (o *CreateMonitorRequest) GetTraceStart() time.Time {
 
 // GetTraceStartOk returns a tuple with the TraceStart field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateMonitorRequest) GetTraceStartOk() (*time.Time, bool) {
+func (o *MonitorSpec) GetTraceStartOk() (*time.Time, bool) {
 	if o == nil || IsNil(o.TraceStart) {
 		return nil, false
 	}
@@ -239,7 +212,7 @@ func (o *CreateMonitorRequest) GetTraceStartOk() (*time.Time, bool) {
 }
 
 // HasTraceStart returns a boolean if a field has been set.
-func (o *CreateMonitorRequest) HasTraceStart() bool {
+func (o *MonitorSpec) HasTraceStart() bool {
 	if o != nil && !IsNil(o.TraceStart) {
 		return true
 	}
@@ -248,12 +221,12 @@ func (o *CreateMonitorRequest) HasTraceStart() bool {
 }
 
 // SetTraceStart gets a reference to the given time.Time and assigns it to the TraceStart field.
-func (o *CreateMonitorRequest) SetTraceStart(v time.Time) {
+func (o *MonitorSpec) SetTraceStart(v time.Time) {
 	o.TraceStart = &v
 }
 
 // GetTraceEnd returns the TraceEnd field value if set, zero value otherwise.
-func (o *CreateMonitorRequest) GetTraceEnd() time.Time {
+func (o *MonitorSpec) GetTraceEnd() time.Time {
 	if o == nil || IsNil(o.TraceEnd) {
 		var ret time.Time
 		return ret
@@ -263,7 +236,7 @@ func (o *CreateMonitorRequest) GetTraceEnd() time.Time {
 
 // GetTraceEndOk returns a tuple with the TraceEnd field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateMonitorRequest) GetTraceEndOk() (*time.Time, bool) {
+func (o *MonitorSpec) GetTraceEndOk() (*time.Time, bool) {
 	if o == nil || IsNil(o.TraceEnd) {
 		return nil, false
 	}
@@ -271,7 +244,7 @@ func (o *CreateMonitorRequest) GetTraceEndOk() (*time.Time, bool) {
 }
 
 // HasTraceEnd returns a boolean if a field has been set.
-func (o *CreateMonitorRequest) HasTraceEnd() bool {
+func (o *MonitorSpec) HasTraceEnd() bool {
 	if o != nil && !IsNil(o.TraceEnd) {
 		return true
 	}
@@ -280,12 +253,12 @@ func (o *CreateMonitorRequest) HasTraceEnd() bool {
 }
 
 // SetTraceEnd gets a reference to the given time.Time and assigns it to the TraceEnd field.
-func (o *CreateMonitorRequest) SetTraceEnd(v time.Time) {
+func (o *MonitorSpec) SetTraceEnd(v time.Time) {
 	o.TraceEnd = &v
 }
 
 // GetSamplingRate returns the SamplingRate field value if set, zero value otherwise.
-func (o *CreateMonitorRequest) GetSamplingRate() float64 {
+func (o *MonitorSpec) GetSamplingRate() float64 {
 	if o == nil || IsNil(o.SamplingRate) {
 		var ret float64
 		return ret
@@ -295,7 +268,7 @@ func (o *CreateMonitorRequest) GetSamplingRate() float64 {
 
 // GetSamplingRateOk returns a tuple with the SamplingRate field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateMonitorRequest) GetSamplingRateOk() (*float64, bool) {
+func (o *MonitorSpec) GetSamplingRateOk() (*float64, bool) {
 	if o == nil || IsNil(o.SamplingRate) {
 		return nil, false
 	}
@@ -303,7 +276,7 @@ func (o *CreateMonitorRequest) GetSamplingRateOk() (*float64, bool) {
 }
 
 // HasSamplingRate returns a boolean if a field has been set.
-func (o *CreateMonitorRequest) HasSamplingRate() bool {
+func (o *MonitorSpec) HasSamplingRate() bool {
 	if o != nil && !IsNil(o.SamplingRate) {
 		return true
 	}
@@ -312,12 +285,12 @@ func (o *CreateMonitorRequest) HasSamplingRate() bool {
 }
 
 // SetSamplingRate gets a reference to the given float64 and assigns it to the SamplingRate field.
-func (o *CreateMonitorRequest) SetSamplingRate(v float64) {
+func (o *MonitorSpec) SetSamplingRate(v float64) {
 	o.SamplingRate = &v
 }
 
 // GetAlertChannels returns the AlertChannels field value if set, zero value otherwise.
-func (o *CreateMonitorRequest) GetAlertChannels() []string {
+func (o *MonitorSpec) GetAlertChannels() []string {
 	if o == nil || IsNil(o.AlertChannels) {
 		var ret []string
 		return ret
@@ -327,7 +300,7 @@ func (o *CreateMonitorRequest) GetAlertChannels() []string {
 
 // GetAlertChannelsOk returns a tuple with the AlertChannels field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateMonitorRequest) GetAlertChannelsOk() ([]string, bool) {
+func (o *MonitorSpec) GetAlertChannelsOk() ([]string, bool) {
 	if o == nil || IsNil(o.AlertChannels) {
 		return nil, false
 	}
@@ -335,7 +308,7 @@ func (o *CreateMonitorRequest) GetAlertChannelsOk() ([]string, bool) {
 }
 
 // HasAlertChannels returns a boolean if a field has been set.
-func (o *CreateMonitorRequest) HasAlertChannels() bool {
+func (o *MonitorSpec) HasAlertChannels() bool {
 	if o != nil && !IsNil(o.AlertChannels) {
 		return true
 	}
@@ -344,11 +317,11 @@ func (o *CreateMonitorRequest) HasAlertChannels() bool {
 }
 
 // SetAlertChannels gets a reference to the given []string and assigns it to the AlertChannels field.
-func (o *CreateMonitorRequest) SetAlertChannels(v []string) {
+func (o *MonitorSpec) SetAlertChannels(v []string) {
 	o.AlertChannels = v
 }
 
-func (o CreateMonitorRequest) MarshalJSON() ([]byte, error) {
+func (o MonitorSpec) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -356,9 +329,8 @@ func (o CreateMonitorRequest) MarshalJSON() ([]byte, error) {
 	return json.Marshal(toSerialize)
 }
 
-func (o CreateMonitorRequest) ToMap() (map[string]interface{}, error) {
+func (o MonitorSpec) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["name"] = o.Name
 	toSerialize["displayName"] = o.DisplayName
 	if !IsNil(o.Description) {
 		toSerialize["description"] = o.Description
@@ -383,38 +355,38 @@ func (o CreateMonitorRequest) ToMap() (map[string]interface{}, error) {
 	return toSerialize, nil
 }
 
-type NullableCreateMonitorRequest struct {
-	value *CreateMonitorRequest
+type NullableMonitorSpec struct {
+	value *MonitorSpec
 	isSet bool
 }
 
-func (v NullableCreateMonitorRequest) Get() *CreateMonitorRequest {
+func (v NullableMonitorSpec) Get() *MonitorSpec {
 	return v.value
 }
 
-func (v *NullableCreateMonitorRequest) Set(val *CreateMonitorRequest) {
+func (v *NullableMonitorSpec) Set(val *MonitorSpec) {
 	v.value = val
 	v.isSet = true
 }
 
-func (v NullableCreateMonitorRequest) IsSet() bool {
+func (v NullableMonitorSpec) IsSet() bool {
 	return v.isSet
 }
 
-func (v *NullableCreateMonitorRequest) Unset() {
+func (v *NullableMonitorSpec) Unset() {
 	v.value = nil
 	v.isSet = false
 }
 
-func NewNullableCreateMonitorRequest(val *CreateMonitorRequest) *NullableCreateMonitorRequest {
-	return &NullableCreateMonitorRequest{value: val, isSet: true}
+func NewNullableMonitorSpec(val *MonitorSpec) *NullableMonitorSpec {
+	return &NullableMonitorSpec{value: val, isSet: true}
 }
 
-func (v NullableCreateMonitorRequest) MarshalJSON() ([]byte, error) {
+func (v NullableMonitorSpec) MarshalJSON() ([]byte, error) {
 	return json.Marshal(v.value)
 }
 
-func (v *NullableCreateMonitorRequest) UnmarshalJSON(src []byte) error {
+func (v *NullableMonitorSpec) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
 }

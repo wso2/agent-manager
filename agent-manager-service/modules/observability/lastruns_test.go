@@ -33,9 +33,9 @@ import (
 )
 
 // reportOf is a report of a run of the monitor over the hour before ended.
-func reportOf(m MonitorResponse, org, state string, ended time.Time) obsproto.RunReport {
+func reportOf(m MonitorDocument, org, state string, ended time.Time) obsproto.RunReport {
 	return obsproto.RunReport{
-		RunID: uuid.NewString(), OrgID: org, MonitorID: m.ID, State: state,
+		RunID: uuid.NewString(), OrgID: org, MonitorID: m.Metadata.UID, State: state,
 		TraceStart: ended.Add(-time.Hour), TraceEnd: ended.Add(-time.Minute), CompletedAt: ended, Totals: []obsproto.RunTotal{},
 	}
 }
@@ -79,31 +79,31 @@ func lastRunWorld(t *testing.T) (evalWorld, *testPlane) {
 // monitor's answers show it; an older report, or the same one again, changes nothing.
 func TestLastRunReportShowsInTheMonitor(t *testing.T) {
 	w, p := lastRunWorld(t)
-	var m, other MonitorResponse
+	var m, other MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("speed", eval("latency_performance", "Latency", nil)), &other))
-	assert.Nil(t, m.LatestRun, "no run was reported yet")
+	assert.Nil(t, m.Status.LatestRun, "no run was reported yet")
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	mean, started := 0.75, now.Add(-10*time.Minute)
 	first := reportOf(m, orgA, obsproto.RunSuccess, now.Add(-5*time.Minute))
 	first.StartedAt = &started
 	first.Totals = []obsproto.RunTotal{
-		{Evaluator: "Accuracy", Identifier: "accuracy", Level: "trace", Total: 4, Skipped: 1, Mean: &mean},
+		{Evaluator: "accuracy", Identifier: "accuracy", Level: "trace", Total: 4, Skipped: 1, Mean: &mean},
 		{Evaluator: "Tone", Identifier: "tone", Level: "llm", Total: 2, Failed: 2},
 	}
 	sendReport(t, p, first)
 
 	var list MonitorListResponse
 	require.Equal(t, http.StatusOK, w.call(t, orgA, reader, http.MethodGet, monitorsURL, nil, &list))
-	require.Len(t, list.Monitors, 2)
-	for _, got := range list.Monitors {
-		if got.ID != m.ID {
-			assert.Nil(t, got.LatestRun, "the other monitor has no run")
+	require.Len(t, list.List, 2)
+	for _, got := range list.List {
+		if got.Metadata.UID != m.Metadata.UID {
+			assert.Nil(t, got.Status.LatestRun, "the other monitor has no run")
 			continue
 		}
-		require.NotNil(t, got.LatestRun)
-		run := *got.LatestRun
+		require.NotNil(t, got.Status.LatestRun)
+		run := *got.Status.LatestRun
 		assert.Equal(t, []any{first.RunID, obsproto.RunSuccess, (*string)(nil)}, []any{run.ID, run.Status, run.ErrorMessage})
 		assert.True(t, run.TraceStart.Equal(first.TraceStart) && run.TraceEnd.Equal(first.TraceEnd), "the run's window")
 		assert.True(t, run.CompletedAt.Equal(first.CompletedAt) && run.StartedAt != nil && run.StartedAt.Equal(started))
@@ -111,7 +111,7 @@ func TestLastRunReportShowsInTheMonitor(t *testing.T) {
 			{EvaluatorName: "Accuracy", Level: "trace", Count: 4, SkippedCount: 1, Aggregations: map[string]any{"mean": 0.75}},
 			{EvaluatorName: "Tone", Level: "llm", Count: 2, FailedCount: 2, Aggregations: map[string]any{"mean": nil}},
 		}, run.Scores)
-		assert.Equal(t, "Active", got.Status)
+		assert.Equal(t, "Active", got.Status.State)
 	}
 
 	// A newer report replaces it; the older one sent again, and the newer one sent twice, change nothing.
@@ -121,12 +121,12 @@ func TestLastRunReportShowsInTheMonitor(t *testing.T) {
 		sendReport(t, p, rep)
 	}
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
-	require.NotNil(t, m.LatestRun)
-	assert.Equal(t, []any{second.RunID, obsproto.RunFailed}, []any{m.LatestRun.ID, m.LatestRun.Status})
-	require.NotNil(t, m.LatestRun.ErrorMessage)
-	assert.Len(t, []rune(*m.LatestRun.ErrorMessage), maxRunError, "the error is cut to its column")
-	assert.Empty(t, m.LatestRun.Scores)
-	assert.Equal(t, "Active", m.Status, "a future monitor goes on after a failed run")
+	require.NotNil(t, m.Status.LatestRun)
+	assert.Equal(t, []any{second.RunID, obsproto.RunFailed}, []any{m.Status.LatestRun.ID, m.Status.LatestRun.Status})
+	require.NotNil(t, m.Status.LatestRun.ErrorMessage)
+	assert.Len(t, []rune(*m.Status.LatestRun.ErrorMessage), maxRunError, "the error is cut to its column")
+	assert.Empty(t, m.Status.LatestRun.Scores)
+	assert.Equal(t, "Active", m.Status.State, "a future monitor goes on after a failed run")
 	var rows int64
 	require.NoError(t, w.db.Model(&lastRunRow{}).Count(&rows).Error)
 	assert.Equal(t, int64(1), rows, "one row for the monitor")
@@ -144,11 +144,11 @@ var reader = grants(roleGrants()["Developer"]...)
 // and traces; any other caller gets the run with no scores.
 func TestLastRunScoresNeedScoreAndTraceRead(t *testing.T) {
 	w, p := lastRunWorld(t)
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
 	mean := 0.5
 	rep := reportOf(m, orgA, obsproto.RunSuccess, time.Now().UTC().Truncate(time.Microsecond))
-	rep.Totals = []obsproto.RunTotal{{Evaluator: "Accuracy", Identifier: "accuracy", Level: "trace", Total: 2, Mean: &mean}}
+	rep.Totals = []obsproto.RunTotal{{Evaluator: "accuracy", Identifier: "accuracy", Level: "trace", Total: 2, Mean: &mean}}
 	sendReport(t, p, rep)
 
 	for _, c := range []struct {
@@ -163,14 +163,14 @@ func TestLastRunScoresNeedScoreAndTraceRead(t *testing.T) {
 	} {
 		var list MonitorListResponse
 		require.Equal(t, http.StatusOK, w.call(t, orgA, c.perms, http.MethodGet, monitorsURL, nil, &list), c.name)
-		require.Len(t, list.Monitors, 1, c.name)
-		var got MonitorResponse
+		require.Len(t, list.List, 1, c.name)
+		var got MonitorDocument
 		require.Equal(t, http.StatusOK, w.call(t, orgA, c.perms, http.MethodGet, monitorURL("quality", ""), nil, &got), c.name)
-		for _, mon := range []MonitorResponse{list.Monitors[0], got} {
-			require.NotNil(t, mon.LatestRun, c.name)
-			assert.Equal(t, []any{rep.RunID, obsproto.RunSuccess}, []any{mon.LatestRun.ID, mon.LatestRun.Status}, c.name)
-			assert.NotNil(t, mon.LatestRun.Scores, "%s: scores is a list, never null", c.name)
-			assert.Len(t, mon.LatestRun.Scores, c.scores, c.name)
+		for _, mon := range []MonitorDocument{list.List[0], got} {
+			require.NotNil(t, mon.Status.LatestRun, c.name)
+			assert.Equal(t, []any{rep.RunID, obsproto.RunSuccess}, []any{mon.Status.LatestRun.ID, mon.Status.LatestRun.Status}, c.name)
+			assert.NotNil(t, mon.Status.LatestRun.Scores, "%s: scores is a list, never null", c.name)
+			assert.Len(t, mon.Status.LatestRun.Scores, c.scores, c.name)
 		}
 	}
 }
@@ -179,7 +179,7 @@ func TestLastRunScoresNeedScoreAndTraceRead(t *testing.T) {
 // the longest error, is smaller than the largest message amp-api reads from a plane, and is kept whole.
 func TestLargestRunReportIsRead(t *testing.T) {
 	w, p := lastRunWorld(t)
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	rep := reportOf(m, orgA, obsproto.RunFailed, now)
@@ -201,17 +201,17 @@ func TestLargestRunReportIsRead(t *testing.T) {
 
 	sendReport(t, p, rep)
 	require.Equal(t, http.StatusOK, w.call(t, orgA, reader, http.MethodGet, monitorURL("quality", ""), nil, &m))
-	require.NotNil(t, m.LatestRun)
-	assert.Equal(t, rep.RunID, m.LatestRun.ID)
-	assert.Len(t, m.LatestRun.Scores, maxMonitorEvaluators)
-	assert.Equal(t, rep.Error, *m.LatestRun.ErrorMessage)
+	require.NotNil(t, m.Status.LatestRun)
+	assert.Equal(t, rep.RunID, m.Status.LatestRun.ID)
+	assert.Len(t, m.Status.LatestRun.Scores, maxMonitorEvaluators)
+	assert.Equal(t, rep.Error, *m.Status.LatestRun.ErrorMessage)
 }
 
 // TestRunReportsThatAreDropped: a report that is not one, of a monitor that is gone, or naming another
 // organization's monitor is confirmed, so the plane stops sending it, and never kept.
 func TestRunReportsThatAreDropped(t *testing.T) {
 	w, p := lastRunWorld(t)
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
 	now := time.Now().UTC()
 	good := reportOf(m, orgA, obsproto.RunSuccess, now)
@@ -246,7 +246,7 @@ func TestRunReportsThatAreDropped(t *testing.T) {
 	require.NoError(t, w.db.Model(&lastRunRow{}).Count(&rows).Error)
 	assert.Zero(t, rows)
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
-	assert.Nil(t, m.LatestRun)
+	assert.Nil(t, m.Status.LatestRun)
 }
 
 // TestPastMonitorFailsWithItsRun: a past monitor is Failed once the run over its window failed, and Active again
@@ -255,37 +255,37 @@ func TestPastMonitorFailsWithItsRun(t *testing.T) {
 	w, p := lastRunWorld(t)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	start, end := now.Add(-7*24*time.Hour), now.Add(-time.Hour)
-	body := map[string]any{
-		"name": "last-week", "displayName": "Last week", "type": "past", "evaluators": []any{eval("accuracy", "Accuracy", nil)},
+	body := monitorDoc("last-week", map[string]any{
+		"displayName": "Last week", "type": "past", "evaluators": []any{eval("accuracy", "Accuracy", nil)},
 		"traceStart": start, "traceEnd": end,
-	}
-	var m MonitorResponse
+	})
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, body, &m))
-	assert.Equal(t, "Active", m.Status)
+	assert.Equal(t, "Active", m.Status.State)
 
 	failed := reportOf(m, orgA, obsproto.RunFailed, now)
 	failed.TraceStart, failed.TraceEnd, failed.Error = start, end, "the trace store did not answer"
 	sendReport(t, p, failed)
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("last-week", ""), nil, &m))
-	assert.Equal(t, "Failed", m.Status)
-	require.NotNil(t, m.LatestRun)
-	assert.Equal(t, "the trace store did not answer", *m.LatestRun.ErrorMessage)
+	assert.Equal(t, "Failed", m.Status.State)
+	require.NotNil(t, m.Status.LatestRun)
+	assert.Equal(t, "the trace store did not answer", *m.Status.LatestRun.ErrorMessage)
 
-	require.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodPatch, monitorURL("last-week", ""), map[string]any{"traceStart": start.Add(time.Hour)}, &m))
-	assert.Equal(t, "Active", m.Status, "the failed run was over the old window")
-	require.NotNil(t, m.LatestRun, "the last report stays until the next")
+	require.Equal(t, http.StatusOK, w.put(t, orgA, admin, monitorURL("last-week", ""), map[string]any{"traceStart": start.Add(time.Hour)}, &m))
+	assert.Equal(t, "Active", m.Status.State, "the failed run was over the old window")
+	require.NotNil(t, m.Status.LatestRun, "the last report stays until the next")
 
 	again := reportOf(m, orgA, obsproto.RunSuccess, now.Add(time.Minute))
 	again.TraceStart, again.TraceEnd = start.Add(time.Hour), end
 	sendReport(t, p, again)
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("last-week", ""), nil, &m))
-	assert.Equal(t, []any{"Active", again.RunID}, []any{m.Status, m.LatestRun.ID})
+	assert.Equal(t, []any{"Active", again.RunID}, []any{m.Status.State, m.Status.LatestRun.ID})
 }
 
 // TestNextRunTimeOnlyWhileAhead: a report whose next run time has passed shows none, and one still ahead shows it.
 func TestNextRunTimeOnlyWhileAhead(t *testing.T) {
 	w, p := lastRunWorld(t)
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	for i, tc := range []struct {
@@ -295,15 +295,15 @@ func TestNextRunTimeOnlyWhileAhead(t *testing.T) {
 		rep := reportOf(m, orgA, obsproto.RunSuccess, now.Add(time.Duration(i)*time.Second))
 		rep.NextRunAt = &tc.next
 		sendReport(t, p, rep)
-		var got MonitorResponse
+		var got MonitorDocument
 		require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &got))
-		require.Equal(t, rep.RunID, got.LatestRun.ID)
+		require.Equal(t, rep.RunID, got.Status.LatestRun.ID)
 		if !tc.show {
-			assert.Nil(t, got.NextRunTime, "a time that has passed")
+			assert.Nil(t, got.Status.NextRunTime, "a time that has passed")
 			continue
 		}
-		if assert.NotNil(t, got.NextRunTime, "a time still ahead") {
-			assert.True(t, got.NextRunTime.Equal(tc.next), "%s", got.NextRunTime)
+		if assert.NotNil(t, got.Status.NextRunTime, "a time still ahead") {
+			assert.True(t, got.Status.NextRunTime.Equal(tc.next), "%s", got.Status.NextRunTime)
 		}
 	}
 }
@@ -313,13 +313,13 @@ func TestNextRunTimeOnlyWhileAhead(t *testing.T) {
 // show one.
 func TestNextRunTimeIsTheLastReports(t *testing.T) {
 	w, p := lastRunWorld(t)
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
-	assert.Nil(t, m.NextRunTime, "no run was reported yet")
+	assert.Nil(t, m.Status.NextRunTime, "no run was reported yet")
 	stored := func() *time.Time {
 		t.Helper()
 		var row lastRunRow
-		require.NoError(t, w.db.Where("monitor_id = ?", m.ID).Take(&row).Error)
+		require.NoError(t, w.db.Where("monitor_id = ?", m.Metadata.UID).Take(&row).Error)
 		return row.NextRunAt
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -332,39 +332,39 @@ func TestNextRunTimeIsTheLastReports(t *testing.T) {
 
 	report(now, now.Add(time.Hour))
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
-	require.NotNil(t, m.NextRunTime)
-	assert.True(t, m.NextRunTime.Equal(now.Add(time.Hour)), "the report's time: %s", m.NextRunTime)
+	require.NotNil(t, m.Status.NextRunTime)
+	assert.True(t, m.Status.NextRunTime.Equal(now.Add(time.Hour)), "the report's time: %s", m.Status.NextRunTime)
 
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPost, monitorURL("quality", "/stop"), nil, &m))
-	assert.Nil(t, m.NextRunTime, "stopped")
+	assert.Nil(t, m.Status.NextRunTime, "stopped")
 	assert.Nil(t, stored(), "the stop cleared it")
 	report(now.Add(time.Minute), now.Add(2*time.Hour))
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
-	assert.Nil(t, m.NextRunTime, "a report sent before the plane had the stop shows no time on a stopped monitor")
+	assert.Nil(t, m.Status.NextRunTime, "a report sent before the plane had the stop shows no time on a stopped monitor")
 	require.NotNil(t, stored())
 
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPost, monitorURL("quality", "/start"), nil, &m))
-	assert.Nil(t, m.NextRunTime, "started: no time until the next report")
+	assert.Nil(t, m.Status.NextRunTime, "started: no time until the next report")
 	assert.Nil(t, stored(), "the start cleared it")
 	report(now.Add(2*time.Minute), now.Add(3*time.Hour))
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
-	require.NotNil(t, m.NextRunTime)
-	assert.True(t, m.NextRunTime.Equal(now.Add(3*time.Hour)), "the newest report's time: %s", m.NextRunTime)
-	require.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodPatch, monitorURL("quality", ""), map[string]any{"description": "Same interval", "intervalMinutes": 60}, &m))
-	assert.NotNil(t, m.NextRunTime, "a change that keeps the interval keeps the time")
-	require.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodPatch, monitorURL("quality", ""), map[string]any{"intervalMinutes": 15}, &m))
-	assert.Nil(t, m.NextRunTime, "a new interval clears it until the next report")
+	require.NotNil(t, m.Status.NextRunTime)
+	assert.True(t, m.Status.NextRunTime.Equal(now.Add(3*time.Hour)), "the newest report's time: %s", m.Status.NextRunTime)
+	require.Equal(t, http.StatusOK, w.put(t, orgA, admin, monitorURL("quality", ""), map[string]any{"description": "Same interval", "intervalMinutes": 60}, &m))
+	assert.NotNil(t, m.Status.NextRunTime, "a change that keeps the interval keeps the time")
+	require.Equal(t, http.StatusOK, w.put(t, orgA, admin, monitorURL("quality", ""), map[string]any{"intervalMinutes": 15}, &m))
+	assert.Nil(t, m.Status.NextRunTime, "a new interval clears it until the next report")
 	assert.Nil(t, stored())
 
-	var past MonitorResponse
-	body := map[string]any{
-		"name": "last-week", "displayName": "Last week", "type": "past", "evaluators": []any{eval("accuracy", "Accuracy", nil)},
+	var past MonitorDocument
+	body := monitorDoc("last-week", map[string]any{
+		"displayName": "Last week", "type": "past", "evaluators": []any{eval("accuracy", "Accuracy", nil)},
 		"traceStart": now.Add(-7 * 24 * time.Hour), "traceEnd": now.Add(-time.Hour),
-	}
+	})
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, body, &past))
 	m = past
 	report(now.Add(3*time.Minute), now.Add(time.Hour))
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("last-week", ""), nil, &past))
-	require.NotNil(t, past.LatestRun)
-	assert.Nil(t, past.NextRunTime, "a past monitor")
+	require.NotNil(t, past.Status.LatestRun)
+	assert.Nil(t, past.Status.NextRunTime, "a past monitor")
 }

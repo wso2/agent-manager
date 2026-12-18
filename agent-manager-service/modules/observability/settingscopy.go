@@ -17,6 +17,7 @@
 package observability
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -288,7 +289,9 @@ func copyMonitors(db *gorm.DB, where string, args ...any) ([]obsproto.Monitor, e
 			return nil, err
 		}
 		for _, ev := range evals {
-			byMonitor[ev.MonitorID] = append(byMonitor[ev.MonitorID], obsproto.MonitorEvaluator{Identifier: ev.Identifier, DisplayName: ev.DisplayName, Config: ev.Config})
+			byMonitor[ev.MonitorID] = append(byMonitor[ev.MonitorID], obsproto.MonitorEvaluator{
+				Name: ev.Name, Identifier: ev.Identifier, DisplayName: ev.DisplayName, Config: ev.Config,
+			})
 		}
 	}
 	out := make([]obsproto.Monitor, len(rows))
@@ -314,7 +317,7 @@ func (s settingsCopy) judge(ctx context.Context, orgID string) (*obsproto.JudgeC
 		if err := tx.Where("org_id = ?", orgID).Take(&row).Error; err != nil {
 			return err
 		}
-		conn = &obsproto.JudgeConnection{OrgID: orgID, BaseURL: row.BaseURL, Model: row.Model}
+		conn = &obsproto.JudgeConnection{OrgID: orgID, BaseURL: row.BaseURL, Model: row.Model, APIKeyHeader: cmp.Or(row.APIKeyHeader, defaultJudgeHeader)}
 		if !row.HasAPIKey {
 			return nil
 		}

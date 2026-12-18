@@ -27,40 +27,40 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwkey"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
 
-// GatewaySpanKeyController serves a gateway's gateway keys, the pass it sends spans with.
-type GatewaySpanKeyController interface {
-	MakeGatewaySpanKey(w http.ResponseWriter, r *http.Request)
-	ListGatewaySpanKeys(w http.ResponseWriter, r *http.Request)
-	CancelGatewaySpanKey(w http.ResponseWriter, r *http.Request)
+// GatewayKeyController serves a gateway's gateway keys, the pass it sends spans with.
+type GatewayKeyController interface {
+	MakeGatewayKey(w http.ResponseWriter, r *http.Request)
+	ListGatewayKeys(w http.ResponseWriter, r *http.Request)
+	CancelGatewayKey(w http.ResponseWriter, r *http.Request)
 	// CancelDeletedAfter runs h, then cancels the keys of the gateways that are gone.
 	CancelDeletedAfter(h http.HandlerFunc) http.HandlerFunc
 }
 
-// GatewaySpanKeyService is what the controller needs of the gateway key service.
-type GatewaySpanKeyService interface {
-	Make(ctx context.Context, orgID, gatewayID string) (gwspankey.Made, error)
-	List(ctx context.Context, orgID, gatewayID string) ([]gwspankey.Key, error)
+// GatewayKeyService is what the controller needs of the gateway key service.
+type GatewayKeyService interface {
+	Make(ctx context.Context, orgID, gatewayID string) (gwkey.Made, error)
+	List(ctx context.Context, orgID, gatewayID string) ([]gwkey.Key, error)
 	Cancel(ctx context.Context, orgID, gatewayID, keyID string) error
 	CancelDeleted(ctx context.Context) error
 }
 
-type gatewaySpanKeyController struct {
-	keys GatewaySpanKeyService
+type gatewayKeyController struct {
+	keys GatewayKeyService
 }
 
-// NewGatewaySpanKeyController returns the gateway key routes' controller.
-func NewGatewaySpanKeyController(keys GatewaySpanKeyService) GatewaySpanKeyController {
-	return &gatewaySpanKeyController{keys: keys}
+// NewGatewayKeyController returns the gateway key routes' controller.
+func NewGatewayKeyController(keys GatewayKeyService) GatewayKeyController {
+	return &gatewayKeyController{keys: keys}
 }
 
-// MakeGatewaySpanKey makes a gateway key and returns it, the only time it is shown.
-func (c *gatewaySpanKeyController) MakeGatewaySpanKey(w http.ResponseWriter, r *http.Request) {
+// MakeGatewayKey makes a gateway key and returns it, the only time it is shown.
+func (c *gatewayKeyController) MakeGatewayKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
 	gatewayID := strings.TrimSpace(r.PathValue("gatewayID"))
@@ -68,38 +68,38 @@ func (c *gatewaySpanKeyController) MakeGatewaySpanKey(w http.ResponseWriter, r *
 
 	made, err := c.keys.Make(ctx, ouID, gatewayID)
 	if err != nil {
-		logger.GetLogger(ctx).Error("MakeGatewaySpanKey: failed to make a gateway key", "error", err)
-		writeSpanKeyError(w, err, "Failed to make a gateway key")
+		logger.GetLogger(ctx).Error("MakeGatewayKey: failed to make a gateway key", "error", err)
+		writeGatewayKeyError(w, err, "Failed to make a gateway key")
 		return
 	}
 	modkit.AuditDetail(ctx, "keyId", made.ID)
-	httpx.WriteSuccessResponse(w, http.StatusCreated, apiv1.GatewaySpanKeyResponse{
+	httpx.WriteSuccessResponse(w, http.StatusCreated, apiv1.GatewayKeyResponse{
 		Id: made.ID, Key: made.Key, CreatedAt: made.CreatedAt,
 	})
 }
 
-// ListGatewaySpanKeys lists a gateway's keys, without the keys themselves, marking those sent over its connection.
-func (c *gatewaySpanKeyController) ListGatewaySpanKeys(w http.ResponseWriter, r *http.Request) {
+// ListGatewayKeys lists a gateway's keys, without the keys themselves, marking those sent over its connection.
+func (c *gatewayKeyController) ListGatewayKeys(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
 	gatewayID := strings.TrimSpace(r.PathValue("gatewayID"))
 
 	keys, err := c.keys.List(ctx, ouID, gatewayID)
 	if err != nil {
-		logger.GetLogger(ctx).Error("ListGatewaySpanKeys: failed to list gateway keys", "error", err)
-		writeSpanKeyError(w, err, "Failed to list gateway keys")
+		logger.GetLogger(ctx).Error("ListGatewayKeys: failed to list gateway keys", "error", err)
+		writeGatewayKeyError(w, err, "Failed to list gateway keys")
 		return
 	}
-	list := make([]apiv1.GatewaySpanKeyInfo, 0, len(keys))
+	list := make([]apiv1.GatewayKeyInfo, 0, len(keys))
 	for _, k := range keys {
-		list = append(list, apiv1.GatewaySpanKeyInfo{Id: k.ID, CreatedAt: k.CreatedAt, SentOverConnection: k.Sent})
+		list = append(list, apiv1.GatewayKeyInfo{Id: k.ID, CreatedAt: k.CreatedAt, SentOverConnection: k.Sent})
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.GatewaySpanKeyListResponse{Count: int32(len(list)), List: list})
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.GatewayKeyListResponse{Count: int32(len(list)), List: list})
 }
 
-// CancelGatewaySpanKey cancels a gateway key: once the observability data plane takes the cancel, the collector
+// CancelGatewayKey cancels a gateway key: once the observability data plane takes the cancel, the collector
 // refuses its spans.
-func (c *gatewaySpanKeyController) CancelGatewaySpanKey(w http.ResponseWriter, r *http.Request) {
+func (c *gatewayKeyController) CancelGatewayKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
 	gatewayID := strings.TrimSpace(r.PathValue("gatewayID"))
@@ -108,8 +108,8 @@ func (c *gatewaySpanKeyController) CancelGatewaySpanKey(w http.ResponseWriter, r
 	modkit.AuditDetail(ctx, "keyId", keyID)
 
 	if err := c.keys.Cancel(ctx, ouID, gatewayID, keyID); err != nil {
-		logger.GetLogger(ctx).Error("CancelGatewaySpanKey: failed to cancel a gateway key", "error", err)
-		writeSpanKeyError(w, err, "Failed to cancel the gateway key")
+		logger.GetLogger(ctx).Error("CancelGatewayKey: failed to cancel a gateway key", "error", err)
+		writeGatewayKeyError(w, err, "Failed to cancel the gateway key")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -117,7 +117,7 @@ func (c *gatewaySpanKeyController) CancelGatewaySpanKey(w http.ResponseWriter, r
 
 // CancelDeletedAfter runs h, then queues the cancel of a deleted gateway's keys at once; the gateway keys round
 // queues any it misses.
-func (c *gatewaySpanKeyController) CancelDeletedAfter(h http.HandlerFunc) http.HandlerFunc {
+func (c *gatewayKeyController) CancelDeletedAfter(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		h(w, r)
 		if err := c.keys.CancelDeleted(r.Context()); err != nil {
@@ -129,14 +129,14 @@ func (c *gatewaySpanKeyController) CancelDeletedAfter(h http.HandlerFunc) http.H
 // observabilityModule is the module that signs and cancels gateway keys.
 const observabilityModule = "observability"
 
-// writeSpanKeyError maps a gateway key error to its status.
-func writeSpanKeyError(w http.ResponseWriter, err error, msg string) {
+// writeGatewayKeyError maps a gateway key error to its status.
+func writeGatewayKeyError(w http.ResponseWriter, err error, msg string) {
 	switch {
 	case errors.Is(err, gwerr.ErrGatewayNotFound):
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "Gateway not found")
-	case errors.Is(err, gwspankey.ErrKeyNotFound):
+	case errors.Is(err, gwkey.ErrKeyNotFound):
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "Gateway key not found")
-	case errors.Is(err, gwspankey.ErrObservabilityOff):
+	case errors.Is(err, gwkey.ErrObservabilityOff):
 		// As the core answers for an operation whose module is off, naming the module gateway keys need.
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotImplemented)

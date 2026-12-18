@@ -599,15 +599,15 @@ CREATE TABLE mod_ai_gateway_model_prices (
 );
 CREATE INDEX idx_mod_ai_gateway_model_prices_org_id_provider ON mod_ai_gateway_model_prices (org_id, provider);
 
-CREATE TABLE mod_ai_gateway_gateway_span_keys (
+CREATE TABLE mod_ai_gateway_gateway_keys (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
     gateway_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     sent BOOLEAN NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id)
+    CONSTRAINT pk_mod_ai_gateway_gateway_keys PRIMARY KEY (id)
 );
-CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_org_id_gateway_id ON mod_ai_gateway_gateway_span_keys (org_id, gateway_id);
+CREATE INDEX idx_mod_ai_gateway_gateway_keys_org_id_gateway_id ON mod_ai_gateway_gateway_keys (org_id, gateway_id);
 
 CREATE TABLE mod_ai_gateway_imported_artifacts (
     artifact_id UUID NOT NULL,

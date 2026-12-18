@@ -712,7 +712,7 @@ tables:
   # queued with the observability module. sent marks a key amp-api made and
   # sent over the gateway's connection; once it reaches the gateway, the sent
   # keys listed before it was made are cancelled.
-  - name: mod_ai_gateway_gateway_span_keys
+  - name: mod_ai_gateway_gateway_keys
     columns:
       - {name: id, type: id}
       - {name: org_id, type: id}

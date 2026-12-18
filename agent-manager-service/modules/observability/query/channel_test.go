@@ -317,7 +317,7 @@ func TestChannelSaysOnceWhenItsCredentialIsRefused(t *testing.T) {
 
 // TestChannelSaysWhenItsURLAnswers404: a 404 is logged as its own case, once until the channel opens, and never as a refused credential.
 func TestChannelSaysWhenItsURLAnswers404(t *testing.T) {
-	const notFound = "the channel URL answered 404: the observability module is off in amp-api, or query.channel-url is wrong"
+	const notFound = "the channel URL answered 404: the observability module is off in amp-api, or query.channel_url is wrong"
 	f, c, logs := newFakeAmp(t)
 	f.answer(http.StatusNotFound, "")
 	for range 3 {

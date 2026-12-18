@@ -106,11 +106,11 @@ func TestGatewayModuleStartsWithObservabilityOff(t *testing.T) {
 	}
 	token, err := gatewaytoken.New()
 	require.NoError(t, err)
-	keyFile := filepath.Join(t.TempDir(), "span-key")
+	keyFile := filepath.Join(t.TempDir(), "gateway-key")
 	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_NAME", "lifecycle-gw")
 	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST", "http://lifecycle-gw.localhost:19080")
 	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN", token)
-	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SPAN_KEY_FILE", keyFile)
+	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_KEY_FILE", keyFile)
 	aigateway.SetCurrent(nil)
 	// The test above registers the same gateway, as the default environment
 	// takes only one: deleted, it is this worker's to register again.
@@ -133,7 +133,7 @@ func TestGatewayModuleStartsWithObservabilityOff(t *testing.T) {
 	}, 10*time.Second, 100*time.Millisecond, "the worker registers the default gateway")
 
 	gw := gwtest.GatewayIn(t, db.GetDB(), jwtassertion.MockOUID, "both")
-	path := "/api/v1/gateways/" + gw.UUID.String() + "/span-keys"
+	path := "/api/v1/gateways/" + gw.UUID.String() + "/gateway-keys"
 	rr := httptest.NewRecorder()
 	app.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, path, nil))
 	require.Equal(t, http.StatusNotImplemented, rr.Code, rr.Body.String())

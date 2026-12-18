@@ -17,6 +17,7 @@
 package observability
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -93,6 +94,11 @@ func (k keyRequests) GatewayKey(ctx context.Context, req spankeyv1.GatewayKeyReq
 		return spankeyv1.GatewayKey{}, errors.New("the data plane returned a key for another gateway")
 	}
 	k.drop(ctx, row.ID)
+	// The plane an organization leaves may sign after cancelling its keys, so a key from a plane it left is cancelled.
+	if on, err := k.hub.planeFor(ctx, k.db(), req.OrgID); err != nil || on != row.PlaneID {
+		k.cancelUnread(ctx, row, ask)
+		return spankeyv1.GatewayKey{}, cmp.Or(err, errors.New("the organization moved to another plane while its gateway key was made"))
+	}
 	k.log.InfoContext(ctx, "observability: made a gateway key", "key", key.ID, "org", ask.OrgID, "gateway", ask.GatewayID)
 	return key, nil
 }
@@ -110,6 +116,12 @@ func (k keyRequests) CancelGatewayKeys(ctx context.Context, tx *gorm.DB, c spank
 	if err != nil || plane == "" {
 		return err
 	}
+	return k.cancelOn(ctx, tx, plane, c)
+}
+
+// cancelOn queues c for plane in tx, or on its own when tx is nil.
+func (k keyRequests) cancelOn(ctx context.Context, tx *gorm.DB, plane string, c spankeyv1.GatewayKeyCancel) error {
+	var err error
 	out := outbound{ID: uuid.NewString(), Kind: obsproto.KindKeyCancel, Body: obsproto.KeyCancel{OrgID: c.OrgID, GatewayID: c.GatewayID, KeyID: c.KeyID}}
 	if tx == nil {
 		err = k.hub.queue(ctx, plane, out)
@@ -135,11 +147,11 @@ func (k keyRequests) abandon(ctx context.Context, row keyRequest, ask obsproto.K
 	}
 }
 
-// cancelUnread queues the cancel of a gateway key nobody read, even when the caller has gone.
+// cancelUnread queues the cancel of a gateway key nobody read to the plane asked to sign it, even when the caller has gone.
 func (k keyRequests) cancelUnread(ctx context.Context, row keyRequest, ask obsproto.KeySign) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	err := k.CancelGatewayKeys(ctx, nil, spankeyv1.GatewayKeyCancel{OrgID: ask.OrgID, GatewayID: ask.GatewayID, KeyID: row.ID})
+	err := k.cancelOn(ctx, nil, row.PlaneID, spankeyv1.GatewayKeyCancel{OrgID: ask.OrgID, GatewayID: ask.GatewayID, KeyID: row.ID})
 	if err != nil {
 		k.log.ErrorContext(ctx, "observability: cancelling a gateway key nobody read failed; it can't be used, as its private half is gone",
 			"request", row.ID, "error", err)
@@ -156,7 +168,7 @@ func checkGatewayKey(token, id string, ask obsproto.KeySign) (spankeyv1.GatewayK
 	if err != nil {
 		return spankeyv1.GatewayKey{}, errors.New("not a JWT")
 	}
-	if c.Issuer != obsproto.GatewayKeyIssuer || !slices.Equal(c.Audience, jwt.ClaimStrings{obsproto.GatewayKeyAudience}) ||
+	if c.Issuer != obsproto.KeyIssuer || !slices.Equal(c.Audience, jwt.ClaimStrings{obsproto.GatewayKeyAudience}) ||
 		c.Subject != ask.GatewayID || c.OrgID != ask.OrgID || c.ID != id || parsed.Header["kid"] != id ||
 		c.IssuedAt == nil || c.ExpiresAt == nil {
 		return spankeyv1.GatewayKey{}, errors.New("its claims don't match the request")

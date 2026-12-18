@@ -46,8 +46,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwkey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtracing"
@@ -128,7 +128,7 @@ func gatewayKeyAt(t *testing.T, signer *query.Signer, token string) (jwt.MapClai
 		require.NoError(t, err)
 		claims := jwt.MapClaims{}
 		_, err = jwt.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) { return pub, nil },
-			jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.GatewayKeyIssuer),
+			jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.KeyIssuer),
 			jwt.WithAudience(obsproto.GatewayKeyAudience), jwt.WithExpirationRequired())
 		if err == nil {
 			return claims, true
@@ -140,8 +140,8 @@ func gatewayKeyAt(t *testing.T, signer *query.Signer, token string) (jwt.MapClai
 // gatewayKeyService is the AI Gateway module's gateway keys on database, with
 // the observability module as the running modules have it, for the registered
 // gateway bundled in org.
-func gatewayKeyService(database *gorm.DB, bundled gwconfig.DefaultGateway, org string) *gwspankey.Service {
-	svc := gwspankey.NewService(database, gwconfig.Settings{DefaultGateway: bundled}, fixedOrg(org), slog.New(slog.DiscardHandler))
+func gatewayKeyService(database *gorm.DB, bundled gwconfig.DefaultGateway, org string) *gwkey.Service {
+	svc := gwkey.NewService(database, gwconfig.Settings{DefaultGateway: bundled}, fixedOrg(org), slog.New(slog.DiscardHandler))
 	svc.Use(func() (spankeyv1.GatewayIssuer, bool) {
 		return coreext.Lookup[spankeyv1.GatewayIssuer](spankeyv1.GatewayKeys.ID())
 	})
@@ -171,7 +171,7 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	_, on := coreext.Lookup[spankeyv1.GatewayIssuer](spankeyv1.GatewayKeys.ID())
 	assert.False(t, on, "the gateway key capability with the module off")
 	_, err := keys.Make(ctx, w.a.id, gw.UUID.String())
-	assert.ErrorIs(t, err, gwspankey.ErrObservabilityOff)
+	assert.ErrorIs(t, err, gwkey.ErrObservabilityOff)
 
 	w = w.restart(observability.Name)
 	signingKey := filepath.Join(t.TempDir(), "signing-key.pem")
@@ -234,11 +234,11 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	// The registered gateway's key is written once while its file's key is listed.
 	bundledGW := gwtest.GatewayIn(t, w.db, w.a.id, "both")
 	keyFile := filepath.Join(t.TempDir(), "span-key")
-	bundled := gatewayKeyService(w.db, gwconfig.DefaultGateway{Name: bundledGW.Name, SpanKeyFile: keyFile}, w.a.id)
+	bundled := gatewayKeyService(w.db, gwconfig.DefaultGateway{Name: bundledGW.Name, KeyFile: keyFile}, w.a.id)
 	require.NoError(t, bundled.EnsureBundled(ctx))
 	line, err := os.ReadFile(keyFile)
 	require.NoError(t, err)
-	token := strings.TrimSpace(strings.TrimPrefix(string(line), gwspankey.HeaderPrefix))
+	token := strings.TrimSpace(strings.TrimPrefix(string(line), gwkey.HeaderPrefix))
 	claims, ok = gatewayKeyAt(t, restarted, token)
 	require.True(t, ok, "the registered gateway's key doesn't verify")
 	assert.Equal(t, bundledGW.UUID.String(), claims["sub"])
@@ -253,13 +253,13 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	require.Eventually(t, func() bool { return w.gatewayKeyWorkLeft(t) == 0 }, 10*time.Second, 50*time.Millisecond,
 		"a key request, its message or a cancel is left")
 	stop()
-	deleteGateway := gwctl.NewGatewaySpanKeyController(keys).CancelDeletedAfter(func(rw http.ResponseWriter, _ *http.Request) {
+	deleteGateway := gwctl.NewGatewayKeyController(keys).CancelDeletedAfter(func(rw http.ResponseWriter, _ *http.Request) {
 		require.NoError(t, gwrepo.NewGatewayRepo(w.db).Delete(gw.UUID.String(), w.a.id))
 		rw.WriteHeader(http.StatusNoContent)
 	})
 	deleteGateway(httptest.NewRecorder(), httptest.NewRequest(http.MethodDelete, "/gateways/"+gw.UUID.String(), nil))
 	var left int64
-	require.NoError(t, w.db.Model(&gwspankey.Key{}).Where("org_id = ? AND gateway_id = ?", w.a.id, gw.UUID.String()).Count(&left).Error)
+	require.NoError(t, w.db.Model(&gwkey.Key{}).Where("org_id = ? AND gateway_id = ?", w.a.id, gw.UUID.String()).Count(&left).Error)
 	assert.Zero(t, left, "a deleted gateway's key is still listed")
 	assert.Equal(t, []obsproto.KeyCancel{{OrgID: w.a.id, GatewayID: gw.UUID.String()}}, w.waitingKeyCancels(t),
 		"the deleted gateway's cancel is not queued")
@@ -279,7 +279,7 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 			assert.NotContains(t, w.logs.String(), part, "a part of a gateway key is logged")
 		}
 	}
-	rows, err := w.db.Table("mod_ai_gateway_gateway_span_keys").Limit(1).Rows()
+	rows, err := w.db.Table("mod_ai_gateway_gateway_keys").Limit(1).Rows()
 	require.NoError(t, err)
 	cols, err := rows.Columns()
 	require.NoError(t, rows.Close())
@@ -343,7 +343,7 @@ func TestObservabilityGatewayTracingEvent(t *testing.T) {
 	t.Cleanup(func() { _ = hub.Close() })
 	manager := websocket.NewManager(websocket.DefaultManagerConfig(), hub)
 	t.Cleanup(manager.Shutdown)
-	keys := gwspankey.NewService(w.db, gwconfig.Settings{}, fixedOrg(""), log)
+	keys := gwkey.NewService(w.db, gwconfig.Settings{}, fixedOrg(""), log)
 	keys.Use(func() (spankeyv1.GatewayIssuer, bool) {
 		return coreext.Lookup[spankeyv1.GatewayIssuer](spankeyv1.GatewayKeys.ID())
 	})
