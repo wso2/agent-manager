@@ -13926,9 +13926,17 @@ paths:
               schema:
                 $ref: "#/components/schemas/AgentSetup"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
-          $ref: "#/components/responses/ObservabilityNotFound"
+          description: The module is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/agents/{agentName}/span-key:
     post:
       x-amp-module: observability
@@ -13973,21 +13981,25 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: The agent is not in that project of the caller's organization
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "429":
           description: Too many span keys are waiting for the organization; try again
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "409":
@@ -13995,13 +14007,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "503":
           description: The observability data plane didn't answer in time; try again
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/plane:
     get:
       x-amp-module: observability
@@ -14021,17 +14033,25 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityPlane"
+                $ref: "#/components/schemas/ObservabilityPlaneDocument"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: The organization has connected and joined no plane
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
     post:
       x-amp-module: observability
       tags: [plane]
@@ -14048,7 +14068,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ConnectObservabilityPlaneRequest"
+              $ref: "#/components/schemas/ObservabilityPlaneDocument"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -14059,17 +14079,29 @@ paths:
               schema:
                 $ref: "#/components/schemas/ObservabilityPlaneCredential"
         "400":
-          $ref: "#/components/responses/ObservabilityBadRequest"
+          description: The request is not valid; the message says why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: The organization already connected a plane, or is on another organization's plane
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
     delete:
       x-amp-module: observability
       tags: [plane]
@@ -14087,21 +14119,29 @@ paths:
         "204":
           description: The organization left the plane, or the plane is disconnected
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: The organization has connected and joined no plane
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: Other organizations are on the plane; remove them first
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/plane/credential:
     post:
       x-amp-module: observability
@@ -14122,21 +14162,29 @@ paths:
               schema:
                 $ref: "#/components/schemas/ObservabilityPlaneCredential"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
           description: The caller lacks the permission, or the organization joined the plane and didn't connect it
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: The organization has connected no plane
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
-          $ref: "#/components/responses/ObservabilityConflict"
+          description: The change clashes with what exists; the message says how
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/plane/join-codes:
     post:
       x-amp-module: observability
@@ -14158,25 +14206,29 @@ paths:
               schema:
                 $ref: "#/components/schemas/ObservabilityPlaneJoinCode"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
           description: The caller lacks the permission, or the organization joined the plane and didn't connect it
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: The organization has connected no plane
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: The plane hasn't opened its channel yet
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/plane/join:
     post:
       x-amp-module: observability
@@ -14201,17 +14253,25 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityPlane"
+                $ref: "#/components/schemas/ObservabilityPlaneDocument"
         "400":
           description: The code is wrong, used or older than an hour
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: |
             The plane is the organization's own, the organization connected a plane of its own,
@@ -14219,7 +14279,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/plane/organizations/{orgId}:
     delete:
       x-amp-module: observability
@@ -14244,25 +14304,29 @@ paths:
         "204":
           description: The organization is off the plane
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
           description: The caller lacks the permission, or the organization joined the plane and didn't connect it
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: The caller's organization connected no plane, or no such organization is on it
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: The plane's own organization can't be removed; disconnect the plane instead
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/evaluators:
     get:
       x-amp-module: observability
@@ -14310,25 +14374,38 @@ paths:
               schema:
                 $ref: "#/components/schemas/EvaluatorListResponse"
         "400":
-          $ref: "#/components/responses/ObservabilityBadRequest"
+          description: The request is not valid; the message says why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     post:
       x-amp-module: observability
       tags: [evaluators]
       summary: Create a custom evaluator
       description: |
         Needs `observability:evaluator:create`. A `code` evaluator also needs
-        `observability:evaluator:write_code`. The identifier can't be a built-in evaluator's.
+        `observability:evaluator:write_code`. metadata.name, the identifier, can't be a built-in
+        evaluator's.
       operationId: createEvaluator
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateEvaluatorRequest"
+              $ref: "#/components/schemas/EvaluatorDocument"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -14337,17 +14414,37 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EvaluatorResponse"
+                $ref: "#/components/schemas/EvaluatorDocument"
         "400":
-          $ref: "#/components/responses/ObservabilityBadRequest"
+          description: The request is not valid; the message says why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
-          $ref: "#/components/responses/ObservabilityConflict"
+          description: The change clashes with what exists; the message says how
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "413":
-          $ref: "#/components/responses/ObservabilityTooLarge"
+          description: The request body is larger than 256 KiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/evaluators/{identifier}:
     parameters:
       - $ref: "#/components/parameters/ObservabilityEvaluatorIdentifier"
@@ -14365,28 +14462,42 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EvaluatorResponse"
+                $ref: "#/components/schemas/EvaluatorDocument"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
-          $ref: "#/components/responses/ObservabilityResourceNotFound"
+          description: The caller's organization has no such project, agent, monitor or evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     put:
       x-amp-module: observability
       tags: [evaluators]
       summary: Change a custom evaluator
       description: |
-        Changes the fields the body names. Needs `observability:evaluator:update`; a `code`
-        evaluator also needs `observability:evaluator:write_code`. Built-in evaluators can't be
-        changed, nor the `configSchema` of an evaluator a monitor uses.
+        metadata.name must be the identifier in the path, and spec.type and spec.level the
+        evaluator's. An optional spec field the body leaves out is kept. Needs
+        `observability:evaluator:update`; a `code` evaluator also needs
+        `observability:evaluator:write_code`. Built-in evaluators can't be changed, nor the
+        `configSchema` of an evaluator a monitor uses.
       operationId: updateEvaluator
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateEvaluatorRequest"
+              $ref: "#/components/schemas/EvaluatorDocument"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -14395,19 +14506,43 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EvaluatorResponse"
+                $ref: "#/components/schemas/EvaluatorDocument"
         "400":
-          $ref: "#/components/responses/ObservabilityBadRequest"
+          description: The request is not valid; the message says why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
-          $ref: "#/components/responses/ObservabilityResourceNotFound"
+          description: The caller's organization has no such project, agent, monitor or evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
-          $ref: "#/components/responses/ObservabilityConflict"
+          description: The change clashes with what exists; the message says how
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "413":
-          $ref: "#/components/responses/ObservabilityTooLarge"
+          description: The request body is larger than 256 KiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     delete:
       x-amp-module: observability
       tags: [evaluators]
@@ -14423,13 +14558,29 @@ paths:
         "204":
           description: Deleted
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
-          $ref: "#/components/responses/ObservabilityResourceNotFound"
+          description: The caller's organization has no such project, agent, monitor or evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
-          $ref: "#/components/responses/ObservabilityConflict"
+          description: The change clashes with what exists; the message says how
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/agents/{agentName}/monitors:
     parameters:
       - $ref: "#/components/parameters/ObservabilityAgentName"
@@ -14439,6 +14590,9 @@ paths:
       tags: [monitors]
       summary: List an agent's monitors
       operationId: listMonitors
+      parameters:
+        - $ref: "#/components/parameters/ObservabilityLimit"
+        - $ref: "#/components/parameters/ObservabilityOffset"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -14449,13 +14603,29 @@ paths:
               schema:
                 $ref: "#/components/schemas/MonitorListResponse"
         "400":
-          $ref: "#/components/responses/ObservabilityBadRequest"
+          description: The request is not valid; the message says why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
-          $ref: "#/components/responses/ObservabilityResourceNotFound"
+          description: The caller's organization has no such project, agent, monitor or evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     post:
       x-amp-module: observability
       tags: [monitors]
@@ -14470,7 +14640,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateMonitorRequest"
+              $ref: "#/components/schemas/MonitorDocument"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -14479,19 +14649,43 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MonitorResponse"
+                $ref: "#/components/schemas/MonitorDocument"
         "400":
-          $ref: "#/components/responses/ObservabilityBadRequest"
+          description: The request is not valid; the message says why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
-          $ref: "#/components/responses/ObservabilityResourceNotFound"
+          description: The caller's organization has no such project, agent, monitor or evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
-          $ref: "#/components/responses/ObservabilityConflict"
+          description: The change clashes with what exists; the message says how
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "413":
-          $ref: "#/components/responses/ObservabilityTooLarge"
+          description: The request body is larger than 256 KiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/agents/{agentName}/monitors/{monitorName}:
     parameters:
       - $ref: "#/components/parameters/ObservabilityAgentName"
@@ -14510,22 +14704,39 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MonitorResponse"
+                $ref: "#/components/schemas/MonitorDocument"
         "400":
-          $ref: "#/components/responses/ObservabilityBadRequest"
+          description: The request is not valid; the message says why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
-          $ref: "#/components/responses/ObservabilityResourceNotFound"
-    patch:
+          description: The caller's organization has no such project, agent, monitor or evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
       x-amp-module: observability
       tags: [monitors]
       summary: Change a monitor
       description: |
-        Changes the fields the body names. A field of the other kind of monitor is ignored.
-        A past monitor's window is checked against the last 30 days only when the window
+        metadata.name must be the monitor's name in the path, and spec.type its type. An
+        optional spec field the body leaves out is kept. A field of the other kind of monitor is
+        ignored. A past monitor's window is checked against the last 30 days only when the window
         changes. A change never starts or stops the monitor.
       operationId: updateMonitor
       requestBody:
@@ -14533,7 +14744,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateMonitorRequest"
+              $ref: "#/components/schemas/MonitorDocument"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -14542,17 +14753,37 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MonitorResponse"
+                $ref: "#/components/schemas/MonitorDocument"
         "400":
-          $ref: "#/components/responses/ObservabilityBadRequest"
+          description: The request is not valid; the message says why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
-          $ref: "#/components/responses/ObservabilityResourceNotFound"
+          description: The caller's organization has no such project, agent, monitor or evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "413":
-          $ref: "#/components/responses/ObservabilityTooLarge"
+          description: The request body is larger than 256 KiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     delete:
       x-amp-module: observability
       tags: [monitors]
@@ -14565,13 +14796,29 @@ paths:
         "204":
           description: Deleted
         "400":
-          $ref: "#/components/responses/ObservabilityBadRequest"
+          description: The request is not valid; the message says why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
-          $ref: "#/components/responses/ObservabilityResourceNotFound"
+          description: The caller's organization has no such project, agent, monitor or evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/agents/{agentName}/monitors/{monitorName}/start:
     parameters:
       - $ref: "#/components/parameters/ObservabilityAgentName"
@@ -14591,17 +14838,37 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MonitorResponse"
+                $ref: "#/components/schemas/MonitorDocument"
         "400":
-          $ref: "#/components/responses/ObservabilityBadRequest"
+          description: The request is not valid; the message says why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
-          $ref: "#/components/responses/ObservabilityResourceNotFound"
+          description: The caller's organization has no such project, agent, monitor or evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
-          $ref: "#/components/responses/ObservabilityConflict"
+          description: The change clashes with what exists; the message says how
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/agents/{agentName}/monitors/{monitorName}/stop:
     parameters:
       - $ref: "#/components/parameters/ObservabilityAgentName"
@@ -14621,17 +14888,37 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MonitorResponse"
+                $ref: "#/components/schemas/MonitorDocument"
         "400":
-          $ref: "#/components/responses/ObservabilityBadRequest"
+          description: The request is not valid; the message says why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
-          $ref: "#/components/responses/ObservabilityResourceNotFound"
+          description: The caller's organization has no such project, agent, monitor or evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
-          $ref: "#/components/responses/ObservabilityConflict"
+          description: The change clashes with what exists; the message says how
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/agents/{agentName}/monitors/{monitorName}/runs/{runId}/rerun:
     parameters:
       - $ref: "#/components/parameters/ObservabilityAgentName"
@@ -14655,15 +14942,35 @@ paths:
         "202":
           description: The rerun was passed to the plane
         "400":
-          $ref: "#/components/responses/ObservabilityBadRequest"
+          description: The request is not valid; the message says why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
-          $ref: "#/components/responses/ObservabilityResourceNotFound"
+          description: The caller's organization has no such project, agent, monitor or evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
-          $ref: "#/components/responses/ObservabilityConflict"
+          description: The change clashes with what exists; the message says how
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /observability/judge-connection:
     get:
       x-amp-module: observability
@@ -14682,17 +14989,25 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JudgeConnectionResponse"
+                $ref: "#/components/schemas/JudgeConnectionDocument"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: No judge connection is set
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservabilityErrorResponse"
+                $ref: "#/components/schemas/ErrorResponse"
     put:
       x-amp-module: observability
       tags: [judge]
@@ -14709,7 +15024,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/JudgeConnectionRequest"
+              $ref: "#/components/schemas/JudgeConnectionDocument"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -14718,15 +15033,31 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JudgeConnectionResponse"
+                $ref: "#/components/schemas/JudgeConnectionDocument"
         "400":
-          $ref: "#/components/responses/ObservabilityBadRequest"
+          description: The request is not valid; the message says why
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
-          $ref: "#/components/responses/ObservabilityUnauthorized"
+          description: Not signed in, or the sign-in names no organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
-          $ref: "#/components/responses/ObservabilityForbidden"
+          description: The caller lacks a permission the route needs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "413":
-          $ref: "#/components/responses/ObservabilityTooLarge"
+          description: The request body is larger than 256 KiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /budgets:
     get:
       x-amp-module: ai-gateway
@@ -16540,48 +16871,6 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/AIHubErrorResponse"
-    ObservabilityUnauthorized:
-      description: Not signed in, or the sign-in names no organization
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ObservabilityErrorResponse"
-    ObservabilityNotFound:
-      description: The module is not active
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ObservabilityErrorResponse"
-    ObservabilityBadRequest:
-      description: The request is not valid; the message says why
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ObservabilityErrorResponse"
-    ObservabilityForbidden:
-      description: The caller lacks a permission the route needs
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ObservabilityErrorResponse"
-    ObservabilityResourceNotFound:
-      description: The caller's organization has no such project, agent, monitor or evaluator
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ObservabilityErrorResponse"
-    ObservabilityConflict:
-      description: The change clashes with what exists; the message says how
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ObservabilityErrorResponse"
-    ObservabilityTooLarge:
-      description: The request body is larger than 256 KiB
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ObservabilityErrorResponse"
   schemas:
     DeprecateSubscriptionPlanRequest:
       type: object
@@ -23614,28 +23903,61 @@ components:
             plane, and for the shared plane when the module's `gateway_otlp_endpoint` setting is
             unset.
           example: http://otel-collector:4319
-    ObservabilityPlane:
+    ObservabilityPlaneDocument:
       type: object
-      description: An observability plane as its page shows it. Never its credential or a join code.
-      required: [id, name, otlpEndpoint, gatewayOtlpEndpoint, queryUrl, owner, serving, connectedAt, connected]
+      description: >-
+        An observability plane, as a document. metadata.name and metadata.uid are the plane's ID, which the
+        server sets: metadata is left out when connecting one. Never its credential or a join code.
+      required: [apiVersion, kind, spec]
       properties:
-        id:
+        apiVersion:
           type: string
-          format: uuid
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - ObservabilityPlane
+        metadata:
+          $ref: "#/components/schemas/GatewayDocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/ObservabilityPlaneSpec"
+        status:
+          $ref: "#/components/schemas/ObservabilityPlaneStatus"
+    ObservabilityPlaneSpec:
+      type: object
+      additionalProperties: false
+      required: [name, otlpEndpoint, gatewayOtlpEndpoint, queryUrl]
+      properties:
         name:
           type: string
+          maxLength: 128
+          example: Acme EU plane
         otlpEndpoint:
           type: string
           format: uri
-          description: The plane's OTLP/HTTP base URL, as agents reach it.
+          maxLength: 2048
+          description: The plane's OTLP/HTTP base URL as agents reach it, without `/v1/traces`; no login, query or fragment.
+          example: https://otel.acme.example.com
         gatewayOtlpEndpoint:
           type: string
           format: uri
-          description: The plane's OTLP/gRPC address, as AI gateways reach it.
+          maxLength: 2048
+          description: The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
+          example: https://gateway-otel.acme.example.com:4319
         queryUrl:
           type: string
           format: uri
-          description: The plane's observability-query URL, as browsers reach it.
+          maxLength: 2048
+          description: The plane's observability-query URL as browsers reach it; https unless its host is this machine.
+          example: https://traces.acme.example.com
+    ObservabilityPlaneStatus:
+      type: object
+      readOnly: true
+      description: Server-populated and ignored on input.
+      required: [owner, serving, connected]
+      properties:
         owner:
           type: boolean
           description: Whether the caller's organization connected the plane, rather than joined it.
@@ -23644,6 +23966,9 @@ components:
           description: |
             Whether the plane serves the caller's organization now. A plane the organization
             connected serves it from when the plane first opens its channel.
+        connected:
+          type: boolean
+          description: Whether the plane's channel is open now.
         credentialId:
           type: string
           format: uuid
@@ -23651,16 +23976,10 @@ components:
         connectedBy:
           type: string
           description: The user who connected the plane. Only the organization that connected the plane sees it.
-        connectedAt:
-          type: string
-          format: date-time
         firstOpenedAt:
           type: string
           format: date-time
           description: When the plane first opened its channel. Absent until then.
-        connected:
-          type: boolean
-          description: Whether the plane's channel is open now.
         lastSeenAt:
           type: string
           format: date-time
@@ -23708,39 +24027,12 @@ components:
         joinedAt:
           type: string
           format: date-time
-    ConnectObservabilityPlaneRequest:
-      type: object
-      additionalProperties: false
-      required: [name, otlpEndpoint, gatewayOtlpEndpoint, queryUrl]
-      properties:
-        name:
-          type: string
-          maxLength: 128
-          example: Acme EU plane
-        otlpEndpoint:
-          type: string
-          format: uri
-          maxLength: 2048
-          description: The plane's OTLP/HTTP base URL as agents reach it, without `/v1/traces`; no login, query or fragment.
-          example: https://otel.acme.example.com
-        gatewayOtlpEndpoint:
-          type: string
-          format: uri
-          maxLength: 2048
-          description: The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
-          example: https://gateway-otel.acme.example.com:4319
-        queryUrl:
-          type: string
-          format: uri
-          maxLength: 2048
-          description: The plane's observability-query URL as browsers reach it; https unless its host is this machine.
-          example: https://traces.acme.example.com
     ObservabilityPlaneCredential:
       type: object
       required: [plane, credential]
       properties:
         plane:
-          $ref: "#/components/schemas/ObservabilityPlane"
+          $ref: "#/components/schemas/ObservabilityPlaneDocument"
         credential:
           type: string
           description: |
@@ -23762,14 +24054,6 @@ components:
       required: [code]
       properties:
         code:
-          type: string
-    ObservabilityErrorResponse:
-      type: object
-      required: [error, message]
-      properties:
-        error:
-          type: string
-        message:
           type: string
     EvaluatorConfigParam:
       type: object
@@ -23805,136 +24089,98 @@ components:
           items:
             type: string
           description: The values an enum, or a string, may take.
-    EvaluatorResponse:
+    EvaluatorDocument:
       type: object
-      required: [id, identifier, displayName, description, version, provider, level, tags, isBuiltin, configSchema]
+      description: >-
+        A built-in or custom evaluator, as a document. metadata.name is the identifier monitors use for it;
+        metadata.uid its ID, which for a built-in evaluator is the same in every organization. An evaluator
+        belongs to the organization, so it takes no annotation. A built-in evaluator can't be changed.
+      required: [apiVersion, kind, metadata, spec]
       properties:
-        id:
+        apiVersion:
           type: string
-          description: The evaluator's ID; a built-in evaluator's is the same in every organization.
-        identifier:
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
           type: string
-          description: The name monitors use for the evaluator.
-          example: groundedness
+          description: Must match the route; never ignored.
+          enum:
+            - Evaluator
+        metadata:
+          $ref: "#/components/schemas/GatewayDocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/EvaluatorSpec"
+        status:
+          $ref: "#/components/schemas/EvaluatorStatus"
+    EvaluatorSpec:
+      type: object
+      required: [displayName, type, level, source]
+      properties:
         displayName:
           type: string
+          minLength: 1
+          maxLength: 128
         description:
           type: string
-        version:
+          maxLength: 512
+        type:
           type: string
-          example: "1.0"
+          enum: [code, llm_judge]
+          x-enum-varnames: [EvaluatorSpecTypeCode, EvaluatorSpecTypeLlmJudge]
+          description: Python code, or a prompt an LLM judge answers. Can't change once created.
+        level:
+          type: string
+          enum: [trace, agent, llm]
+          x-enum-varnames: [EvaluatorSpecLevelTrace, EvaluatorSpecLevelAgent, EvaluatorSpecLevelLlm]
+          description: What one score is for. Can't change once created.
+        source:
+          type: string
+          minLength: 1
+          description: The Python code or the prompt, at most 64 KiB.
+        tags:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 64
+        configSchema:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/EvaluatorConfigParam"
+          description: |
+            The settings a monitor may give the evaluator. A judge's, as returned, starts with the settings
+            every judge takes; at most 50 may be set.
+    EvaluatorStatus:
+      type: object
+      readOnly: true
+      description: Server-populated and ignored on input.
+      required: [builtin, provider, version]
+      properties:
+        builtin:
+          type: boolean
         provider:
           type: string
           description: |
             `standard` or `llm_judge` for a built-in evaluator, `custom_code` or
             `custom_llm_judge` for a custom one.
-        level:
+        version:
           type: string
-          enum: [trace, agent, llm]
-          x-enum-varnames: [EvaluatorResponseLevelTrace, EvaluatorResponseLevelAgent, EvaluatorResponseLevelLlm]
-          description: What one score is for.
-        tags:
-          type: array
-          maxItems: 1000
-          items:
-            type: string
-        isBuiltin:
-          type: boolean
-        configSchema:
-          type: array
-          maxItems: 1000
-          items:
-            $ref: "#/components/schemas/EvaluatorConfigParam"
-          description: |
-            The settings a monitor may give the evaluator. A judge's starts with the settings
-            every judge takes.
-        type:
-          type: string
-          enum: [code, llm_judge]
-          x-enum-varnames: [EvaluatorResponseTypeCode, EvaluatorResponseTypeLlmJudge]
-          description: Python code, or a prompt an LLM judge answers.
-        source:
-          type: string
-          description: The Python code or the prompt.
+          example: "1.0"
     EvaluatorListResponse:
       type: object
-      required: [evaluators, total, limit, offset]
+      required: [count, list, pagination]
       properties:
-        evaluators:
-          type: array
-          maxItems: 1000
-          items:
-            $ref: "#/components/schemas/EvaluatorResponse"
-        total:
+        count:
           type: integer
-          description: How many evaluators match the filters.
-        limit:
-          type: integer
-        offset:
-          type: integer
-    CreateEvaluatorRequest:
-      type: object
-      required: [displayName, type, level, source]
-      properties:
-        identifier:
-          type: string
-          description: The identifier; made from the display name when left out.
-          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-          maxLength: 128
-        displayName:
-          type: string
-          minLength: 1
-          maxLength: 128
-        description:
-          type: string
-          maxLength: 512
-        type:
-          type: string
-          enum: [code, llm_judge]
-          x-enum-varnames: [CreateEvaluatorRequestTypeCode, CreateEvaluatorRequestTypeLlmJudge]
-        level:
-          type: string
-          enum: [trace, agent, llm]
-          x-enum-varnames: [CreateEvaluatorRequestLevelTrace, CreateEvaluatorRequestLevelAgent, CreateEvaluatorRequestLevelLlm]
-        source:
-          type: string
-          description: The Python code or the prompt, at most 64 KiB.
-          minLength: 1
-        configSchema:
+          format: int32
+          description: Number of items in this page.
+        list:
           type: array
-          maxItems: 50
           items:
-            $ref: "#/components/schemas/EvaluatorConfigParam"
-        tags:
-          type: array
-          maxItems: 20
-          items:
-            type: string
-            maxLength: 64
-    UpdateEvaluatorRequest:
-      type: object
-      properties:
-        displayName:
-          type: string
-          minLength: 1
-          maxLength: 128
-        description:
-          type: string
-          maxLength: 512
-        source:
-          type: string
-          minLength: 1
-        configSchema:
-          type: array
-          maxItems: 50
-          items:
-            $ref: "#/components/schemas/EvaluatorConfigParam"
-        tags:
-          type: array
-          maxItems: 20
-          items:
-            type: string
-            maxLength: 64
+            $ref: "#/components/schemas/EvaluatorDocument"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
     MonitorEvaluator:
       type: object
       required: [identifier, displayName]
@@ -23962,15 +24208,34 @@ components:
             The evaluator's alert rule: a run whose mean score for this evaluator is under it sends
             an alert to the monitor's alertChannels. Above 0 and at most 1; left out for no rule.
           example: 0.9
-    CreateMonitorRequest:
+    MonitorDocument:
       type: object
-      required: [name, displayName, type, evaluators]
+      description: >-
+        A monitor of an agent, as a document. metadata.name is the monitor's name, a DNS label unique among
+        the agent's monitors; metadata.uid its ID. The `ai-control-plane.choreolabs.com/project-id` and
+        `ai-control-plane.choreolabs.com/agent` annotations are required and must name the project query
+        parameter and the agent in the path.
+      required: [apiVersion, kind, metadata, spec]
       properties:
-        name:
+        apiVersion:
           type: string
-          description: A DNS label, unique among the agent's monitors.
-          pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-          maxLength: 63
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - Monitor
+        metadata:
+          $ref: "#/components/schemas/GatewayDocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/MonitorSpec"
+        status:
+          $ref: "#/components/schemas/MonitorStatus"
+    MonitorSpec:
+      type: object
+      required: [displayName, type, evaluators]
+      properties:
         displayName:
           type: string
           minLength: 1
@@ -23981,8 +24246,8 @@ components:
         type:
           type: string
           enum: [future, past]
-          x-enum-varnames: [CreateMonitorRequestTypeFuture, CreateMonitorRequestTypePast]
-          description: "`future` runs every interval from now on; `past` runs once over a past window."
+          x-enum-varnames: [MonitorSpecTypeFuture, MonitorSpecTypePast]
+          description: "`future` runs every interval from now on; `past` runs once over a past window. Can't change once created."
         evaluators:
           type: array
           minItems: 1
@@ -23993,7 +24258,7 @@ components:
           type: integer
           minimum: 5
           maximum: 43200
-          description: A future monitor's interval; 60 when left out.
+          description: A future monitor's interval; 60 when left out on create.
         traceStart:
           type: string
           format: date-time
@@ -24005,107 +24270,34 @@ components:
         samplingRate:
           type: number
           format: double
-          description: The share of traces scored, above 0 and at most 1; 1 when left out.
+          description: The share of traces scored, above 0 and at most 1; 1 when left out on create.
         alertChannels:
           type: array
           maxItems: 20
           description: |
             The organization's notification channels, by handle, that the monitor's alerts go to.
             Each must be available to the monitor's project. Needed when an evaluator has
-            alertBelow; none when left out.
+            alertBelow; none when left out on create.
           items:
             type: string
             minLength: 1
             maxLength: 100
-    UpdateMonitorRequest:
+    MonitorStatus:
       type: object
+      readOnly: true
+      description: Server-populated and ignored on input.
+      required: [state, agentId]
       properties:
-        displayName:
-          type: string
-          minLength: 1
-          maxLength: 128
-        description:
-          type: string
-          maxLength: 512
-        evaluators:
-          type: array
-          minItems: 1
-          maxItems: 50
-          items:
-            $ref: "#/components/schemas/MonitorEvaluator"
-        intervalMinutes:
-          type: integer
-          minimum: 5
-          maximum: 43200
-        traceStart:
-          type: string
-          format: date-time
-        traceEnd:
-          type: string
-          format: date-time
-        samplingRate:
-          type: number
-          format: double
-        alertChannels:
-          type: array
-          maxItems: 20
-          description: Replaces the monitor's notification channels; an empty list removes them.
-          items:
-            type: string
-            minLength: 1
-            maxLength: 100
-    MonitorResponse:
-      type: object
-      required: [id, name, displayName, description, type, projectName, agentName, agentId, evaluators, alertChannels, samplingRate, status, createdAt]
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        displayName:
-          type: string
-        description:
-          type: string
-        type:
-          type: string
-          enum: [future, past]
-          x-enum-varnames: [MonitorResponseTypeFuture, MonitorResponseTypePast]
-        projectName:
-          type: string
-        agentName:
-          type: string
-        agentId:
-          type: string
-        evaluators:
-          type: array
-          maxItems: 50
-          items:
-            $ref: "#/components/schemas/MonitorEvaluator"
-        alertChannels:
-          type: array
-          maxItems: 20
-          description: The notification channels, by handle, that the monitor's alerts go to.
-          items:
-            type: string
-        intervalMinutes:
-          type: integer
-          description: A future monitor's interval.
-        traceStart:
-          type: string
-          format: date-time
-        traceEnd:
-          type: string
-          format: date-time
-        samplingRate:
-          type: number
-          format: double
-        status:
+        state:
           type: string
           enum: [Active, Suspended, Failed, Unknown]
-          x-enum-varnames: [MonitorResponseStatusActive, MonitorResponseStatusSuspended, MonitorResponseStatusFailed, MonitorResponseStatusUnknown]
+          x-enum-varnames: [MonitorStatusStateActive, MonitorStatusStateSuspended, MonitorStatusStateFailed, MonitorStatusStateUnknown]
           description: |
             A future monitor is Active while started and Suspended while stopped. A past monitor
             is Failed once the run over its window failed, and Active otherwise.
+        agentId:
+          type: string
+          description: The ID of the agent the monitor is for.
         latestRun:
           $ref: "#/components/schemas/MonitorLatestRun"
         nextRunTime:
@@ -24114,9 +24306,6 @@ components:
           description: |
             When a started future monitor runs next, as its plane last reported; left out
             while it is stopped, before its first run ends, and once that time has passed.
-        createdAt:
-          type: string
-          format: date-time
     MonitorLatestRun:
       type: object
       description: |
@@ -24174,16 +24363,41 @@ components:
           description: '"mean" is always present: a number from 0 to 1, or null when nothing was scored.'
     MonitorListResponse:
       type: object
-      required: [monitors, total]
+      required: [count, list, pagination]
       properties:
-        monitors:
-          type: array
-          maxItems: 1000
-          items:
-            $ref: "#/components/schemas/MonitorResponse"
-        total:
+        count:
           type: integer
-    JudgeConnectionRequest:
+          format: int32
+          description: Number of items in this page.
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonitorDocument"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    JudgeConnectionDocument:
+      type: object
+      description: >-
+        The address, model and key the organization's LLM judges call, as a document. There is one per
+        organization, so metadata.name is always `default`; metadata may be left out when setting it.
+      required: [apiVersion, kind, spec]
+      properties:
+        apiVersion:
+          type: string
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - JudgeConnection
+        metadata:
+          $ref: "#/components/schemas/GatewayDocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/JudgeConnectionSpec"
+        status:
+          $ref: "#/components/schemas/JudgeConnectionStatus"
+    JudgeConnectionSpec:
       type: object
       required: [baseUrl, model]
       properties:
@@ -24207,23 +24421,20 @@ components:
           maxLength: 4096
           writeOnly: true
           description: |
-            The key the judge sends. Left out, the stored key is kept; it must be sent again when
-            the address moves to another scheme, host or port.
-    JudgeConnectionResponse:
+            The key the judge sends. Never returned. Left out, the stored key is kept; it must be sent
+            again when the address moves to another scheme, host or port.
+    JudgeConnectionStatus:
       type: object
-      required: [baseUrl, model, hasApiKey, updatedBy, updatedAt]
+      readOnly: true
+      description: Server-populated and ignored on input.
+      required: [hasApiKey, updatedBy, updateTimestamp]
       properties:
-        baseUrl:
-          type: string
-          format: uri
-        model:
-          type: string
         hasApiKey:
           type: boolean
           description: Whether a key is stored. The key itself is never returned.
         updatedBy:
           type: string
-        updatedAt:
+        updateTimestamp:
           type: string
           format: date-time
     Budget:

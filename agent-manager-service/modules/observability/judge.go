@@ -67,20 +67,28 @@ type judgeConnectionRow struct {
 
 func (judgeConnectionRow) TableName() string { return judgeConnectionsTable }
 
-// JudgeConnectionRequest sets the judge connection; an absent apiKey keeps the stored key.
-type JudgeConnectionRequest struct {
-	BaseURL string  `json:"baseUrl"`
-	Model   string  `json:"model"`
-	APIKey  *string `json:"apiKey"`
+// JudgeConnectionDocument is the organization's judge connection as a document; it has only one, named
+// singletonName. The key is never returned.
+type JudgeConnectionDocument struct {
+	APIVersion string                 `json:"apiVersion"`
+	Kind       string                 `json:"kind"`
+	Metadata   *DocumentMetadata      `json:"metadata,omitempty"`
+	Spec       JudgeConnectionSpec    `json:"spec"`
+	Status     *JudgeConnectionStatus `json:"status,omitempty"`
 }
 
-// JudgeConnectionResponse is the judge connection; the key is never returned.
-type JudgeConnectionResponse struct {
-	BaseURL   string    `json:"baseUrl"`
-	Model     string    `json:"model"`
-	HasAPIKey bool      `json:"hasApiKey"`
-	UpdatedBy string    `json:"updatedBy"`
-	UpdatedAt time.Time `json:"updatedAt"`
+// JudgeConnectionSpec is the address and model LLM judges call; an absent apiKey keeps the stored key.
+type JudgeConnectionSpec struct {
+	BaseURL string  `json:"baseUrl"`
+	Model   string  `json:"model"`
+	APIKey  *string `json:"apiKey,omitempty"`
+}
+
+// JudgeConnectionStatus is what the server sets on the judge connection.
+type JudgeConnectionStatus struct {
+	HasAPIKey       bool      `json:"hasApiKey"`
+	UpdatedBy       string    `json:"updatedBy"`
+	UpdateTimestamp time.Time `json:"updateTimestamp"`
 }
 
 // getJudge serves GET /judge-connection: the caller's organization's judge connection, without its key.
@@ -94,20 +102,28 @@ func (e evaluation) getJudge(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		e.fail(w, r, "reading the judge connection", err)
 	default:
-		writeJSON(w, http.StatusOK, row.response())
+		writeJSON(w, http.StatusOK, row.document())
 	}
 }
 
 // putJudge serves PUT /judge-connection: sets the address and model, and the key when one is sent.
 func (e evaluation) putJudge(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var req JudgeConnectionRequest
-	if !decodeBody(w, r, &req) {
+	var doc JudgeConnectionDocument
+	if !decodeBody(w, r, &doc) {
 		return
 	}
-	if e.refused(w, r, "setting the judge connection", checkJudge(req)) {
+	err := checkEnvelope(doc.APIVersion, doc.Kind, kindJudgeConnection)
+	if err == nil {
+		err = checkSingleton(doc.Metadata)
+	}
+	if err == nil {
+		err = checkJudge(doc.Spec)
+	}
+	if e.refused(w, r, "setting the judge connection", err) {
 		return
 	}
+	req := doc.Spec
 	orgID := modkit.OrgID(ctx)
 	if _, err := e.core().EnsureOrg(ctx, orgID); err != nil {
 		e.fail(w, r, "setting the judge connection", err)
@@ -126,7 +142,7 @@ func (e evaluation) putJudge(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx = staged
 	}
-	err := e.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = e.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if req.APIKey != nil {
 			fields["has_api_key"] = true
 			if err := e.secrets().In(tx).Put(ctx, orgID, judgeKeyPath, *req.APIKey); err != nil {
@@ -157,7 +173,7 @@ func (e evaluation) putJudge(w http.ResponseWriter, r *http.Request) {
 	modkit.AuditDetail(ctx, "baseUrl", row.BaseURL)
 	modkit.AuditDetail(ctx, "model", row.Model)
 	modkit.AuditDetail(ctx, "apiKeyChanged", req.APIKey != nil)
-	writeJSON(w, http.StatusOK, row.response())
+	writeJSON(w, http.StatusOK, row.document())
 }
 
 // keyStaysWithItsHost refuses to keep the stored key for an address on another scheme, host or port.
@@ -175,7 +191,7 @@ func keyStaysWithItsHost(tx *gorm.DB, orgID, baseURL string) error {
 		return err
 	}
 	if old.HasAPIKey && origin(old.BaseURL) != origin(baseURL) {
-		return badRequest("apiKey is required when the address's scheme, host or port changes")
+		return badRequest("spec.apiKey is required when the address's scheme, host or port changes")
 	}
 	return nil
 }
@@ -193,22 +209,26 @@ func origin(raw string) string {
 	return scheme + "://" + strings.ToLower(u.Hostname()) + ":" + port
 }
 
-// response is the row's response.
-func (row judgeConnectionRow) response() JudgeConnectionResponse {
-	return JudgeConnectionResponse{BaseURL: row.BaseURL, Model: row.Model, HasAPIKey: row.HasAPIKey, UpdatedBy: row.UpdatedBy, UpdatedAt: row.UpdatedAt}
+// document is the row as a document, without the key.
+func (row judgeConnectionRow) document() JudgeConnectionDocument {
+	return JudgeConnectionDocument{
+		APIVersion: apiVersion, Kind: kindJudgeConnection, Metadata: &DocumentMetadata{Name: singletonName},
+		Spec:   JudgeConnectionSpec{BaseURL: row.BaseURL, Model: row.Model},
+		Status: &JudgeConnectionStatus{HasAPIKey: row.HasAPIKey, UpdatedBy: row.UpdatedBy, UpdateTimestamp: row.UpdatedAt},
+	}
 }
 
 // checkJudge checks a judge connection; no message ever repeats the key.
-func checkJudge(req JudgeConnectionRequest) error {
+func checkJudge(req JudgeConnectionSpec) error {
 	u, err := url.Parse(req.BaseURL)
 	switch {
 	case len(req.BaseURL) > maxJudgeURL || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
 		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
-		return badRequest("baseUrl must be an http(s) URL of at most 2048 characters, with no login, query or fragment")
+		return badRequest("spec.baseUrl must be an http(s) URL of at most 2048 characters, with no login, query or fragment")
 	case !lengthOK(req.Model, 1, maxJudgeModel) || strings.TrimSpace(req.Model) != req.Model || hasControl(req.Model):
-		return badRequest("model must have 1 to 255 characters, with no control characters or spaces around it")
+		return badRequest("spec.model must have 1 to 255 characters, with no control characters or spaces around it")
 	case req.APIKey != nil && (len(*req.APIKey) == 0 || len(*req.APIKey) > maxJudgeKey || strings.IndexFunc(*req.APIKey, unicode.IsSpace) >= 0 || hasControl(*req.APIKey)):
-		return badRequest("apiKey must have 1 to 4096 characters, with no spaces or control characters")
+		return badRequest("spec.apiKey must have 1 to 4096 characters, with no spaces or control characters")
 	}
 	return nil
 }

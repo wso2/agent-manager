@@ -84,7 +84,7 @@ func TestEachSettingChangeReachesThePlane(t *testing.T) {
 	assert.Empty(t, first.Monitors)
 	assert.Empty(t, first.Judges)
 
-	var ev EvaluatorResponse
+	var ev EvaluatorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", judgeBody("Polite Reply"), &ev))
 	c := change(t, p)
 	require.NotNil(t, c.Evaluator)
@@ -93,7 +93,7 @@ func TestEachSettingChangeReachesThePlane(t *testing.T) {
 	evaluatorID := c.ID
 
 	edited := judgeBody("Polite Reply")
-	edited["source"] = judgeSource + " Be strict."
+	edited = with(edited, "source", judgeSource+" Be strict.")
 	require.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodPut, "/observability/evaluators/polite-reply", edited, nil))
 	c = change(t, p)
 	assert.Equal(t, evaluatorID, c.ID)
@@ -101,7 +101,7 @@ func TestEachSettingChangeReachesThePlane(t *testing.T) {
 
 	assert.Equal(t, http.StatusConflict, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", judgeBody("Polite Reply"), nil))
 
-	var m MonitorResponse
+	var m MonitorDocument
 	body := futureMonitor("quality", eval("accuracy", "Accuracy", nil), eval("polite-reply", "Polite", map[string]any{"temperature": 0.5}))
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, body, &m))
 	c = change(t, p)
@@ -110,7 +110,7 @@ func TestEachSettingChangeReachesThePlane(t *testing.T) {
 	evals := c.Monitor.Evaluators
 	c.Monitor.Evaluators = nil
 	assert.Equal(t, obsproto.Monitor{
-		OrgID: orgA, ID: m.ID, ProjectID: c.Monitor.ProjectID, AgentID: agent1, Name: "quality", Kind: "future",
+		OrgID: orgA, ID: m.Metadata.UID, ProjectID: c.Monitor.ProjectID, AgentID: agent1, Name: "quality", Kind: "future",
 		IntervalMinutes: &interval, SamplingPPM: 1_000_000, Started: true,
 	}, *c.Monitor)
 	require.Len(t, evals, 2, "its evaluators in order, with their settings")
@@ -119,7 +119,7 @@ func TestEachSettingChangeReachesThePlane(t *testing.T) {
 	assert.NotEmpty(t, c.Monitor.ProjectID)
 	assert.Equal(t, http.StatusConflict, w.call(t, orgA, dev, http.MethodPost, monitorsURL, body, nil))
 
-	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPatch, monitorURL("quality", ""),
+	require.Equal(t, http.StatusOK, w.put(t, orgA, dev, monitorURL("quality", ""),
 		map[string]any{"intervalMinutes": 15, "samplingRate": 0.25, "evaluators": []any{eval("accuracy", "Accuracy", nil)}}, nil))
 	c = change(t, p)
 	assert.Equal(t, 15, *c.Monitor.IntervalMinutes)
@@ -134,7 +134,7 @@ func TestEachSettingChangeReachesThePlane(t *testing.T) {
 
 	require.Equal(t, http.StatusNoContent, w.call(t, orgA, dev, http.MethodDelete, monitorURL("quality", ""), nil, nil))
 	c = change(t, p)
-	assert.Equal(t, obsproto.SettingChanged{OrgID: orgA, Setting: obsproto.SettingMonitor, ID: m.ID, Deleted: true}, c)
+	assert.Equal(t, obsproto.SettingChanged{OrgID: orgA, Setting: obsproto.SettingMonitor, ID: m.Metadata.UID, Deleted: true}, c)
 
 	require.Equal(t, http.StatusNoContent, w.call(t, orgA, admin, http.MethodDelete, "/observability/evaluators/polite-reply", nil, nil))
 	c = change(t, p)
@@ -151,7 +151,7 @@ func TestJudgeKeyIsReadOnlyWhenItIsSent(t *testing.T) {
 	judge := grants(PermJudgeManage)
 	require.Equal(t, http.StatusOK, w.call(t, orgA, judge, http.MethodPut, "/observability/judge-connection", judgeBodyWithKey(judgeKey), nil))
 	require.Equal(t, http.StatusOK, w.call(t, orgB, judge, http.MethodPut, "/observability/judge-connection",
-		map[string]any{"baseUrl": "http://fake-llm:8080", "model": "small"}, nil))
+		judgeDoc(map[string]any{"baseUrl": "http://fake-llm:8080", "model": "small"}), nil))
 
 	var rows []planeMessage
 	require.NoError(t, w.db.Order("seq").Find(&rows).Error)
@@ -312,7 +312,7 @@ func TestSettingsChangedWhileThePlaneIsAway(t *testing.T) {
 
 	require.Equal(t, http.StatusNoContent, w.call(t, orgA, admin, http.MethodDelete, "/observability/evaluators/polite-reply", nil, nil))
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", judgeBody("Kind Reply"), nil))
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPost, monitorURL("quality", "/stop"), nil, nil))
 	require.Equal(t, http.StatusCreated, w.call(t, orgB, dev, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), nil))
@@ -338,7 +338,7 @@ func TestSettingsChangedWhileThePlaneIsAway(t *testing.T) {
 	assert.Equal(t, "kind-reply", change(t, p).Evaluator.Identifier)
 	for range 2 {
 		c = change(t, p)
-		assert.Equal(t, m.ID, c.ID)
+		assert.Equal(t, m.Metadata.UID, c.ID)
 		assert.False(t, c.Monitor.Started, "both of the monitor's changes say how it is now")
 	}
 	assert.Equal(t, orgB, change(t, p).OrgID)

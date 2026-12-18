@@ -14,40 +14,40 @@ import (
 	"encoding/json"
 )
 
-// checks if the JudgeConnectionRequest type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &JudgeConnectionRequest{}
+// checks if the JudgeConnectionSpec type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &JudgeConnectionSpec{}
 
-// JudgeConnectionRequest struct for JudgeConnectionRequest
-type JudgeConnectionRequest struct {
+// JudgeConnectionSpec struct for JudgeConnectionSpec
+type JudgeConnectionSpec struct {
 	// The base URL of an OpenAI-style API, such as an AI gateway's proxy: http or https, with no login, query or fragment.
 	BaseUrl string `json:"baseUrl"`
 	// The model an LLM judge uses when its monitor leaves `model` empty.
 	Model string `json:"model"`
-	// The key the judge sends. Left out, the stored key is kept; it must be sent again when the address moves to another scheme, host or port.
+	// The key the judge sends. Never returned. Left out, the stored key is kept; it must be sent again when the address moves to another scheme, host or port.
 	ApiKey *string `json:"apiKey,omitempty"`
 }
 
-// NewJudgeConnectionRequest instantiates a new JudgeConnectionRequest object
+// NewJudgeConnectionSpec instantiates a new JudgeConnectionSpec object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewJudgeConnectionRequest(baseUrl string, model string) *JudgeConnectionRequest {
-	this := JudgeConnectionRequest{}
+func NewJudgeConnectionSpec(baseUrl string, model string) *JudgeConnectionSpec {
+	this := JudgeConnectionSpec{}
 	this.BaseUrl = baseUrl
 	this.Model = model
 	return &this
 }
 
-// NewJudgeConnectionRequestWithDefaults instantiates a new JudgeConnectionRequest object
+// NewJudgeConnectionSpecWithDefaults instantiates a new JudgeConnectionSpec object
 // This constructor will only assign default values to properties that have it defined,
 // but it doesn't guarantee that properties required by API are set
-func NewJudgeConnectionRequestWithDefaults() *JudgeConnectionRequest {
-	this := JudgeConnectionRequest{}
+func NewJudgeConnectionSpecWithDefaults() *JudgeConnectionSpec {
+	this := JudgeConnectionSpec{}
 	return &this
 }
 
 // GetBaseUrl returns the BaseUrl field value
-func (o *JudgeConnectionRequest) GetBaseUrl() string {
+func (o *JudgeConnectionSpec) GetBaseUrl() string {
 	if o == nil {
 		var ret string
 		return ret
@@ -58,7 +58,7 @@ func (o *JudgeConnectionRequest) GetBaseUrl() string {
 
 // GetBaseUrlOk returns a tuple with the BaseUrl field value
 // and a boolean to check if the value has been set.
-func (o *JudgeConnectionRequest) GetBaseUrlOk() (*string, bool) {
+func (o *JudgeConnectionSpec) GetBaseUrlOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -66,12 +66,12 @@ func (o *JudgeConnectionRequest) GetBaseUrlOk() (*string, bool) {
 }
 
 // SetBaseUrl sets field value
-func (o *JudgeConnectionRequest) SetBaseUrl(v string) {
+func (o *JudgeConnectionSpec) SetBaseUrl(v string) {
 	o.BaseUrl = v
 }
 
 // GetModel returns the Model field value
-func (o *JudgeConnectionRequest) GetModel() string {
+func (o *JudgeConnectionSpec) GetModel() string {
 	if o == nil {
 		var ret string
 		return ret
@@ -82,7 +82,7 @@ func (o *JudgeConnectionRequest) GetModel() string {
 
 // GetModelOk returns a tuple with the Model field value
 // and a boolean to check if the value has been set.
-func (o *JudgeConnectionRequest) GetModelOk() (*string, bool) {
+func (o *JudgeConnectionSpec) GetModelOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -90,12 +90,12 @@ func (o *JudgeConnectionRequest) GetModelOk() (*string, bool) {
 }
 
 // SetModel sets field value
-func (o *JudgeConnectionRequest) SetModel(v string) {
+func (o *JudgeConnectionSpec) SetModel(v string) {
 	o.Model = v
 }
 
 // GetApiKey returns the ApiKey field value if set, zero value otherwise.
-func (o *JudgeConnectionRequest) GetApiKey() string {
+func (o *JudgeConnectionSpec) GetApiKey() string {
 	if o == nil || IsNil(o.ApiKey) {
 		var ret string
 		return ret
@@ -105,7 +105,7 @@ func (o *JudgeConnectionRequest) GetApiKey() string {
 
 // GetApiKeyOk returns a tuple with the ApiKey field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *JudgeConnectionRequest) GetApiKeyOk() (*string, bool) {
+func (o *JudgeConnectionSpec) GetApiKeyOk() (*string, bool) {
 	if o == nil || IsNil(o.ApiKey) {
 		return nil, false
 	}
@@ -113,7 +113,7 @@ func (o *JudgeConnectionRequest) GetApiKeyOk() (*string, bool) {
 }
 
 // HasApiKey returns a boolean if a field has been set.
-func (o *JudgeConnectionRequest) HasApiKey() bool {
+func (o *JudgeConnectionSpec) HasApiKey() bool {
 	if o != nil && !IsNil(o.ApiKey) {
 		return true
 	}
@@ -122,11 +122,11 @@ func (o *JudgeConnectionRequest) HasApiKey() bool {
 }
 
 // SetApiKey gets a reference to the given string and assigns it to the ApiKey field.
-func (o *JudgeConnectionRequest) SetApiKey(v string) {
+func (o *JudgeConnectionSpec) SetApiKey(v string) {
 	o.ApiKey = &v
 }
 
-func (o JudgeConnectionRequest) MarshalJSON() ([]byte, error) {
+func (o JudgeConnectionSpec) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -134,7 +134,7 @@ func (o JudgeConnectionRequest) MarshalJSON() ([]byte, error) {
 	return json.Marshal(toSerialize)
 }
 
-func (o JudgeConnectionRequest) ToMap() (map[string]interface{}, error) {
+func (o JudgeConnectionSpec) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["baseUrl"] = o.BaseUrl
 	toSerialize["model"] = o.Model
@@ -144,38 +144,38 @@ func (o JudgeConnectionRequest) ToMap() (map[string]interface{}, error) {
 	return toSerialize, nil
 }
 
-type NullableJudgeConnectionRequest struct {
-	value *JudgeConnectionRequest
+type NullableJudgeConnectionSpec struct {
+	value *JudgeConnectionSpec
 	isSet bool
 }
 
-func (v NullableJudgeConnectionRequest) Get() *JudgeConnectionRequest {
+func (v NullableJudgeConnectionSpec) Get() *JudgeConnectionSpec {
 	return v.value
 }
 
-func (v *NullableJudgeConnectionRequest) Set(val *JudgeConnectionRequest) {
+func (v *NullableJudgeConnectionSpec) Set(val *JudgeConnectionSpec) {
 	v.value = val
 	v.isSet = true
 }
 
-func (v NullableJudgeConnectionRequest) IsSet() bool {
+func (v NullableJudgeConnectionSpec) IsSet() bool {
 	return v.isSet
 }
 
-func (v *NullableJudgeConnectionRequest) Unset() {
+func (v *NullableJudgeConnectionSpec) Unset() {
 	v.value = nil
 	v.isSet = false
 }
 
-func NewNullableJudgeConnectionRequest(val *JudgeConnectionRequest) *NullableJudgeConnectionRequest {
-	return &NullableJudgeConnectionRequest{value: val, isSet: true}
+func NewNullableJudgeConnectionSpec(val *JudgeConnectionSpec) *NullableJudgeConnectionSpec {
+	return &NullableJudgeConnectionSpec{value: val, isSet: true}
 }
 
-func (v NullableJudgeConnectionRequest) MarshalJSON() ([]byte, error) {
+func (v NullableJudgeConnectionSpec) MarshalJSON() ([]byte, error) {
 	return json.Marshal(v.value)
 }
 
-func (v *NullableJudgeConnectionRequest) UnmarshalJSON(src []byte) error {
+func (v *NullableJudgeConnectionSpec) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
 }

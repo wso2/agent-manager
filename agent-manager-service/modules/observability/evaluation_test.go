@@ -274,12 +274,37 @@ func monitorURL(name, suffix string) string {
 	return "/observability/agents/bot/monitors/" + name + suffix + "?project=shop"
 }
 
+// evaluatorDoc is an Evaluator document named name with spec.
+func evaluatorDoc(name string, spec map[string]any) map[string]any {
+	return map[string]any{"apiVersion": apiVersion, "kind": kindEvaluator, "metadata": map[string]any{"name": name}, "spec": spec}
+}
+
+// monitorDoc is a Monitor document named name with spec, of the agent bot in the project shop.
+func monitorDoc(name string, spec map[string]any) map[string]any {
+	annotations := map[string]string{modkit.AnnotationProjectID: "shop", modkit.AnnotationAgent: "bot"}
+	return map[string]any{"apiVersion": apiVersion, "kind": kindMonitor, "metadata": map[string]any{"name": name, "annotations": annotations}, "spec": spec}
+}
+
+// judgeBody is an LLM judge named after its display name.
 func judgeBody(name string) map[string]any {
-	return map[string]any{"displayName": name, "type": "llm_judge", "level": "trace", "source": judgeSource}
+	return evaluatorDoc(strings.ToLower(strings.ReplaceAll(name, " ", "-")),
+		map[string]any{"displayName": name, "type": "llm_judge", "level": "trace", "source": judgeSource})
 }
 
 func futureMonitor(name string, evals ...map[string]any) map[string]any {
-	return map[string]any{"name": name, "displayName": name, "type": "future", "evaluators": evals}
+	return monitorDoc(name, map[string]any{"displayName": name, "type": "future", "evaluators": evals})
+}
+
+// put changes the document at target as a client does: it reads it, lays change over its spec and puts it back.
+func (w evalWorld) put(t *testing.T, org string, perms map[string]bool, target string, change map[string]any, out any) int {
+	t.Helper()
+	var doc map[string]any
+	require.Equal(t, http.StatusOK, w.call(t, org, perms, http.MethodGet, target, nil, &doc))
+	delete(doc, "status")
+	for k, v := range change {
+		doc = with(doc, k, v)
+	}
+	return w.call(t, org, perms, http.MethodPut, target, doc, out)
 }
 
 func eval(identifier, displayName string, config map[string]any) map[string]any {
@@ -292,23 +317,29 @@ func TestEvaluatorListHasBuiltInAndCustom(t *testing.T) {
 
 	var all EvaluatorListResponse
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, "/observability/evaluators?limit=100", nil, &all))
-	assert.Equal(t, len(catalog.All())+1, all.Total)
-	assert.Equal(t, "polite-reply", all.Evaluators[0].Identifier, "custom evaluators come first")
-	assert.False(t, all.Evaluators[0].IsBuiltin)
-	assert.Equal(t, "custom_llm_judge", all.Evaluators[0].Provider)
-	assert.Equal(t, "model", all.Evaluators[0].ConfigSchema[0].Key, "a judge takes the settings every judge takes")
-	assert.False(t, all.Evaluators[0].ConfigSchema[0].Required, "a judge's model may be left empty")
+	assert.Equal(t, len(catalog.All())+1, all.Pagination.Total)
+	assert.Equal(t, len(all.List), all.Count)
+	first := all.List[0]
+	assert.Equal(t, apiVersion, first.APIVersion)
+	assert.Equal(t, kindEvaluator, first.Kind)
+	assert.Equal(t, "polite-reply", first.Metadata.Name, "custom evaluators come first")
+	assert.Empty(t, first.Metadata.Annotations, "an evaluator belongs to the organization")
+	assert.False(t, first.Status.Builtin)
+	assert.Equal(t, "custom_llm_judge", first.Status.Provider)
+	assert.Equal(t, "model", (*first.Spec.ConfigSchema)[0].Key, "a judge takes the settings every judge takes")
+	assert.False(t, (*first.Spec.ConfigSchema)[0].Required, "a judge's model may be left empty")
 	for _, b := range catalog.All() {
 		for _, p := range b.ConfigSchema {
 			assert.False(t, p.Key == "model" && p.Required, "built-in judge %s: model may be left empty", b.Identifier)
 		}
 	}
-	assert.True(t, all.Evaluators[1].IsBuiltin)
+	assert.True(t, all.List[1].Status.Builtin)
 
 	var page EvaluatorListResponse
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, "/observability/evaluators", nil, &page))
-	assert.Len(t, page.Evaluators, 20)
-	assert.Equal(t, 20, page.Limit)
+	assert.Len(t, page.List, 20)
+	assert.Equal(t, 20, page.Count)
+	assert.Equal(t, Pagination{Limit: 20, Offset: 0, Total: len(catalog.All()) + 1}, page.Pagination)
 
 	for query, want := range map[string]int{
 		"source=custom":              1,
@@ -321,15 +352,17 @@ func TestEvaluatorListHasBuiltInAndCustom(t *testing.T) {
 	} {
 		var got EvaluatorListResponse
 		require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, "/observability/evaluators?"+query, nil, &got), query)
-		assert.Equal(t, want, len(got.Evaluators), query)
+		assert.Equal(t, want, len(got.List), query)
+		assert.Equal(t, want, got.Count, query)
 	}
 	for _, query := range []string{"source=mine", "limit=0", "offset=-1"} {
 		assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, dev, http.MethodGet, "/observability/evaluators?"+query, nil, nil), query)
 	}
 
-	var one EvaluatorResponse
+	var one EvaluatorDocument
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, "/observability/evaluators/accuracy", nil, &one))
-	assert.True(t, one.IsBuiltin)
+	assert.True(t, one.Status.Builtin)
+	assert.Equal(t, "accuracy", one.Metadata.Name)
 	assert.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, "/observability/evaluators/polite-reply", nil, nil))
 	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, dev, http.MethodGet, "/observability/evaluators/nosuch", nil, nil))
 }
@@ -337,20 +370,20 @@ func TestEvaluatorListHasBuiltInAndCustom(t *testing.T) {
 // TestCodeEvaluatorNeedsWriteCode: without evaluator:write_code a caller can write a judge but not a code evaluator.
 func TestCodeEvaluatorNeedsWriteCode(t *testing.T) {
 	w := newEvalWorld(t)
-	code := map[string]any{"identifier": "short-answer", "displayName": "Short", "type": "code", "level": "trace", "source": codeSource}
+	code := evaluatorDoc("short-answer", map[string]any{"displayName": "Short", "type": "code", "level": "trace", "source": codeSource})
 
 	assert.Equal(t, http.StatusForbidden, w.call(t, orgA, lead, http.MethodPost, "/observability/evaluators", code, nil))
 	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, admin, http.MethodGet, "/observability/evaluators/short-answer", nil, nil), "nothing was saved")
 	assert.Equal(t, http.StatusCreated, w.call(t, orgA, lead, http.MethodPost, "/observability/evaluators", judgeBody("Kind"), nil))
-	assert.Equal(t, http.StatusOK, w.call(t, orgA, lead, http.MethodPut, "/observability/evaluators/kind", map[string]any{"source": "Is it kind? {trace.output}"}, nil))
+	assert.Equal(t, http.StatusOK, w.put(t, orgA, lead, "/observability/evaluators/kind", map[string]any{"source": "Is it kind? {trace.output}"}, nil))
 
 	assert.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", code, nil))
-	assert.Equal(t, http.StatusForbidden, w.call(t, orgA, lead, http.MethodPut, "/observability/evaluators/short-answer", map[string]any{"source": "def evaluate(t):\n    return 0"}, nil))
-	var got EvaluatorResponse
+	assert.Equal(t, http.StatusForbidden, w.put(t, orgA, lead, "/observability/evaluators/short-answer", map[string]any{"source": "def evaluate(t):\n    return 0"}, nil))
+	var got EvaluatorDocument
 	require.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodGet, "/observability/evaluators/short-answer", nil, &got))
-	assert.Equal(t, codeSource, got.Source, "the refused change was not saved")
-	assert.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodPut, "/observability/evaluators/short-answer", map[string]any{"displayName": "Shorter"}, &got))
-	assert.Equal(t, "Shorter", got.DisplayName)
+	assert.Equal(t, codeSource, got.Spec.Source, "the refused change was not saved")
+	assert.Equal(t, http.StatusOK, w.put(t, orgA, admin, "/observability/evaluators/short-answer", map[string]any{"displayName": "Shorter"}, &got))
+	assert.Equal(t, "Shorter", got.Spec.DisplayName)
 
 	require.True(t, lead[PermEvaluatorDelete])
 	assert.Equal(t, http.StatusForbidden, w.call(t, orgA, lead, http.MethodDelete, "/observability/evaluators/short-answer", nil, nil))
@@ -361,23 +394,26 @@ func TestCodeEvaluatorNeedsWriteCode(t *testing.T) {
 
 func TestCustomEvaluatorChecks(t *testing.T) {
 	w := newEvalWorld(t)
-	with := func(changes map[string]any) map[string]any {
+	checked := func(name string, changes map[string]any) map[string]any {
 		b := judgeBody("Checked")
+		b["metadata"] = map[string]any{"name": name}
 		for k, v := range changes {
-			b[k] = v
+			b = with(b, k, v)
 		}
 		return b
 	}
-	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", with(nil), nil))
-	assert.Equal(t, http.StatusConflict, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", with(nil), nil), "the same identifier twice")
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", checked("checked", nil), nil))
+	assert.Equal(t, http.StatusConflict, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", checked("checked", nil), nil), "the same identifier twice")
 	assert.Equal(t, http.StatusConflict, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", judgeBody("Accuracy"), nil), "a built-in's identifier")
-	assert.Equal(t, http.StatusConflict, w.call(t, orgA, admin, http.MethodPut, "/observability/evaluators/accuracy", map[string]any{"displayName": "x"}, nil))
+	var builtin map[string]any
+	require.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodGet, "/observability/evaluators/accuracy", nil, &builtin))
+	assert.Equal(t, http.StatusConflict, w.call(t, orgA, admin, http.MethodPut, "/observability/evaluators/accuracy", with(builtin, "displayName", "x"), nil), "a built-in can't be changed")
 	assert.Equal(t, http.StatusConflict, w.call(t, orgA, admin, http.MethodDelete, "/observability/evaluators/accuracy", nil, nil))
 
 	bad := map[string]map[string]any{
 		"source too large":     {"source": strings.Repeat("x", maxEvaluatorSource+1)},
 		"empty source":         {"source": "  "},
-		"identifier not slug":  {"identifier": "Not_A_Slug"},
+		"identifier not slug":  {},
 		"no display name":      {"displayName": ""},
 		"unknown type":         {"type": "wasm"},
 		"unknown level":        {"level": "span"},
@@ -393,16 +429,16 @@ func TestCustomEvaluatorChecks(t *testing.T) {
 		"empty tag":            {"tags": []string{""}},
 	}
 	for name, change := range bad {
-		change["identifier"] = "bad-" + strings.ReplaceAll(name, " ", "-")
+		id := "bad-" + strings.ReplaceAll(name, " ", "-")
 		if name == "identifier not slug" {
-			change["identifier"] = "Not_A_Slug"
+			id = "Not_A_Slug"
 		}
-		assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", with(change), nil), name)
+		assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", checked(id, change), nil), name)
 	}
+	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", checked("", nil), nil), "no metadata.name")
 	assert.Equal(t, http.StatusRequestEntityTooLarge, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators",
-		with(map[string]any{"identifier": "huge", "description": strings.Repeat("x", maxEvaluationBody)}), nil))
+		checked("huge", map[string]any{"description": strings.Repeat("x", maxEvaluationBody)}), nil))
 	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", "not json", nil))
-	assert.Equal(t, "made-up-name-1", slugify("  Made up: name #1 "))
 }
 
 // TestEvaluatorsAreOrgScoped: another organization can't see, change, delete or name a custom evaluator.
@@ -411,19 +447,20 @@ func TestEvaluatorsAreOrgScoped(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", judgeBody("Secret Judge"), nil))
 
 	assert.Equal(t, http.StatusNotFound, w.call(t, orgB, admin, http.MethodGet, "/observability/evaluators/secret-judge", nil, nil))
-	assert.Equal(t, http.StatusNotFound, w.call(t, orgB, admin, http.MethodPut, "/observability/evaluators/secret-judge", map[string]any{"source": "stolen"}, nil))
+	assert.Equal(t, http.StatusNotFound, w.call(t, orgB, admin, http.MethodPut, "/observability/evaluators/secret-judge", with(judgeBody("Secret Judge"), "source", "stolen"), nil))
 	assert.Equal(t, http.StatusNotFound, w.call(t, orgB, admin, http.MethodDelete, "/observability/evaluators/secret-judge", nil, nil))
 	var list EvaluatorListResponse
 	require.Equal(t, http.StatusOK, w.call(t, orgB, admin, http.MethodGet, "/observability/evaluators?source=custom", nil, &list))
-	assert.Empty(t, list.Evaluators)
+	assert.Empty(t, list.List)
+	assert.Zero(t, list.Count)
 	assert.Equal(t, http.StatusBadRequest, w.call(t, orgB, admin, http.MethodPost, monitorsURL,
 		futureMonitor("borrow", eval("secret-judge", "Borrowed", nil)), nil), "orgB can't name orgA's evaluator")
 
 	// orgB may make its own with the same identifier.
 	assert.Equal(t, http.StatusCreated, w.call(t, orgB, admin, http.MethodPost, "/observability/evaluators", judgeBody("Secret Judge"), nil))
-	var got EvaluatorResponse
+	var got EvaluatorDocument
 	require.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodGet, "/observability/evaluators/secret-judge", nil, &got))
-	assert.Equal(t, judgeSource, got.Source)
+	assert.Equal(t, judgeSource, got.Spec.Source)
 }
 
 // TestMonitorChecksItsEvaluators: a missing evaluator or settings off its schema are refused; missing settings get defaults.
@@ -451,25 +488,26 @@ func TestMonitorChecksItsEvaluators(t *testing.T) {
 		futureMonitor("m", eval("accuracy", "Same", nil), eval("clarity", "Same ", nil)), nil), "display names that differ by a trailing space")
 	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("m"), nil), "no evaluators")
 
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality",
 		eval("length_compliance", "Length", map[string]any{"max_length": 500}),
 		eval("strict", "Strict", map[string]any{"strictness": "high"}),
 		eval("accuracy", "Accuracy", nil)), &m))
-	require.Len(t, m.Evaluators, 3)
-	assert.Equal(t, 500.0, m.Evaluators[0].Config["max_length"])
-	assert.Contains(t, m.Evaluators[0].Config, "min_length", "a default fills an unset setting")
-	assert.Equal(t, "", m.Evaluators[2].Config["model"], "an unset model is empty: the judge connection's model")
-	assert.Equal(t, 1024.0, m.Evaluators[2].Config["max_tokens"])
+	require.Len(t, m.Spec.Evaluators, 3)
+	assert.Equal(t, 500.0, m.Spec.Evaluators[0].Config["max_length"])
+	assert.Contains(t, m.Spec.Evaluators[0].Config, "min_length", "a default fills an unset setting")
+	assert.Equal(t, "", m.Spec.Evaluators[2].Config["model"], "an unset model is empty: the judge connection's model")
+	assert.Equal(t, 1024.0, m.Spec.Evaluators[2].Config["max_tokens"])
 
 	var count int64
 	require.NoError(t, w.db.Table(monitorsTable).Count(&count).Error)
 	assert.Equal(t, int64(1), count, "no refused monitor was saved")
 }
 
-func with(body map[string]any, key string, value any) map[string]any {
-	body[key] = value
-	return body
+// with sets key in doc's spec.
+func with(doc map[string]any, key string, value any) map[string]any {
+	doc["spec"].(map[string]any)[key] = value
+	return doc
 }
 
 // TestMonitorCopyIsAtMostOneMebibyte: a monitor whose copy for observability-query is over 1 MiB once each evaluator's
@@ -488,52 +526,59 @@ func TestMonitorCopyIsAtMostOneMebibyte(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "at most 1 MiB with each evaluator's settings filled in")
 	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, dev, http.MethodGet, monitorURL("huge", ""), nil, nil), "the transaction was rolled back")
 
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", evals[:2]...), &m), "a normal monitor")
-	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, admin, http.MethodPatch, monitorURL("quality", ""), map[string]any{"evaluators": evals}, nil))
+	assert.Equal(t, http.StatusBadRequest, w.put(t, orgA, admin, monitorURL("quality", ""), map[string]any{"evaluators": evals}, nil))
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
-	assert.Len(t, m.Evaluators, 2, "the refused change kept nothing")
+	assert.Len(t, m.Spec.Evaluators, 2, "the refused change kept nothing")
 }
 
 func TestMonitorLifecycle(t *testing.T) {
 	w := newEvalWorld(t)
 	acc := eval("accuracy", "Accuracy", nil)
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, futureMonitor("quality", acc), &m))
-	assert.Equal(t, "Active", m.Status)
-	assert.Equal(t, 60, *m.IntervalMinutes)
-	assert.Equal(t, "shop", m.ProjectName)
-	assert.Equal(t, agent1, m.AgentID)
-	assert.Equal(t, 1.0, m.SamplingRate)
+	assert.Equal(t, apiVersion, m.APIVersion)
+	assert.Equal(t, kindMonitor, m.Kind)
+	assert.Equal(t, "quality", m.Metadata.Name)
+	assert.NotEmpty(t, m.Metadata.UID)
+	assert.NotNil(t, m.Metadata.CreationTimestamp)
+	assert.Equal(t, map[string]string{modkit.AnnotationProjectID: "shop", modkit.AnnotationAgent: "bot"}, m.Metadata.Annotations)
+	assert.Equal(t, "Active", m.Status.State)
+	assert.Equal(t, 60, *m.Spec.IntervalMinutes)
+	assert.Equal(t, agent1, m.Status.AgentID)
+	assert.Equal(t, 1.0, *m.Spec.SamplingRate)
 	assert.Equal(t, http.StatusConflict, w.call(t, orgA, dev, http.MethodPost, monitorsURL, futureMonitor("quality", acc), nil))
 
 	var list MonitorListResponse
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorsURL, nil, &list))
-	assert.Equal(t, 1, list.Total)
+	assert.Equal(t, 1, list.Count)
+	assert.Equal(t, Pagination{Limit: 20, Offset: 0, Total: 1}, list.Pagination)
+	assert.Equal(t, "quality", list.List[0].Metadata.Name)
 
-	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPatch, monitorURL("quality", ""),
+	require.Equal(t, http.StatusOK, w.put(t, orgA, dev, monitorURL("quality", ""),
 		map[string]any{"displayName": "Quality", "intervalMinutes": 15, "samplingRate": 0.25}, &m))
-	assert.Equal(t, "Quality", m.DisplayName)
-	assert.Equal(t, 15, *m.IntervalMinutes)
-	assert.Equal(t, 0.25, m.SamplingRate)
-	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, dev, http.MethodPatch, monitorURL("quality", ""), map[string]any{"intervalMinutes": 1}, nil))
-	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, dev, http.MethodPatch, monitorURL("quality", ""), map[string]any{"samplingRate": 0}, nil))
+	assert.Equal(t, "Quality", m.Spec.DisplayName)
+	assert.Equal(t, 15, *m.Spec.IntervalMinutes)
+	assert.Equal(t, 0.25, *m.Spec.SamplingRate)
+	assert.Equal(t, http.StatusBadRequest, w.put(t, orgA, dev, monitorURL("quality", ""), map[string]any{"intervalMinutes": 1}, nil))
+	assert.Equal(t, http.StatusBadRequest, w.put(t, orgA, dev, monitorURL("quality", ""), map[string]any{"samplingRate": 0}, nil))
 
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPost, monitorURL("quality", "/stop"), nil, &m))
-	assert.Equal(t, "Suspended", m.Status)
+	assert.Equal(t, "Suspended", m.Status.State)
 	assert.Equal(t, http.StatusConflict, w.call(t, orgA, dev, http.MethodPost, monitorURL("quality", "/stop"), nil, nil))
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPost, monitorURL("quality", "/start"), nil, &m))
-	assert.Equal(t, "Active", m.Status)
+	assert.Equal(t, "Active", m.Status.State)
 	assert.Equal(t, http.StatusConflict, w.call(t, orgA, dev, http.MethodPost, monitorURL("quality", "/start"), nil, nil))
 
 	now := time.Now().UTC()
-	past := map[string]any{
-		"name": "last-week", "displayName": "Last week", "type": "past", "evaluators": []any{acc},
+	past := monitorDoc("last-week", map[string]any{
+		"displayName": "Last week", "type": "past", "evaluators": []any{acc},
 		"traceStart": now.Add(-7 * 24 * time.Hour), "traceEnd": now.Add(-time.Hour),
-	}
+	})
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, past, &m))
-	assert.Equal(t, "Active", m.Status)
-	assert.Nil(t, m.IntervalMinutes)
+	assert.Equal(t, "Active", m.Status.State)
+	assert.Nil(t, m.Spec.IntervalMinutes)
 	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, dev, http.MethodPost, monitorURL("last-week", "/start"), nil, nil))
 	for name, window := range map[string][2]time.Time{
 		"end before start":   {now.Add(-time.Hour), now.Add(-2 * time.Hour)},
@@ -541,21 +586,21 @@ func TestMonitorLifecycle(t *testing.T) {
 		"start over 30 days": {now.Add(-31 * 24 * time.Hour), now.Add(-time.Hour)},
 		"start equal to end": {now.Add(-time.Hour), now.Add(-time.Hour)},
 	} {
-		body := with(with(with(map[string]any{}, "name", "bad-window"), "displayName", "w"), "type", "past")
-		body["evaluators"], body["traceStart"], body["traceEnd"] = []any{acc}, window[0], window[1]
+		body := monitorDoc("bad-window", map[string]any{
+			"displayName": "w", "type": "past", "evaluators": []any{acc}, "traceStart": window[0], "traceEnd": window[1],
+		})
 		assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, dev, http.MethodPost, monitorsURL, body, nil), name)
 	}
 	for name, change := range map[string][2]any{
-		"name not a DNS label": {"name", "Bad_Name"},
 		"no display name":      {"displayName", ""},
 		"long description":     {"description", strings.Repeat("x", 513)},
 		"unknown type":         {"type", "sometimes"},
 		"sampling rate over 1": {"samplingRate", 1.5},
 	} {
-		body := futureMonitor("checked", acc)
-		body[change[0].(string)] = change[1]
+		body := with(futureMonitor("checked", acc), change[0].(string), change[1])
 		assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, dev, http.MethodPost, monitorsURL, body, nil), name)
 	}
+	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, dev, http.MethodPost, monitorsURL, futureMonitor("Bad_Name", acc), nil), "name not a DNS label")
 
 	assert.Equal(t, http.StatusNoContent, w.call(t, orgA, dev, http.MethodDelete, monitorURL("quality", ""), nil, nil))
 	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, nil))
@@ -587,18 +632,19 @@ func stopMonitor(t *testing.T, id string) func(context.Context, gorm.ConnPool) {
 	return execSQL(t, []any{"UPDATE " + monitorsTable + " SET started = ? WHERE id = ?", false, id})
 }
 
-// TestMonitorChangeKeepsAStop: a PATCH racing a stop leaves the monitor stopped.
+// TestMonitorChangeKeepsAStop: a PUT racing a stop leaves the monitor stopped.
 func TestMonitorChangeKeepsAStop(t *testing.T) {
 	w := newEvalWorld(t)
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
-	require.Equal(t, "Active", m.Status)
+	require.Equal(t, "Active", m.Status.State)
 
-	raceWrite(t, w.db.Callback().Update().Before("gorm:update").Register, monitorsTable, stopMonitor(t, m.ID))
-	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPatch, monitorURL("quality", ""), map[string]any{"displayName": "Q", "intervalMinutes": 15}, &m))
-	assert.Equal(t, "Suspended", m.Status, "the change did not undo the stop")
-	assert.Equal(t, 15, *m.IntervalMinutes)
-	assert.Equal(t, "Q", m.DisplayName)
+	raceWrite(t, w.db.Callback().Update().Before("gorm:update").Register, monitorsTable, stopMonitor(t, m.Metadata.UID))
+	change := with(with(futureMonitor("quality", eval("accuracy", "Accuracy", nil)), "displayName", "Q"), "intervalMinutes", 15)
+	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPut, monitorURL("quality", ""), change, &m))
+	assert.Equal(t, "Suspended", m.Status.State, "the change did not undo the stop")
+	assert.Equal(t, 15, *m.Spec.IntervalMinutes)
+	assert.Equal(t, "Q", m.Spec.DisplayName)
 }
 
 // monitorState is a monitor's row and its evaluators' rows, as stored.
@@ -614,12 +660,12 @@ func monitorState(t *testing.T, db *gorm.DB, id string) (monitorRow, []monitorEv
 // TestStartAndStopChangeOnlyTheStoredState: stop and start write only the monitor's started flag and change time, and one message for the plane.
 func TestStartAndStopChangeOnlyTheStoredState(t *testing.T) {
 	w := newEvalWorld(t)
-	var m, other MonitorResponse
+	var m, other MonitorDocument
 	body := futureMonitor("quality", eval("accuracy", "Accuracy", nil), eval("clarity", "Clarity", map[string]any{"temperature": 0.5}))
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, body, &m))
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, futureMonitor("other", eval("accuracy", "Accuracy", nil)), &other))
-	before, evalsBefore := monitorState(t, w.db, m.ID)
-	otherBefore, _ := monitorState(t, w.db, other.ID)
+	before, evalsBefore := monitorState(t, w.db, m.Metadata.UID)
+	otherBefore, _ := monitorState(t, w.db, other.Metadata.UID)
 	require.True(t, before.Started, "a new monitor is started")
 	tables := func() []string {
 		var names []string
@@ -642,13 +688,13 @@ func TestStartAndStopChangeOnlyTheStoredState(t *testing.T) {
 		started bool
 	}{{"/stop", false}, {"/start", true}} {
 		require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodPost, monitorURL("quality", step.path), nil, nil), step.path)
-		after, evalsAfter := monitorState(t, w.db, m.ID)
+		after, evalsAfter := monitorState(t, w.db, m.Metadata.UID)
 		assert.Equal(t, step.started, after.Started, step.path)
 		assert.False(t, after.UpdatedAt.Before(before.UpdatedAt), step.path)
 		after.Started, after.UpdatedAt = before.Started, before.UpdatedAt
 		assert.Equal(t, before, after, "%s changed another column", step.path)
 		assert.Equal(t, evalsBefore, evalsAfter, "%s changed the evaluators", step.path)
-		otherAfter, _ := monitorState(t, w.db, other.ID)
+		otherAfter, _ := monitorState(t, w.db, other.Metadata.UID)
 		assert.Equal(t, otherBefore, otherAfter, "%s changed another monitor", step.path)
 		rows[planeMessage{}.TableName()]++
 		assert.Equal(t, rows, counts(), "%s added or removed a row besides its message for the plane", step.path)
@@ -659,7 +705,7 @@ func TestStartAndStopChangeOnlyTheStoredState(t *testing.T) {
 // body; it needs monitor:execute, a run's ID and a monitor of the caller's organization.
 func TestRerunAsksThePlane(t *testing.T) {
 	w := newEvalWorld(t)
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
 	run := uuid.NewString()
 	rerun := func(monitor, runID string) string { return monitorURL(monitor, "/runs/"+runID+"/rerun") }
@@ -684,7 +730,7 @@ func TestRerunAsksThePlane(t *testing.T) {
 	assert.Equal(t, obsproto.SharedPlane, sent[0].PlaneID)
 	var body obsproto.RunRerun
 	require.NoError(t, json.Unmarshal([]byte(sent[0].Body), &body))
-	assert.Equal(t, obsproto.RunRerun{OrgID: orgA, MonitorID: m.ID, RunID: run}, body)
+	assert.Equal(t, obsproto.RunRerun{OrgID: orgA, MonitorID: m.Metadata.UID, RunID: run}, body)
 }
 
 // TestPastMonitorChange: a past monitor's change never starts or stops it, and its window is checked only when it changes.
@@ -693,13 +739,13 @@ func TestPastMonitorChange(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	start, end := now.Add(-7*24*time.Hour), now.Add(-time.Hour)
 	acc := eval("accuracy", "Accuracy", nil)
-	var m MonitorResponse
-	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, map[string]any{
-		"name": "last-week", "displayName": "Last week", "type": "past", "evaluators": []any{acc}, "traceStart": start, "traceEnd": end,
-	}, &m))
-	id := m.ID
+	var m MonitorDocument
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, monitorDoc("last-week", map[string]any{
+		"displayName": "Last week", "type": "past", "evaluators": []any{acc}, "traceStart": start, "traceEnd": end,
+	}), &m))
+	id := m.Metadata.UID
 	patch := func(body map[string]any) int {
-		return w.call(t, orgA, dev, http.MethodPatch, monitorURL("last-week", ""), body, &m)
+		return w.put(t, orgA, dev, monitorURL("last-week", ""), body, &m)
 	}
 	for _, change := range []struct {
 		name string
@@ -714,15 +760,15 @@ func TestPastMonitorChange(t *testing.T) {
 		{"window", map[string]any{"traceEnd": end.Add(-time.Minute)}},
 	} {
 		require.Equal(t, http.StatusOK, patch(change.body), change.name)
-		assert.Equal(t, "Active", m.Status, change.name)
+		assert.Equal(t, "Active", m.Status.State, change.name)
 		row, _ := monitorState(t, w.db, id)
 		assert.True(t, row.Started, change.name)
 	}
-	assert.Equal(t, "The week before", m.Description)
-	assert.Equal(t, 0.5, m.SamplingRate)
-	require.Len(t, m.Evaluators, 2)
-	assert.Equal(t, 0.5, m.Evaluators[1].Config["temperature"])
-	assert.True(t, m.TraceEnd.Equal(end.Add(-time.Minute)), m.TraceEnd)
+	assert.Equal(t, "The week before", *m.Spec.Description)
+	assert.Equal(t, 0.5, *m.Spec.SamplingRate)
+	require.Len(t, m.Spec.Evaluators, 2)
+	assert.Equal(t, 0.5, m.Spec.Evaluators[1].Config["temperature"])
+	assert.True(t, m.Spec.TraceEnd.Equal(end.Add(-time.Minute)), m.Spec.TraceEnd)
 	assert.Equal(t, http.StatusBadRequest, patch(map[string]any{"traceStart": start, "traceEnd": start.Add(400 * time.Nanosecond)}), "a window under a microsecond")
 	assert.Equal(t, http.StatusBadRequest, patch(map[string]any{"evaluators": []any{eval("no-such-evaluator", "X", nil)}}))
 	_, evals := monitorState(t, w.db, id)
@@ -742,22 +788,25 @@ func TestPastWindowChangesAtOnce(t *testing.T) {
 	w := newEvalWorld(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	start, end := now.Add(-4*time.Hour), now.Add(-time.Hour)
-	var m MonitorResponse
-	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, map[string]any{
-		"name": "window", "displayName": "Window", "type": "past", "evaluators": []any{eval("accuracy", "Accuracy", nil)}, "traceStart": start, "traceEnd": end,
-	}, &m))
+	var m MonitorDocument
+	window := func(end string, at time.Time) map[string]any {
+		return monitorDoc("window", map[string]any{
+			"displayName": "Window", "type": "past", "evaluators": []any{eval("accuracy", "Accuracy", nil)}, end: at,
+		})
+	}
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, with(window("traceStart", start), "traceEnd", end), &m))
 	// Each fits the saved window; the two together do not.
-	changes := []map[string]any{{"traceStart": now.Add(-2 * time.Hour)}, {"traceEnd": now.Add(-3 * time.Hour)}}
+	changes := []map[string]any{window("traceStart", now.Add(-2*time.Hour)), window("traceEnd", now.Add(-3*time.Hour))}
 	for range 10 {
-		require.NoError(t, w.db.Model(&monitorRow{}).Where("id = ?", m.ID).Updates(map[string]any{"trace_start": start, "trace_end": end}).Error)
+		require.NoError(t, w.db.Model(&monitorRow{}).Where("id = ?", m.Metadata.UID).Updates(map[string]any{"trace_start": start, "trace_end": end}).Error)
 		codes := make([]int, len(changes))
 		var wg sync.WaitGroup
 		for i, body := range changes {
-			wg.Go(func() { codes[i] = w.call(t, orgA, dev, http.MethodPatch, monitorURL("window", ""), body, nil) })
+			wg.Go(func() { codes[i] = w.call(t, orgA, dev, http.MethodPut, monitorURL("window", ""), body, nil) })
 		}
 		wg.Wait()
 		assert.ElementsMatch(t, []int{http.StatusOK, http.StatusBadRequest}, codes, "the later change is checked against the earlier one")
-		row, _ := monitorState(t, w.db, m.ID)
+		row, _ := monitorState(t, w.db, m.Metadata.UID)
 		assert.True(t, row.TraceEnd.After(*row.TraceStart), "the saved window ends after it starts")
 	}
 }
@@ -769,19 +818,19 @@ func TestMonitorsAreOrgScoped(t *testing.T) {
 
 	var list MonitorListResponse
 	require.Equal(t, http.StatusOK, w.call(t, orgB, admin, http.MethodGet, monitorsURL, nil, &list))
-	assert.Empty(t, list.Monitors)
+	assert.Empty(t, list.List)
 	for _, req := range []struct{ method, url string }{
 		{http.MethodGet, monitorURL("quality", "")},
-		{http.MethodPatch, monitorURL("quality", "")},
+		{http.MethodPut, monitorURL("quality", "")},
 		{http.MethodDelete, monitorURL("quality", "")},
 		{http.MethodPost, monitorURL("quality", "/stop")},
 		{http.MethodPost, monitorURL("quality", "/start")},
 	} {
-		assert.Equal(t, http.StatusNotFound, w.call(t, orgB, admin, req.method, req.url, map[string]any{}, nil), req.method+" "+req.url)
+		assert.Equal(t, http.StatusNotFound, w.call(t, orgB, admin, req.method, req.url, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), nil), req.method+" "+req.url)
 	}
-	var m MonitorResponse
+	var m MonitorDocument
 	require.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodGet, monitorURL("quality", ""), nil, &m))
-	assert.Equal(t, "Active", m.Status, "orgB's stop did not reach it")
+	assert.Equal(t, "Active", m.Status.State, "orgB's stop did not reach it")
 
 	assert.Equal(t, http.StatusNotFound, w.call(t, orgC, admin, http.MethodGet, monitorsURL, nil, nil), "an organization without the project")
 	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, admin, http.MethodGet, "/observability/agents/other/monitors?project=shop", nil, nil))
@@ -805,11 +854,11 @@ func TestEvaluatorInUseIsKept(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("used", "Used", nil)), nil))
 	assert.Equal(t, http.StatusConflict, w.call(t, orgA, admin, http.MethodDelete, "/observability/evaluators/used", nil, nil))
 	strict := map[string]any{"configSchema": []map[string]any{{"key": "strictness", "type": "string", "description": "", "required": true}}}
-	assert.Equal(t, http.StatusConflict, w.call(t, orgA, admin, http.MethodPut, "/observability/evaluators/used", strict, nil), "its settings can't change")
-	assert.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodPut, "/observability/evaluators/used",
-		map[string]any{"description": "Still used", "configSchema": []any{}}, nil), "other fields, with the same settings, can")
+	assert.Equal(t, http.StatusConflict, w.put(t, orgA, admin, "/observability/evaluators/used", strict, nil), "its settings can't change")
+	assert.Equal(t, http.StatusOK, w.put(t, orgA, admin, "/observability/evaluators/used",
+		map[string]any{"description": "Still used"}, nil), "other fields, with the same settings as read, can")
 	require.Equal(t, http.StatusNoContent, w.call(t, orgA, admin, http.MethodDelete, monitorURL("quality", ""), nil, nil))
-	assert.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodPut, "/observability/evaluators/used", strict, nil), "unused, its settings can change")
+	assert.Equal(t, http.StatusOK, w.put(t, orgA, admin, "/observability/evaluators/used", strict, nil), "unused, its settings can change")
 	assert.Equal(t, http.StatusNoContent, w.call(t, orgA, admin, http.MethodDelete, "/observability/evaluators/used", nil, nil))
 	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, admin, http.MethodGet, "/observability/evaluators/used", nil, nil))
 
@@ -854,14 +903,56 @@ func TestMonitorNeverNamesADeletedEvaluator(t *testing.T) {
 	}
 }
 
-// TestEvaluatorChangeKeepsWhatItDoesNotName: a PUT racing another change writes only the fields it names.
+// TestEvaluatorChangeKeepsWhatItDoesNotName: a PUT racing another change keeps the optional fields it leaves out.
 func TestEvaluatorChangeKeepsWhatItDoesNotName(t *testing.T) {
 	w := newEvalWorld(t)
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", judgeBody("Polite"), nil))
 	raceWrite(t, w.db.Callback().Update().Before("gorm:update").Register, evaluatorsTable, execSQL(t,
-		[]any{"UPDATE " + evaluatorsTable + " SET display_name = 'Raced' WHERE org_id = ? AND identifier = 'polite'", orgA}))
-	var got EvaluatorResponse
-	require.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodPut, "/observability/evaluators/polite", map[string]any{"description": "Kind words"}, &got))
-	assert.Equal(t, "Raced", got.DisplayName)
-	assert.Equal(t, "Kind words", got.Description)
+		[]any{"UPDATE " + evaluatorsTable + " SET description = 'Raced' WHERE org_id = ? AND identifier = 'polite'", orgA}))
+	var got EvaluatorDocument
+	require.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodPut, "/observability/evaluators/polite", with(judgeBody("Polite"), "displayName", "Kind words"), &got))
+	assert.Equal(t, "Raced", *got.Spec.Description)
+	assert.Equal(t, "Kind words", got.Spec.DisplayName)
+}
+
+// TestDocumentsAreChecked: a document of another apiVersion or kind, with annotations naming another project or agent,
+// or naming another document or type than the one it changes, is refused with 400, a message and a code.
+func TestDocumentsAreChecked(t *testing.T) {
+	w := newEvalWorld(t)
+	acc := eval("accuracy", "Accuracy", nil)
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", acc), nil))
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", judgeBody("Polite"), nil))
+	top := func(doc map[string]any, key string, value any) map[string]any {
+		doc[key] = value
+		return doc
+	}
+	annotated := func(doc map[string]any, project, agent string) map[string]any {
+		doc["metadata"].(map[string]any)["annotations"] = map[string]string{modkit.AnnotationProjectID: project, modkit.AnnotationAgent: agent}
+		return doc
+	}
+	for _, c := range []struct {
+		name, method, target string
+		body                 map[string]any
+	}{
+		{"another apiVersion", http.MethodPost, monitorsURL, top(futureMonitor("m", acc), "apiVersion", "ai-control-plane.choreolabs.com/v2")},
+		{"another kind", http.MethodPost, monitorsURL, top(futureMonitor("m", acc), "kind", kindEvaluator)},
+		{"another project", http.MethodPost, monitorsURL, annotated(futureMonitor("m", acc), "other", "bot")},
+		{"another agent", http.MethodPost, monitorsURL, annotated(futureMonitor("m", acc), "shop", "other")},
+		{"another monitor", http.MethodPut, monitorURL("quality", ""), futureMonitor("other", acc)},
+		{"another monitor type", http.MethodPut, monitorURL("quality", ""), with(futureMonitor("quality", acc), "type", "past")},
+		{"an evaluator with annotations", http.MethodPost, "/observability/evaluators", annotated(judgeBody("Noted"), "shop", "bot")},
+		{"a monitor on the evaluator route", http.MethodPost, "/observability/evaluators", top(judgeBody("Noted"), "kind", kindMonitor)},
+		{"another evaluator", http.MethodPut, "/observability/evaluators/polite", judgeBody("Rude")},
+		{"another evaluator type", http.MethodPut, "/observability/evaluators/polite", with(judgeBody("Polite"), "type", "code")},
+		{"another evaluator level", http.MethodPut, "/observability/evaluators/polite", with(judgeBody("Polite"), "level", "agent")},
+	} {
+		rec := w.raw(t, orgA, admin, c.method, c.target, c.body)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, c.name)
+		var body map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body), c.name)
+		assert.Equal(t, "BAD_REQUEST", body["code"], c.name)
+		assert.NotEmpty(t, body["message"], c.name)
+	}
+	assert.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, annotated(futureMonitor("noted", acc), "shop", "bot"), nil),
+		"annotations naming the route's project and agent")
 }

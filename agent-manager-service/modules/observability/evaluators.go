@@ -81,38 +81,59 @@ type evaluatorRow struct {
 
 func (evaluatorRow) TableName() string { return evaluatorsTable }
 
-// EvaluatorResponse is a built-in or custom evaluator.
-type EvaluatorResponse struct {
-	ID           string                `json:"id"`
-	Identifier   string                `json:"identifier"`
-	DisplayName  string                `json:"displayName"`
-	Description  string                `json:"description"`
-	Version      string                `json:"version"`
-	Provider     string                `json:"provider"`
-	Level        string                `json:"level"`
-	Tags         []string              `json:"tags"`
-	IsBuiltin    bool                  `json:"isBuiltin"`
-	ConfigSchema []catalog.ConfigParam `json:"configSchema"`
-	Type         string                `json:"type,omitempty"`
-	Source       string                `json:"source,omitempty"`
+// EvaluatorDocument is a built-in or custom evaluator as a document: metadata.name is its identifier, metadata.uid
+// its ID.
+type EvaluatorDocument struct {
+	APIVersion string           `json:"apiVersion"`
+	Kind       string           `json:"kind"`
+	Metadata   DocumentMetadata `json:"metadata"`
+	Spec       EvaluatorSpec    `json:"spec"`
+	Status     *EvaluatorStatus `json:"status,omitempty"`
 }
 
-// builtinResponse is a built-in evaluator's response.
-func builtinResponse(e *catalog.Entry) EvaluatorResponse {
-	return EvaluatorResponse{
-		ID: e.ID().String(), Identifier: e.Identifier, DisplayName: e.DisplayName, Description: e.Description,
-		Version: e.Version, Provider: e.Provider, Level: e.Level, Tags: nonNil(e.Tags), IsBuiltin: true,
-		ConfigSchema: nonNil(e.ConfigSchema), Type: e.Type, Source: e.Source,
+// EvaluatorSpec is what the user sets on an evaluator. An optional field left out of a change is kept.
+type EvaluatorSpec struct {
+	DisplayName  string                 `json:"displayName"`
+	Description  *string                `json:"description,omitempty"`
+	Type         string                 `json:"type"`
+	Level        string                 `json:"level"`
+	Source       string                 `json:"source"`
+	Tags         *[]string              `json:"tags,omitempty"`
+	ConfigSchema *[]catalog.ConfigParam `json:"configSchema,omitempty"`
+}
+
+// EvaluatorStatus is what the server sets on an evaluator.
+type EvaluatorStatus struct {
+	Builtin  bool   `json:"builtin"`
+	Provider string `json:"provider"`
+	Version  string `json:"version"`
+}
+
+// evaluatorDocument is the document of an evaluator whose spec is spec.
+func evaluatorDocument(id, identifier string, created *time.Time, spec EvaluatorSpec, status EvaluatorStatus) EvaluatorDocument {
+	return EvaluatorDocument{
+		APIVersion: apiVersion, Kind: kindEvaluator,
+		Metadata: DocumentMetadata{Name: identifier, UID: id, CreationTimestamp: created},
+		Spec:     spec, Status: &status,
 	}
 }
 
-// response is a custom evaluator's response; a judge's schema starts with the base judge settings it doesn't set itself.
-func (row evaluatorRow) response() EvaluatorResponse {
-	return EvaluatorResponse{
-		ID: row.ID, Identifier: row.Identifier, DisplayName: row.DisplayName, Description: row.Description,
-		Version: row.Version, Provider: customProvider(row.Kind), Level: row.Level, Tags: nonNil(row.Tags),
-		ConfigSchema: effectiveSchema(row.Kind, row.ConfigSchema), Type: row.Kind, Source: row.Source,
-	}
+// builtinDocument is a built-in evaluator's document.
+func builtinDocument(e *catalog.Entry) EvaluatorDocument {
+	description, tags, schema := e.Description, nonNil(e.Tags), nonNil(e.ConfigSchema)
+	return evaluatorDocument(e.ID().String(), e.Identifier, nil, EvaluatorSpec{
+		DisplayName: e.DisplayName, Description: &description, Type: e.Type, Level: e.Level, Source: e.Source,
+		Tags: &tags, ConfigSchema: &schema,
+	}, EvaluatorStatus{Builtin: true, Provider: e.Provider, Version: e.Version})
+}
+
+// document is a custom evaluator's document; a judge's schema starts with the base judge settings it doesn't set itself.
+func (row evaluatorRow) document() EvaluatorDocument {
+	description, tags, schema, created := row.Description, nonNil(row.Tags), effectiveSchema(row.Kind, row.ConfigSchema), row.CreatedAt
+	return evaluatorDocument(row.ID, row.Identifier, &created, EvaluatorSpec{
+		DisplayName: row.DisplayName, Description: &description, Type: row.Kind, Level: row.Level, Source: row.Source,
+		Tags: &tags, ConfigSchema: &schema,
+	}, EvaluatorStatus{Provider: customProvider(row.Kind), Version: row.Version})
 }
 
 // customProvider is the provider a custom evaluator of kind is listed under.
@@ -138,6 +159,26 @@ func effectiveSchema(kind string, own []catalog.ConfigParam) []catalog.ConfigPar
 	return append(out, own...)
 }
 
+// ownSchema is the settings a judge's document asks for, without the base judge settings it repeats unchanged, as a
+// document read back holds them.
+func ownSchema(kind string, schema []catalog.ConfigParam) []catalog.ConfigParam {
+	if kind != kindLLMJudge {
+		return nonNil(schema)
+	}
+	base := map[string]catalog.ConfigParam{}
+	for _, p := range catalog.LLMJudgeBaseConfigSchema {
+		base[p.Key] = p
+	}
+	out := []catalog.ConfigParam{}
+	for _, p := range schema {
+		if b, ok := base[p.Key]; ok && sameJSON(b, p) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
 // nonNil is s, or an empty slice for nil, so JSON says [] rather than null.
 func nonNil[T any](s []T) []T {
 	if s == nil {
@@ -148,10 +189,9 @@ func nonNil[T any](s []T) []T {
 
 // EvaluatorListResponse is a page of evaluators: the organization's custom ones, then the built-in ones.
 type EvaluatorListResponse struct {
-	Evaluators []EvaluatorResponse `json:"evaluators"`
-	Total      int                 `json:"total"`
-	Limit      int                 `json:"limit"`
-	Offset     int                 `json:"offset"`
+	Count      int                 `json:"count"`
+	List       []EvaluatorDocument `json:"list"`
+	Pagination Pagination          `json:"pagination"`
 }
 
 // listEvaluators serves GET /evaluators: custom and built-in evaluators, filtered by tags, provider, search and source.
@@ -167,7 +207,7 @@ func (e evaluation) listEvaluators(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "source must be all, builtin or custom")
 		return
 	}
-	all := []EvaluatorResponse{}
+	all := []EvaluatorDocument{}
 	if source != "builtin" {
 		var rows []evaluatorRow
 		if err := e.db().WithContext(ctx).Where("org_id = ?", modkit.OrgID(ctx)).
@@ -178,19 +218,20 @@ func (e evaluation) listEvaluators(w http.ResponseWriter, r *http.Request) {
 		for _, row := range rows {
 			if (provider == "" || provider == customProvider(row.Kind)) && catalog.MatchesTags(row.Tags, tags) &&
 				catalog.MatchesSearch(row.DisplayName, row.Description, search) {
-				all = append(all, row.response())
+				all = append(all, row.document())
 			}
 		}
 	}
 	if source != "custom" {
 		for _, b := range catalog.List(tags, provider, search) {
-			all = append(all, builtinResponse(b))
+			all = append(all, builtinDocument(b))
 		}
 	}
-	resp := EvaluatorListResponse{Evaluators: []EvaluatorResponse{}, Total: len(all), Limit: limit, Offset: offset}
+	resp := EvaluatorListResponse{List: []EvaluatorDocument{}, Pagination: Pagination{Limit: limit, Offset: offset, Total: len(all)}}
 	if offset < len(all) {
-		resp.Evaluators = all[offset:min(offset+limit, len(all))]
+		resp.List = all[offset:min(offset+limit, len(all))]
 	}
+	resp.Count = len(resp.List)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -198,12 +239,12 @@ func (e evaluation) listEvaluators(w http.ResponseWriter, r *http.Request) {
 func (e evaluation) getEvaluator(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("identifier")
 	if b := catalog.Get(id); b != nil {
-		writeJSON(w, http.StatusOK, builtinResponse(b))
+		writeJSON(w, http.StatusOK, builtinDocument(b))
 		return
 	}
 	row, ok := e.customEvaluator(w, r, id)
 	if ok {
-		writeJSON(w, http.StatusOK, row.response())
+		writeJSON(w, http.StatusOK, row.document())
 	}
 }
 
@@ -223,49 +264,52 @@ func (e evaluation) customEvaluator(w http.ResponseWriter, r *http.Request, iden
 	return row, true
 }
 
-// CreateEvaluatorRequest is a new custom evaluator. Without an identifier, one is made from the display name.
-type CreateEvaluatorRequest struct {
-	Identifier   string                `json:"identifier"`
-	DisplayName  string                `json:"displayName"`
-	Description  string                `json:"description"`
-	Type         string                `json:"type"`
-	Level        string                `json:"level"`
-	Source       string                `json:"source"`
-	ConfigSchema []catalog.ConfigParam `json:"configSchema"`
-	Tags         []string              `json:"tags"`
+// evaluatorChange is a change to a custom evaluator: the fields it names.
+type evaluatorChange struct {
+	DisplayName  *string
+	Description  *string
+	Source       *string
+	ConfigSchema *[]catalog.ConfigParam
+	Tags         *[]string
 }
 
-// UpdateEvaluatorRequest changes the fields it names of a custom evaluator.
-type UpdateEvaluatorRequest struct {
-	DisplayName  *string                `json:"displayName"`
-	Description  *string                `json:"description"`
-	Source       *string                `json:"source"`
-	ConfigSchema *[]catalog.ConfigParam `json:"configSchema"`
-	Tags         *[]string              `json:"tags"`
+// decodeEvaluator reads an evaluator document; false means it answered.
+func decodeEvaluator(w http.ResponseWriter, r *http.Request) (EvaluatorDocument, bool) {
+	var doc EvaluatorDocument
+	if !decodeBody(w, r, &doc) {
+		return doc, false
+	}
+	err := checkEnvelope(doc.APIVersion, doc.Kind, kindEvaluator)
+	if err == nil && len(doc.Metadata.Annotations) > 0 {
+		err = badRequest("an evaluator belongs to the organization, so metadata.annotations must be empty")
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return doc, false
+	}
+	return doc, true
 }
 
 // createEvaluator serves POST /evaluators. A code evaluator also needs evaluator:write_code.
 func (e evaluation) createEvaluator(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var req CreateEvaluatorRequest
-	if !decodeBody(w, r, &req) {
+	doc, ok := decodeEvaluator(w, r)
+	if !ok {
 		return
 	}
-	if req.Type != kindCode && req.Type != kindLLMJudge {
-		writeError(w, http.StatusBadRequest, "type must be code or llm_judge")
+	spec := doc.Spec
+	if spec.Type != kindCode && spec.Type != kindLLMJudge {
+		writeError(w, http.StatusBadRequest, "spec.type must be code or llm_judge")
 		return
 	}
-	if !e.mayWrite(w, r, req.Type) {
+	if !e.mayWrite(w, r, spec.Type) {
 		return
-	}
-	req.DisplayName, req.Source = strings.TrimSpace(req.DisplayName), strings.TrimSpace(req.Source)
-	if req.Identifier == "" {
-		req.Identifier = slugify(req.DisplayName)
 	}
 	row := evaluatorRow{
-		ID: uuid.NewString(), OrgID: modkit.OrgID(ctx), Identifier: req.Identifier, DisplayName: req.DisplayName,
-		Description: req.Description, Version: "1.0", Kind: req.Type, Level: req.Level, Source: req.Source,
-		ConfigSchema: nonNil(req.ConfigSchema), Tags: nonNil(req.Tags), CreatedBy: createdBy(ctx),
+		ID: uuid.NewString(), OrgID: modkit.OrgID(ctx), Identifier: doc.Metadata.Name,
+		DisplayName: strings.TrimSpace(spec.DisplayName), Description: deref(spec.Description), Version: "1.0",
+		Kind: spec.Type, Level: spec.Level, Source: strings.TrimSpace(spec.Source),
+		ConfigSchema: ownSchema(spec.Type, deref(spec.ConfigSchema)), Tags: nonNil(deref(spec.Tags)), CreatedBy: createdBy(ctx),
 	}
 	if err := checkEvaluator(row); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -297,10 +341,11 @@ func (e evaluation) createEvaluator(w http.ResponseWriter, r *http.Request) {
 	}
 	e.copy.hub.nudge()
 	auditEvaluator(r, row)
-	writeJSON(w, http.StatusCreated, row.response())
+	writeJSON(w, http.StatusCreated, row.document())
 }
 
-// updateEvaluator serves PUT /evaluators/{identifier}; built-ins, and the settings of an evaluator in use, can't be changed.
+// updateEvaluator serves PUT /evaluators/{identifier}: the document must name the evaluator, its type and its level,
+// and an optional field it leaves out is kept. Built-ins, and the settings of an evaluator in use, can't be changed.
 func (e evaluation) updateEvaluator(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("identifier")
@@ -312,9 +357,28 @@ func (e evaluation) updateEvaluator(w http.ResponseWriter, r *http.Request) {
 	if !ok || !e.mayWrite(w, r, row.Kind) {
 		return
 	}
-	var req UpdateEvaluatorRequest
-	if !decodeBody(w, r, &req) {
+	doc, ok := decodeEvaluator(w, r)
+	if !ok {
 		return
+	}
+	switch {
+	case doc.Metadata.Name != row.Identifier:
+		writeError(w, http.StatusBadRequest, "metadata.name must be the evaluator's identifier in the path")
+		return
+	case doc.Spec.Type != row.Kind:
+		writeError(w, http.StatusBadRequest, "spec.type can't change: it is "+row.Kind)
+		return
+	case doc.Spec.Level != row.Level:
+		writeError(w, http.StatusBadRequest, "spec.level can't change: it is "+row.Level)
+		return
+	}
+	req := evaluatorChange{
+		DisplayName: &doc.Spec.DisplayName, Description: doc.Spec.Description, Source: &doc.Spec.Source,
+		ConfigSchema: doc.Spec.ConfigSchema, Tags: doc.Spec.Tags,
+	}
+	if req.ConfigSchema != nil {
+		own := ownSchema(row.Kind, *req.ConfigSchema)
+		req.ConfigSchema = &own
 	}
 	errInUse := errors.New("the evaluator is in use")
 	err := e.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -357,11 +421,11 @@ func (e evaluation) updateEvaluator(w http.ResponseWriter, r *http.Request) {
 	}
 	e.copy.hub.nudge()
 	auditEvaluator(r, row)
-	writeJSON(w, http.StatusOK, row.response())
+	writeJSON(w, http.StatusOK, row.document())
 }
 
 // applyEvaluatorUpdate sets on row the fields req names and returns their columns, and whether the settings changed.
-func applyEvaluatorUpdate(row *evaluatorRow, req UpdateEvaluatorRequest) (fields map[string]any, schemaChanged bool) {
+func applyEvaluatorUpdate(row *evaluatorRow, req evaluatorChange) (fields map[string]any, schemaChanged bool) {
 	fields = map[string]any{}
 	if req.DisplayName != nil {
 		row.DisplayName = strings.TrimSpace(*req.DisplayName)
@@ -481,17 +545,17 @@ func auditEvaluator(r *http.Request, row evaluatorRow) {
 func checkEvaluator(row evaluatorRow) error {
 	switch {
 	case len(row.Identifier) > 128 || !identifierPattern.MatchString(row.Identifier):
-		return badRequest("identifier must be a lowercase slug of letters, digits and hyphens, at most 128 characters")
+		return badRequest("metadata.name must be a lowercase slug of letters, digits and hyphens, at most 128 characters")
 	case !lengthOK(row.DisplayName, 1, 128):
-		return badRequest("displayName must have 1 to 128 characters")
+		return badRequest("spec.displayName must have 1 to 128 characters")
 	case !lengthOK(row.Description, 0, 512):
 		return badRequest("description must have at most 512 characters")
 	case row.Level != "trace" && row.Level != "agent" && row.Level != "llm":
-		return badRequest("level must be trace, agent or llm")
+		return badRequest("spec.level must be trace, agent or llm")
 	case row.Source == "":
-		return badRequest("source is required")
+		return badRequest("spec.source is required")
 	case len(row.Source) > maxEvaluatorSource:
-		return badRequest(fmt.Sprintf("source must be at most %d bytes", maxEvaluatorSource))
+		return badRequest(fmt.Sprintf("spec.source must be at most %d bytes", maxEvaluatorSource))
 	case len(row.Tags) > maxTags:
 		return badRequest(fmt.Sprintf("at most %d tags", maxTags))
 	}
@@ -552,27 +616,4 @@ func checkBounds(p catalog.ConfigParam) error {
 		return badRequest(fmt.Sprintf("setting %q has a minimum greater than its maximum", p.Key))
 	}
 	return nil
-}
-
-// slugify makes an identifier from a display name.
-func slugify(name string) string {
-	var b strings.Builder
-	dash := false
-	for _, c := range strings.ToLower(strings.TrimSpace(name)) {
-		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
-			b.WriteRune(c)
-			dash = false
-		} else if !dash && b.Len() > 0 {
-			b.WriteByte('-')
-			dash = true
-		}
-	}
-	s := strings.Trim(b.String(), "-")
-	if len(s) > 128 {
-		s = strings.Trim(s[:128], "-")
-	}
-	if s == "" {
-		s = "unnamed-evaluator"
-	}
-	return s
 }

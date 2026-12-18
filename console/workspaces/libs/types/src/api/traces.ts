@@ -16,6 +16,8 @@
  * under the License.
  */
 
+import { type DocumentMetadata } from "./common";
+
 export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
@@ -407,6 +409,29 @@ export interface ObservabilityPlane {
   /** The organizations on it, for the owner only. */
   organizations?: ObservabilityPlaneOrganization[];
 }
+
+/** A plane as the API reads and writes it; the server sets its metadata, named by the plane's ID. */
+export interface ObservabilityPlaneDocument {
+  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  kind: "ObservabilityPlane";
+  metadata?: DocumentMetadata;
+  spec: ConnectObservabilityPlaneRequest;
+  status?: ObservabilityPlaneStatus;
+}
+
+/** The plane as the caller's organization sees it now. */
+export type ObservabilityPlaneStatus = Pick<
+  ObservabilityPlane,
+  | "owner"
+  | "serving"
+  | "credentialId"
+  | "connectedBy"
+  | "firstOpenedAt"
+  | "connected"
+  | "lastSeenAt"
+  | "report"
+  | "organizations"
+>;
 
 /** A plane and its credential, which is shown this once. */
 export interface ObservabilityPlaneCredential {
