@@ -104,15 +104,26 @@ beforeEach(() => {
 });
 
 describe("ThunderInstancesOrganization", () => {
-  it("lands on the groups page in the first environment", async () => {
+  it("lands on the Roles tab of Agent identities in the first environment", async () => {
     renderModule("/org/acme/thunder-instances");
 
     await waitFor(() =>
-      expect(currentUrl()).toBe("/org/acme/thunder-instances/groups?envName=dev"),
+      expect(currentUrl()).toBe("/org/acme/thunder-instances/roles?envName=dev"),
     );
-    expect(
-      screen.getByText("Groups available in the selected environment's identity provider."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Agent identities")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Roles" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("admin")).toBeInTheDocument();
+  });
+
+  it("switches to the Groups tab, keeping the environment", async () => {
+    renderModule("/org/acme/thunder-instances/roles?envName=prod");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Groups" }));
+
+    await waitFor(() =>
+      expect(currentUrl()).toBe("/org/acme/thunder-instances/groups?envName=prod"),
+    );
+    expect(screen.getByRole("tab", { name: "Groups" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("on-call")).toBeInTheDocument();
   });
 
@@ -138,7 +149,7 @@ describe("ThunderInstancesOrganization", () => {
     renderModule("/org/acme/thunder-instances/roles?envName=dev");
 
     expect(
-      screen.getByText("Roles available in the selected environment's identity provider."),
+      screen.getByText("Roles and groups available in the selected environment's identity provider."),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create role" })).toHaveAttribute(
       "href",
@@ -245,7 +256,7 @@ describe("ThunderInstancesOrganization", () => {
     ],
     [
       "/org/acme/thunder-instances/view/prod/settings",
-      "/org/acme/thunder-instances/groups?envName=prod",
+      "/org/acme/thunder-instances/roles?envName=prod",
     ],
   ])("redirects the legacy link %s", async (legacy, target) => {
     renderModule(legacy);

@@ -27,10 +27,12 @@ import { GroupsPage } from "./subComponents/agentIdentity/GroupsPage";
 import { GroupCreatePage } from "./subComponents/agentIdentity/GroupCreatePage";
 import { GroupEditPage } from "./subComponents/agentIdentity/GroupEditPage";
 import { AgentIdentityEnvironmentGate } from "./subComponents/agentIdentity/AgentIdentityEnvironmentGate";
+import { AgentIdentityEnvironmentSelector } from "./subComponents/agentIdentity/AgentIdentityEnvironmentSelector";
 import { withSearchParams } from "./utils/withSearchParams";
 
 const groupsNode = absoluteRouteMap.children.org.children.thunderInstances.children.groups;
-const TITLE = "Groups";
+// The list is a tab of the Agent identities page (Roles | Groups).
+const TITLE = "Agent identities";
 
 function GroupsListPage() {
   const { orgId } = useParams<{ orgId: string }>();
@@ -58,8 +60,9 @@ function GroupsListPage() {
       {() => (
         <PageLayout
           title={TITLE}
-          description="Groups available in the selected environment's identity provider."
+          description="Roles and groups available in the selected environment's identity provider."
           disableIcon
+          actions={<AgentIdentityEnvironmentSelector />}
         >
           <GroupsPage createAction={createButton} />
         </PageLayout>

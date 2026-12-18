@@ -79,7 +79,7 @@ export const agentIdentityPlugin: PluginManifest = {
   apiVersion: PLUGIN_API_VERSION,
   // No feature-flag check here: the Agent Identity module's install detection
   // (enableAgentIdentity) already keeps these pages off until it is installed.
-  // While they are off, the menu keeps the three items below locked and tells the user
+  // While they are off, the menu keeps the Agent identities item below locked and tells the user
   // what to turn on: the server's AI Gateway module, which serves these pages.
   // TODO(docs): add `docsPath` once the docs site has a page on turning the module on;
   // until then "How to enable" opens the docs home.
@@ -142,33 +142,13 @@ export const agentIdentityPlugin: PluginManifest = {
       type: "nav-item",
       id: "agent-identities-nav",
       level: "org",
-      section: "agent-identities",
-      order: 5,
+      // In the Agents section, after Agents (10). Opens the Roles tab; stays highlighted
+      // on every agent identity page (Roles, Groups and their create and edit pages).
+      section: "agents",
+      order: 20,
       label: "Agent identities",
       icon: IdCard,
-      route: thunderInstances.children.agents,
-      useActivation: useAgentIdentitiesNav,
-    },
-    {
-      type: "nav-item",
-      id: "groups-nav",
-      level: "org",
-      section: "agent-identities",
-      order: 10,
-      label: thunderInstancesMetadata.children.groups.title,
-      icon: thunderInstancesMetadata.children.groups.icon,
-      route: thunderInstances.children.groups,
-      useActivation: useAgentIdentitiesNav,
-    },
-    {
-      type: "nav-item",
-      id: "roles-nav",
-      level: "org",
-      section: "agent-identities",
-      order: 20,
-      label: thunderInstancesMetadata.children.roles.title,
-      icon: thunderInstancesMetadata.children.roles.icon,
-      route: thunderInstances.children.roles,
+      route: { path: thunderInstances.children.roles.path, wildPath: thunderInstances.wildPath },
       useActivation: useAgentIdentitiesNav,
     },
     {
