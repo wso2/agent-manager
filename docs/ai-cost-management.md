@@ -111,7 +111,7 @@ Event: ai-gateway.budget.threshold_crossed (budget:…)
 
 - A warning arrives shortly after the spend crosses the percentage. Reported spend is written, and warnings are raised, every 5 seconds by default (`BUDGET_USAGE_FLUSH_SECONDS`).
 - Each percentage is sent once per usage and period. Changing a budget does not send warnings for what was already spent. Raising the limit gives new amounts that can warn again.
-- Only budgets made in the control plane warn. Budgets made on a gateway do not.
+- Budgets made on a gateway warn as well. Their warnings are set in Agent Control Plane.
 - A channel must be available to the whole organization. If you later limit it to some projects, budgets that name it stop warning, so check your budgets first.
 
 ## See spend
@@ -132,9 +132,19 @@ Choose what happens to names that already exist: reject the import, skip them, o
 
 ## Budgets made on a gateway
 
-A gateway's own management API can also create budgets (`POST /api/management/v1/budgets` with the gateway's admin login). Such a budget stays on that gateway: only that gateway enforces it, the console does not show it, and it does not warn. To cover several gateways, create the budget on each of them.
+A budget made on a gateway shows up in Agent Control Plane. A gateway connected to Agent Control Plane sends each budget made on it, whether through its management API (`POST /api/management/v1/budgets`), `ap gateway apply`, the Kubernetes operator or its declarative files. It sends the budget after each create, update and delete, and again when it reconnects. This needs deployment sync to be on (`deployment_sync_enabled` under `[controller.controlplane]` in the gateway's configuration).
 
-If a budget made in the console has the same name as a gateway's own budget, that gateway keeps its own and does not apply the console's. Only the gateway's log says so, so use different names.
+The budget appears under **Cost > Budgets** with the gateway badge, and its page says "On gateways: gw-1, gw-2". It counts spend and sends warnings like any other budget. It is never sent to other gateways: to cover another gateway, create the budget on it too.
+
+- **Same name, one budget.** Budgets with the same name on several gateways are one budget in Agent Control Plane, as long as they count the same traffic: the same budget key, period, split and filters. A copy that differs fails that gateway's push, naming the field that differs. The gateway logs it.
+- **The latest change wins.** For status, amount, action, block point, exemptions and labels, the latest change on any gateway is the one kept. Agent Control Plane keeps one copy and does not show differences between gateways.
+- **What you can change in the console.** Only the display name, description and warnings (percentages and channels). Any other change is refused with 403, naming the field. A later push from a gateway never overwrites these three.
+- **Deleted on a gateway.** That gateway's copy is marked removed. While any gateway still holds the budget, deleting it in Agent Control Plane is refused (409), naming the gateways. Once none holds it, the budget stays, locked, marked "Removed from its gateways", with its spend history. You can then delete it.
+- **Spend** counts only from gateways that hold the budget. With a shared Redis the gateways report one total. Without it their totals add up.
+- **What Agent Control Plane can't hold.** A push fails, naming the field, for a name with a dot or over 63 characters, an `environment` filter, split or exemption, or a budget key that another budget already uses. Filter values are not checked against Agent Control Plane's LLM providers, projects or agents.
+- **Same name as a console budget.** The push fails with `a budget named "x" was created in Agent Control Plane; rename the gateway's budget to import it`, and that gateway's reports for the name no longer count toward the console budget. Rename the gateway's budget.
+
+A budget deleted on a gateway while that gateway is disconnected never reaches Agent Control Plane. Its copy stays held until you remove that gateway in Agent Control Plane.
 
 ## Limits and notes
 

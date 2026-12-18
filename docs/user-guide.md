@@ -199,7 +199,7 @@ The gateway is the `ai-gateway` module. Its API is in `/api/v1` beside the core'
 
 ### Create artifacts on the gateway
 
-You can also create LLM provider templates, LLM providers, LLM proxies and MCP servers directly on the gateway, through its management API. The gateway sends each one to Agent Control Plane, which shows it as managed by the gateway: only its description is editable. An MCP server created for a project can't be edited at all, as Agent Control Plane refuses any change to a project's MCP proxy with 409 `PROJECT_OWNED`. The rules are in [Artifacts created on a gateway](platform/ai-gateway.md#artifacts-created-on-a-gateway).
+You can also create LLM provider templates, LLM providers, LLM proxies, MCP servers and budgets directly on the gateway, through its management API. The gateway sends each one to Agent Control Plane, which shows it as managed by the gateway: only its description is editable. An MCP server created for a project can't be edited at all, as Agent Control Plane refuses any change to a project's MCP proxy with 409 `PROJECT_OWNED`. The rules are in [Artifacts created on a gateway](platform/ai-gateway.md#artifacts-created-on-a-gateway).
 
 The management API isn't published outside the stack, and the controller's image has no `curl`, so these commands run `curl` in a throwaway container that shares the gateway controller's network. `gw` hands the admin password to that container as an environment variable, which keeps it off the command line. Run them from the bundle's folder:
 
@@ -327,6 +327,22 @@ EOT
 ```
 
 The samples have no `api-key-auth` policy on the MCP servers, so anyone who can reach the gateway can call them. Agent Control Plane refuses an item whose handle, or name and version, an MCP proxy created in Agent Control Plane already holds.
+
+**A budget.** This one blocks requests through the gateway once they cost $100 in a day. It shows under **Cost > Budgets** with the gateway badge within a few seconds, and its page says which gateways hold it. You can change only its display name, description and warnings there. A budget with the same name on another gateway is the same budget. The gateway must have deployment sync on.
+
+```bash
+gw -X POST $GWM/budgets --data-binary @- <<'EOT'
+apiVersion: gateway.choreolabs.com/v1
+kind: Budget
+metadata:
+  name: openai-daily
+spec:
+  limit:
+    amount: "100.00"
+    period: day
+    action: block
+EOT
+```
 
 **If the gateway controller or Agent Control Plane refuses an item,** the gateway still reports it as deployed and serves it, and the console shows nothing. The reason is in the gateway controller's log, in a `DP->CP artifact push attempt failed` line's `error` field: `docker compose logs gateway-controller | grep 'DP->CP artifact push'` shows it. When that reason is only `import failed`, Agent Control Plane logged the cause, for one item or for the whole push: `docker compose logs amp-api | grep -E 'Failed to import a gateway artifact|Failed to read the gateway'` shows it.
 
