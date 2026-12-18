@@ -503,7 +503,7 @@ func TestCollectorGatewayIntake(t *testing.T) {
 	assert.NotContains(t, statements[0], "header")
 	assert.Equal(t, `set(span.status.message, "")`, statements[1])
 	assert.Equal(t, `keep_keys(resource.attributes, ["service.name", "service.version", "agent-manager/org-id", "agent-manager/gateway-id", "agent-manager/gateway-key-id"])`, statements[2])
-	assert.Equal(t, `set(span.attributes["amp.span.source"], "gateway")`, statements[3])
+	assert.Equal(t, `set(span.attributes["agent-manager/span-source"], "gateway")`, statements[3])
 
 	assert.Equal(t, map[string]any{
 		"receivers": []any{"otlp/gateway"},

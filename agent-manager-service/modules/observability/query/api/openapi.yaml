@@ -1106,8 +1106,8 @@ components:
     SpanSource:
       type: string
       description: |
-        `gateway` for a span an AI gateway sent through the gateway intake (its `amp.span.source`
-        attribute is `gateway`), else `agent`.
+        `gateway` for a span an AI gateway sent through the gateway intake (its
+        `agent-manager/span-source` attribute is `gateway`), else `agent`.
       enum: [agent, gateway]
 
     EnrichedSpan:
