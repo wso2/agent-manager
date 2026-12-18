@@ -21,13 +21,14 @@ import type { FeatureFlags } from "@agent-management-platform/feature-management
 import { TraceListTimeRange } from "../api/traces";
 import { type Duration, sub } from "date-fns";
 /** The sign-in providers the console can select. */
-export type AuthMode = "thunder" | "file" | "none";
+export type AuthMode = "thunder" | "oidc" | "file" | "none";
 
 /**
  * What AUTH_MODE may be set to.
  *
  * Wider than AuthMode because the same value configures the API, which calls
- * the identity-provider mode "idp". The console maps that onto "thunder".
+ * the identity-provider mode "idp". The console maps that onto "thunder",
+ * or onto "oidc" when authProvider says the provider isn't ThunderID.
  */
 export type ConfiguredAuthMode = AuthMode | "idp";
 
@@ -89,6 +90,17 @@ export interface AppConfig {
    * `disableAuth`, which is still honoured when authMode is unset.
    */
   authMode?: ConfiguredAuthMode;
+  /**
+   * The kind of identity provider idp sign-in uses (the server's
+   * idp.provider): "thunderid" signs in with the ThunderID SDK, "oidc" with a
+   * standard OpenID Connect client. Unset means "thunderid".
+   */
+  authProvider?: "thunderid" | "oidc";
+  /**
+   * Extra parameters for the OIDC client's authorize request, in
+   * query-string form (audience=amp). Empty for none.
+   */
+  authExtraParams?: string;
   /**
    * Base URL the API Platform Gateway uses to reach Agent Manager from inside
    * the cluster. The add-environment.sh script appends /api/v1 and

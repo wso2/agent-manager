@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        auth_mode: [file, idp]
+        auth_mode: [file, idp, oidc]
     steps:
       - name: Clone the code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -81,7 +81,14 @@ jobs:
       - name: Stack logs on failure
         if: failure()
         working-directory: deployments/compose
-        run: docker compose logs --no-color --tail 300 amp-api
+        env:
+          AUTH_MODE: ${{ matrix.auth_mode }}
+        run: |
+          docker compose logs --no-color --tail 300 amp-api
+          # The mock OpenID Connect provider's log, from its overlay.
+          if [ "$AUTH_MODE" = oidc ]; then
+            docker compose -f docker-compose.yml -f ../../.github/compose/oidc.yml logs --no-color --tail 300 oidc
+          fi
 
       - name: Upload the Playwright report
         if: failure()

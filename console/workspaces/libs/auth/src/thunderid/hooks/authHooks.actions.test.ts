@@ -19,7 +19,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AuthHooks } from "./authHooks";
+import type { AuthHooks } from "../../types";
 
 // Covers the browser-mode actions (login, logout, token and silent sign-in
 // fallbacks) and the access-token decode states; authHooks.test.ts covers the

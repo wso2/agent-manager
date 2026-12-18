@@ -17,7 +17,7 @@
  */
 
 import { useMemo, type ReactNode } from "react";
-import { hasIdentityProvider } from "@agent-management-platform/auth";
+import { hasIdentityAdmin } from "@agent-management-platform/auth";
 import { globalConfig } from "@agent-management-platform/types";
 import {
   FeatureManagementProvider,
@@ -29,9 +29,10 @@ import type { UseFeatureAccess } from "../../types/featureAccess";
 const allowAll: UseFeatureAccess = () => ({ isLoading: false });
 
 /**
- * Agent identities live in the identity provider. With file sign-in there is
- * none, so they stay off whatever the config says: the API refuses them, and
- * their pages would only show errors.
+ * These agent identities live in ThunderID. With file sign-in, or another
+ * OpenID Connect provider, there is no ThunderID, so they stay off whatever
+ * the config says: the API refuses them, and their pages would only show
+ * errors.
  */
 const NEEDS_IDENTITY_PROVIDER: Partial<FeatureFlags> = {
   enableAgentIdentity: false,
@@ -56,7 +57,7 @@ export function FeatureAccessBridge({
     () => ({
       ...globalConfig.featureFlags,
       ...featureFlags,
-      ...(hasIdentityProvider ? {} : NEEDS_IDENTITY_PROVIDER),
+      ...(hasIdentityAdmin ? {} : NEEDS_IDENTITY_PROVIDER),
     }),
     [featureFlags],
   );

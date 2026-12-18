@@ -75,19 +75,9 @@ func Discover(ctx context.Context, baseURL string) (*Discovery, error) {
 	}
 	authServer := pr.AuthorizationServers[0]
 
-	asURL, err := joinWellKnown(authServer, "oauth-authorization-server")
+	as, err := fetchAuthorizationServerMetadata(ctx, httpc, authServer)
 	if err != nil {
-		return nil, fmt.Errorf("build authorization-server URL: %w", err)
-	}
-	var as AuthorizationServerMetadata
-	if err := getJSON(ctx, httpc, asURL, &as); err != nil {
-		return nil, fmt.Errorf("fetch authorization-server metadata: %w", err)
-	}
-	if as.AuthorizationEndpoint == "" {
-		return nil, fmt.Errorf("authorization-server metadata at %s has no authorization_endpoint", asURL)
-	}
-	if as.TokenEndpoint == "" {
-		return nil, fmt.Errorf("authorization-server metadata at %s has no token_endpoint", asURL)
+		return nil, err
 	}
 
 	return &Discovery{
@@ -99,12 +89,82 @@ func Discover(ctx context.Context, baseURL string) (*Discovery, error) {
 	}, nil
 }
 
+// fetchAuthorizationServerMetadata finds the issuer's metadata the way an
+// OAuth client must for providers other than ThunderID: RFC 8414 §3.1 inserts
+// the well-known segment between the host and the issuer's path, so an issuer
+// with a path (a Keycloak realm, an Entra tenant) is found, and OpenID Connect
+// Discovery appends /.well-known/openid-configuration to the issuer, which
+// many providers publish instead. A document is used only if its issuer is the
+// one asked for (RFC 8414 §3.3); otherwise, or if it is missing or incomplete,
+// the next location is tried.
+func fetchAuthorizationServerMetadata(ctx context.Context, httpc *http.Client, issuer string) (*AuthorizationServerMetadata, error) {
+	rfc8414URL, err := insertWellKnown(issuer, "oauth-authorization-server")
+	if err != nil {
+		return nil, fmt.Errorf("build authorization-server URL: %w", err)
+	}
+	oidcURL, err := joinWellKnown(issuer, "openid-configuration")
+	if err != nil {
+		return nil, fmt.Errorf("build OpenID configuration URL: %w", err)
+	}
+
+	var errs []error
+	for _, u := range []string{rfc8414URL, oidcURL} {
+		as, err := fetchIssuerMetadata(ctx, httpc, u, issuer)
+		if err == nil {
+			return as, nil
+		}
+		errs = append(errs, err)
+	}
+	return nil, fmt.Errorf("fetch authorization-server metadata for %s: %w", issuer, errors.Join(errs...))
+}
+
+// fetchIssuerMetadata reads one metadata document and rejects it unless it
+// belongs to issuer and names the endpoints login needs.
+func fetchIssuerMetadata(ctx context.Context, httpc *http.Client, u, issuer string) (*AuthorizationServerMetadata, error) {
+	var as AuthorizationServerMetadata
+	if err := getJSON(ctx, httpc, u, &as); err != nil {
+		return nil, err
+	}
+	if as.Issuer != issuer {
+		return nil, fmt.Errorf("metadata at %s is for issuer %q, want %q", u, as.Issuer, issuer)
+	}
+	if as.AuthorizationEndpoint == "" {
+		return nil, fmt.Errorf("metadata at %s has no authorization_endpoint", u)
+	}
+	if as.TokenEndpoint == "" {
+		return nil, fmt.Errorf("metadata at %s has no token_endpoint", u)
+	}
+	return &as, nil
+}
+
+// insertWellKnown builds an RFC 8414 §3.1 metadata URL: the well-known
+// segment goes right after the host and the issuer's path follows it.
+func insertWellKnown(issuer, name string) (string, error) {
+	u, err := url.Parse(issuer)
+	if err != nil {
+		return "", err
+	}
+	return withEscapedPath(u, "/.well-known/"+name+strings.TrimRight(u.EscapedPath(), "/"))
+}
+
+// joinWellKnown appends the well-known segment to base's path, the layout of
+// OpenID Connect Discovery and of AMP's own protected-resource metadata.
 func joinWellKnown(base, name string) (string, error) {
 	u, err := url.Parse(base)
 	if err != nil {
 		return "", err
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/.well-known/" + name
+	return withEscapedPath(u, strings.TrimRight(u.EscapedPath(), "/")+"/.well-known/"+name)
+}
+
+// withEscapedPath sets u's path from its escaped form, so an encoded segment
+// of the issuer's path such as %2F reaches the server still encoded.
+func withEscapedPath(u *url.URL, escaped string) (string, error) {
+	path, err := url.PathUnescape(escaped)
+	if err != nil {
+		return "", err
+	}
+	u.Path, u.RawPath = path, escaped
 	return u.String(), nil
 }
 

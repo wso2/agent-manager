@@ -33,7 +33,7 @@ async function load(config: Record<string, unknown>) {
     authConfig: {},
     ...config,
   };
-  const [index, file, fileHooks, none, noneHooks, thunder, thunderHooks] = await Promise.all([
+  const [index, file, fileHooks, none, noneHooks, thunder, thunderHooks, oidc] = await Promise.all([
     import("./index"),
     import("./file/FileAuthContext"),
     import("./file/hooks/authHooks"),
@@ -41,11 +41,13 @@ async function load(config: Record<string, unknown>) {
     import("./no-auth/hooks/authHooks"),
     import("./thunderid/AuthProvider"),
     import("./thunderid/hooks/authHooks"),
+    import("./oidc"),
   ]);
   const impl = {
     file: { provider: file.AuthProvider, hooks: fileHooks.useAuthHooks },
     none: { provider: none.AuthProvider, hooks: noneHooks.useAuthHooks },
     thunder: { provider: thunder.AuthProvider, hooks: thunderHooks.useAuthHooks },
+    oidc: { provider: oidc.AuthProvider, hooks: oidc.useAuthHooks },
   };
   return { index, impl };
 }
@@ -85,5 +87,23 @@ describe("auth mode selection", () => {
     expect(index.LoginForm).toBeTypeOf("function");
     expect(index.backendFetch).toBeTypeOf("function");
     expect(index.resolveAuthConfig).toBeTypeOf("function");
+  });
+});
+
+describe("idp sign-in through another OpenID Connect provider", () => {
+  it.each([
+    ["idp without authProvider", { authMode: "idp" }, "thunder", true],
+    ["idp with authProvider thunderid", { authMode: "idp", authProvider: "thunderid" }, "thunder", true],
+    ["idp with authProvider oidc", { authMode: "idp", authProvider: "oidc" }, "oidc", false],
+    ["an explicit oidc", { authMode: "oidc" }, "oidc", false],
+    ["file", { authMode: "file" }, "file", false],
+  ] as const)("maps %s", async (_name, config, expected, admin) => {
+    const { index, impl } = await load(config);
+
+    expect(index.authMode).toBe(expected);
+    expect(index.AuthProvider).toBe(impl[expected].provider);
+    expect(index.useAuthHooks).toBe(impl[expected].hooks);
+    expect(index.hasIdentityAdmin).toBe(admin);
+    expect(index.isFileAuthMode).toBe(expected === "file");
   });
 });
