@@ -6,10 +6,10 @@
 # follows the release: release observability-plane runs the Services
 # observability-plane-controller and observability-plane-collector.
 
-# The observability-plane image: init, the schema Job and
+# The observability-controller image: init, the schema Job and
 # observability-controller. A release pins it to its own published image.
 image:
-  repository: observability-plane
+  repository: observability-controller
   tag: dev
   pullPolicy: IfNotPresent
 

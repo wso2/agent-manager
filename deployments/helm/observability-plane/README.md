@@ -118,7 +118,7 @@ With ACP in another cluster, `config.controller.core_host` stands for both setti
 | `controller.persistence.size`, `.storageClass` | `1Gi` | observability-controller's SQLite volume, without `controller.database.url`. One copy holds it at a time, so an upgrade stops the old copy before it starts the new one. |
 | `controller.service`, `collector.service` | `ClusterIP` | The Service's type, port and annotations. `collector.service.gatewayPort` (`4319`) is the collector's port for AI gateways. |
 | `controller.ingress`, `collector.ingress` | off | An Ingress with `className`, `annotations`, `host` and `tls`. |
-| `image` | `observability-plane` | The image of observability-controller, the schema Job and the init Job's `init` container. A release pins it to its own published image. |
+| `image` | `observability-controller` | The image of observability-controller, the schema Job and the init Job's `init` container. A release pins it to its own published image. |
 | `collector.image`, `clickhouse.image`, `initJob.image` | | The collector's, ClickHouse's and kubectl's images. |
 | `nodeSelector`, `tolerations`, `affinity`, `podAnnotations` | | For every pod. |
 
