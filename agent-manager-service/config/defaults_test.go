@@ -17,6 +17,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -239,6 +240,22 @@ func TestConsoleAuthProviderError(t *testing.T) {
 	assert.NoError(t, consoleAuthProviderError(IdentityProviderOIDC))
 	assert.EqualError(t, consoleAuthProviderError("odic"),
 		`CONSOLE_AUTH_PROVIDER must be "thunderid" or "oidc", got "odic"`)
+}
+
+// Loading reports a bad identity provider kind, for the server and for the
+// console, instead of starting with it.
+func TestLoadRefusesUnknownIdentityProviderKinds(t *testing.T) {
+	t.Cleanup(func() { loadSettings(false) })
+	t.Chdir(t.TempDir())
+	t.Setenv(FileEnv, "")
+	t.Setenv("AUTH_MODE", AuthModeIDP)
+	t.Setenv("IDP_ISSUER", "https://idp.example.com")
+	t.Setenv("IDP_PROVIDER", "keycloak")
+	t.Setenv("CONSOLE_AUTH_PROVIDER", "odic")
+	loadSettings(false)
+	err := errors.Join(pendingErrors...)
+	assert.ErrorContains(t, err, `IDP_PROVIDER must be "thunderid" or "oidc", got "keycloak"`)
+	assert.ErrorContains(t, err, `CONSOLE_AUTH_PROVIDER must be "thunderid" or "oidc", got "odic"`)
 }
 
 func TestIDPProviderErrors(t *testing.T) {
