@@ -252,6 +252,23 @@ type IdentityProviderConfig struct {
 	// Bundled reports that the identity provider is the ThunderID AMP sets
 	// up itself, whose clients, organization unit and key set path AMP knows.
 	Bundled bool
+	// Provider is the kind of identity provider (IDP_PROVIDER): thunderid,
+	// whose admin API holds users, groups, roles and agent identities, or
+	// oidc, any OpenID Connect provider, with those features off.
+	Provider string
+}
+
+// Identity provider kinds for IdentityProviderConfig.Provider.
+const (
+	IdentityProviderThunderID = "thunderid"
+	IdentityProviderOIDC      = "oidc"
+)
+
+// ThunderIDAdmin reports whether ThunderID's admin API is there: idp sign-in
+// through a ThunderID. Users, groups, roles, profiles and ThunderID agent
+// identities need it.
+func (c *Config) ThunderIDAdmin() bool {
+	return c.AuthMode == AuthModeIDP && c.IdentityProvider.Provider == IdentityProviderThunderID
 }
 
 // Authentication modes for AuthMode.

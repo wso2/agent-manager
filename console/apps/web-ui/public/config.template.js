@@ -71,6 +71,8 @@ window.__RUNTIME_CONFIG__ = {
   // one. Empty falls back to disableAuth, then to 'file' — the same default the
   // service uses, so an unconfigured pair still agrees.
   authMode: '$AUTH_MODE' || undefined,
+  authProvider: '$AUTH_PROVIDER' || undefined,
+  authExtraParams: '$AUTH_EXTRA_PARAMS',
   // Pinned at image build to the BASE_PATH the assets were built with (see the
   // Dockerfile), so the router basename always matches the Vite asset base.
   basePath: '$BASE_PATH',

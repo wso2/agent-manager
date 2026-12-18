@@ -71,6 +71,8 @@ type AppParams struct {
 	LLMProviderTemplateController controllers.LLMProviderTemplateController
 	// LLMProviderController serves the LLM providers.
 	LLMProviderController controllers.LLMProviderController
+	// ModelController serves the Models and model endpoints.
+	ModelController controllers.ModelController
 	// MCPServerController serves the MCP servers.
 	MCPServerController controllers.MCPServerController
 	// CatalogController serves the organization's catalog.
@@ -89,6 +91,13 @@ type AppParams struct {
 	// LLMProviderService and MCPServerService back the core's MCP tools on providers and servers.
 	LLMProviderService services.LLMProviderService
 	MCPServerService   services.MCPServerService
+	// LLMProviderTemplateService backs the core's LLM provider template MCP tools.
+	LLMProviderTemplateService services.LLMProviderTemplateService
+	// SubscriptionPlanService backs the core's subscription plan MCP tools.
+	SubscriptionPlanService services.SubscriptionPlanService
+	// EventsCleaner drops a deleted project's or agent's event subscriptions
+	// when the MCP delete tools remove it, as the REST deletes do.
+	EventsCleaner services.EventsCleaner
 	// ManagedResources writes the core resources modules manage (CoreAPI.Managed).
 	ManagedResources *managed.Service
 	// ManagedLookup reports which rows modules manage; StartModules gives it the module host.

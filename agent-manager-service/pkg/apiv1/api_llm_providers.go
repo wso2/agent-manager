@@ -307,7 +307,7 @@ func (a *LLMProvidersAPIService) DeleteLLMProviderExecute(r ApiDeleteLLMProvider
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ErrorResponse
+			var v ModelEndpointConflictResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -788,7 +788,14 @@ func (a *LLMProvidersAPIService) GetLLMProviderGatewayConfigExecute(r ApiGetLLMP
 type ApiListAvailableLLMPoliciesRequest struct {
 	ctx        context.Context
 	ApiService *LLMProvidersAPIService
+	for_       *string
 	providerId *string
+}
+
+// What the policies are for. model lists the policies a Model takes, its rate limits included.
+func (r ApiListAvailableLLMPoliciesRequest) For_(for_ string) ApiListAvailableLLMPoliciesRequest {
+	r.for_ = &for_
+	return r
 }
 
 // When set, scope the result to the gateways this LLM provider is deployed to, instead of every active gateway in the organization.
@@ -804,7 +811,7 @@ func (r ApiListAvailableLLMPoliciesRequest) Execute() (*PolicyCatalogResponse, *
 /*
 ListAvailableLLMPolicies List available LLM guardrail policies
 
-Returns the merged LLM guardrail policy catalog (policy hub plus gateway-reported policies, including parameter schemas) with per-gateway installation status. When providerId is given, availability is checked against the gateways that provider is currently deployed to; otherwise against the organization's active managed gateways.
+Returns the merged LLM guardrail policy catalog (policy hub plus gateway-reported policies, including parameter schemas) with per-gateway installation status. When providerId is given, availability is checked against the gateways that provider is currently deployed to; otherwise against the organization's active managed gateways. With for=model, the list is the policies a Model takes instead, which also include its rate limits (token-based-ratelimit and basic-ratelimit).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiListAvailableLLMPoliciesRequest
@@ -838,6 +845,9 @@ func (a *LLMProvidersAPIService) ListAvailableLLMPoliciesExecute(r ApiListAvaila
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
+	if r.for_ != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "for", r.for_, "")
+	}
 	if r.providerId != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "providerId", r.providerId, "")
 	}
@@ -1225,6 +1235,149 @@ func (a *LLMProvidersAPIService) ListLLMProvidersExecute(r ApiListLLMProvidersRe
 		}
 		if localVarHTTPResponse.StatusCode == 500 {
 			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+type ApiListModelsOnlyLLMProvidersRequest struct {
+	ctx        context.Context
+	ApiService *LLMProvidersAPIService
+}
+
+func (r ApiListModelsOnlyLLMProvidersRequest) Execute() (*LLMProviderModelsOnlyResponse, *http.Response, error) {
+	return r.ApiService.ListModelsOnlyLLMProvidersExecute(r)
+}
+
+/*
+ListModelsOnlyLLMProviders List the Models-only LLM providers
+
+Returns the handles of the organization's LLM providers whose gateway config sets exposure to none: they have no API route of their own and only Models call them. Every other provider, including one with no gateway config, has its own route.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiListModelsOnlyLLMProvidersRequest
+*/
+func (a *LLMProvidersAPIService) ListModelsOnlyLLMProviders(ctx context.Context) ApiListModelsOnlyLLMProvidersRequest {
+	return ApiListModelsOnlyLLMProvidersRequest{
+		ApiService: a,
+		ctx:        ctx,
+	}
+}
+
+// Execute executes the request
+//
+//	@return LLMProviderModelsOnlyResponse
+func (a *LLMProvidersAPIService) ListModelsOnlyLLMProvidersExecute(r ApiListModelsOnlyLLMProvidersRequest) (*LLMProviderModelsOnlyResponse, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodGet
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *LLMProviderModelsOnlyResponse
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "LLMProvidersAPIService.ListModelsOnlyLLMProviders")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/llm-providers/models-only/handles"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 403 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 501 {
+			var v ModuleDisabledResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()

@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -47,6 +48,9 @@ type LLMProviderInput struct {
 	ModelProviders json.RawMessage
 	OpenAPI        string
 	CreatedBy      string
+	// ExpectedUpdatedAt, when set, is the revision the update was built from: Update refuses with
+	// utils.ErrStaleUpdate when the stored provider has changed since. Zero applies the update as given.
+	ExpectedUpdatedAt time.Time
 }
 
 // LLMProviderRepository stores an organization's LLM providers. Their
@@ -122,7 +126,7 @@ func LLMProviderForModules(p *models.LLMProviderResponse) modkit.LLMProvider {
 		if e == nil {
 			return nil
 		}
-		u := &modkit.Upstream{URL: e.URL, Ref: e.Ref}
+		u := &modkit.Upstream{URL: e.URL, Ref: e.Ref, APIVersion: e.APIVersion}
 		if a := e.Auth; a != nil {
 			u.AuthType, u.AuthHeader = a.Type, a.Header
 			if a.SecretID != nil {
@@ -333,6 +337,9 @@ func (r *llmProviderRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.
 	if err != nil {
 		return nil, err
 	}
+	if !in.ExpectedUpdatedAt.IsZero() && !p.UpdatedAt.Equal(in.ExpectedUpdatedAt) {
+		return nil, utils.ErrStaleUpdate
+	}
 	stored, err := llmProviderResponse(p)
 	if err != nil {
 		return nil, err
@@ -402,6 +409,14 @@ func (r *llmProviderRepo) Delete(ctx context.Context, ouID, handle string) error
 		}
 		if err := guardManagedDelete(ctx, tx, models.ManagedKindLLMProvider, p.ID); err != nil {
 			return err
+		}
+		// A Model locks the providers it targets before it writes, so one written since the read above is seen.
+		using, err := modelsTargeting(tx, orgID, p.ID)
+		if err != nil {
+			return err
+		}
+		if len(using) > 0 {
+			return &LLMProviderUsedByModelsError{Provider: handle, Models: using}
 		}
 		// What the delete removes is the row as locked: an update since the read above may have changed it.
 		if stored, err = llmProviderResponse(locked); err != nil {
@@ -514,7 +529,7 @@ func endpointChanged(stored, in *models.LLMProviderEndpoint) bool {
 	if stored == nil || in == nil {
 		return (stored == nil) != (in == nil)
 	}
-	if stored.URL != in.URL || stored.Ref != in.Ref || (stored.Auth == nil) != (in.Auth == nil) {
+	if stored.URL != in.URL || stored.Ref != in.Ref || stored.APIVersion != in.APIVersion || (stored.Auth == nil) != (in.Auth == nil) {
 		return true
 	}
 	if in.Auth == nil {

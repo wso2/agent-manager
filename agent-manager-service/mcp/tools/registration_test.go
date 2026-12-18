@@ -48,22 +48,19 @@ func TestToolRegistration(t *testing.T) {
 	}
 }
 
-// Verifies every tool spec declares permissions and that the registry built by
+// Verifies every tool spec declares permissions and an audit action and that the registry built by
 // registration matches the specs exactly — a tool added without declaring its
 // permission fails here (and addTool panics before this test even runs).
 func TestToolPermissionsMatchSpecs(t *testing.T) {
-	mock := NewMockToolsetHandler()
-	toolsets := &Toolsets{
-		ProjectToolset:     mock,
-		AgentToolset:       mock,
-		EnvironmentToolset: mock,
-		LLMProviderToolset: mock,
-		MCPServerToolset:   mock,
-	}
 	server := gomcp.NewServer(&gomcp.Implementation{Name: "t", Version: "0"}, nil)
-	reg := toolsets.register(server)
+	reg := allToolsets(NewMockToolsetHandler()).register(server)
 
 	for _, spec := range allToolSpecs {
+		if spec.action == "" {
+			t.Errorf("tool spec %q declares no audit action", spec.name)
+		} else if got := reg.actions[spec.name]; got != spec.action {
+			t.Errorf("tool %q: registered audit action %q, spec expects %q", spec.name, got, spec.action)
+		}
 		if len(spec.permissions) == 0 {
 			t.Errorf("tool spec %q declares no permissions", spec.name)
 			continue

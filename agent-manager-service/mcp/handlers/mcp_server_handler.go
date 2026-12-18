@@ -41,3 +41,20 @@ func (h *MCPServerHandler) ListMCPServers(ctx context.Context, ouID string, limi
 func (h *MCPServerHandler) GetMCPServer(ctx context.Context, ouID, handle string) (*models.MCPServerResponse, error) {
 	return h.servers.Get(ctx, ouID, handle)
 }
+
+func (h *MCPServerHandler) CreateMCPServer(ctx context.Context, ouID string, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+	return h.servers.Create(ctx, ouID, in)
+}
+
+func (h *MCPServerHandler) UpdateMCPServer(ctx context.Context, ouID string, in repositories.MCPServerInput) (*models.MCPServerResponse, error) {
+	return h.servers.Update(ctx, ouID, in)
+}
+
+func (h *MCPServerHandler) DeleteMCPServer(ctx context.Context, ouID, handle string) error {
+	return h.servers.Delete(ctx, ouID, handle)
+}
+
+// FetchMCPServerInfo probes without a credential: the MCP tools never take one.
+func (h *MCPServerHandler) FetchMCPServerInfo(ctx context.Context, ouID, url string) (*models.MCPServerInfo, error) {
+	return h.servers.FetchServerInfo(ctx, ouID, url, nil)
+}

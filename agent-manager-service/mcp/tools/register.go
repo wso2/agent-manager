@@ -50,8 +50,14 @@ func (tools *Toolsets) register(server *gomcp.Server) *toolRegistry {
 	if tools.LLMProviderToolset != nil {
 		tools.registerLLMProviderTools(server, reg)
 	}
+	if tools.LLMProviderTemplateToolset != nil {
+		tools.registerLLMProviderTemplateTools(server, reg)
+	}
 	if tools.MCPServerToolset != nil {
 		tools.registerMCPServerTools(server, reg)
+	}
+	if tools.SubscriptionPlanToolset != nil {
+		tools.registerSubscriptionPlanTools(server, reg)
 	}
 	if tools.Modules != nil {
 		// Added last, so it runs first: module tool calls never reach the

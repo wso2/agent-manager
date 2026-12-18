@@ -194,6 +194,10 @@ func ProviderView(
 		p.Configuration.RateLimiting = cfg.RateLimiting
 		p.Configuration.Policies = cfg.Policies
 		p.Configuration.Security = cfg.Security
+		p.GatewayConfigUpdatedAt = cfg.UpdatedAt
+		if cfg.Exposure != nil {
+			p.Configuration.Exposure = *cfg.Exposure
+		}
 	}
 	return p, nil
 }
@@ -203,7 +207,7 @@ func upstreamEndpoint(u *modkit.Upstream) *gwmodels.UpstreamEndpoint {
 	if u == nil {
 		return nil
 	}
-	e := &gwmodels.UpstreamEndpoint{URL: u.URL, Ref: u.Ref}
+	e := &gwmodels.UpstreamEndpoint{URL: u.URL, Ref: u.Ref, APIVersion: u.APIVersion}
 	if u.AuthType != "" || u.AuthHeader != "" {
 		e.Auth = &gwmodels.UpstreamAuth{}
 		if u.AuthType != "" {
@@ -226,6 +230,9 @@ func (r *LLMProviderRepo) SaveGatewayConfig(ctx context.Context, p *gwmodels.LLM
 
 func saveGatewayConfig(db *gorm.DB, p *gwmodels.LLMProvider) error {
 	now := dbx.Now()
+	if err := requireExpectedGatewayConfig(db, p); err != nil {
+		return err
+	}
 	if err := ensureProviderArtifact(db, p, now); err != nil {
 		return err
 	}
@@ -241,6 +248,9 @@ func saveGatewayConfig(db *gorm.DB, p *gwmodels.LLMProvider) error {
 func (r *LLMProviderRepo) SaveGatewayConfigTx(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProvider) error {
 	db := tx.WithContext(ctx)
 	now := dbx.Now()
+	if err := requireExpectedGatewayConfig(db, p); err != nil {
+		return err
+	}
 	if err := ensureProviderArtifact(db, p, now); err != nil {
 		return err
 	}
@@ -258,6 +268,34 @@ func (r *LLMProviderRepo) SaveGatewayConfigTx(ctx context.Context, tx *gorm.DB, 
 	}
 	if err != nil {
 		return fmt.Errorf("failed to save the LLM provider's gateway config: %w", err)
+	}
+	return nil
+}
+
+// requireExpectedGatewayConfig refuses with ErrGatewayConfigChanged when p carries an expected revision that the
+// stored gateway config no longer has. It locks the config row first, so the check holds until the transaction ends
+// and two saves of the same provider cannot both pass it.
+func requireExpectedGatewayConfig(db *gorm.DB, p *gwmodels.LLMProvider) error {
+	if p.ExpectedGatewayConfigUpdatedAt == nil {
+		return nil
+	}
+	if _, err := dbx.LockRows(db, gwmodels.LLMProviderGateway{}.TableName(), "updated_at",
+		"provider_id = ? AND org_id = ?", p.UUID, p.OrgID); err != nil {
+		return fmt.Errorf("failed to lock the LLM provider's gateway config: %w", err)
+	}
+	var stored gwmodels.LLMProviderGateway
+	err := db.Where("provider_id = ? AND org_id = ?", p.UUID, p.OrgID).Take(&stored).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		if !p.ExpectedGatewayConfigUpdatedAt.IsZero() {
+			return gwmodels.ErrGatewayConfigChanged
+		}
+		return nil
+	case err != nil:
+		return fmt.Errorf("failed to read the LLM provider's gateway config: %w", err)
+	}
+	if !stored.UpdatedAt.Equal(*p.ExpectedGatewayConfigUpdatedAt) {
+		return gwmodels.ErrGatewayConfigChanged
 	}
 	return nil
 }
@@ -295,6 +333,7 @@ func gatewayConfigRow(p *gwmodels.LLMProvider, now time.Time) gwmodels.LLMProvid
 		RateLimiting:  p.Configuration.RateLimiting,
 		Policies:      p.Configuration.Policies,
 		Security:      p.Configuration.Security,
+		Exposure:      exposureColumn(p.Configuration.Exposure),
 		CreatedBy:     p.CreatedBy,
 		CreatedAt:     now,
 		UpdatedAt:     now,
@@ -311,8 +350,17 @@ func updateGatewayConfigRow(db *gorm.DB, p *gwmodels.LLMProvider, now time.Time)
 			"rate_limiting":  dbx.JSON(p.Configuration.RateLimiting),
 			"policies":       dbx.JSON(p.Configuration.Policies),
 			"security":       dbx.JSON(p.Configuration.Security),
+			"exposure":       exposureColumn(p.Configuration.Exposure),
 			"updated_at":     now,
 		}).Error
+}
+
+// exposureColumn stores route, the default, as NULL.
+func exposureColumn(exposure string) *string {
+	if exposure == "" || exposure == gwmodels.LLMProviderExposureRoute {
+		return nil
+	}
+	return &exposure
 }
 
 // HasAssociatedProxies reports whether any LLM proxy still references the given provider.
@@ -335,6 +383,35 @@ func (r *LLMProviderRepo) BudgetsUsing(ctx context.Context, ouID, handle string)
 		}
 		return false
 	})
+}
+
+// ModelsOnlyProviderHandles lists, in handle order, the handles of the organization's LLM providers whose gateway
+// config sets exposure to none: they have no route of their own and only Models call them. A provider's artifact
+// shares its id and takes its handle, so the module answers from its own tables.
+func ModelsOnlyProviderHandles(ctx context.Context, db *gorm.DB, orgUUID string) ([]string, error) {
+	handles := []string{}
+	err := db.WithContext(ctx).Table("mod_ai_gateway_llm_providers p").
+		Joins("JOIN mod_ai_gateway_artifacts a ON a.id = p.provider_id AND a.org_id = p.org_id").
+		Where("p.org_id = ? AND p.exposure = ?", orgUUID, gwmodels.LLMProviderExposureNone).
+		Order("a.handle").
+		Pluck("a.handle", &handles).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the Models-only LLM providers: %w", err)
+	}
+	return handles, nil
+}
+
+// ModelsOnlyProviderIDs lists, in id order, the ids of the organization's LLM providers whose gateway config sets
+// exposure to none.
+func ModelsOnlyProviderIDs(ctx context.Context, db *gorm.DB, orgUUID string) ([]uuid.UUID, error) {
+	ids := []uuid.UUID{}
+	err := db.WithContext(ctx).Table("mod_ai_gateway_llm_providers").
+		Where("org_id = ? AND exposure = ?", orgUUID, gwmodels.LLMProviderExposureNone).
+		Order("provider_id").Pluck("provider_id", &ids).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the Models-only LLM providers: %w", err)
+	}
+	return ids, nil
 }
 
 // LLMProxiesUsing lists the handles of the organization's LLM proxies that front the provider, in handle order, at

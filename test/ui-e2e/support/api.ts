@@ -9,7 +9,7 @@ export class AmpApi {
   private constructor(readonly ctx: APIRequestContext, readonly token: string) {}
 
   static async signIn(): Promise<AmpApi> {
-    const token = authMode === 'idp' ? await idpToken() : await fileToken();
+    const token = authMode === 'idp' || authMode === 'oidc' ? await idpToken() : await fileToken();
     const ctx = await request.newContext({
       baseURL,
       extraHTTPHeaders: { Authorization: `Bearer ${token}` },

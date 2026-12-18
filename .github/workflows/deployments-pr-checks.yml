@@ -167,6 +167,9 @@ jobs:
           test -z "$(docker compose --profile observability config --services | grep thunder || true)"
           test "$(docker compose -f docker-compose.yml -f ../../.github/compose/thunder.yml config --services | grep thunder | sort | paste -sd, -)" = \
             thunder,thunder-setup
+          # The mock OpenID Connect provider overlay adds only its own service.
+          test "$(docker compose -f docker-compose.yml -f ../../.github/compose/oidc.yml config --services | sort | paste -sd, -)" = \
+            "$(docker compose config --services | cat - <(echo oidc) | sort | paste -sd, -)"
         shell: bash
 
       # In every overlay combination amp keeps only the control part: amp-api
@@ -194,6 +197,7 @@ jobs:
             ""
             "-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.dev.yml"
             "-f docker-compose.yml -f ../../.github/compose/thunder.yml"
+            "-f docker-compose.yml -f ../../.github/compose/oidc.yml"
           )
           for combo in "${combos[@]}"; do
             echo "== $combo"

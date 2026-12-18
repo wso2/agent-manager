@@ -45,15 +45,26 @@ func MainMCPScopes() []string {
 	permissions := []Permission{
 		ProjectRead,
 		ProjectCreate,
+		ProjectUpdate,
+		ProjectDelete,
 		AgentRead,
 		AgentCreate,
 		AgentTokenManage,
 		AgentBuild,
 		AgentSuspend,
 		AgentUpdate,
+		AgentDelete,
 		EnvironmentRead,
 		LLMProviderRead,
+		LLMProviderCreate,
+		LLMProviderUpdate,
+		LLMProviderDelete,
+		LLMProviderTemplateRead,
 		MCPServerRead,
+		MCPServerCreate,
+		MCPServerUpdate,
+		MCPServerDelete,
+		SubscriptionPlanRead,
 	}
 	scopes := make([]string, 0, len(permissions))
 	for _, permission := range permissions {
@@ -134,6 +145,16 @@ const (
 	MCPServerRead   Permission = "mcp_server:read"
 	MCPServerUpdate Permission = "mcp_server:update"
 	MCPServerDelete Permission = "mcp_server:delete"
+
+	ModelCreate Permission = "model:create"
+	ModelRead   Permission = "model:read"
+	ModelUpdate Permission = "model:update"
+	ModelDelete Permission = "model:delete"
+
+	ModelEndpointCreate Permission = "model_endpoint:create"
+	ModelEndpointRead   Permission = "model_endpoint:read"
+	ModelEndpointUpdate Permission = "model_endpoint:update"
+	ModelEndpointDelete Permission = "model_endpoint:delete"
 )
 
 // Catalog permissions. The catalog is the organization's view of its agents

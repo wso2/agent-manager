@@ -158,6 +158,8 @@ func activatePublishing(rt modkit.Runtime, webhooks *webhookSecretService) error
 		func() (agentcatalogv1.Catalog, bool) { return modkit.Lookup(rt, agentcatalogv1.ID) },
 		registry, client, rt.Logger())
 	RegisterAgentRoutes(router, NewAgentController(agents))
+	// The same reads and status changes as MCP tools at the core's /mcp, through the same services.
+	(&hubTools{portals: registry, mcp: publishing, agents: agents, can: rt.Can}).register(rt)
 	return nil
 }
 

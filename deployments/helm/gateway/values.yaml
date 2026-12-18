@@ -913,7 +913,7 @@ configMap:
 controller:
   image:
     repository: ghcr.io/wso2/api-platform/gateway-controller
-    tag: "2026.09.24"
+    tag: "latest"
     pullPolicy: IfNotPresent
   imagePullSecrets: []
   service:
@@ -1192,7 +1192,7 @@ controller:
 runtime:
   image:
     repository: ghcr.io/wso2/api-platform/gateway-runtime
-    tag: "2026.09.24"
+    tag: "latest"
     pullPolicy: IfNotPresent
   imagePullSecrets: []
 

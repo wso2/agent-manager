@@ -19,7 +19,35 @@ export const generatedRouteMap =  {
         "models": {
           "path": "/org/:orgId/models",
           "wildPath": "/org/:orgId/models/*",
-          "children": {}
+          "children": {
+            "add": {
+              "path": "/org/:orgId/models/add",
+              "wildPath": "/org/:orgId/models/add/*",
+              "children": {}
+            },
+            "endpoints": {
+              "path": "/org/:orgId/models/endpoints",
+              "wildPath": "/org/:orgId/models/endpoints/*",
+              "children": {
+                "view": {
+                  "path": "/org/:orgId/models/endpoints/view/:endpointId",
+                  "wildPath": "/org/:orgId/models/endpoints/view/:endpointId/*",
+                  "children": {}
+                }
+              }
+            },
+            "view": {
+              "path": "/org/:orgId/models/view/:modelId",
+              "wildPath": "/org/:orgId/models/view/:modelId/*",
+              "children": {
+                "edit": {
+                  "path": "/org/:orgId/models/view/:modelId/edit",
+                  "wildPath": "/org/:orgId/models/view/:modelId/edit/*",
+                  "children": {}
+                }
+              }
+            }
+          }
         },
         "catalog": {
           "path": "/org/:orgId/catalog",

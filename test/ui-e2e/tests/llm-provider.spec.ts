@@ -70,7 +70,7 @@ test.describe.serial('LLM providers and proxies', () => {
       await add.rename(configName);
       await add.save.click();
       await expect(page).toHaveURL(/\/configure\/llm-providers\/view\/[^/]+$/);
-      await expect(page.getByRole('heading', { name: 'LLM Configuration' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Model configuration' })).toBeVisible();
       configUrl = new URL(page.url()).pathname;
     });
 

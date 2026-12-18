@@ -45,6 +45,7 @@ DIST="$(bash "$SCRIPT_DIR/product-info.sh" "$PRODUCT" | sed -n 's/^dist=//p')"
 mkdir -p "$OUT_DIR"
 
 for f in deployments/compose/.env.example deployments/compose/observability/.env.example; do
+    # [a-z-]: an image name can have more than one word (acp-agent-discovery-scanner).
     if grep -qE '^AMP_[A-Z_]+_IMAGE=amp-[a-z-]+:dev$' "$f"; then
         echo "$f still uses local images; run pin-compose-images.sh first" >&2
         exit 1

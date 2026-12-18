@@ -20,6 +20,7 @@ import (
 	"context"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 )
 
@@ -37,4 +38,35 @@ func (h *LLMProviderHandler) ListLLMProviders(ctx context.Context, ouID string, 
 
 func (h *LLMProviderHandler) GetLLMProvider(ctx context.Context, ouID, handle string) (*models.LLMProviderResponse, error) {
 	return h.providers.Get(ctx, ouID, handle)
+}
+
+// CreateLLMProvider calls the service the REST create calls, which sets the creator from the token.
+func (h *LLMProviderHandler) CreateLLMProvider(ctx context.Context, ouID string, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+	return h.providers.Create(ctx, ouID, in)
+}
+
+// UpdateLLMProvider calls the service the REST update calls; the stored creator is kept.
+func (h *LLMProviderHandler) UpdateLLMProvider(ctx context.Context, ouID string, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+	return h.providers.Update(ctx, ouID, in)
+}
+
+func (h *LLMProviderHandler) DeleteLLMProvider(ctx context.Context, ouID, handle string) error {
+	return h.providers.Delete(ctx, ouID, handle)
+}
+
+// LLMProviderTemplateHandler serves the LLM provider template tools.
+type LLMProviderTemplateHandler struct {
+	templates services.LLMProviderTemplateService
+}
+
+func NewLLMProviderTemplateHandler(templates services.LLMProviderTemplateService) *LLMProviderTemplateHandler {
+	return &LLMProviderTemplateHandler{templates: templates}
+}
+
+func (h *LLMProviderTemplateHandler) ListLLMProviderTemplates(ctx context.Context, ouID string, limit, offset int32) ([]*models.LLMProviderTemplateResponse, int32, error) {
+	return h.templates.List(ctx, ouID, limit, offset)
+}
+
+func (h *LLMProviderTemplateHandler) GetLLMProviderTemplate(ctx context.Context, ouID, handle string) (*models.LLMProviderTemplateResponse, error) {
+	return h.templates.Get(ctx, ouID, handle)
 }

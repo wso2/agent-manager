@@ -17,12 +17,15 @@
  */
 
 import {
+  authMode,
   isFileAuthMode,
   LoginForm,
   useAuthHooks,
 } from "@agent-management-platform/auth";
 import { withBasePath } from "@agent-management-platform/types";
-import { FullPageLoader } from "@agent-management-platform/views";
+import { FullPageLoader, StateNotice } from "@agent-management-platform/views";
+import { Box, Button } from "@wso2/oxygen-ui";
+import { LogIn } from "@wso2/oxygen-ui-icons-react";
 import { useEffect, useMemo } from "react";
 import { useLocation } from "react-router-dom";
 
@@ -33,10 +36,15 @@ export function Login() {
     userInfo,
     isLoadingUserInfo,
     isLoadingIsAuthenticated,
+    returnPath,
+    signInError,
   } = useAuthHooks();
 
   const { state } = useLocation();
-  const from = state?.from?.pathname || "/";
+  // The whole location Protected passed on, so a query or fragment survives sign-in too.
+  const from = state?.from?.pathname
+    ? `${state.from.pathname}${state.from.search ?? ""}${state.from.hash ?? ""}`
+    : "/";
 
   const isOAuthCallback = useMemo(
     () => new URLSearchParams(window.location.search).has("code"),
@@ -67,17 +75,23 @@ export function Login() {
       return;
     }
 
-    if (isAuthenticated || userInfo?.sub) {
+    // The OIDC client keeps an expired session's profile, so only its
+    // isAuthenticated says whether the user is signed in.
+    if (isAuthenticated || (authMode !== "oidc" && userInfo?.sub)) {
       // `from` is router-relative; a hard navigation bypasses the basename.
-      window.location.assign(withBasePath(safeRedirectPath));
+      // After a redirect sign-in the router state is gone; a client that kept
+      // the page to come back to says so.
+      window.location.assign(withBasePath(returnPath ?? safeRedirectPath));
       return;
     }
 
     // File mode has nowhere to send the user: the credential form below is the
     // sign-in surface, so calling login() would only reload the page under
     // their typing.
-    if (!isOAuthCallback && !isFileAuthMode) {
-      login();
+    // A failed sign-in is shown, not retried: the provider would refuse it the
+    // same way, and the two would send the user back and forth.
+    if (!isOAuthCallback && !isFileAuthMode && !signInError) {
+      login(safeRedirectPath);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -85,7 +99,9 @@ export function Login() {
     isLoadingIsAuthenticated,
     isLoadingUserInfo,
     isOAuthCallback,
+    returnPath,
     safeRedirectPath,
+    signInError,
     userInfo,
     // login, comment out to avoid infinite re-render
   ]);
@@ -94,6 +110,25 @@ export function Login() {
   // mode no redirect is coming, so showing one would be a lie that never ends.
   if (isFileAuthMode && !isAuthenticated) {
     return <LoginForm />;
+  }
+
+  if (signInError && !isAuthenticated) {
+    return (
+      <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "100vh", p: 3 }}>
+        <StateNotice
+          icon={LogIn}
+          tone="error"
+          title="Sign-in failed"
+          description={signInError}
+          actions={
+            <Button variant="contained" onClick={() => login(returnPath ?? safeRedirectPath)}>
+              Try again
+            </Button>
+          }
+          contained
+        />
+      </Box>
+    );
   }
 
   return <FullPageLoader />;

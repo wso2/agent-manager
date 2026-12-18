@@ -130,6 +130,11 @@ type agentConfigurationService struct {
 	aiApplicationService      *AIApplicationService
 	ocClient                  modkit.CoreAPI
 	logger                    *slog.Logger
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// // models, modelKeys and modelDeployments serve type `model` configurations; set by SetModelBinding.
+	// models           *gwrepo.ModelRepo
+	// modelKeys        *ModelEndpointAPIKeyService
+	// modelDeployments *ModelDeploymentService
 }
 
 // rollbackResource tracks a proxy, its deployment, and API keys for cleanup
@@ -688,6 +693,13 @@ func (s *agentConfigurationService) ListLLMConfigAPIKeys(
 	if s.llmProxyAPIKeyService == nil {
 		return nil, fmt.Errorf("API key service is not configured")
 	}
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if b, ok, err := s.modelBindingForKeys(ctx, ouID, projectName, agentName, configUUID, envName); err != nil || ok {
+	// 	if err != nil {
+	// 		return nil, err
+	// 	}
+	// 	return s.listModelBindingKeys(ctx, ouID, b)
+	// }
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return nil, err
@@ -706,6 +718,13 @@ func (s *agentConfigurationService) CreateLLMConfigAPIKey(
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
 		return nil, err
 	}
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if b, ok, err := s.modelBindingForKeys(ctx, ouID, projectName, agentName, configUUID, envName); err != nil || ok {
+	// 	if err != nil {
+	// 		return nil, err
+	// 	}
+	// 	return s.reissueModelBindingKey(ctx, ouID, b, req)
+	// }
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return nil, err
@@ -724,6 +743,16 @@ func (s *agentConfigurationService) RotateLLMConfigAPIKey(
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
 		return nil, err
 	}
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if b, ok, err := s.modelBindingForKeys(ctx, ouID, projectName, agentName, configUUID, envName); err != nil || ok {
+	// 	if err != nil {
+	// 		return nil, err
+	// 	}
+	// 	if keyName != b.KeyName {
+	// 		return nil, gwerr.ErrAPIKeyNotFound
+	// 	}
+	// 	return s.modelKeys.RotateAPIKey(ctx, ouID, b.EndpointHandle, b.KeyName, req)
+	// }
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return nil, err
@@ -741,6 +770,16 @@ func (s *agentConfigurationService) RevokeLLMConfigAPIKey(
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
 		return err
 	}
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if b, ok, err := s.modelBindingForKeys(ctx, ouID, projectName, agentName, configUUID, envName); err != nil || ok {
+	// 	if err != nil {
+	// 		return err
+	// 	}
+	// 	if keyName != b.KeyName {
+	// 		return gwerr.ErrAPIKeyNotFound
+	// 	}
+	// 	return s.modelKeys.RevokeAPIKey(ctx, ouID, b.EndpointHandle, b.KeyName)
+	// }
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return err
@@ -873,6 +912,9 @@ func (s *agentConfigurationService) Create(ctx context.Context, ouID, projectNam
 	switch req.Type {
 	case gwmodels.AgentConfigTypeMCP:
 		return s.createMCPConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// case gwmodels.AgentConfigTypeModel:
+	// 	return s.createModelConfig(ctx, ouID, projectName, agentID, req)
 	default:
 		return s.createLLMConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
 	}
@@ -2431,6 +2473,9 @@ func (s *agentConfigurationService) UpdateMCP(ctx context.Context, configUUID uu
 	if config.ProjectName != projectName || config.AgentID != agentName || config.TypeID != gwmodels.AgentConfigTypeIDMCP {
 		return nil, gwerr.ErrAgentConfigNotFound
 	}
+	if err := checkExpectedAgentConfigRevision(ctx, config); err != nil {
+		return nil, err
+	}
 
 	agent, err := LookupAgent(ctx, s.ocClient, ouID, projectName, agentName)
 	if err != nil {
@@ -2441,6 +2486,84 @@ func (s *agentConfigurationService) UpdateMCP(ctx context.Context, configUUID uu
 	}
 
 	return s.updateMCPConfig(ctx, config, ouID, projectName, agentName, req)
+}
+
+// updateNameAndVariables applies the parts of an update every configuration type shares: the name and description
+// (phase 1) and the environment variable names (phase 1b).
+func (s *agentConfigurationService) updateNameAndVariables(ctx context.Context, existingConfig *gwmodels.AgentConfiguration,
+	req gwmodels.UpdateAgentModelConfigRequest,
+) error {
+	// Phase 1 — Short TX: update name/description only.
+	if req.Name != "" {
+		existingConfig.Name = req.Name
+	}
+	if req.Description != "" {
+		existingConfig.Description = req.Description
+	}
+	if req.Name != "" || req.Description != "" {
+		if err := s.db.Transaction(func(tx *gorm.DB) error {
+			return s.agentConfigRepo.Update(ctx, tx, existingConfig)
+		}); err != nil {
+			return fmt.Errorf("failed to update configuration: %w", err)
+		}
+	}
+
+	// Phase 1b — Update env var names if provided (global rename across all environments).
+	// Read, validate, and write happen inside a single transaction with a row-level lock to
+	// prevent concurrent rename requests from bypassing uniqueness checks.
+	if len(req.EnvironmentVariables) > 0 {
+		if err := s.db.Transaction(func(tx *gorm.DB) error {
+			// Lock the rows so concurrent renames on the same config are serialised.
+			vars, err := s.envVariableRepo.ListByConfigForUpdate(ctx, tx, existingConfig.UUID)
+			if err != nil {
+				return fmt.Errorf("failed to load existing variable names: %w", err)
+			}
+			// Build key→name map from locked rows (first-occurrence wins per key).
+			persistedVarNames := make(map[string]string)
+			for _, v := range vars {
+				if _, already := persistedVarNames[v.VariableKey]; !already {
+					persistedVarNames[v.VariableKey] = v.VariableName
+				}
+			}
+			// Merge requested renames over persisted names.
+			mergedOverrides := make([]gwmodels.EnvironmentVariableConfig, 0, len(persistedVarNames))
+			for key, name := range persistedVarNames {
+				mergedOverrides = append(mergedOverrides, gwmodels.EnvironmentVariableConfig{Key: key, Name: name})
+			}
+			for _, ev := range req.EnvironmentVariables {
+				found := false
+				for i, mo := range mergedOverrides {
+					if mo.Key == ev.Key {
+						mergedOverrides[i].Name = ev.Name
+						found = true
+						break
+					}
+				}
+				if !found {
+					mergedOverrides = append(mergedOverrides, ev)
+				}
+			}
+			// Validate using the merged result (catches uniqueness and format errors against locked names).
+			var validateErr error
+			if existingConfig.TypeID == gwmodels.AgentConfigTypeIDMCP {
+				_, validateErr = s.buildMCPMappingEnvironmentVariables(existingConfig.Name, mergedOverrides)
+			} else {
+				_, validateErr = s.buildEnvironmentVariables(existingConfig.Name, mergedOverrides)
+			}
+			if validateErr != nil {
+				return errors.Join(httpx.ErrInvalidInput, validateErr)
+			}
+			keyNameMap := make(map[string]string, len(req.EnvironmentVariables))
+			for _, ev := range req.EnvironmentVariables {
+				keyNameMap[ev.Key] = ev.Name
+			}
+			return s.envVariableRepo.UpdateVariableNames(ctx, tx, existingConfig.UUID, keyNameMap)
+		}); err != nil {
+			return fmt.Errorf("failed to update environment variable names: %w", err)
+		}
+	}
+
+	return nil
 }
 
 // Update updates an existing configuration with project and agent scoping validation.
@@ -2465,6 +2588,9 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	if existingConfig.ProjectName != projectName || existingConfig.AgentID != agentName {
 		return nil, gwerr.ErrAgentConfigNotFound
 	}
+	if err := checkExpectedAgentConfigRevision(ctx, existingConfig); err != nil {
+		return nil, err
+	}
 
 	agent, err := LookupAgent(ctx, s.ocClient, ouID, projectName, agentName)
 	if err != nil {
@@ -2479,6 +2605,16 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	if existingConfig.TypeID == gwmodels.AgentConfigTypeIDMCP {
 		return s.updateMCPConfig(ctx, existingConfig, ouID, projectName, agentName, req)
 	}
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if existingConfig.TypeID == gwmodels.AgentConfigTypeIDModel {
+	// 	return s.updateModelConfig(ctx, existingConfig, ouID, projectName, agentName, req)
+	// }
+	// // An LLM provider configuration can't become a Model one: they are backed by different resources.
+	// for envName, m := range req.EnvMappings {
+	// 	if m.ModelID != "" {
+	// 		return nil, fmt.Errorf("%w: environment %s: this configuration binds an LLM provider; to bind a Model, delete it and create a new configuration with spec.model", httpx.ErrInvalidInput, envName)
+	// 	}
+	// }
 
 	// Load environments once; used to key existingEnvMap by name and to validate request envs.
 	allEnvs, err := ListEnvironments(ctx, s.ocClient, ouID)
@@ -2536,74 +2672,8 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 		return nil, err
 	}
 
-	// Phase 1 — Short TX: update name/description only.
-	if req.Name != "" {
-		existingConfig.Name = req.Name
-	}
-	if req.Description != "" {
-		existingConfig.Description = req.Description
-	}
-	if req.Name != "" || req.Description != "" {
-		if err := s.db.Transaction(func(tx *gorm.DB) error {
-			return s.agentConfigRepo.Update(ctx, tx, existingConfig)
-		}); err != nil {
-			return nil, fmt.Errorf("failed to update configuration: %w", err)
-		}
-	}
-
-	// Phase 1b — Update env var names if provided (global rename across all environments).
-	// Read, validate, and write happen inside a single transaction with a row-level lock to
-	// prevent concurrent rename requests from bypassing uniqueness checks.
-	if len(req.EnvironmentVariables) > 0 {
-		if err := s.db.Transaction(func(tx *gorm.DB) error {
-			// Lock the rows so concurrent renames on the same config are serialised.
-			vars, err := s.envVariableRepo.ListByConfigForUpdate(ctx, tx, configUUID)
-			if err != nil {
-				return fmt.Errorf("failed to load existing variable names: %w", err)
-			}
-			// Build key→name map from locked rows (first-occurrence wins per key).
-			persistedVarNames := make(map[string]string)
-			for _, v := range vars {
-				if _, already := persistedVarNames[v.VariableKey]; !already {
-					persistedVarNames[v.VariableKey] = v.VariableName
-				}
-			}
-			// Merge requested renames over persisted names.
-			mergedOverrides := make([]gwmodels.EnvironmentVariableConfig, 0, len(persistedVarNames))
-			for key, name := range persistedVarNames {
-				mergedOverrides = append(mergedOverrides, gwmodels.EnvironmentVariableConfig{Key: key, Name: name})
-			}
-			for _, ev := range req.EnvironmentVariables {
-				found := false
-				for i, mo := range mergedOverrides {
-					if mo.Key == ev.Key {
-						mergedOverrides[i].Name = ev.Name
-						found = true
-						break
-					}
-				}
-				if !found {
-					mergedOverrides = append(mergedOverrides, ev)
-				}
-			}
-			// Validate using the merged result (catches uniqueness and format errors against locked names).
-			var validateErr error
-			if existingConfig.TypeID == gwmodels.AgentConfigTypeIDMCP {
-				_, validateErr = s.buildMCPMappingEnvironmentVariables(existingConfig.Name, mergedOverrides)
-			} else {
-				_, validateErr = s.buildEnvironmentVariables(existingConfig.Name, mergedOverrides)
-			}
-			if validateErr != nil {
-				return errors.Join(httpx.ErrInvalidInput, validateErr)
-			}
-			keyNameMap := make(map[string]string, len(req.EnvironmentVariables))
-			for _, ev := range req.EnvironmentVariables {
-				keyNameMap[ev.Key] = ev.Name
-			}
-			return s.envVariableRepo.UpdateVariableNames(ctx, tx, configUUID, keyNameMap)
-		}); err != nil {
-			return nil, fmt.Errorf("failed to update environment variable names: %w", err)
-		}
+	if err := s.updateNameAndVariables(ctx, existingConfig, req); err != nil {
+		return nil, err
 	}
 
 	// If no envMappings provided, return the updated config immediately.
@@ -2874,6 +2944,9 @@ func (s *agentConfigurationService) Delete(ctx context.Context, configUUID uuid.
 	switch existingConfig.TypeID {
 	case gwmodels.AgentConfigTypeIDMCP:
 		return s.deleteMCPConfig(ctx, existingConfig, ouID, projectName, agentName)
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// case gwmodels.AgentConfigTypeIDModel:
+	// 	return s.deleteModelConfig(ctx, existingConfig, ouID)
 	default:
 		return s.deleteLLMConfig(ctx, existingConfig, ouID, projectName, agentName)
 	}
@@ -3049,6 +3122,10 @@ func (s *agentConfigurationService) DeleteForAgentDeletion(ctx context.Context, 
 	if existingConfig.TypeID == gwmodels.AgentConfigTypeIDMCP {
 		return s.deleteMCPConfigForAgentDeletion(ctx, existingConfig, ouID)
 	}
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if existingConfig.TypeID == gwmodels.AgentConfigTypeIDModel {
+	// 	return s.deleteModelConfig(ctx, existingConfig, ouID)
+	// }
 
 	s.logger.Info("Deleting agent configuration for agent deletion", "configUUID", existingConfig.UUID, "name", existingConfig.Name)
 
@@ -3533,6 +3610,9 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 	provider, err := s.llmProviderRepo.GetByHandle(ctx, envMapping.ProviderName, config.OUID)
 	if err != nil {
 		return nil, "", "", "", nil, fmt.Errorf("failed to get provider: %w", err)
+	}
+	if err := refuseModelsOnly(provider); err != nil {
+		return nil, "", "", "", nil, fmt.Errorf("%w: %w", httpx.ErrConflict, err)
 	}
 
 	providerHash := sha256.Sum256([]byte(provider.UUID.String()))
@@ -4370,6 +4450,12 @@ func (s *agentConfigurationService) rollbackProxies(ctx context.Context, resourc
 
 // buildConfigResponse builds the full configuration response
 func (s *agentConfigurationService) buildConfigResponse(ctx context.Context, config *gwmodels.AgentConfiguration, policy placementPolicy) (*gwmodels.AgentModelConfigResponse, error) {
+	// Taken before the response is built, of the configuration as stored, as Update takes it.
+	revision := agentConfigRevision(config)
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if config.TypeID == gwmodels.AgentConfigTypeIDModel && s.models != nil {
+	// 	return s.buildModelConfigResponse(ctx, config)
+	// }
 	// Get environment names
 	envs, err := ListEnvironments(ctx, s.ocClient, config.OUID)
 	if err != nil {
@@ -4477,6 +4563,7 @@ func (s *agentConfigurationService) buildConfigResponse(ctx context.Context, con
 		EnvironmentVariables: envVars,
 		CreatedAt:            config.CreatedAt,
 		UpdatedAt:            config.UpdatedAt,
+		Revision:             revision,
 	}, nil
 }
 
@@ -4500,6 +4587,7 @@ func (s *agentConfigurationService) buildExternalAgentConfigResponse(
 	if err != nil {
 		return nil, fmt.Errorf("failed to reload configuration: %w", err)
 	}
+	revision := agentConfigRevision(reloadedConfig)
 
 	s.logger.Info(
 		"Building external agent config response",
@@ -4650,6 +4738,7 @@ func (s *agentConfigurationService) buildExternalAgentConfigResponse(
 		EnvironmentVariables: envVars,
 		CreatedAt:            reloadedConfig.CreatedAt,
 		UpdatedAt:            reloadedConfig.UpdatedAt,
+		Revision:             revision,
 	}, nil
 }
 

@@ -52,7 +52,7 @@ func newFailingClient(t *testing.T, status int) *amsvc.ClientWithResponses {
 // message as a CLIError, so no error branch swallows it or hides it behind a
 // generic text.
 func TestEveryOperationSurfacesServerErrors(t *testing.T) {
-	mcpCfg := modelDoc(map[string]any{"providerName": "openai"})
+	mcpCfg := modelDoc(map[string]any{"provider": "openai"})
 	mcpCfg.Kind = apply.KindAgentMcpConfig
 	a2aProxy := a2aDoc(map[string]any{"cardUrl": a2aURL, "proxy": map[string]any{
 		"upstreamAuth": map[string]any{"header": "X-Key", "value": "upstream-secret"}}})
@@ -106,7 +106,7 @@ func TestEveryOperationSurfacesServerErrors(t *testing.T) {
 		}, &a2aState{deleteProxy: true}},
 		{"AgentModelConfig", func(t *testing.T) (apply.Handler, apply.Doc) {
 			c := newFailingClient(t, 500)
-			return NewModelConfig(c), modelDoc(map[string]any{"providerName": "openai"})
+			return NewModelConfig(c), modelDoc(map[string]any{"provider": "openai"})
 		}, nil},
 		{"AgentMcpConfig", func(t *testing.T) (apply.Handler, apply.Doc) {
 			c := newFailingClient(t, 500)

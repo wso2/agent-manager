@@ -62,6 +62,33 @@ func TestDelete_ConflictSurfacesServerMessage(t *testing.T) {
 	}
 }
 
+// A provider Models still target answers 409 LLM_PROVIDER_USED_BY_MODELS with the Models in additionalData; the
+// code and message come through unchanged.
+func TestDelete_UsedByModelsSurfacesServerMessage(t *testing.T) {
+	ios, out, _ := newTestIO(true)
+	clientFn, _, closeFn := newTestClient(t, http.StatusConflict, map[string]any{
+		"code":           "LLM_PROVIDER_USED_BY_MODELS",
+		"message":        "Models target this LLM provider: gpt",
+		"additionalData": map[string]any{"models": []map[string]any{{"model": "gpt"}}},
+	})
+	defer closeFn()
+
+	err := runDelete(context.Background(), &DeleteOptions{
+		IO: ios, Prompter: &fakePrompter{}, Client: clientFn, Scope: baseScope(),
+		Provider: "openai", Yes: true,
+	})
+	if err == nil {
+		t.Fatal("expected an error for 409")
+	}
+	errBody := decodeEnvelope(t, out.String())["error"].(map[string]any)
+	if errBody["code"] != "LLM_PROVIDER_USED_BY_MODELS" {
+		t.Errorf("code = %v, want LLM_PROVIDER_USED_BY_MODELS", errBody["code"])
+	}
+	if msg, _ := errBody["message"].(string); !strings.Contains(msg, "gpt") {
+		t.Errorf("message = %q, want the server's text naming the Model", msg)
+	}
+}
+
 // A 403 masked identically before the spec declared it.
 func TestDelete_ForbiddenSurfacesServerMessage(t *testing.T) {
 	ios, out, _ := newTestIO(true)

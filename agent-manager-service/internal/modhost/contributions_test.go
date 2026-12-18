@@ -208,6 +208,44 @@ func mcpToolsFollowTheModule(t *testing.T, d database) {
 	assert.Empty(t, off.MCPTools(), "a module that is off adds no tools")
 }
 
+func TestMCPToolPermissionDeniedNamesTheScope(t *testing.T) {
+	eachDatabase(t, mcpToolPermissionDeniedNamesTheScope)
+}
+
+// A tool's modkit.PermissionDenied reaches the core with the permission named in full, as its scopes name it; a
+// refusal for a permission the module does not have is no denial.
+func mcpToolPermissionDeniedNamesTheScope(t *testing.T, d database) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mf := manifest("t-deny")
+	mf.Permissions = []modkit.Permission{{Name: "use"}, {Name: "stamp"}}
+	m := &testModule{manifest: mf, start: func(rt modkit.Runtime) error {
+		rt.MCPTool(modkit.MCPTool{Name: "t_deny_run", Description: "A tool", ReadOnly: true}, "use",
+			func(_ context.Context, args json.RawMessage) (any, error) {
+				perm := "stamp"
+				if string(args) == `"unknown"` {
+					perm = "nonesuch"
+				}
+				return nil, &modkit.PermissionDenied{Permission: perm, Message: "needs " + perm}
+			})
+		return nil
+	}}
+	h, _ := booted(t, ctx, d, []modkit.Module{m})
+	installAll(t, h, "t-deny")
+	tools := h.MCPTools()
+	require.Len(t, tools, 1)
+
+	_, err := tools[0].Handler(ctx, json.RawMessage(`{}`))
+	var denied *modkit.PermissionDenied
+	require.ErrorAs(t, err, &denied)
+	assert.Equal(t, "t_deny:stamp", denied.Permission)
+	assert.Equal(t, "needs stamp", denied.Message)
+
+	_, err = tools[0].Handler(ctx, json.RawMessage(`"unknown"`))
+	require.Error(t, err)
+	assert.NotErrorAs(t, err, &denied, "a permission the module does not have is reported as an error")
+}
+
 func TestProjectFinalizeCanRefuse(t *testing.T) { eachDatabase(t, projectFinalizeCanRefuse) }
 
 func projectFinalizeCanRefuse(t *testing.T, d database) {

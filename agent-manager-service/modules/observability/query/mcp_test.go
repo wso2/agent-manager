@@ -26,12 +26,15 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
@@ -314,7 +317,10 @@ func TestMCPMetadata(t *testing.T) {
 	}
 	want := map[string]any{
 		"resource": publicURL + mcpPath, "authorization_servers": []any{signInServer},
-		"bearer_methods_supported": []any{"header"}, "scopes_supported": []any{"amp:observability:trace:read", "amp:project:read", "amp:agent:read"},
+		"bearer_methods_supported": []any{"header"},
+		"scopes_supported": []any{
+			"amp:observability:trace:read", "amp:project:read", "amp:agent:read", "amp:observability:score:read", "amp:observability:monitor:read",
+		},
 	}
 	for k, v := range want {
 		if !reflect.DeepEqual(got[k], v) {
@@ -439,5 +445,234 @@ func TestMCPListPagesKeepTheirWindow(t *testing.T) {
 	second := page(map[string]any{"cursor": first.Pagination.NextCursor})
 	if len(second.Traces) != 1 || second.Traces[0].TraceID != "acme-bot-edge" {
 		t.Errorf("second page an hour on = %+v, want acme-bot-edge from the first page's window", second.Traces)
+	}
+}
+
+// scoredMCP is a scoring harness whose server also serves MCP, with names that find m's project "shop" and agent "bot"
+// in m's organization; a run of m has scored its traces.
+type scoredMCP struct {
+	*scored
+	m     monitorCopy
+	runID string
+	base  string
+}
+
+func newScoredMCP(t *testing.T, db *gorm.DB) scoredMCP {
+	t.Helper()
+	s := newScored(t, db)
+	m := monitorWith(t, db)
+	s.addTraces(m)
+	runID := s.run(t, m, nil)
+	var names *Names
+	names = NewNames(func(_ context.Context, _ string, body any) error {
+		ask, _ := body.(obsproto.NamesLookup)
+		found := obsproto.NamesFound{ID: ask.ID, Error: obsproto.NamesNotFound}
+		if ask.OrgID == m.OrgID && ask.Project == "shop" && ask.Agent == "bot" {
+			found = obsproto.NamesFound{ID: ask.ID, ProjectID: m.ProjectID, AgentID: m.AgentID}
+		}
+		raw, err := json.Marshal(found)
+		if err != nil {
+			return err
+		}
+		return names.Found(context.Background(), obsproto.Message{Kind: obsproto.KindNamesFound, Body: raw})
+	})
+	s.srv.ServeMCP(names, publicURL, "")
+	hs := httptest.NewServer(s.srv.Handler())
+	t.Cleanup(hs.Close)
+	return scoredMCP{scored: s, m: m, runID: runID, base: hs.URL}
+}
+
+// mcpReader is a token of m's organization that may read names, traces, scores and monitors.
+func (s scoredMCP) mcpReader(t *testing.T) string {
+	t.Helper()
+	return tokenWith(t, s.core, s.m.OrgID, projectRead, agentRead, obsproto.UserTracesScope, obsproto.UserScoresScope, obsproto.UserMonitorReadScope)
+}
+
+// toolArgs are the agent's names, the monitor's name when monitor is set, the traces' day when window is set, and more.
+func (s scoredMCP) toolArgs(monitor, window bool, more map[string]any) map[string]any {
+	a := map[string]any{"project_name": "shop", "agent_name": "bot"}
+	if monitor {
+		a["monitor_name"] = s.m.Name
+	}
+	if window {
+		a["start_time"] = s.h10.Add(-10 * time.Hour).Format(time.RFC3339)
+		a["end_time"] = s.h10.Add(14 * time.Hour).Format(time.RFC3339)
+	}
+	maps.Copy(a, more)
+	return a
+}
+
+// listTools lists the tools at base/mcp with token.
+func listTools(t *testing.T, base, token string) []string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint: base + mcpPath, HTTPClient: &http.Client{Transport: bearerToken(token)}, DisableStandaloneSSE: true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = session.Close() }()
+	res, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("tools/list: %v", err)
+	}
+	var names []string
+	for _, tool := range res.Tools {
+		names = append(names, tool.Name)
+		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+			t.Errorf("%s is not marked read-only", tool.Name)
+		}
+		if schema, _ := json.Marshal(tool.InputSchema); !strings.Contains(string(schema), `"additionalProperties":false`) {
+			t.Errorf("%s's schema accepts properties it does not declare: %s", tool.Name, schema)
+		}
+	}
+	return names
+}
+
+// TestMCPScoreToolsAreListedOnlyWithRuns: the score and run tools are listed when the server serves runs and scores,
+// read-only and strict, and left out when it does not, as their routes are.
+func TestMCPScoreToolsAreListedOnlyWithRuns(t *testing.T) {
+	s := newScoredMCP(t, planeDB(t))
+	scoreTools := []string{"get_trace_scores", "list_monitor_runs", "get_monitor_scores"}
+	listed := listTools(t, s.base, s.mcpReader(t))
+	for _, name := range append([]string{"list_traces", "get_traces", "get_trace_details", "get_span_details"}, scoreTools...) {
+		if !slices.Contains(listed, name) {
+			t.Errorf("%s is not listed: %v", name, listed)
+		}
+	}
+	_, base, core, _, _ := mcpTestServer(t, "")
+	plain := listTools(t, base, mcpUser(t, core, "acme"))
+	for _, name := range scoreTools {
+		if slices.Contains(plain, name) {
+			t.Errorf("%s is listed by a server that serves no runs", name)
+		}
+	}
+}
+
+// TestMCPScoreToolsAreTheirRoutes: each score and run tool answers what its route answers for the same request, the
+// monitor found by its name.
+func TestMCPScoreToolsAreTheirRoutes(t *testing.T) {
+	s := newScoredMCP(t, planeDB(t))
+	token := s.mcpReader(t)
+	mon := "/monitors/" + s.m.ID
+	ids := "?projectId=" + s.m.ProjectID + "&agentId=" + s.m.AgentID
+	for _, c := range []struct {
+		tool   string
+		args   map[string]any
+		target string
+	}{
+		{"get_trace_scores", s.toolArgs(false, true, map[string]any{"trace_id": traceID(0)}), "/traces/" + traceID(0) + "/scores" + s.params(s.m)},
+		// With no window it reads all time, as the route does.
+		{"get_trace_scores", s.toolArgs(false, false, map[string]any{"trace_id": traceID(0)}), "/traces/" + traceID(0) + "/scores" + ids},
+		{"list_monitor_runs", s.toolArgs(true, false, nil), mon + "/runs" + ids},
+		{"list_monitor_runs", s.toolArgs(true, false, map[string]any{"limit": 1, "offset": 0}), mon + "/runs" + ids + "&limit=1&offset=0"},
+		{"list_monitor_runs", s.toolArgs(true, false, map[string]any{"run_id": s.runID}), mon + "/runs/" + s.runID + ids},
+		{
+			"list_monitor_runs", s.toolArgs(true, false, map[string]any{"run_id": s.runID, "include_scores": true, "limit": 2}),
+			mon + "/runs/" + s.runID + "/scores" + ids + "&limit=2",
+		},
+		{"get_monitor_scores", s.toolArgs(true, true, nil), mon + "/scores" + s.params(s.m)},
+		{"get_monitor_scores", s.toolArgs(true, true, map[string]any{"evaluators": []string{"Speed"}}), mon + "/scores" + s.params(s.m, "evaluator", "Speed")},
+		{
+			"get_monitor_scores", s.toolArgs(true, true, map[string]any{"view": "timeseries", "granularity": "hour"}),
+			mon + "/scores/timeseries" + s.params(s.m, "granularity", "hour"),
+		},
+		{
+			"get_monitor_scores", s.toolArgs(true, true, map[string]any{"view": "breakdown", "level": "llm"}),
+			mon + "/scores/breakdown" + s.params(s.m, "level", "llm"),
+		},
+	} {
+		rest := send(s.srv, http.MethodGet, c.target, token)
+		if rest.Code != http.StatusOK {
+			t.Fatalf("%s = %d %s", c.target, rest.Code, rest.Body.String())
+		}
+		var want any
+		if err := json.Unmarshal(rest.Body.Bytes(), &want); err != nil {
+			t.Fatal(err)
+		}
+		res := callTool(t, s.base, token, c.tool, c.args)
+		if res.IsError {
+			t.Fatalf("%s %v: tool error %s", c.tool, c.args, toolText(res))
+		}
+		var got any
+		if err := json.Unmarshal([]byte(toolText(res)), &got); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s %v = %s, want %s's %s", c.tool, c.args, toolText(res), c.target, rest.Body.String())
+		}
+		if notice, _ := res.Content[len(res.Content)-1].(*mcp.TextContent); notice == nil || notice.Text != untrustedNotice {
+			t.Errorf("%s: the last content is not the untrusted-content notice", c.tool)
+		}
+	}
+}
+
+// TestMCPScoreToolErrors: inputs a route can't take, a monitor the agent doesn't have and a token that may not read
+// scores give a tool error that says what to do.
+func TestMCPScoreToolErrors(t *testing.T) {
+	s := newScoredMCP(t, planeDB(t))
+	token := s.mcpReader(t)
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"get_trace_scores", s.toolArgs(false, true, nil), `missing properties: ["trace_id"]`},
+		{"get_trace_scores", s.toolArgs(false, true, map[string]any{"trace_id": ""}), "trace_id is required"},
+		{"list_monitor_runs", s.toolArgs(false, false, map[string]any{"monitor_name": ""}), "call list_monitors"},
+		{"list_monitor_runs", s.toolArgs(false, false, map[string]any{"monitor_name": "nightly"}), `no monitor "nightly"`},
+		{"list_monitor_runs", s.toolArgs(true, false, map[string]any{"include_scores": true}), "include_scores needs run_id"},
+		{"list_monitor_runs", s.toolArgs(true, false, map[string]any{"run_id": s.runID, "offset": 1}), "leave it out with run_id"},
+		{"list_monitor_runs", s.toolArgs(true, false, map[string]any{"cursor": "x"}), "set run_id and include_scores"},
+		{"list_monitor_runs", s.toolArgs(true, false, map[string]any{"run_id": uuid.NewString()}), "run not found"},
+		{"get_monitor_scores", s.toolArgs(true, true, map[string]any{"view": "pie"}), "view must be"},
+		{"get_monitor_scores", s.toolArgs(true, true, map[string]any{"view": "breakdown"}), "level 'agent' or 'llm'"},
+		{"get_monitor_scores", s.toolArgs(true, true, map[string]any{"granularity": "hour"}), "timeseries view only"},
+		{"get_monitor_scores", s.toolArgs(true, true, map[string]any{"level": "everything"}), "level must be"},
+		{"get_monitor_scores", s.toolArgs(true, false, map[string]any{"project_name": "garage"}), `no agent "bot" in a project "garage"`},
+	} {
+		res := callTool(t, s.base, token, c.tool, c.args)
+		if !res.IsError || !strings.Contains(toolText(res), c.want) {
+			t.Errorf("%s %v = %v %s, want a tool error with %q", c.tool, c.args, res.IsError, toolText(res), c.want)
+		}
+	}
+	// An argument the tool does not declare is refused, not dropped.
+	if res := callTool(t, s.base, token, "get_monitor_scores", s.toolArgs(true, true, map[string]any{"monitor_id": s.m.ID})); !res.IsError {
+		t.Errorf("an undeclared argument = %s, want it refused", toolText(res))
+	}
+	// A token that may read traces and monitors but not scores reads runs, and no score.
+	noScores := tokenWith(t, s.core, s.m.OrgID, projectRead, agentRead, obsproto.UserTracesScope, obsproto.UserMonitorReadScope)
+	for tool, a := range map[string]map[string]any{
+		"get_trace_scores":   s.toolArgs(false, true, map[string]any{"trace_id": traceID(0)}),
+		"get_monitor_scores": s.toolArgs(true, true, nil),
+		"list_monitor_runs":  s.toolArgs(true, false, map[string]any{"run_id": s.runID, "include_scores": true}),
+	} {
+		if res := callTool(t, s.base, noScores, tool, a); !res.IsError || !strings.Contains(toolText(res), "read scores") {
+			t.Errorf("%s without score:read = %v %s, want the permission named", tool, res.IsError, toolText(res))
+		}
+	}
+	// Without the permission, a monitor that exists and one that doesn't get the same answer, so names can't be probed.
+	for _, name := range []string{s.m.Name, "no-such-monitor"} {
+		a := s.toolArgs(false, true, map[string]any{"monitor_name": name})
+		if res := callTool(t, s.base, noScores, "get_monitor_scores", a); !res.IsError || !strings.Contains(toolText(res), "read scores") {
+			t.Errorf("get_monitor_scores of %q without score:read = %s, want the permission named", name, toolText(res))
+		}
+	}
+	noMonitors := tokenWith(t, s.core, s.m.OrgID, projectRead, agentRead, obsproto.UserTracesScope, obsproto.UserScoresScope)
+	for _, name := range []string{s.m.Name, "no-such-monitor"} {
+		a := s.toolArgs(false, false, map[string]any{"monitor_name": name})
+		if res := callTool(t, s.base, noMonitors, "list_monitor_runs", a); !res.IsError || !strings.Contains(toolText(res), "read monitors") {
+			t.Errorf("list_monitor_runs of %q without monitor:read = %s, want the permission named", name, toolText(res))
+		}
+	}
+	res := callTool(t, s.base, noScores, "list_monitor_runs", s.toolArgs(true, false, nil))
+	var runs RunListResponse
+	if res.IsError || json.Unmarshal([]byte(toolText(res)), &runs) != nil || len(runs.Runs) != 1 || len(runs.Runs[0].Scores) != 0 {
+		t.Errorf("runs without score:read = %s, want the run without its means", toolText(res))
+	}
+	// Another organization's user finds neither the agent nor the monitor.
+	stranger := tokenWith(t, s.core, uuid.NewString(), projectRead, agentRead, obsproto.UserTracesScope, obsproto.UserScoresScope, obsproto.UserMonitorReadScope)
+	if res := callTool(t, s.base, stranger, "get_monitor_scores", s.toolArgs(true, true, nil)); !res.IsError || !strings.Contains(toolText(res), "no agent") {
+		t.Errorf("another organization = %v %s, want no agent", res.IsError, toolText(res))
 	}
 }

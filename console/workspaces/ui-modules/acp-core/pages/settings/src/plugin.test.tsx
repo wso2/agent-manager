@@ -31,7 +31,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useCanReadOrgEvents: () => hoisted.canReadOrgEvents,
 }));
 vi.mock("@agent-management-platform/auth", () => ({
-  get hasIdentityProvider() {
+  get hasIdentityAdmin() {
     return hoisted.idp;
   },
 }));

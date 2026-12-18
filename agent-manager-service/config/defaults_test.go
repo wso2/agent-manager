@@ -17,6 +17,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -161,7 +162,7 @@ auth: {mode: idp}
 
 	require.NoError(t, loadWith(t, base+`idp: {issuer: "https://idp.example.com/", audience: "amp-api,amp-console"}`+"\n"))
 	c := GetConfig()
-	assert.Equal(t, IdentityProviderConfig{Issuer: "https://idp.example.com/", Bundled: false}, c.IdentityProvider)
+	assert.Equal(t, IdentityProviderConfig{Issuer: "https://idp.example.com/", Bundled: false, Provider: IdentityProviderThunderID}, c.IdentityProvider)
 	assert.Equal(t, []string{"Agent Management Platform Local", "https://idp.example.com/"}, c.KeyManagerConfigurations.Issuer,
 		"the issuer is kept exactly as given")
 	assert.Equal(t, []string{"amp-api", "amp-console", "http://localhost:9000/mcp"}, c.KeyManagerConfigurations.Audience)
@@ -215,4 +216,67 @@ func TestIdentityProviderMissing(t *testing.T) {
 	assert.False(t, identityProviderMissing(AuthModeIDP, "https://idp.example.com", ""))
 	assert.False(t, identityProviderMissing(AuthModeIDP, "", "https://idp.example.com/jwks"))
 	assert.False(t, identityProviderMissing(AuthModeFile, "", ""))
+}
+
+// idp.provider defaults to ThunderID, so a deployment that sets nothing new
+// keeps ThunderID's admin features and its console sign-in.
+func TestIDPProviderDefaultsToThunderID(t *testing.T) {
+	reloadAfter(t)
+	unset(t, "IDP_PROVIDER", "IDP_ISSUER", "AUTH_MODE", "FILE_AUTH_USERS_PATH")
+	t.Setenv("THUNDER_CLIENT_SECRET", "s")
+	require.NoError(t, loadWith(t, "thunder: {base_url: \"http://thunder.amp.localhost:8080\"}\nauth: {mode: idp}\n"))
+	c := GetConfig()
+	assert.Equal(t, IdentityProviderThunderID, c.IdentityProvider.Provider)
+	assert.True(t, c.ThunderIDAdmin())
+
+	require.NoError(t, loadWith(t, "auth: {mode: idp}\nidp: {provider: oidc, issuer: \"https://idp.example.com\", audience: amp}\n"))
+	assert.Equal(t, IdentityProviderOIDC, GetConfig().IdentityProvider.Provider)
+	assert.False(t, GetConfig().ThunderIDAdmin())
+}
+
+func TestConsoleAuthProviderError(t *testing.T) {
+	assert.NoError(t, consoleAuthProviderError(""), "empty follows idp.provider")
+	assert.NoError(t, consoleAuthProviderError(IdentityProviderThunderID))
+	assert.NoError(t, consoleAuthProviderError(IdentityProviderOIDC))
+	assert.EqualError(t, consoleAuthProviderError("odic"),
+		`CONSOLE_AUTH_PROVIDER must be "thunderid" or "oidc", got "odic"`)
+}
+
+// Loading reports a bad identity provider kind, for the server and for the
+// console, instead of starting with it.
+func TestLoadRefusesUnknownIdentityProviderKinds(t *testing.T) {
+	t.Cleanup(func() { loadSettings(false) })
+	t.Chdir(t.TempDir())
+	t.Setenv(FileEnv, "")
+	t.Setenv("AUTH_MODE", AuthModeIDP)
+	t.Setenv("IDP_ISSUER", "https://idp.example.com")
+	t.Setenv("IDP_PROVIDER", "keycloak")
+	t.Setenv("CONSOLE_AUTH_PROVIDER", "odic")
+	loadSettings(false)
+	err := errors.Join(pendingErrors...)
+	assert.ErrorContains(t, err, `IDP_PROVIDER must be "thunderid" or "oidc", got "keycloak"`)
+	assert.ErrorContains(t, err, `CONSOLE_AUTH_PROVIDER must be "thunderid" or "oidc", got "odic"`)
+}
+
+func TestIDPProviderErrors(t *testing.T) {
+	assert.EqualError(t, idpProviderError(AuthModeIDP, "keycloak", "https://idp.example.com"),
+		`IDP_PROVIDER must be "thunderid" or "oidc", got "keycloak"`)
+	assert.EqualError(t, idpProviderError(AuthModeIDP, IdentityProviderOIDC, ""),
+		"IDP_PROVIDER is oidc but IDP_ISSUER is unset: name the identity provider's issuer")
+	assert.NoError(t, idpProviderError(AuthModeIDP, IdentityProviderOIDC, "https://idp.example.com"))
+	assert.NoError(t, idpProviderError(AuthModeFile, IdentityProviderOIDC, ""))
+}
+
+func TestThunderIDAdmin(t *testing.T) {
+	for _, tc := range []struct {
+		authMode, provider string
+		want               bool
+	}{
+		{AuthModeFile, IdentityProviderThunderID, false},
+		{AuthModeIDP, IdentityProviderOIDC, false},
+		{AuthModeIDP, IdentityProviderThunderID, true},
+	} {
+		c := &Config{AuthMode: tc.authMode, IdentityProvider: IdentityProviderConfig{Provider: tc.provider}}
+		assert.Equal(t, tc.want, c.ThunderIDAdmin(), "%s with %s", tc.authMode, tc.provider)
+	}
 }

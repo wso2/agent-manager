@@ -17,6 +17,7 @@
 package gwmodels
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -42,7 +43,16 @@ type LLMProvider struct {
 	Artifact       *Artifact          `json:"artifact,omitempty"`
 	ModelProviders []LLMModelProvider `json:"modelProviders,omitempty"`
 	InCatalog      bool               `json:"inCatalog"`
+
+	// GatewayConfigUpdatedAt is when the gateway config was last saved, zero while the gateway keeps none. A save
+	// given ExpectedGatewayConfigUpdatedAt refuses with ErrGatewayConfigChanged unless the stored config was last saved
+	// then (zero: none was stored), so an update built from an earlier read cannot overwrite a newer one.
+	GatewayConfigUpdatedAt         time.Time  `json:"-"`
+	ExpectedGatewayConfigUpdatedAt *time.Time `json:"-"`
 }
+
+// ErrGatewayConfigChanged is a provider save's refusal when the stored gateway config is not the one it expected.
+var ErrGatewayConfigChanged = errors.New("the provider's gateway config changed since it was read")
 
 // HasGatewayConfig reports whether the gateway keeps a config of the provider.
 func (p *LLMProvider) HasGatewayConfig() bool { return p != nil && p.Artifact != nil }
@@ -62,6 +72,22 @@ type LLMProviderConfig struct {
 	RateLimiting  *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
 	Policies      []LLMPolicy            `json:"policies,omitempty"`
 	Security      *SecurityConfig        `json:"security,omitempty"`
+	// Exposure is route (the provider has its own route) or none (only Models call it); empty is route.
+	Exposure string `json:"exposure,omitempty"`
+}
+
+// LLMProviderExposure values.
+const (
+	LLMProviderExposureRoute = "route"
+	LLMProviderExposureNone  = "none"
+)
+
+// ExposureOrDefault is the provider's exposure, route when unset.
+func (c LLMProviderConfig) ExposureOrDefault() string {
+	if c.Exposure == "" {
+		return LLMProviderExposureRoute
+	}
+	return c.Exposure
 }
 
 // LLMProviderGateway is a row of mod_ai_gateway_llm_providers: the gateway
@@ -76,6 +102,7 @@ type LLMProviderGateway struct {
 	RateLimiting  *LLMRateLimitingConfig `gorm:"column:rate_limiting;serializer:json"`
 	Policies      []LLMPolicy            `gorm:"column:policies;serializer:json"`
 	Security      *SecurityConfig        `gorm:"column:security;serializer:json"`
+	Exposure      *string                `gorm:"column:exposure"`
 	CreatedBy     string                 `gorm:"column:created_by"`
 	CreatedAt     time.Time              `gorm:"column:created_at"`
 	UpdatedAt     time.Time              `gorm:"column:updated_at"`
@@ -106,6 +133,12 @@ type LLMModel struct {
 type LLMAccessControl struct {
 	Mode       string           `json:"mode"`
 	Exceptions []RouteException `json:"exceptions,omitempty"`
+}
+
+// AllowsNothing reports whether the access control lets no request through: no access control (rendered as
+// deny_all), or any mode but allow_all with no exceptions.
+func (a *LLMAccessControl) AllowsNothing() bool {
+	return a == nil || (a.Mode != "allow_all" && len(a.Exceptions) == 0)
 }
 
 // RouteException represents a route exception

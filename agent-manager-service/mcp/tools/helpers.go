@@ -30,8 +30,12 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	reqlogger "github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
+	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -114,6 +118,29 @@ func arrayProperty(description string, itemSchema map[string]any) map[string]any
 	}
 }
 
+// routeAction is the audit action the REST route pattern, gated by perms, derives. A tool whose operation has no
+// declared action constant uses it, so it records the same action as its route and one query finds both.
+func routeAction(pattern string, perms ...rbac.Permission) audit.Action {
+	return audit.NewRouteMeta(pattern, nil, perms).Action
+}
+
+// readOnlyTool marks a tool that changes nothing.
+func readOnlyTool() *gomcp.ToolAnnotations {
+	return &gomcp.ToolAnnotations{ReadOnlyHint: true}
+}
+
+// writeTool marks a tool that creates or changes a resource but deletes nothing.
+func writeTool() *gomcp.ToolAnnotations {
+	destructive := false
+	return &gomcp.ToolAnnotations{DestructiveHint: &destructive}
+}
+
+// destructiveTool marks a tool that deletes a resource.
+func destructiveTool() *gomcp.ToolAnnotations {
+	destructive := true
+	return &gomcp.ToolAnnotations{DestructiveHint: &destructive}
+}
+
 // shared hint for org-not-found errors, used by both classification branches below
 const orgNotFoundHint = "the organization on your token was not found. Re-authenticate and try again"
 
@@ -133,8 +160,38 @@ func wrapToolError(toolName string, err error) error {
 		return fmt.Errorf("%s: invalid environment name. Call list_environments to see valid environments", toolName)
 	case errors.Is(err, utils.ErrLLMProviderNotFound):
 		return fmt.Errorf("%s: LLM provider not found. Call list_llm_providers to see valid providers", toolName)
+	case errors.Is(err, utils.ErrLLMProviderExists):
+		return fmt.Errorf("%s: an LLM provider with this provider_id already exists. Choose another provider_id, or call get_llm_provider to see the existing one", toolName)
+	case errors.Is(err, utils.ErrLLMProviderTemplateNotFound):
+		return fmt.Errorf("%s: LLM provider template not found. Call list_llm_provider_templates to see valid templates", toolName)
 	case errors.Is(err, utils.ErrMCPServerNotFound):
 		return fmt.Errorf("%s: MCP server not found. Call list_mcp_servers to see valid servers", toolName)
+	case errors.Is(err, utils.ErrMCPServerExists):
+		return fmt.Errorf("%s: an MCP server with this server_id already exists. Choose another server_id, or call get_mcp_server to see the existing one", toolName)
+	case errors.Is(err, utils.ErrMCPServerUnauthorized):
+		return fmt.Errorf("%s: the MCP server refused the call without a credential. This tool does not accept credentials; register or update the server in the Agent Manager console, where one can be set", toolName)
+	case errors.Is(err, utils.ErrMCPServerUnreachable):
+		return fmt.Errorf("%s: the MCP server URL is unreachable. Check the URL and call fetch_mcp_server_info to try it", toolName)
+	case errors.Is(err, ssrf.ErrInvalidURL):
+		// Only the classification: the cause can quote the URL, credential included, or name internal hosts.
+		return fmt.Errorf("%s: the URL is not a publicly reachable http(s) URL: %w", toolName, ssrf.ErrInvalidURL)
+	case errors.Is(err, utils.ErrTooManyMCPServerProbes):
+		return fmt.Errorf("%s: too many MCP server probes are in progress. Try again shortly", toolName)
+	case errors.Is(err, utils.ErrManagedFieldLocked), errors.Is(err, utils.ErrManagedByModule):
+		return fmt.Errorf("%s: a module manages this resource, so it cannot be changed or deleted here: %w", toolName, err)
+	case errors.Is(err, utils.ErrProjectHasAssociatedAgents):
+		return fmt.Errorf("%s: the project still has agents. Call list_agents to see them and delete_agent to remove them first", toolName)
+	case errors.Is(err, utils.ErrProjectAlreadyExists):
+		return fmt.Errorf("%s: a project with this name already exists. Call list_projects to see existing projects", toolName)
+	case errors.Is(err, utils.ErrStaleUpdate):
+		return fmt.Errorf("%s: the resource changed while this call ran, so nothing was changed. Call the tool again", toolName)
+	case errors.Is(err, utils.ErrAgentIdentityConflict):
+		// As the REST answer, it never names the other agent: it may be in a project the caller can't see.
+		return fmt.Errorf("%s: another agent already uses this identity", toolName)
+	case errors.Is(err, audit.ErrRecorderUnavailable):
+		return fmt.Errorf("%s: the audit trail is unavailable, so the change was not made. Try again later", toolName)
+	case errors.Is(err, subscriptionplan.ErrNotFound):
+		return fmt.Errorf("%s: subscription plan not found. Call list_subscription_plans to see valid plans", toolName)
 	case errors.Is(err, httpx.ErrNotFound):
 		msg := strings.ToLower(err.Error())
 		switch {
@@ -146,8 +203,61 @@ func wrapToolError(toolName string, err error) error {
 			return fmt.Errorf("%s: invalid agent name. Call list_agents or list_project_agent_pairs to see valid agents", toolName)
 		}
 	}
-	return fmt.Errorf("%s: %w", toolName, err)
+	if msg, ok := clientMessage(err); ok {
+		return fmt.Errorf("%s: %s", toolName, msg)
+	}
+	return &internalToolError{tool: toolName, cause: err}
 }
+
+// clientErrors classify errors whose text is written for the caller: the REST routes answer them with a 4xx that
+// carries the same text.
+var clientErrors = []error{
+	httpx.ErrConflict, httpx.ErrInvalidInput, httpx.ErrBadRequest, httpx.ErrForbidden, httpx.ErrUnauthorized,
+	httpx.ErrNotFound, httpx.ErrNotImplemented,
+	utils.ErrImmutableFieldChange, utils.ErrResourceBeingDeleted, utils.ErrAgentAlreadyExists,
+	utils.ErrOrphanedAgentConfigsExist, utils.ErrSecretPathConflict, utils.ErrAgentAccessDecidedByIdP,
+	utils.ErrAgentIDProviderChanged, utils.ErrAgentHasAMPCredentials, utils.ErrEnvironmentHasNoGateway,
+	utils.ErrMCPServerProjectFixed, utils.ErrMCPResponseTooLarge, utils.ErrLLMProviderTemplateInUse,
+}
+
+// clientMessage is the text a typed refusal carries for the caller, and whether err is one.
+func clientMessage(err error) (string, bool) {
+	// A module refused the change, with a status and a message for the caller.
+	var rejected *modkit.Error
+	if errors.As(err, &rejected) && rejected.Status < 500 {
+		return rejected.Message, true
+	}
+	if ve := httpx.IsValidationError(err); ve != nil {
+		if ve.Reason == "" || ve.Reason == ve.Message {
+			return ve.Message, true
+		}
+		return ve.Message + ": " + ve.Reason, true
+	}
+	var refusal *utils.RefusalError
+	if errors.As(err, &refusal) {
+		return refusal.Message, true
+	}
+	for _, sentinel := range clientErrors {
+		if errors.Is(err, sentinel) {
+			return err.Error(), true
+		}
+	}
+	return "", false
+}
+
+// internalToolError is a failure the caller cannot act on. Its text is generic, as the REST routes answer one with a
+// 500 and no detail: the cause can name internal hosts, tables or stored values. The cause stays reachable for the
+// log and errors.Is.
+type internalToolError struct {
+	tool  string
+	cause error
+}
+
+func (e *internalToolError) Error() string {
+	return e.tool + ": the request failed on the server. Try again; if it keeps failing, ask an administrator to check the Agent Manager logs"
+}
+
+func (e *internalToolError) Unwrap() error { return e.cause }
 
 // withToolAudit wraps a tool handler with the existing logging and, for tools
 // that change state, an audit record.
@@ -174,7 +284,13 @@ func withToolAudit[T any](
 		result, meta, err := handler(ctx, req, input)
 		duration := time.Since(start).Milliseconds()
 		if err != nil {
-			log.Error("mcp tool failed", "tool", toolName, "duration_ms", duration, "error", err)
+			// The client sees a generic text for an internal failure; the log keeps its cause.
+			var internal *internalToolError
+			if errors.As(err, &internal) {
+				log.Error("mcp tool failed", "tool", toolName, "duration_ms", duration, "error", err, "cause", internal.cause)
+			} else {
+				log.Error("mcp tool failed", "tool", toolName, "duration_ms", duration, "error", err)
+			}
 		} else {
 			log.Info("mcp tool succeeded", "tool", toolName, "duration_ms", duration)
 		}
