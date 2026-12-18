@@ -590,8 +590,9 @@ func appendMCPIdentityAuthPolicies(policies []models.MCPPolicy, security *models
 	}
 
 	// The v1 gateway policy requires every matching rule to pass and accepts any
-	// listed scope within a rule. Emit one rule per tool and scope so a caller
-	// must hold every scope assigned to the tool.
+	// listed scope within a rule. A tool that requires every scope (the default)
+	// gets one rule per scope; a tool set to "any" in identity.toolScopeMatch gets
+	// one rule listing all its scopes.
 	toolScopes := map[string][]string{}
 	scopeSet := map[string]struct{}{}
 	for _, sc := range scopes {
@@ -610,7 +611,12 @@ func appendMCPIdentityAuthPolicies(policies []models.MCPPolicy, security *models
 	for _, tool := range toolNames {
 		reqs := toolScopes[tool]
 		sort.Strings(reqs)
-		for _, scope := range slices.Compact(reqs) {
+		reqs = slices.Compact(reqs)
+		if security.Identity.MatchesAnyScope(tool) {
+			toolRules = append(toolRules, map[string]interface{}{"name": tool, "requiredScopes": reqs})
+			continue
+		}
+		for _, scope := range reqs {
 			toolRules = append(toolRules, map[string]interface{}{"name": tool, "requiredScopes": []string{scope}})
 		}
 	}

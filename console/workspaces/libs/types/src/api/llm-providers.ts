@@ -251,7 +251,15 @@ export interface APIKeySecurity {
  */
 export interface IdentitySecurity {
   enabled?: boolean;
+  /**
+   * MCP proxies only. Per tool name: "all" (the default for a tool not listed) needs every
+   * scope assigned to the tool, "any" needs one of them.
+   */
+  toolScopeMatch?: Record<string, ToolScopeMatch>;
 }
+
+/** Whether a caller needs every scope assigned to an MCP tool, or any one of them. */
+export type ToolScopeMatch = "all" | "any";
 
 /**
  * Exactly one variant is active: apiKey or identity (both omitted /

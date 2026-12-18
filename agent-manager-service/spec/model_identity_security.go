@@ -21,6 +21,8 @@ var _ MappedNullable = &IdentitySecurity{}
 type IdentitySecurity struct {
 	// Whether Agent Identity security is enabled
 	Enabled *bool `json:"enabled,omitempty"`
+	// MCP proxies only. Per tool name, whether a caller needs every scope assigned to the tool (\"all\") or any one of them (\"any\"). A tool not listed requires every scope, so only \"any\" entries are stored. A tool with a single scope, or none, is unaffected. An LLM provider or proxy that sets it is rejected with 400 VALIDATION_ERROR.
+	ToolScopeMatch *map[string]string `json:"toolScopeMatch,omitempty"`
 }
 
 // NewIdentitySecurity instantiates a new IdentitySecurity object
@@ -72,6 +74,38 @@ func (o *IdentitySecurity) SetEnabled(v bool) {
 	o.Enabled = &v
 }
 
+// GetToolScopeMatch returns the ToolScopeMatch field value if set, zero value otherwise.
+func (o *IdentitySecurity) GetToolScopeMatch() map[string]string {
+	if o == nil || IsNil(o.ToolScopeMatch) {
+		var ret map[string]string
+		return ret
+	}
+	return *o.ToolScopeMatch
+}
+
+// GetToolScopeMatchOk returns a tuple with the ToolScopeMatch field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *IdentitySecurity) GetToolScopeMatchOk() (*map[string]string, bool) {
+	if o == nil || IsNil(o.ToolScopeMatch) {
+		return nil, false
+	}
+	return o.ToolScopeMatch, true
+}
+
+// HasToolScopeMatch returns a boolean if a field has been set.
+func (o *IdentitySecurity) HasToolScopeMatch() bool {
+	if o != nil && !IsNil(o.ToolScopeMatch) {
+		return true
+	}
+
+	return false
+}
+
+// SetToolScopeMatch gets a reference to the given map[string]string and assigns it to the ToolScopeMatch field.
+func (o *IdentitySecurity) SetToolScopeMatch(v map[string]string) {
+	o.ToolScopeMatch = &v
+}
+
 func (o IdentitySecurity) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -84,6 +118,9 @@ func (o IdentitySecurity) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Enabled) {
 		toSerialize["enabled"] = o.Enabled
+	}
+	if !IsNil(o.ToolScopeMatch) {
+		toSerialize["toolScopeMatch"] = o.ToolScopeMatch
 	}
 	return toSerialize, nil
 }

@@ -173,6 +173,24 @@ type SecurityConfig struct {
 // named ThunderKeyManager, so there is no issuer field yet.
 type IdentitySecurity struct {
 	Enabled *bool `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	// ToolScopeMatch sets, per MCP tool name, whether a caller needs every scope assigned to the tool
+	// (ToolScopeMatchAll, the default for a tool not listed) or any one of them (ToolScopeMatchAny).
+	// MCP proxies only; LLM providers reject it.
+	ToolScopeMatch map[string]string `json:"toolScopeMatch,omitempty" yaml:"toolScopeMatch,omitempty"`
+}
+
+// Values of IdentitySecurity.ToolScopeMatch.
+const (
+	ToolScopeMatchAll = "all"
+	ToolScopeMatchAny = "any"
+)
+
+// MaxToolScopeMatchEntries bounds IdentitySecurity.ToolScopeMatch.
+const MaxToolScopeMatchEntries = 500
+
+// MatchesAnyScope reports whether a caller needs only one of the tool's scopes.
+func (s *IdentitySecurity) MatchesAnyScope(tool string) bool {
+	return s != nil && s.ToolScopeMatch[tool] == ToolScopeMatchAny
 }
 
 // APIKeySecurity represents API key security configuration
