@@ -792,7 +792,7 @@ type ApiListAvailableLLMPoliciesRequest struct {
 	providerId *string
 }
 
-// What the policies are for. model lists the policies a Model takes, its rate limits included.
+// What the policies are for. model lists the policies a Model takes, its rate limits included. routing lists the policies a Model routes its requests with.
 func (r ApiListAvailableLLMPoliciesRequest) For_(for_ string) ApiListAvailableLLMPoliciesRequest {
 	r.for_ = &for_
 	return r
@@ -811,7 +811,7 @@ func (r ApiListAvailableLLMPoliciesRequest) Execute() (*PolicyCatalogResponse, *
 /*
 ListAvailableLLMPolicies List available LLM guardrail policies
 
-Returns the merged LLM guardrail policy catalog (policy hub plus gateway-reported policies, including parameter schemas) with per-gateway installation status. When providerId is given, availability is checked against the gateways that provider is currently deployed to; otherwise against the organization's active managed gateways. With for=model, the list is the policies a Model takes instead, which also include its rate limits (token-based-ratelimit and basic-ratelimit).
+Returns the merged LLM guardrail policy catalog (policy hub plus gateway-reported policies, including parameter schemas) with per-gateway installation status. When providerId is given, availability is checked against the gateways that provider is currently deployed to; otherwise against the organization's active managed gateways. With for=model, the list is the policies a Model takes instead, which also include its rate limits (token-based-ratelimit and basic-ratelimit). With for=routing, the list is the policies a Model can route its requests with, which are those the policy hub files under the Routing category, plus the Model routers the gateways ship. Every row it returns carries the Routing category.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiListAvailableLLMPoliciesRequest

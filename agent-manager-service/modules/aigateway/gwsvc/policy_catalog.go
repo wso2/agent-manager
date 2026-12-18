@@ -32,6 +32,8 @@ const (
 	hubCategoryMCP        = "MCP"
 	hubCategoryAI         = "AI"
 	hubCategoryGuardrails = "Guardrails"
+	// HubCategoryRouting is the category of the policies that choose a Model's target per request.
+	HubCategoryRouting = "Routing"
 )
 
 // gatewayMCPPolicy describes a policy the gateways ship for MCP proxies that the policy hub does not list under MCP.
@@ -82,6 +84,10 @@ func hubPolicyMatchesKind(kind gwmodels.PolicyCatalogKind, categories []string) 
 			}
 		case gwmodels.PolicyCatalogKindLLM, gwmodels.PolicyCatalogKindModel:
 			if c == hubCategoryAI || c == hubCategoryGuardrails {
+				return true
+			}
+		case gwmodels.PolicyCatalogKindRouting:
+			if c == HubCategoryRouting {
 				return true
 			}
 		}
@@ -259,13 +265,17 @@ func gatewayRowHub(kind gwmodels.PolicyCatalogKind, installed installedPolicies,
 	if known {
 		return h, hubListsInKind(kind, name, h.Categories)
 	}
-	return HubPolicy{}, !hubOK || kind == gwmodels.PolicyCatalogKindLLM || kind == gwmodels.PolicyCatalogKindModel
+	return HubPolicy{}, !hubOK || kind == gwmodels.PolicyCatalogKindLLM || kind == gwmodels.PolicyCatalogKindModel ||
+		(kind == gwmodels.PolicyCatalogKindRouting && modelRoutingPolicies[name])
 }
 
 // hubListsInKind reports whether a policy the hub knows belongs in kind: by its categories, or, in the Model
-// catalog, because it is a Model rate limit, whatever category the hub files it under.
+// catalog, because it is a Model rate limit, or, in the routing catalog, because it is a known Model router, whatever
+// category the hub files it under.
 func hubListsInKind(kind gwmodels.PolicyCatalogKind, name string, categories []string) bool {
-	return hubPolicyMatchesKind(kind, categories) || (kind == gwmodels.PolicyCatalogKindModel && modelRateLimitPolicies[name])
+	return hubPolicyMatchesKind(kind, categories) ||
+		(kind == gwmodels.PolicyCatalogKindModel && modelRateLimitPolicies[name]) ||
+		(kind == gwmodels.PolicyCatalogKindRouting && modelRoutingPolicies[name])
 }
 
 // hubRowCovers reports whether the hub row lists the name at version's major, so the gateway row is not repeated.
@@ -329,7 +339,10 @@ func buildCatalogResponse(ctx context.Context, kind gwmodels.PolicyCatalogKind, 
 
 // keepCatalogKind leaves out what the gateways report that the picker does not take. The LLM catalog is the guardrail
 // catalog: the gateways also report auth, rate-limit, routing and MCP policies, and those are never guardrails. The
-// Model catalog is the guardrails and the Model rate limits.
+// Model catalog is the guardrails and the Model rate limits. The routing catalog is the policies filed under Routing:
+// a custom policy, listed in every kind, stays only when its categories say it routes, and a known Model router the
+// hub does not describe (the hub is unreachable, or files it elsewhere) is filed under Routing here, so every row of
+// this catalog carries that category.
 func keepCatalogKind(kind gwmodels.PolicyCatalogKind, items []gwmodels.PolicyCatalogItem) []gwmodels.PolicyCatalogItem {
 	var keep func(name string) bool
 	switch kind {
@@ -337,6 +350,16 @@ func keepCatalogKind(kind gwmodels.PolicyCatalogKind, items []gwmodels.PolicyCat
 		keep = IsGuardrailPolicy
 	case gwmodels.PolicyCatalogKindModel:
 		keep = IsModelPolicy
+	case gwmodels.PolicyCatalogKindRouting:
+		items = slices.DeleteFunc(items, func(item gwmodels.PolicyCatalogItem) bool {
+			return !modelRoutingPolicies[item.Name] && !slices.Contains(item.Categories, HubCategoryRouting)
+		})
+		for i := range items {
+			if !slices.Contains(items[i].Categories, HubCategoryRouting) {
+				items[i].Categories = append(items[i].Categories, HubCategoryRouting)
+			}
+		}
+		return items
 	default:
 		return items
 	}
