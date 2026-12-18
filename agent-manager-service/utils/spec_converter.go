@@ -68,6 +68,7 @@ func ConvertSpecToModelLLMProviderTemplate(req *spec.CreateLLMProviderTemplateRe
 		Handle:      req.Id, // ID is the handle
 		Name:        req.Name,
 		Description: ptrToString(req.Description),
+		OpenAPISpec: ptrToString(req.Openapi),
 	}
 
 	// Map nested configuration fields
@@ -104,6 +105,7 @@ func ConvertModelToSpecLLMProviderTemplateResponse(model *models.LLMProviderTemp
 		Name:        model.Name,
 		Description: stringToPtr(model.Description),
 		CreatedBy:   stringToPtr(model.CreatedBy),
+		Openapi:     stringToPtr(model.OpenAPISpec),
 		CreatedAt:   &model.CreatedAt,
 		UpdatedAt:   &model.UpdatedAt,
 	}

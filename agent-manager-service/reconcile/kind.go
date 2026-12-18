@@ -51,12 +51,14 @@ type Rendered struct {
 }
 
 // EventRef is what an artifact's deploy or undeploy event is built from. An undeploy carries no deployment: its
-// DeploymentID and DeploymentName are empty, and the gateway undeploys whatever version it holds.
+// DeploymentID, DeploymentName and Content are empty, and the gateway undeploys whatever version it holds.
 type EventRef struct {
 	models.Placement
 	DeploymentID   string
 	DeploymentName string
-	PerformedAt    time.Time
+	// Content is the deployed content: the version the gateway will fetch, which may be a restored older one.
+	Content     []byte
+	PerformedAt time.Time
 	// Tx is the transaction the event is written in: a kind reading its own tables for the event reads through it.
 	Tx *gorm.DB
 }
@@ -80,6 +82,13 @@ type Kind interface {
 	// RendersInline is false for a kind whose Render calls outside AMS: only the worker renders it, outside any
 	// transaction.
 	RendersInline() bool
+}
+
+// DeployPrerequisites is implemented by a kind whose deployment needs something on the gateway first. Its events
+// are written just before the deploy event, to the same gateway and in the same transaction, so the gateway handles
+// them first. An error fails the deploy.
+type DeployPrerequisites interface {
+	PrerequisiteEvents(ref EventRef) ([]eventhub.Event, error)
 }
 
 // ArtifactKinds is implemented by a kind that deploys artifacts whose artifacts.kind differs from its Name (MCP

@@ -61,6 +61,13 @@ func (s *GatewayEventsService) publish(gatewayID string, eventType string, actio
 	return nil
 }
 
+// BroadcastLLMProviderTemplateEvent tells a gateway that a custom LLM provider template was created, updated or
+// deleted (an LLMProviderTemplate*Event type).
+func (s *GatewayEventsService) BroadcastLLMProviderTemplateEvent(gatewayID, eventType, templateHandle string) error {
+	return s.broadcastEvent(gatewayID, eventType, llmProviderTemplateEventActions[eventType],
+		llmProviderTemplateEntityID(templateHandle), &models.LLMProviderTemplateEvent{TemplateHandle: templateHandle})
+}
+
 // API key events use a unique ID per event — they are not deduplicated on replay
 // because the gateway bulk-syncs API keys on reconnect via the catalog endpoint.
 func (s *GatewayEventsService) BroadcastAPIKeyCreatedEvent(gatewayID string, event *models.APIKeyCreatedEvent) error {

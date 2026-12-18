@@ -37,6 +37,8 @@ type LLMProviderTemplateResponse struct {
 	RemainingTokens  *ExtractionIdentifier        `json:"remainingTokens,omitempty"`
 	RequestModel     *ExtractionIdentifier        `json:"requestModel,omitempty"`
 	ResponseModel    *ExtractionIdentifier        `json:"responseModel,omitempty"`
+	// OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into each provider created from it
+	Openapi *string `json:"openapi,omitempty"`
 	// Timestamp when the resource was created
 	CreatedAt *time.Time `json:"createdAt,omitempty"`
 	// Timestamp when the resource was last updated
@@ -423,6 +425,38 @@ func (o *LLMProviderTemplateResponse) SetResponseModel(v ExtractionIdentifier) {
 	o.ResponseModel = &v
 }
 
+// GetOpenapi returns the Openapi field value if set, zero value otherwise.
+func (o *LLMProviderTemplateResponse) GetOpenapi() string {
+	if o == nil || IsNil(o.Openapi) {
+		var ret string
+		return ret
+	}
+	return *o.Openapi
+}
+
+// GetOpenapiOk returns a tuple with the Openapi field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *LLMProviderTemplateResponse) GetOpenapiOk() (*string, bool) {
+	if o == nil || IsNil(o.Openapi) {
+		return nil, false
+	}
+	return o.Openapi, true
+}
+
+// HasOpenapi returns a boolean if a field has been set.
+func (o *LLMProviderTemplateResponse) HasOpenapi() bool {
+	if o != nil && !IsNil(o.Openapi) {
+		return true
+	}
+
+	return false
+}
+
+// SetOpenapi gets a reference to the given string and assigns it to the Openapi field.
+func (o *LLMProviderTemplateResponse) SetOpenapi(v string) {
+	o.Openapi = &v
+}
+
 // GetCreatedAt returns the CreatedAt field value if set, zero value otherwise.
 func (o *LLMProviderTemplateResponse) GetCreatedAt() time.Time {
 	if o == nil || IsNil(o.CreatedAt) {
@@ -526,6 +560,9 @@ func (o LLMProviderTemplateResponse) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.ResponseModel) {
 		toSerialize["responseModel"] = o.ResponseModel
+	}
+	if !IsNil(o.Openapi) {
+		toSerialize["openapi"] = o.Openapi
 	}
 	if !IsNil(o.CreatedAt) {
 		toSerialize["createdAt"] = o.CreatedAt
