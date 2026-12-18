@@ -127,7 +127,7 @@ func runTotals(db *gorm.DB, runIDs []string) (map[string][]runTotalRow, error) {
 		return out, nil
 	}
 	var rows []runTotalRow
-	if err := db.Where("run_id IN ?", runIDs).Order("run_id, display_name, span_label, hour").Find(&rows).Error; err != nil {
+	if err := db.Where("run_id IN ?", runIDs).Order("run_id, name, span_label, hour").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
