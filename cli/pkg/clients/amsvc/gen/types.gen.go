@@ -4282,7 +4282,7 @@ type BudgetServerStatus struct {
 	CurrentPeriod *BudgetCurrentPeriod `json:"currentPeriod,omitempty"`
 
 	// Gateways The gateways that pushed this budget, by name. Present only on a budget imported from
-	// gateways; removed is true once that gateway deleted it.
+	// gateways; removed is true once that gateway deleted it or its push was refused.
 	Gateways *[]struct {
 		Name    string `json:"name"`
 		Removed bool   `json:"removed"`

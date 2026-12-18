@@ -69,8 +69,10 @@ func TestUsageFlushMixedEntries(t *testing.T) {
 	period := budgetPeriodStart("month", time.Now()).Format(time.DateOnly)
 	shared, own, consoleUsage := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	entry := func(budget, usageID, spent string) GatewayUsageEntry {
-		return GatewayUsageEntry{Budget: budget, PeriodStart: period, UsageUUID: usageID, Source: "redis",
-			Usage: map[string]string{}, Spent: spent, UnpricedRequests: 1}
+		return GatewayUsageEntry{
+			Budget: budget, PeriodStart: period, UsageUUID: usageID, Source: "redis",
+			Usage: map[string]string{}, Spent: spent, UnpricedRequests: 1,
+		}
 	}
 	report := func(gw *gwmodels.Gateway, entries ...GatewayUsageEntry) {
 		svc.HandleUsage(ctx, gw.UUID.String(), usagePayload(t, entries...))

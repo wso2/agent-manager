@@ -4,7 +4,7 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
 
 ## What you get
 
-- **Cost tracking.** The gateway prices every LLM request from the model's token usage and reports it to Agent Manager. **Cost > Dashboard** shows the totals by project, agent, API key, user, LLM provider and model.
+- **Cost tracking.** The gateway prices every LLM request from the model's token usage and reports it to Agent Control Plane. **Cost > Dashboard** shows the totals by project, agent, API key, user, LLM provider and model.
 - **Budgets.** A budget says how much a group of usage may spend, over what period, and what happens at the limit.
 - **Warnings.** A budget can send a mail (or any other notification channel you have set up) when spend reaches percentages you choose, such as 50% and 100%.
 
@@ -138,13 +138,14 @@ The budget appears under **Cost > Budgets** with the gateway badge, and its page
 
 - **Same name, one budget.** Budgets with the same name on several gateways are one budget in Agent Control Plane, as long as they count the same traffic: the same budget key, period, split and filters. A copy that differs fails that gateway's push, naming the field that differs. The gateway logs it.
 - **The latest change wins.** For status, amount, action, block point, exemptions and labels, the latest change on any gateway is the one kept. Agent Control Plane keeps one copy and does not show differences between gateways.
-- **What you can change in the console.** Only the display name, description and warnings (percentages and channels). Any other change is refused with 403, naming the field. A later push from a gateway never overwrites these three.
+- **What you can change in the console.** Only the display name, description and warnings (percentages and channels). A change to the status, amount, action, block point, exemptions or labels is refused with 403, naming the field. The key, period, split and filters can't change on any budget (400). A later push from a gateway never overwrites the display name, description and warnings.
 - **Deleted on a gateway.** That gateway's copy is marked removed. While any gateway still holds the budget, deleting it in Agent Control Plane is refused (409), naming the gateways. Once none holds it, the budget stays, locked, marked "Removed from its gateways", with its spend history. You can then delete it.
+- **Refused push.** When a gateway's push of a budget it held is refused (its copy counts other traffic, or Agent Control Plane can't hold it), that gateway's copy is marked removed and stops counting. Its next accepted push brings the copy back.
 - **Spend** counts only from gateways that hold the budget. With a shared Redis the gateways report one total. Without it their totals add up.
 - **What Agent Control Plane can't hold.** A push fails, naming the field, for a name with a dot or over 63 characters, an `environment` filter, split or exemption, or a budget key that another budget already uses. Filter values are not checked against Agent Control Plane's LLM providers, projects or agents.
 - **Same name as a console budget.** The push fails with `a budget named "x" was created in Agent Control Plane; rename the gateway's budget to import it`, and that gateway's reports for the name no longer count toward the console budget. Rename the gateway's budget.
 
-A budget deleted on a gateway while that gateway is disconnected never reaches Agent Control Plane. Its copy stays held until you remove that gateway in Agent Control Plane.
+A budget deleted on a gateway while that gateway is disconnected never reaches Agent Control Plane. Its copy stays held until you remove that gateway in Agent Control Plane. The same goes for a gateway's budget refused because a console budget has its name: if the gateway deletes it while disconnected, the console budget doesn't count that gateway's spend, even once the gateway applies it, until you remove that gateway in Agent Control Plane.
 
 ## Limits and notes
 

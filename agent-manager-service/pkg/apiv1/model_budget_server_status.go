@@ -25,7 +25,7 @@ type BudgetServerStatus struct {
 	CreatedAt     time.Time            `json:"createdAt"`
 	UpdatedAt     time.Time            `json:"updatedAt"`
 	Managed       *ManagedStatus       `json:"managed,omitempty"`
-	// The gateways that pushed this budget, by name. Present only on a budget imported from gateways; removed is true once that gateway deleted it.
+	// The gateways that pushed this budget, by name. Present only on a budget imported from gateways; removed is true once that gateway deleted it or its push was refused.
 	Gateways []BudgetServerStatusGatewaysInner `json:"gateways,omitempty"`
 }
 

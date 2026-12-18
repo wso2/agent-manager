@@ -664,7 +664,9 @@ describe("BudgetWizard (imported from a gateway)", () => {
     expect(screen.getByRole("radio", { name: /Allow requests/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add exemption" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove exemption 1" })).toBeDisabled();
-    expect(screen.getByText(/Managed by the gateway/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Only the display name, description and\s+warnings can be changed here/),
+    ).toBeInTheDocument();
   });
 
   it("saves an imported budget's display name", async () => {

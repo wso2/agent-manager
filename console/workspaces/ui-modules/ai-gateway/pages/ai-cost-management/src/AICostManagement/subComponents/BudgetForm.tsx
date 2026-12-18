@@ -1029,7 +1029,7 @@ export function BudgetWizard({
   const navigate = useNavigate();
   const editing = !!budgetName;
   const existing = useGetBudget({ orgName, budgetName });
-  // A budget created on a gateway: only its name, description and warnings change here.
+  // A budget created on a gateway: only its display name, description and warnings change here.
   const managed = editing && !!existing.data?.status?.managed;
   const budgets = useListAllBudgets({ orgName });
   const providers = useListAllLLMProviders({ orgName });
@@ -2108,8 +2108,8 @@ export function BudgetWizard({
     <Stack spacing={editing ? 5 : 3}>
       {managed && (
         <Alert severity="info">
-          Managed by the gateway. Only the name, description and alerts can be
-          changed here; change the rest on the gateway.
+          Managed by the gateway. Only the display name, description and
+          warnings can be changed here; change the rest on the gateway.
         </Alert>
       )}
       {editing

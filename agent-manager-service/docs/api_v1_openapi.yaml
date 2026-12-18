@@ -24541,7 +24541,7 @@ components:
           type: array
           description: |
             The gateways that pushed this budget, by name. Present only on a budget imported from
-            gateways; removed is true once that gateway deleted it.
+            gateways; removed is true once that gateway deleted it or its push was refused.
           items:
             type: object
             required: [name, removed]
