@@ -51,7 +51,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useListAllAgentModelConfigs: () =>
     state.fullListsPending ? { data: undefined, isError: false } : state.llmList,
   useListAllAgentMCPConfigs: () => state.mcpList,
-  useListCatalogLLMProviders: () => ({
+  useListAllCatalogLLMProviders: () => ({
     data: { entries: [{ handle: "openai-prov", template: "openai" }] },
   }),
   useListLLMProviderTemplates: () => ({
