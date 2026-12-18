@@ -52,7 +52,7 @@ func newCapturingTraceClient(t *testing.T, body any) (func(context.Context, stri
 		captured.path = r.URL.Path
 		captured.query = r.URL.Query()
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(body)
+		_ = json.NewEncoder(w).Encode(wire(body))
 	}))
 	client, err := observersvc.NewClient(server.URL)
 	if err != nil {

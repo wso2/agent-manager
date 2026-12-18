@@ -37,7 +37,7 @@ func newTraceTestClient(t *testing.T, status int, body any) (func(context.Contex
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		if body != nil {
-			if err := json.NewEncoder(w).Encode(body); err != nil {
+			if err := json.NewEncoder(w).Encode(wire(body)); err != nil {
 				t.Errorf("encode response: %v", err)
 			}
 		}
@@ -48,6 +48,22 @@ func newTraceTestClient(t *testing.T, status int, body any) (func(context.Contex
 		t.Fatalf("new client: %v", err)
 	}
 	return func(context.Context, string, string) (*observersvc.Client, error) { return client, nil }, server.Close
+}
+
+// wire is body as observability-query sends it: a trace or span list as {count, list, pagination}.
+func wire(body any) any {
+	switch b := body.(type) {
+	case observersvc.TraceOverviewResponse:
+		return map[string]any{"count": len(b.Traces), "list": b.Traces, "pagination": map[string]any{"total": b.TotalCount, "nextCursor": b.NextCursor}}
+	case observersvc.TraceExportResponse:
+		return map[string]any{
+			"count": len(b.Traces), "list": b.Traces, "pagination": map[string]any{"total": b.TotalCount},
+			"spansTruncated": b.SpansTruncated, "failedTraceIds": b.FailedTraceIDs,
+		}
+	case observersvc.SpanListResponse:
+		return map[string]any{"count": len(b.Spans), "list": b.Spans, "pagination": map[string]any{"total": b.TotalCount}}
+	}
+	return body
 }
 
 func traceBaseScope() render.Scope {

@@ -96,7 +96,7 @@ func runAmctl(t *testing.T, handler http.HandlerFunc, jsonMode bool, args ...str
 func serve(body any) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(body)
+		_ = json.NewEncoder(w).Encode(wire(body))
 	}
 }
 
@@ -315,7 +315,7 @@ func pagingServer(ids []string) http.HandlerFunc {
 			if err != nil {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(observersvc.ErrorResponse{Error: "error", Message: "invalid cursor"})
+				_ = json.NewEncoder(w).Encode(observersvc.ErrorResponse{Code: "BAD_REQUEST", Message: "invalid cursor"})
 				return
 			}
 			from = n
@@ -458,7 +458,7 @@ func queryPagingServer(ids []string) http.HandlerFunc {
 			if err != nil {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(observersvc.ErrorResponse{Error: "error", Message: "invalid cursor"})
+				_ = json.NewEncoder(w).Encode(observersvc.ErrorResponse{Code: "BAD_REQUEST", Message: "invalid cursor"})
 				return
 			}
 			from = n
@@ -472,7 +472,7 @@ func queryPagingServer(ids []string) http.HandlerFunc {
 		if to < len(ids) {
 			pagination["nextCursor"] = "q" + strconv.Itoa(to)
 		}
-		serve(map[string]any{"traces": traces, "pagination": pagination})(w, r)
+		serve(map[string]any{"count": len(traces), "list": traces, "pagination": pagination})(w, r)
 	}
 }
 
@@ -553,7 +553,8 @@ func TestShellQuote(t *testing.T) {
 func TestListTraces_ShowColumnsFromTheQueryService(t *testing.T) {
 	none := []string{}
 	body := map[string]any{
-		"traces": []map[string]any{
+		"count": 2,
+		"list": []map[string]any{
 			{
 				"traceId": "named", "models": []string{"gpt-4o", "o3"}, "tools": []string{"get_weather", "search"},
 				"failedTools": []string{"search"}, "mcpServers": []string{"github"},

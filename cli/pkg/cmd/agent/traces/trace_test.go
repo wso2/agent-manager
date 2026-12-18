@@ -117,7 +117,7 @@ func TestRunTrace_LowercasesTraceID(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(observersvc.SpanListResponse{})
+		_ = json.NewEncoder(w).Encode(wire(observersvc.SpanListResponse{}))
 	}))
 	defer server.Close()
 
