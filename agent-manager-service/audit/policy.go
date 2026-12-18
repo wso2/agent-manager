@@ -360,6 +360,17 @@ var actionOverrides = map[string]Action{
 	"PUT /orgs/{orgName}/environments/{envID}/thunder-system-client":    "service-account:configure",
 	"DELETE /orgs/{orgName}/environments/{envID}/thunder-system-client": "service-account:remove",
 
+	// Routes whose semantic record names the operation more precisely than the
+	// permission gating them. The route must derive the same action, or the
+	// envelope is kept beside the semantic record and the trail splits.
+	"PUT /orgs/{orgName}/environments/{envID}/thunder-url":                                                  "thunder-url:set",
+	"DELETE /orgs/{orgName}/environments/{envID}/thunder-url":                                               "thunder-url:delete",
+	"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/monitors/{monitorName}/start":              "monitor:start",
+	"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/monitors/{monitorName}/stop":               "monitor:stop",
+	"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/monitors/{monitorName}/runs/{runId}/rerun": "monitor:rerun",
+	"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}":                   "agent-config:update",
+	"DELETE /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}":                "agent-config:delete",
+
 	// Agent sub-resource updates, all gated by agent:update.
 	"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/build-parameters":                          "agent:update-build-parameters",
 	"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/configurations":                            "agent:update-configurations",
