@@ -538,15 +538,15 @@ if [ "$KUBERNETES" = no ]; then
   # serves its public key at the keys URL under the key's kid.
   GATEWAY_C=$(container gateway-runtime)
   if [ -n "$GATEWAY_C" ]; then
-    check span-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key)"
-    check span-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key/span-key)"
-    check gateway-runtime-reads-span-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-span-key/span-key')"
-    in_volumes_of "$API_C" cat /amp/gateway-span-key/span-key | sed 's/^.*Bearer //' > "$DIR/gateway.jwt"
+    check gateway-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-key)"
+    check gateway-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-key/key)"
+    check gateway-runtime-reads-gateway-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-key/key')"
+    in_volumes_of "$API_C" cat /amp/gateway-key/key | sed 's/^.*Bearer //' > "$DIR/gateway.jwt"
     check gateway-key-issuer agent-manager-ai-gateway "$(claims_of "$DIR/gateway.jwt" | jq -r .iss)"
     GATEWAY_KID=$(header_of "$DIR/gateway.jwt" | jq -r '.kid // empty')
     check keys-url-serves-gateway-key yes "$(keys_url | jq -r --arg k "$GATEWAY_KID" 'if $k != "" and any(.keys[]; .kid == $k) then "yes" else "no" end')"
   else
-    for c in span-key-folder span-key-file gateway-runtime-reads-span-key gateway-key-issuer keys-url-serves-gateway-key; do
+    for c in gateway-key-folder gateway-key-file gateway-runtime-reads-gateway-key gateway-key-issuer keys-url-serves-gateway-key; do
       skip "$c" "no gateway-runtime"
     done
   fi

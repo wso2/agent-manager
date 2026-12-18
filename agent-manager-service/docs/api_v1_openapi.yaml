@@ -13913,7 +13913,7 @@ paths:
         agent key as `Authorization: Bearer`, the URL of observability-query, where traces are
         read with a sign-in token, and, when known, the OTLP/gRPC address AI gateways send their
         spans to with their gateway key. The shared plane's come from the module's
-        `otlp-endpoint`, `query-url` and `gateway-otlp-endpoint` settings. Any signed-in user of
+        `otlp_endpoint`, `query_url` and `gateway_otlp_endpoint` settings. Any signed-in user of
         the organization may read it.
       operationId: getAgentSetup
       responses:
@@ -23611,7 +23611,7 @@ components:
             The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
             `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
             their spans there with their gateway key as `Authorization: Bearer`. Absent with no
-            plane, and for the shared plane when the module's `gateway-otlp-endpoint` setting is
+            plane, and for the shared plane when the module's `gateway_otlp_endpoint` setting is
             unset.
           example: http://otel-collector:4319
     ObservabilityPlane:

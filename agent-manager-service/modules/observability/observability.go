@@ -184,4 +184,4 @@ func (module) Health(ctx context.Context, rt modkit.Runtime) map[string]any {
 }
 
 // noSharedPlane is Health's channel line with no shared plane.
-const noSharedPlane = "no shared plane: otlp-endpoint and query-url are unset, so only planes organizations connect serve traces"
+const noSharedPlane = "no shared plane: otlp_endpoint and query_url are unset, so only planes organizations connect serve traces"

@@ -33,8 +33,8 @@ import (
 // with; Agent Manager reads it to register the default gateway.
 const RegistrationTokenFile = "registration-token"
 
-// SpanKeyDir is the folder amp-api writes the bundled gateway's key in, which gateway-runtime reads.
-const SpanKeyDir = "gateway-span-key"
+// KeyDir is the folder amp-api writes the bundled gateway's key in, which gateway-runtime reads.
+const KeyDir = "gateway-key"
 
 // WriteGateway writes the gateway's registration token into dir: the configured one, or one
 // generated on the first run and kept afterwards. A configured token replaces a kept one. It gives
@@ -44,13 +44,13 @@ func WriteGateway(cfg *GatewayConfig, dir string) error {
 	if err != nil {
 		return fmt.Errorf("AMP_FILE_OWNER: %w", err)
 	}
-	for _, sub := range []string{".", SpanKeyDir} {
+	for _, sub := range []string{".", KeyDir} {
 		if err := initfiles.ChownDir(filepath.Join(dir, sub), owner); err != nil {
 			return err
 		}
 	}
 	// gateway-runtime reaches the bundled gateway's key through amp-api's group; others cannot list it.
-	if err := os.Chmod(filepath.Join(dir, SpanKeyDir), 0o750); err != nil {
+	if err := os.Chmod(filepath.Join(dir, KeyDir), 0o750); err != nil {
 		return fmt.Errorf("gateway key folder: %w", err)
 	}
 	tokenPath := filepath.Join(dir, RegistrationTokenFile)

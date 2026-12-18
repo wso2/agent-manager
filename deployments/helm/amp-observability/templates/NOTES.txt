@@ -22,9 +22,9 @@ https, or http://localhost with a port-forward:
 
   helm upgrade amp <chart> -n amp --reuse-values \
     --set modules.observability.enabled=true \
-    --set modules.observability.otlpUrl=<the collector's address> \
+    --set modules.observability.otlpEndpoint=<the collector's address> \
     --set modules.observability.queryUrl=<observability-query's address> \
-    --set modules.observability.gatewayOtlpUrl=http://{{ $f }}-collector.{{ $ns }}.svc:{{ .Values.collector.service.gatewayPort }}
+    --set modules.observability.gatewayOtlpEndpoint=http://{{ $f }}-collector.{{ $ns }}.svc:{{ .Values.collector.service.gatewayPort }}
 
 Then check observability-query connected:
 

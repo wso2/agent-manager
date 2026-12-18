@@ -398,7 +398,7 @@ func (s *Service) gatewayOf(ctx context.Context, orgID, ref string) (gwmodels.Ga
 // unless the file already holds one of its listed keys, the gateway is not
 // stored, the observability module is off or no plane serves its organization.
 func (s *Service) EnsureBundled(ctx context.Context) error {
-	file := s.bundled.SpanKeyFile
+	file := s.bundled.KeyFile
 	if s.bundled.Name == "" || file == "" {
 		return nil
 	}

@@ -30,7 +30,7 @@ import (
 func TestWarnStoreSettingsNamesOnlyTheKeys(t *testing.T) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&logs, nil))
-	set := map[string]string{"clickhouse.url": "http://clickhouse:8123", "clickhouse.password": "s3cret", "otlp-endpoint": "http://localhost:4318"}
+	set := map[string]string{"clickhouse.url": "http://clickhouse:8123", "clickhouse.password": "s3cret", "otlp_endpoint": "http://localhost:4318"}
 	warnStoreSettings(func(k string) string { return set[k] }, log)
 	out := logs.String()
 	if strings.Count(out, "\n") != 1 || !strings.Contains(out, "amp-api no longer reads the trace store's settings") {
@@ -53,7 +53,7 @@ func TestWarnStoreSettingsNamesOnlyTheKeys(t *testing.T) {
 	}
 
 	logs.Reset()
-	warnStoreSettings(func(k string) string { return map[string]string{"otlp-endpoint": "http://localhost:4318"}[k] }, log)
+	warnStoreSettings(func(k string) string { return map[string]string{"otlp_endpoint": "http://localhost:4318"}[k] }, log)
 	if logs.Len() != 0 {
 		t.Errorf("no store setting set, but logged:\n%s", logs.String())
 	}

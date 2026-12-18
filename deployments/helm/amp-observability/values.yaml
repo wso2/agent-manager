@@ -133,12 +133,12 @@ collector:
     pullPolicy: IfNotPresent
   replicas: 1
   # For agents outside the cluster: type LoadBalancer, or the Ingress below.
-  # The amp chart's modules.observability.otlpUrl names it.
+  # The amp chart's modules.observability.otlpEndpoint names it.
   service:
     type: ClusterIP
     port: 4318
     # AI gateways' OTLP/gRPC port. The amp chart's
-    # modules.observability.gatewayOtlpUrl names it.
+    # modules.observability.gatewayOtlpEndpoint names it.
     gatewayPort: 4319
     annotations: {}
   ingress:

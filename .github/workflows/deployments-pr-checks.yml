@@ -248,9 +248,9 @@ jobs:
               | select(.type == "volume" and ((.source // "") | startswith("gateway-") and . != "gateway-config" and . != "gateway-data"))
               | "\($s) \(.source) \(.read_only // false)"' <<<"$cfg" | sort)" = \
               "$(printf '%s\n' \
-                'amp-api gateway-span-key false' \
-                'amp-init gateway-span-key false' \
-                'gateway-runtime gateway-span-key true' | sort)"
+                'amp-api gateway-key false' \
+                'amp-init gateway-key false' \
+                'gateway-runtime gateway-key true' | sort)"
             # gateway-runtime reads its key through amp-api's group.
             test "$(jq -r '.services["gateway-runtime"].group_add | join(",")' <<<"$cfg")" = 1000
             # The collector's port 4319 is never published, and only it and

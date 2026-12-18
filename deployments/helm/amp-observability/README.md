@@ -49,7 +49,7 @@ The commands below put Agent Manager's release `amp` in namespace `amp` and the 
    helm upgrade amp <chart> -n amp --reuse-values \
      --set internalTls.existingSecret=amp-int \
      --set modules.observability.enabled=true \
-     --set modules.observability.otlpUrl=https://otlp.example.com \
+     --set modules.observability.otlpEndpoint=https://otlp.example.com \
      --set modules.observability.queryUrl=https://traces.example.com
    ```
 
@@ -125,9 +125,9 @@ Until it connects, observability-query signs no span key, so agents get none, an
 
 ## Exposing the data plane
 
-Agents send spans to the collector's Service, `<fullname>-collector`, on port 4318. Browsers and amctl read traces from observability-query's Service, `<fullname>-query`, on port 8080. To reach them from outside the cluster, set `collector.ingress` and `query.ingress` (or a Service of type `LoadBalancer`), with TLS, and give their addresses to Agent Manager's module as `otlpUrl` and `queryUrl`. [Before exposing the data plane beyond localhost](../../../docs/platform/observability.md#before-exposing-the-data-plane-beyond-localhost) lists what to check.
+Agents send spans to the collector's Service, `<fullname>-collector`, on port 4318. Browsers and amctl read traces from observability-query's Service, `<fullname>-query`, on port 8080. To reach them from outside the cluster, set `collector.ingress` and `query.ingress` (or a Service of type `LoadBalancer`), with TLS, and give their addresses to Agent Manager's module as `otlpEndpoint` and `queryUrl`. [Before exposing the data plane beyond localhost](../../../docs/platform/observability.md#before-exposing-the-data-plane-beyond-localhost) lists what to check.
 
-AI gateways send their spans over OTLP/gRPC to the collector's Service on port 4319 (`collector.service.gatewayPort`), with a gateway key that observability-query signs and keeps in its own database, so every copy serves and cancels the same keys. Give that address, as gateways reach it, to Agent Manager's module as `gatewayOtlpUrl`: `http://amp-observability-collector.observability.svc:4319` for gateways in the cluster. For a gateway outside it, use a Service of type `LoadBalancer` or a proxy that passes gRPC, with TLS: each export carries the gateway key ([Gateway spans](../../../docs/platform/observability.md#gateway-spans)).
+AI gateways send their spans over OTLP/gRPC to the collector's Service on port 4319 (`collector.service.gatewayPort`), with a gateway key that observability-query signs and keeps in its own database, so every copy serves and cancels the same keys. Give that address, as gateways reach it, to Agent Manager's module as `gatewayOtlpEndpoint`: `http://amp-observability-collector.observability.svc:4319` for gateways in the cluster. For a gateway outside it, use a Service of type `LoadBalancer` or a proxy that passes gRPC, with TLS: each export carries the gateway key ([Gateway spans](../../../docs/platform/observability.md#gateway-spans)).
 
 ## Your own ClickHouse
 

@@ -106,11 +106,11 @@ func TestGatewayModuleStartsWithObservabilityOff(t *testing.T) {
 	}
 	token, err := gatewaytoken.New()
 	require.NoError(t, err)
-	keyFile := filepath.Join(t.TempDir(), "span-key")
+	keyFile := filepath.Join(t.TempDir(), "gateway-key")
 	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_NAME", "lifecycle-gw")
 	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST", "http://lifecycle-gw.localhost:19080")
 	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN", token)
-	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SPAN_KEY_FILE", keyFile)
+	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_KEY_FILE", keyFile)
 	aigateway.SetCurrent(nil)
 	// The test above registers the same gateway, as the default environment
 	// takes only one: deleted, it is this worker's to register again.

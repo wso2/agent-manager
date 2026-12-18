@@ -75,7 +75,7 @@ Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the
 | `image.repository`, `image.tag`, `image.pullPolicy` | the release's `amp-api` image | The `amp` image, used by Agent Manager and by the init Job's `amp init` step. |
 | `imagePullSecrets` | `[]` | Pull secrets for every workload of this chart. Set the gateway's own as `gateway.imagePullSecrets`. |
 | `modules.ai-gateway.enabled` | `true` | The AI Gateway module. |
-| `modules.observability.enabled`, `.otlpUrl`, `.queryUrl`, `.gatewayOtlpUrl` | `false` | Traces: see below. |
+| `modules.observability.enabled`, `.otlpEndpoint`, `.queryUrl`, `.gatewayOtlpEndpoint` | `false` | Traces: see below. |
 | `modules.ai-hub.enabled` | `false` | The API portals MCP proxies are published to, and the subscriptions they send by webhook (subscription plans are core resources, there either way). It runs no workload of its own. |
 | `modules.shadow-ai-discovery.enabled`, `.scannerImage` | `false`, `""` | Finds AI agents the organization runs outside Agent Manager: see below. |
 | `auth.mode` | `file` | `file`, or `idp` with `config.idp`. |
@@ -154,11 +154,11 @@ The observability module tells agents where to send spans and the console where 
 ```bash
 helm upgrade amp <chart> -n amp --reuse-values \
   --set modules.observability.enabled=true \
-  --set modules.observability.otlpUrl=https://otlp.example.com \
+  --set modules.observability.otlpEndpoint=https://otlp.example.com \
   --set modules.observability.queryUrl=https://traces.example.com
 ```
 
-`modules.observability.gatewayOtlpUrl`, optional, is the collector's OTLP/gRPC port 4319 as AI gateways reach it, such as `https://gateway-otlp.example.com:4319`: `GET /api/v1/observability/setup` shows it, and Agent Manager sends it, with a gateway key, to each gateway whose controller accepts it. With [the data plane's chart](../amp-observability/README.md#exposing-the-data-plane), gateways in the cluster reach `http://amp-observability-collector.observability.svc:4319`.
+`modules.observability.gatewayOtlpEndpoint`, optional, is the collector's OTLP/gRPC port 4319 as AI gateways reach it, such as `https://gateway-otlp.example.com:4319`: `GET /api/v1/observability/setup` shows it, and Agent Manager sends it, with a gateway key, to each gateway whose controller accepts it. With [the data plane's chart](../amp-observability/README.md#exposing-the-data-plane), gateways in the cluster reach `http://amp-observability-collector.observability.svc:4319`.
 
 `observability-query` needs a workload credential. Mint it in the running pod with `kubectl -n amp exec deploy/amp -- amp module credential observability observability-query` and give it to the data plane.
 

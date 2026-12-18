@@ -234,7 +234,7 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	// The registered gateway's key is written once while its file's key is listed.
 	bundledGW := gwtest.GatewayIn(t, w.db, w.a.id, "both")
 	keyFile := filepath.Join(t.TempDir(), "span-key")
-	bundled := gatewayKeyService(w.db, gwconfig.DefaultGateway{Name: bundledGW.Name, SpanKeyFile: keyFile}, w.a.id)
+	bundled := gatewayKeyService(w.db, gwconfig.DefaultGateway{Name: bundledGW.Name, KeyFile: keyFile}, w.a.id)
 	require.NoError(t, bundled.EnsureBundled(ctx))
 	line, err := os.ReadFile(keyFile)
 	require.NoError(t, err)

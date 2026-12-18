@@ -5,6 +5,6 @@ internalUrl: https://localhost:9243
 modules:
   observability:
     enabled: true
-    otlpUrl: http://otel-collector.observability:4318
+    otlpEndpoint: http://otel-collector.observability:4318
     queryUrl: http://observability-query.observability:8080
-    gatewayOtlpUrl: http://otel-collector.observability:4319
+    gatewayOtlpEndpoint: http://otel-collector.observability:4319
