@@ -1510,7 +1510,7 @@ func newBudgetTestEnv(t *testing.T) *budgetTestEnv {
 		// Lists provider keys, which are the two names the key repository returns.
 		return perm == "llm_provider_gateway:api_key_manage" || (perm == "events:read" && env.channelAccess)
 	})
-	env.svc = NewBudgetService(env.budgets, artifacts, apiKeys, core, env.sender, usageRepo, env.channels, perms)
+	env.svc = NewBudgetService(env.budgets, &gwrepomocks.GatewayImportRepositoryMock{}, &gwrepomocks.GatewayRepositoryMock{}, artifacts, apiKeys, core, env.sender, usageRepo, env.channels, perms)
 	env.svc.(*budgetService).now = func() time.Time { return budgetTestNow }
 	return env
 }

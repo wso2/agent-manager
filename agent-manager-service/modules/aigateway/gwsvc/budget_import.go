@@ -136,6 +136,9 @@ func columnMessage(column string) string {
 	return msgBudget
 }
 
+// msgImportedBudget is the row error for updating a budget the gateways made.
+const msgImportedBudget = "The gateways manage this budget; in Agent Control Plane only the display name, description and warnings can change"
+
 // What an import does with a row naming an existing budget (onExisting).
 const (
 	OnExistingFail   = "fail"
@@ -552,6 +555,10 @@ func (s *budgetService) resolveExisting(ctx context.Context, ouID string, rows [
 		case OnExistingSkip:
 			row.action = importSkip
 		case OnExistingUpdate:
+			if existing.Origin == gwmodels.BudgetOriginGateway {
+				row.fail(csvName, gwerr.ErrCodeArtifactReadOnly, msgImportedBudget)
+				continue
+			}
 			if column, message := importUpdateRefusal(existing, incoming); message != "" {
 				row.fail(column, httpx.ErrCodeValidation, message)
 				continue

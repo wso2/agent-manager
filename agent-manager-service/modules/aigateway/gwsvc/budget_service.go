@@ -127,6 +127,10 @@ func (e *BudgetError) Unwrap() error {
 		return gwerr.ErrBudgetConflict
 	case gwerr.ErrCodeBudgetNotFound:
 		return gwerr.ErrBudgetNotFound
+	case gwerr.ErrCodeArtifactReadOnly:
+		return gwerr.ErrArtifactReadOnly
+	case gwerr.ErrCodeArtifactDeployed:
+		return gwerr.ErrArtifactDeployed
 	}
 	return gwerr.ErrBudgetInvalid
 }
@@ -223,6 +227,8 @@ type BudgetService interface {
 
 type budgetService struct {
 	budgetRepo   gwrepo.BudgetRepository
+	imports      gwrepo.GatewayImportRepository
+	gatewayRepo  gwrepo.GatewayRepository
 	artifactRepo gwrepo.ArtifactRepository
 	apiKeyRepo   gwrepo.APIKeyRepository
 	core         modkit.CoreAPI
@@ -235,9 +241,12 @@ type budgetService struct {
 
 // NewBudgetService creates a BudgetService. gateways sends budgets to the gateways that
 // enforce them; usageRepo holds the spend the gateways report; perms answers whether the
-// caller may name notification channels.
+// caller may name notification channels. imports and gatewayRepo say which gateways still
+// hold a budget they made.
 func NewBudgetService(
 	budgetRepo gwrepo.BudgetRepository,
+	imports gwrepo.GatewayImportRepository,
+	gatewayRepo gwrepo.GatewayRepository,
 	artifactRepo gwrepo.ArtifactRepository,
 	apiKeyRepo gwrepo.APIKeyRepository,
 	core modkit.CoreAPI,
@@ -247,7 +256,7 @@ func NewBudgetService(
 	perms *Permissions,
 ) BudgetService {
 	return &budgetService{
-		budgetRepo: budgetRepo, artifactRepo: artifactRepo, apiKeyRepo: apiKeyRepo, core: core,
+		budgetRepo: budgetRepo, imports: imports, gatewayRepo: gatewayRepo, artifactRepo: artifactRepo, apiKeyRepo: apiKeyRepo, core: core,
 		gateways: gateways, usageRepo: usageRepo, channels: channels, perms: perms, now: time.Now,
 	}
 }
@@ -759,6 +768,9 @@ func (s *budgetService) Update(ctx context.Context, ouID, name string, kind apiv
 	if hasOtherKeys(req.Filters, req.Exemptions) {
 		req.Filters, req.Exemptions = restoreKeys(req.Filters, req.Exemptions, b.Configuration, shown)
 	}
+	if b.Origin == gwmodels.BudgetOriginGateway {
+		return s.updateImported(ctx, ouID, b, req, shown)
+	}
 	if err := fixedFieldsUnchanged(b, req); err != nil {
 		return nil, err
 	}
@@ -812,6 +824,106 @@ func fixedFieldsUnchanged(b *gwmodels.Budget, req budgetRequest) error {
 		return fixed("spec.filters", "Filters")
 	}
 	return nil
+}
+
+// importedReadOnly refuses a change to a field the gateways that made a budget own.
+func importedReadOnly(field string) error {
+	return &BudgetError{
+		Code: gwerr.ErrCodeArtifactReadOnly, Field: field,
+		Message: field + " is managed by the gateways that created this budget; in Agent Control Plane only the display name, description and warnings can change",
+	}
+}
+
+// budgetOnGateway refuses deleting a budget some gateways still hold.
+func budgetOnGateway(names []string) error {
+	return &BudgetError{
+		Code:    gwerr.ErrCodeArtifactDeployed,
+		Message: "still on gateway " + strings.Join(names, ", ") + "; delete it there first",
+	}
+}
+
+// changedImportedField names the first gateway-owned field the request changes, or "". A field
+// left out of the request is unchanged: nothing here writes them.
+func changedImportedField(b *gwmodels.Budget, req budgetRequest) (string, error) {
+	stored := b.Configuration
+	if req.Status != nil && *req.Status != stored.Status {
+		return "spec.status", nil
+	}
+	if req.Limit.Amount != "" && !sameAmount(req.Limit.Amount, stored.Limit.Amount) {
+		return "spec.limit.amount", nil
+	}
+	if req.Limit.Action != "" && req.Limit.Action != stored.Limit.Action {
+		return "spec.limit.action", nil
+	}
+	if blockAt := req.Limit.BlockAt; blockAt != nil && (stored.Limit.BlockAt == nil || *blockAt != *stored.Limit.BlockAt) {
+		return "spec.limit.blockAt", nil
+	}
+	if req.Exemptions != nil {
+		exemptions, err := normalizeBudgetExemptions(req.Exemptions)
+		if err != nil {
+			return "", err
+		}
+		if !reflect.DeepEqual(append([]gwmodels.BudgetExemption{}, exemptions...), append([]gwmodels.BudgetExemption{}, stored.Exemptions...)) {
+			return "spec.exemptions", nil
+		}
+	}
+	if req.Labels != nil && !slices.Equal(req.Labels, stored.Labels) && (len(req.Labels) > 0 || len(stored.Labels) > 0) {
+		return "metadata.labels", nil
+	}
+	return "", nil
+}
+
+// sameAmount compares two amounts by value, so 500 and 500.00 are the same.
+func sameAmount(a, b string) bool {
+	x, okX := new(big.Rat).SetString(a)
+	y, okY := new(big.Rat).SetString(b)
+	if !okX || !okY {
+		return a == b
+	}
+	return x.Cmp(y) == 0
+}
+
+// updateImported edits the three fields of a gateway-made budget Agent Control Plane owns:
+// display name, description and warnings. The gateways own the rest, so a change to any of it is
+// refused; nothing is checked against the organization's artifacts or sent to a gateway.
+func (s *budgetService) updateImported(
+	ctx context.Context, ouID string, b *gwmodels.Budget, req budgetRequest, shown shownKeys,
+) (*apiv1.Budget, error) {
+	field, err := changedImportedField(b, req)
+	if err != nil {
+		return nil, err
+	}
+	if field != "" {
+		return nil, importedReadOnly(field)
+	}
+	if err := fixedFieldsUnchanged(b, req); err != nil {
+		return nil, err
+	}
+	displayName, err := budgetDisplayName(req.DisplayName, b.Name)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkBudgetDescription(req.Description); err != nil {
+		return nil, err
+	}
+	warnings, err := normalizeBudgetWarnings(req.Warnings)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.requireChannelAccess(ctx, b.Configuration.Warnings, req.Warnings); err != nil {
+		return nil, err
+	}
+	b.Configuration.DisplayName, b.Configuration.Description, b.Configuration.Warnings = displayName, req.Description, warnings
+	if err := s.budgetRepo.Update(ctx, b); err != nil {
+		if errors.Is(err, gwerr.ErrBudgetNotFound) {
+			return nil, budgetNotFound()
+		}
+		return nil, err
+	}
+	modkit.AuditResource(ctx, gwaudit.ResourceBudget, b.ID.String(), b.Name)
+	view := *b
+	view.Configuration = hideKeys(b.Configuration, shown)
+	return s.committed(ctx, ouID, &view), nil
 }
 
 // update changes a budget's editable fields; Update and Import share it.
@@ -879,15 +991,46 @@ func (s *budgetService) Delete(ctx context.Context, ouID, name string) error {
 	if err != nil {
 		return err
 	}
+	if b.Origin == gwmodels.BudgetOriginGateway {
+		if err := s.requireNotOnGateway(ctx, ouID, b); err != nil {
+			return err
+		}
+	}
 	if err := s.budgetRepo.Delete(ctx, ouID, name); err != nil {
 		if errors.Is(err, gwerr.ErrBudgetNotFound) {
 			return budgetNotFound()
 		}
 		return err
 	}
-	s.gateways.SendBudgetDeleted(ctx, b)
+	if b.Origin != gwmodels.BudgetOriginGateway {
+		s.gateways.SendBudgetDeleted(ctx, b)
+	}
 	modkit.AuditResource(ctx, gwaudit.ResourceBudget, b.ID.String(), name)
 	modkit.AuditDetail(ctx, "budgetName", name)
+	return nil
+}
+
+// requireNotOnGateway refuses while a gateway still holds a copy of the imported budget.
+func (s *budgetService) requireNotOnGateway(ctx context.Context, ouID string, b *gwmodels.Budget) error {
+	copies, err := s.imports.BudgetCopies(ctx, nil, ouID, []uuid.UUID{b.ID})
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, c := range copies[b.ID] {
+		if c.RemovedAt != nil {
+			continue
+		}
+		gateway, err := s.gatewayRepo.GetByUUID(c.GatewayID.String())
+		if err != nil {
+			return fmt.Errorf("failed to read gateway %s: %w", c.GatewayID, err)
+		}
+		names = append(names, gateway.Name)
+	}
+	if len(names) > 0 {
+		slices.Sort(names)
+		return budgetOnGateway(names)
+	}
 	return nil
 }
 

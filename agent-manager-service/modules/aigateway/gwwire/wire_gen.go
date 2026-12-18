@@ -135,7 +135,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	agentIdentityController := gwctl.NewAgentIdentityController(identityDirectory, mcpProxyRepository, mcpProxyScopeRepository, mcpProxyService)
 	agentGatewayService := gwsvc.NewAgentGatewayService(db, coreAPI, agentConfigRepository, agentConfigurationService, artifactRepository, aiApplicationService, gatewayRepository, a2APublisher, a2AAgentCardRepository, agentExposurePublisher, logger, permissions, store)
 	agentGatewayController := gwctl.NewAgentGatewayController(agentGatewayService)
-	budgetService := gwsvc.NewBudgetService(budgetRepository, artifactRepository, apiKeyRepository, coreAPI, budgetGateways, budgetUsageRepository, notifications, permissions)
+	budgetService := gwsvc.NewBudgetService(budgetRepository, gatewayImportRepository, gatewayRepository, artifactRepository, apiKeyRepository, coreAPI, budgetGateways, budgetUsageRepository, notifications, permissions)
 	budgetController := gwctl.NewBudgetController(budgetService)
 	costController := gwctl.NewCostController(costService, coreAPI)
 	pricingController := gwctl.NewPricingController(pricingService)

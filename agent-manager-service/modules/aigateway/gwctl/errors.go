@@ -117,6 +117,10 @@ func handleBudgetErrors(w http.ResponseWriter, r *http.Request, err error, fallb
 		status = http.StatusConflict
 	case errors.Is(err, gwerr.ErrBudgetNotFound):
 		status = http.StatusNotFound
+	case errors.Is(err, gwerr.ErrArtifactReadOnly):
+		status = http.StatusForbidden
+	case errors.Is(err, gwerr.ErrArtifactDeployed):
+		status = http.StatusConflict
 	}
 	if be.Field == "" {
 		httpx.WriteErrorResponseWithReason(w, status, be.Message, "", be.Code)
