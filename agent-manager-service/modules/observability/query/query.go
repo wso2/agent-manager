@@ -98,19 +98,23 @@ func (s *Server) Handler() http.Handler {
 	return s.logged(s.cors(mux))
 }
 
-// observabilityQueryRoutes registers the trace, score and run routes, each
-// needing a user token, /healthz, which needs none and says only that the
-// server answers, and the keys URL, which needs none either.
+// apiPrefix is where the trace, score and run routes are served, as the
+// OpenAPI document's server URL ends.
+const apiPrefix = "/api/v1"
+
+// observabilityQueryRoutes registers the trace, score and run routes under
+// apiPrefix, each needing a user token, /healthz, which needs none and says
+// only that the server answers, and the keys URL, which needs none either.
 func (s *Server) observabilityQueryRoutes(mux *http.ServeMux) {
 	h := handlers{traces: s.traces, db: s.runs, scores: s.scores, log: s.log}
 	for pattern, route := range h.routes() {
-		mux.HandleFunc("GET "+pattern, s.authorized(route.needs, route.handler))
-		mux.HandleFunc("OPTIONS "+pattern, s.preflight(http.MethodGet))
+		mux.HandleFunc("GET "+apiPrefix+pattern, s.authorized(route.needs, route.handler))
+		mux.HandleFunc("OPTIONS "+apiPrefix+pattern, s.preflight(http.MethodGet))
 	}
 	if s.runs != nil {
 		for _, route := range (runRoutes{db: s.runs, log: s.log}).routes() {
-			mux.HandleFunc(route.method+" "+route.pattern, s.authorized([]permission{route.needs}, route.handler))
-			mux.HandleFunc("OPTIONS "+route.pattern, s.preflight(route.method))
+			mux.HandleFunc(route.method+" "+apiPrefix+route.pattern, s.authorized([]permission{route.needs}, route.handler))
+			mux.HandleFunc("OPTIONS "+apiPrefix+route.pattern, s.preflight(route.method))
 		}
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

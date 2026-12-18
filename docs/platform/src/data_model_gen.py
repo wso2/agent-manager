@@ -350,7 +350,7 @@ card("gateway", "gateway", 1280, GY, 250, "Gateway", "gateways",
      [("name", "unique per org"), ("functionality_type", "ingress | egress | both"),
       ("hosting", "managed | self_hosted"), ("vhost", ""), ("runtime_url", "")])
 card("gwkids", "gateway", 1590, GY, 270, "Gateway tokens and sync",
-     "gateway_tokens, gateway_span_keys, gateway_events, gateway_event_states",
+     "gateway_tokens, gateway_keys, gateway_events, gateway_event_states",
      "How the gateway authenticates, the keys it sends spans with (listed only), and the change feed it syncs from.",
      [("token_prefix", "unique"), ("status", "active | revoked"), ("sent", "gateway key sent over the connection"),
       ("seq, action", "change-feed entry")])

@@ -282,7 +282,7 @@ func checkKey(token string, ask obsproto.KeySign) (spankeyv1.Key, error) {
 		return spankeyv1.Key{}, errors.New("not a JWT")
 	}
 	if c.OrgID != ask.OrgID || c.ProjectUID != ask.ProjectID || c.AgentUID != ask.AgentID ||
-		c.Environment != ask.EnvironmentID || c.Issuer != obsproto.AgentKeyIssuer || c.IssuedAt == nil || c.ExpiresAt == nil {
+		c.Environment != ask.EnvironmentID || c.Issuer != obsproto.KeyIssuer || c.IssuedAt == nil || c.ExpiresAt == nil {
 		return spankeyv1.Key{}, errors.New("its claims don't match the request")
 	}
 	return spankeyv1.Key{Token: token, IssuedAt: c.IssuedAt.Time, ExpiresAt: c.ExpiresAt.Time}, nil

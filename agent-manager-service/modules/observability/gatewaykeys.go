@@ -168,7 +168,7 @@ func checkGatewayKey(token, id string, ask obsproto.KeySign) (spankeyv1.GatewayK
 	if err != nil {
 		return spankeyv1.GatewayKey{}, errors.New("not a JWT")
 	}
-	if c.Issuer != obsproto.GatewayKeyIssuer || !slices.Equal(c.Audience, jwt.ClaimStrings{obsproto.GatewayKeyAudience}) ||
+	if c.Issuer != obsproto.KeyIssuer || !slices.Equal(c.Audience, jwt.ClaimStrings{obsproto.GatewayKeyAudience}) ||
 		c.Subject != ask.GatewayID || c.OrgID != ask.OrgID || c.ID != id || parsed.Header["kid"] != id ||
 		c.IssuedAt == nil || c.ExpiresAt == nil {
 		return spankeyv1.GatewayKey{}, errors.New("its claims don't match the request")

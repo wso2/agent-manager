@@ -14,17 +14,16 @@ extensions:
     providers:
       # Agent keys: signed by observability-query, whose public keys the
       # collector downloads from its keys URL and keeps for 5 minutes, with no
-      # fallback once they expire. The issuer must match exactly, expired keys
-      # are refused, and the audience is not checked (agent keys name none).
-      # An agent key is accepted until it expires.
-      - issuer_url: {{ q agentKeyIssuer }}
+      # fallback once they expire. The issuer and audience must match exactly
+      # and expired keys are refused. An agent key is accepted until it expires.
+      - issuer_url: {{ q keyIssuer }}
+        audience: {{ q agentKeyAudience }}
         jwks_url: {{ q .KeysURL }}
-        ignore_audience: true
   # Gateway keys: also signed by observability-query, each with a key pair of
   # its own whose public half the same keys URL serves. Cancelling a key takes
   # its public half off the keys URL, which the collector sees within 5
-  # minutes. The issuer and audience must match exactly, so neither port
-  # takes the other's keys.
+  # minutes. Both kinds share the issuer; the audience must match exactly, so
+  # neither port takes the other's keys.
   oidc/gateway:
     providers:
       - issuer_url: {{ q (gateway).Issuer }}

@@ -28,11 +28,13 @@ import (
 	"time"
 )
 
+// apiPrefix is where observability-query serves its trace routes, under the query URL.
+const apiPrefix = "/api/v1"
+
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
 
 type Client struct {
 	baseURL    string
-	apiPrefix  string
 	httpClient *http.Client
 	editor     RequestEditorFn
 	projectID  string
@@ -55,12 +57,6 @@ func WithRequestEditor(fn RequestEditorFn) Option {
 	return func(c *Client) { c.editor = fn }
 }
 
-// WithAPIPrefix sets the path every request starts with: /api/v1 (the
-// default) on the observer, empty on observability-query.
-func WithAPIPrefix(prefix string) Option {
-	return func(c *Client) { c.apiPrefix = strings.TrimRight(prefix, "/") }
-}
-
 // WithAgent names the project and agent every request reads, by ID, as
 // observability-query needs.
 func WithAgent(projectID, agentID string) Option {
@@ -74,7 +70,6 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	}
 	c := &Client{
 		baseURL:    strings.TrimRight(baseURL, "/"),
-		apiPrefix:  "/api/v1",
 		httpClient: http.DefaultClient,
 	}
 	for _, o := range opts {
@@ -95,7 +90,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, out 
 		q.Set("projectId", c.projectID)
 		q.Set("agentId", c.agentID)
 	}
-	u := c.baseURL + c.apiPrefix + path
+	u := c.baseURL + apiPrefix + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}

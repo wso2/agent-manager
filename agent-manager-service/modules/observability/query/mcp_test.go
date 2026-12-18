@@ -143,17 +143,17 @@ func TestMCPToolsAreTheirRoutes(t *testing.T) {
 		args   map[string]any
 		target string
 	}{
-		{"list_traces", args(nil), "/traces?" + bot + "&" + testWindow},
+		{"list_traces", args(nil), apiPrefix + "/traces?" + bot + "&" + testWindow},
 		{
 			"list_traces", args(map[string]any{"status": "ok", "missing": []string{"conversation_id"}, "limit": 5, "min_span_count": 1}),
-			"/traces?" + bot + "&" + testWindow + "&status=ok&missing=conversationId&limit=5&minSpanCount=1",
+			apiPrefix + "/traces?" + bot + "&" + testWindow + "&status=ok&missing=conversationId&limit=5&minSpanCount=1",
 		},
-		{"get_traces", args(nil), "/traces/export?" + bot + "&" + testWindow},
-		{"get_trace_details", args(map[string]any{"trace_id": "acme-bot"}), "/traces/acme-bot/spans?" + bot + "&" + testWindow + "&limit=1000"},
+		{"get_traces", args(nil), apiPrefix + "/traces/export?" + bot + "&" + testWindow},
+		{"get_trace_details", args(map[string]any{"trace_id": "acme-bot"}), apiPrefix + "/traces/acme-bot/spans?" + bot + "&" + testWindow + "&limit=1000"},
 		{
 			"get_span_details",
 			map[string]any{"project_name": "shop", "agent_name": "bot", "trace_id": "acme-bot", "span_id": "acme-bot-span"},
-			"/traces/acme-bot/spans/acme-bot-span?" + bot,
+			apiPrefix + "/traces/acme-bot/spans/acme-bot-span?" + bot,
 		},
 	} {
 		rest := get(srv, c.target, token)
@@ -338,7 +338,7 @@ func TestMCPToolCallsAreLogged(t *testing.T) {
 		if json.Unmarshal([]byte(line), &e) != nil || e["msg"] != "observability-query: request" {
 			continue
 		}
-		read = read || e["route"] == "GET /traces" && e["org"] == "acme-id" && e["agent"] == "bot-id" && e["status"] == float64(200)
+		read = read || e["route"] == "GET "+apiPrefix+"/traces" && e["org"] == "acme-id" && e["agent"] == "bot-id" && e["status"] == float64(200)
 		post = post || e["route"] == mcpPath && e["org"] == "acme-id"
 	}
 	if !read || !post {

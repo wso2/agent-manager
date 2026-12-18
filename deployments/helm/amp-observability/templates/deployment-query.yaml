@@ -45,7 +45,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["serve", "--config", "/amp/query/settings.yaml"]
           env:
-            - name: MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE
+            - name: MODULE_OBSERVABILITY_CLICKHOUSE_READER_PASSWORD_FILE
               value: /amp/query/reader-password
             - name: MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE
               value: /amp/query/cleaner-password

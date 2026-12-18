@@ -91,7 +91,7 @@ func (s *Signer) SignGatewayKey(ctx context.Context, k GatewayKey) (string, erro
 	}
 	now := s.now().UTC().Truncate(time.Second)
 	tok := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{
-		"iss": obsproto.GatewayKeyIssuer, "aud": obsproto.GatewayKeyAudience,
+		"iss": obsproto.KeyIssuer, "aud": obsproto.GatewayKeyAudience,
 		"sub": k.GatewayID, "org_id": k.OrgID, "jti": k.ID,
 		"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(gatewayKeyLifetime).Unix(),
 	})

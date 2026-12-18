@@ -93,8 +93,8 @@ func TestShippedSettingsFileLoads(t *testing.T) {
 	}
 	for key, want := range map[string]string{
 		"clickhouse.url":                  "http://clickhouse:8123",
-		"query.allowed-origins":           "",
-		"query.core-insecure-skip-verify": "",
+		"query.allowed_origins":           "",
+		"query.core_insecure_skip_verify": "",
 	} {
 		if got := config(key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
@@ -108,16 +108,29 @@ func TestShippedSettingsFileLoads(t *testing.T) {
 	for _, s := range settings() {
 		known[s.Key] = !s.Secret
 	}
-	for _, m := range regexp.MustCompile(`(?m)^# ?([a-z-]+\.[a-z.-]+):`).FindAllStringSubmatch(string(b), -1) {
-		if !known[m[1]] {
-			t.Errorf("a comment names %s, which the file may not hold", m[1])
+	// Each commented-out key, uncommented in place, loads: it is known and
+	// no secret, and sits under its section.
+	uncommented := filepath.Join(t.TempDir(), "observability.yaml")
+	if err := os.WriteFile(uncommented, regexp.MustCompile(`(?m)^( *)#([a-z_]+:)`).ReplaceAll(b, []byte("$1$2")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	all, err := readSettingsFile(uncommented, settings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) < 8 {
+		t.Errorf("uncommented, the file sets %d keys, want its commented-out ones too", len(all))
+	}
+	for key := range all {
+		if !known[key] {
+			t.Errorf("a comment names %s, which the file may not hold", key)
 		}
 	}
 }
 
 // TestInitWithTheShippedSettingsFile: init with the shipped file gives
 // observability-query the file's values. Beside amp-api the Compose file's
-// variables set the one-machine values; in hybrid mode, with query.core-host
+// variables set the one-machine values; in hybrid mode, with query.core_host
 // uncommented, it stands for the addresses and the certificate is checked.
 func TestInitWithTheShippedSettingsFile(t *testing.T) {
 	b, err := os.ReadFile(shippedSettings)
@@ -125,7 +138,7 @@ func TestInitWithTheShippedSettingsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	hybrid := filepath.Join(t.TempDir(), "observability.yaml")
-	edited := regexp.MustCompile(`(?m)^#(query\.core-host:)`).ReplaceAll(b, []byte("$1"))
+	edited := regexp.MustCompile(`(?m)^( *)#(core_host:)`).ReplaceAll(b, []byte("$1$2"))
 	if err := os.WriteFile(hybrid, edited, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -140,22 +153,22 @@ func TestInitWithTheShippedSettingsFile(t *testing.T) {
 			"MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS":           "http://localhost:9000,http://localhost:3000",
 			"MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY": "true",
 		}, map[string]string{
-			"query.core-host":                 "",
-			"query.channel-url":               "wss://amp-api:9243/api/internal/v1/ws/observability/connect",
-			"query.keys-url":                  "http://amp-api:8080/auth/external/jwks.json",
-			"query.credential-file":           "/amp/credential/observability-query",
-			"query.allowed-origins":           "http://localhost:9000,http://localhost:3000",
-			"query.core-insecure-skip-verify": "true",
+			"query.core_host":                 "",
+			"query.channel_url":               "wss://amp-api:9243/api/internal/v1/ws/observability/connect",
+			"query.keys_url":                  "http://amp-api:8080/auth/external/jwks.json",
+			"query.credential_file":           "/amp/credential/observability-query",
+			"query.allowed_origins":           "http://localhost:9000,http://localhost:3000",
+			"query.core_insecure_skip_verify": "true",
 		}},
 		{"hybrid mode", hybrid, map[string]string{
 			"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": "/run/secrets/observability-query-credential",
 		}, map[string]string{
-			"query.core-host":                 "amp.example.com",
-			"query.channel-url":               "wss://amp.example.com:9243/api/internal/v1/ws/observability/connect",
-			"query.keys-url":                  "https://amp.example.com/auth/external/jwks.json",
-			"query.credential-file":           "/run/secrets/observability-query-credential",
-			"query.allowed-origins":           "https://amp.example.com",
-			"query.core-insecure-skip-verify": "false",
+			"query.core_host":                 "amp.example.com",
+			"query.channel_url":               "wss://amp.example.com:9243/api/internal/v1/ws/observability/connect",
+			"query.keys_url":                  "https://amp.example.com/auth/external/jwks.json",
+			"query.credential_file":           "/run/secrets/observability-query-credential",
+			"query.allowed_origins":           "https://amp.example.com",
+			"query.core_insecure_skip_verify": "false",
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

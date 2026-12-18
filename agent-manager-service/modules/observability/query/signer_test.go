@@ -275,10 +275,11 @@ var testAgentKey = AgentKey{
 }
 
 // verifyAgentKey checks key against keys as the collector does: ES256 only,
-// the agent issuer, and not expired. It returns its claims.
+// the agent issuer and audience, and not expired. It returns its claims.
 func verifyAgentKey(key string, keys map[string]*ecdsa.PublicKey) (jwt.MapClaims, error) {
 	c := jwt.MapClaims{}
-	_, err := jwt.NewParser(jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.AgentKeyIssuer), jwt.WithExpirationRequired()).
+	_, err := jwt.NewParser(jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.KeyIssuer),
+		jwt.WithAudience(obsproto.AgentKeyAudience), jwt.WithExpirationRequired()).
 		ParseWithClaims(key, c, func(t *jwt.Token) (any, error) {
 			kid, _ := t.Header["kid"].(string)
 			pub, ok := keys[kid]
@@ -290,9 +291,33 @@ func verifyAgentKey(key string, keys map[string]*ecdsa.PublicKey) (jwt.MapClaims
 	return c, err
 }
 
+// TestAgentKeyCarriesItsOwnAudience: a span key names the span key audience
+// only, so a check for the gateway key's audience refuses it.
+func TestAgentKeyCarriesItsOwnAudience(t *testing.T) {
+	s, _ := newSigner(t)
+	key, err := s.SignAgentKey(testAgentKey, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body := keysURL(t, s)
+	keys := publicKeys(t, body)
+	c, err := verifyAgentKey(key, keys)
+	if err != nil {
+		t.Fatalf("the key doesn't verify with its audience: %v", err)
+	}
+	if aud, _ := c.GetAudience(); !reflect.DeepEqual(aud, jwt.ClaimStrings{obsproto.AgentKeyAudience}) {
+		t.Errorf("aud = %v, want only %q", aud, obsproto.AgentKeyAudience)
+	}
+	_, err = jwt.NewParser(jwt.WithValidMethods([]string{"ES256"}), jwt.WithAudience(obsproto.GatewayKeyAudience)).
+		Parse(key, func(t *jwt.Token) (any, error) { return keys[t.Header["kid"].(string)], nil })
+	if !errors.Is(err, jwt.ErrTokenInvalidAudience) {
+		t.Errorf("checked for the gateway audience: err = %v, want an audience error", err)
+	}
+}
+
 // TestAgentKeyVerifiesAndNamesTheAgent: a span key verifies against the keys
-// URL, and its claims are the core's agent key's, apart from the issuer: the
-// same names, so the collector's labels don't change.
+// URL, and its claims are the core's agent key's, apart from the issuer and
+// the audience: the same names, so the collector's labels don't change.
 func TestAgentKeyVerifiesAndNamesTheAgent(t *testing.T) {
 	s, _ := newSigner(t)
 	now := time.Now().Truncate(time.Second)
@@ -315,9 +340,9 @@ func TestAgentKeyVerifiesAndNamesTheAgent(t *testing.T) {
 	}
 	delete(claims, "jti")
 	// The core's agent key for the same agent, as agent_token_manager.go
-	// makes it, with this issuer.
+	// makes it, with this issuer and audience.
 	want := jwt.MapClaims{
-		"iss": obsproto.AgentKeyIssuer, "sub": "bot",
+		"iss": obsproto.KeyIssuer, "aud": []any{obsproto.AgentKeyAudience}, "sub": "bot",
 		"iat": float64(now.Unix()), "nbf": float64(now.Unix()), "exp": float64(now.Add(90 * 24 * time.Hour).Unix()),
 		"component_uid": "agent-id", "environment_uid": "env-id", "project_uid": "project-id", "org_id": "org-id",
 		"organization": "acme", "project": "shop", "agent": "bot",

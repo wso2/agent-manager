@@ -69,7 +69,7 @@ func (w obsWorld) setupOf(t *testing.T, o obsOrg) map[string]string {
 	return setup
 }
 
-// TestObservabilityWithNoSharedPlane: with otlp-endpoint and query-url unset the module is on and healthy with no
+// TestObservabilityWithNoSharedPlane: with otlp_endpoint and query_url unset the module is on and healthy with no
 // shared plane: the setup says none, span keys get one clear answer and the shared plane's credential opens nothing.
 // An admin connects the organization's own plane from the API; once it opens its channel it serves that organization,
 // and only it, and the module's health still shows no shared plane.

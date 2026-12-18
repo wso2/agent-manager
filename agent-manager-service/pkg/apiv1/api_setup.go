@@ -50,9 +50,10 @@ CreateSpanKey Make a span key for an agent
 
 A span key for one agent of the caller's organization: the key the agent sends its
 spans to the OTel collector with, as `Authorization: Bearer`. observability-query
-signs it; amp-api passes the request on and waits up to 10 seconds. The key is
-returned once and stored nowhere. The organization is the caller's; the body names
-only the lifetime, 90 days when not given. Needs `agent:token_manage`.
+signs it, with the issuer `amp-obs-plane` and the audience `amp-agent-spans`, which
+the collector checks; amp-api passes the request on and waits up to 10 seconds. The
+key is returned once and stored nowhere. The organization is the caller's; the body
+names only the lifetime, 90 days when not given. Needs `agent:token_manage`.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName Agent name
@@ -243,7 +244,7 @@ connected or joined, else `shared` for the plane the install's settings name, el
 agent key as `Authorization: Bearer`, the URL of observability-query, where traces are
 read with a sign-in token, and, when known, the OTLP/gRPC address AI gateways send their
 spans to with their gateway key. The shared plane's come from the module's
-`otlp-endpoint`, `query-url` and `gateway-otlp-endpoint` settings. Any signed-in user of
+`otlp_endpoint`, `query_url` and `gateway_otlp_endpoint` settings. Any signed-in user of
 the organization may read it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().

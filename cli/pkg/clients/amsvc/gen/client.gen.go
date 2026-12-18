@@ -600,17 +600,17 @@ type ClientInterface interface {
 
 	UpdateGateway(ctx context.Context, gatewayID string, body UpdateGatewayJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListGatewayKeys request
+	ListGatewayKeys(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// MakeGatewayKey request
+	MakeGatewayKey(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CancelGatewayKey request
+	CancelGatewayKey(ctx context.Context, gatewayID string, keyID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// CheckGatewayHealth request
 	CheckGatewayHealth(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ListGatewaySpanKeys request
-	ListGatewaySpanKeys(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// MakeGatewaySpanKey request
-	MakeGatewaySpanKey(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// CancelGatewaySpanKey request
-	CancelGatewaySpanKey(ctx context.Context, gatewayID string, keyID string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListGatewayTokens request
 	ListGatewayTokens(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3540,44 +3540,44 @@ func (c *Client) UpdateGateway(ctx context.Context, gatewayID string, body Updat
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListGatewayKeys(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListGatewayKeysRequest(c.Server, gatewayID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) MakeGatewayKey(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewMakeGatewayKeyRequest(c.Server, gatewayID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CancelGatewayKey(ctx context.Context, gatewayID string, keyID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelGatewayKeyRequest(c.Server, gatewayID, keyID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) CheckGatewayHealth(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCheckGatewayHealthRequest(c.Server, gatewayID)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) ListGatewaySpanKeys(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListGatewaySpanKeysRequest(c.Server, gatewayID)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) MakeGatewaySpanKey(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewMakeGatewaySpanKeyRequest(c.Server, gatewayID)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) CancelGatewaySpanKey(ctx context.Context, gatewayID string, keyID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCancelGatewaySpanKeyRequest(c.Server, gatewayID, keyID)
 	if err != nil {
 		return nil, err
 	}
@@ -14782,6 +14782,115 @@ func NewUpdateGatewayRequestWithBody(server string, gatewayID string, contentTyp
 	return req, nil
 }
 
+// NewListGatewayKeysRequest generates requests for ListGatewayKeys
+func NewListGatewayKeysRequest(server string, gatewayID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "gatewayID", gatewayID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/gateways/%s/gateway-keys", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewMakeGatewayKeyRequest generates requests for MakeGatewayKey
+func NewMakeGatewayKeyRequest(server string, gatewayID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "gatewayID", gatewayID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/gateways/%s/gateway-keys", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCancelGatewayKeyRequest generates requests for CancelGatewayKey
+func NewCancelGatewayKeyRequest(server string, gatewayID string, keyID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "gatewayID", gatewayID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "keyID", keyID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/gateways/%s/gateway-keys/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewCheckGatewayHealthRequest generates requests for CheckGatewayHealth
 func NewCheckGatewayHealthRequest(server string, gatewayID string) (*http.Request, error) {
 	var err error
@@ -14809,115 +14918,6 @@ func NewCheckGatewayHealthRequest(server string, gatewayID string) (*http.Reques
 	}
 
 	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewListGatewaySpanKeysRequest generates requests for ListGatewaySpanKeys
-func NewListGatewaySpanKeysRequest(server string, gatewayID string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "gatewayID", gatewayID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/gateways/%s/span-keys", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewMakeGatewaySpanKeyRequest generates requests for MakeGatewaySpanKey
-func NewMakeGatewaySpanKeyRequest(server string, gatewayID string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "gatewayID", gatewayID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/gateways/%s/span-keys", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewCancelGatewaySpanKeyRequest generates requests for CancelGatewaySpanKey
-func NewCancelGatewaySpanKeyRequest(server string, gatewayID string, keyID string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "gatewayID", gatewayID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "keyID", keyID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/gateways/%s/span-keys/%s", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -24736,17 +24736,17 @@ type ClientWithResponsesInterface interface {
 
 	UpdateGatewayWithResponse(ctx context.Context, gatewayID string, body UpdateGatewayJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateGatewayResp, error)
 
+	// ListGatewayKeysWithResponse request
+	ListGatewayKeysWithResponse(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*ListGatewayKeysResp, error)
+
+	// MakeGatewayKeyWithResponse request
+	MakeGatewayKeyWithResponse(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*MakeGatewayKeyResp, error)
+
+	// CancelGatewayKeyWithResponse request
+	CancelGatewayKeyWithResponse(ctx context.Context, gatewayID string, keyID string, reqEditors ...RequestEditorFn) (*CancelGatewayKeyResp, error)
+
 	// CheckGatewayHealthWithResponse request
 	CheckGatewayHealthWithResponse(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*CheckGatewayHealthResp, error)
-
-	// ListGatewaySpanKeysWithResponse request
-	ListGatewaySpanKeysWithResponse(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*ListGatewaySpanKeysResp, error)
-
-	// MakeGatewaySpanKeyWithResponse request
-	MakeGatewaySpanKeyWithResponse(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*MakeGatewaySpanKeyResp, error)
-
-	// CancelGatewaySpanKeyWithResponse request
-	CancelGatewaySpanKeyWithResponse(ctx context.Context, gatewayID string, keyID string, reqEditors ...RequestEditorFn) (*CancelGatewaySpanKeyResp, error)
 
 	// ListGatewayTokensWithResponse request
 	ListGatewayTokensWithResponse(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*ListGatewayTokensResp, error)
@@ -29151,6 +29151,89 @@ func (r UpdateGatewayResp) StatusCode() int {
 	return 0
 }
 
+type ListGatewayKeysResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *GatewayKeyListResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ListGatewayKeysResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListGatewayKeysResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type MakeGatewayKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *GatewayKeyResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON429      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r MakeGatewayKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r MakeGatewayKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CancelGatewayKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r CancelGatewayKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CancelGatewayKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type CheckGatewayHealthResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -29172,89 +29255,6 @@ func (r CheckGatewayHealthResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r CheckGatewayHealthResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type ListGatewaySpanKeysResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *GatewaySpanKeyListResponse
-	JSON401      *ErrorResponse
-	JSON403      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-	JSON501      *ModuleDisabled
-}
-
-// Status returns HTTPResponse.Status
-func (r ListGatewaySpanKeysResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListGatewaySpanKeysResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type MakeGatewaySpanKeyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON201      *GatewaySpanKeyResponse
-	JSON401      *ErrorResponse
-	JSON403      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON409      *ErrorResponse
-	JSON429      *ErrorResponse
-	JSON500      *ErrorResponse
-	JSON501      *ModuleDisabled
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r MakeGatewaySpanKeyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r MakeGatewaySpanKeyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type CancelGatewaySpanKeyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON401      *ErrorResponse
-	JSON403      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-	JSON501      *ModuleDisabled
-}
-
-// Status returns HTTPResponse.Status
-func (r CancelGatewaySpanKeyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r CancelGatewaySpanKeyResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -35958,6 +35958,33 @@ func (c *ClientWithResponses) UpdateGatewayWithResponse(ctx context.Context, gat
 	return ParseUpdateGatewayResp(rsp)
 }
 
+// ListGatewayKeysWithResponse request returning *ListGatewayKeysResp
+func (c *ClientWithResponses) ListGatewayKeysWithResponse(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*ListGatewayKeysResp, error) {
+	rsp, err := c.ListGatewayKeys(ctx, gatewayID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListGatewayKeysResp(rsp)
+}
+
+// MakeGatewayKeyWithResponse request returning *MakeGatewayKeyResp
+func (c *ClientWithResponses) MakeGatewayKeyWithResponse(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*MakeGatewayKeyResp, error) {
+	rsp, err := c.MakeGatewayKey(ctx, gatewayID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseMakeGatewayKeyResp(rsp)
+}
+
+// CancelGatewayKeyWithResponse request returning *CancelGatewayKeyResp
+func (c *ClientWithResponses) CancelGatewayKeyWithResponse(ctx context.Context, gatewayID string, keyID string, reqEditors ...RequestEditorFn) (*CancelGatewayKeyResp, error) {
+	rsp, err := c.CancelGatewayKey(ctx, gatewayID, keyID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelGatewayKeyResp(rsp)
+}
+
 // CheckGatewayHealthWithResponse request returning *CheckGatewayHealthResp
 func (c *ClientWithResponses) CheckGatewayHealthWithResponse(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*CheckGatewayHealthResp, error) {
 	rsp, err := c.CheckGatewayHealth(ctx, gatewayID, reqEditors...)
@@ -35965,33 +35992,6 @@ func (c *ClientWithResponses) CheckGatewayHealthWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseCheckGatewayHealthResp(rsp)
-}
-
-// ListGatewaySpanKeysWithResponse request returning *ListGatewaySpanKeysResp
-func (c *ClientWithResponses) ListGatewaySpanKeysWithResponse(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*ListGatewaySpanKeysResp, error) {
-	rsp, err := c.ListGatewaySpanKeys(ctx, gatewayID, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListGatewaySpanKeysResp(rsp)
-}
-
-// MakeGatewaySpanKeyWithResponse request returning *MakeGatewaySpanKeyResp
-func (c *ClientWithResponses) MakeGatewaySpanKeyWithResponse(ctx context.Context, gatewayID string, reqEditors ...RequestEditorFn) (*MakeGatewaySpanKeyResp, error) {
-	rsp, err := c.MakeGatewaySpanKey(ctx, gatewayID, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseMakeGatewaySpanKeyResp(rsp)
-}
-
-// CancelGatewaySpanKeyWithResponse request returning *CancelGatewaySpanKeyResp
-func (c *ClientWithResponses) CancelGatewaySpanKeyWithResponse(ctx context.Context, gatewayID string, keyID string, reqEditors ...RequestEditorFn) (*CancelGatewaySpanKeyResp, error) {
-	rsp, err := c.CancelGatewaySpanKey(ctx, gatewayID, keyID, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCancelGatewaySpanKeyResp(rsp)
 }
 
 // ListGatewayTokensWithResponse request returning *ListGatewayTokensResp
@@ -45836,83 +45836,22 @@ func ParseUpdateGatewayResp(rsp *http.Response) (*UpdateGatewayResp, error) {
 	return response, nil
 }
 
-// ParseCheckGatewayHealthResp parses an HTTP response from a CheckGatewayHealthWithResponse call
-func ParseCheckGatewayHealthResp(rsp *http.Response) (*CheckGatewayHealthResp, error) {
+// ParseListGatewayKeysResp parses an HTTP response from a ListGatewayKeysWithResponse call
+func ParseListGatewayKeysResp(rsp *http.Response) (*ListGatewayKeysResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &CheckGatewayHealthResp{
+	response := &ListGatewayKeysResp{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest HealthStatusResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseListGatewaySpanKeysResp parses an HTTP response from a ListGatewaySpanKeysWithResponse call
-func ParseListGatewaySpanKeysResp(rsp *http.Response) (*ListGatewaySpanKeysResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListGatewaySpanKeysResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest GatewaySpanKeyListResponse
+		var dest GatewayKeyListResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -45958,22 +45897,22 @@ func ParseListGatewaySpanKeysResp(rsp *http.Response) (*ListGatewaySpanKeysResp,
 	return response, nil
 }
 
-// ParseMakeGatewaySpanKeyResp parses an HTTP response from a MakeGatewaySpanKeyWithResponse call
-func ParseMakeGatewaySpanKeyResp(rsp *http.Response) (*MakeGatewaySpanKeyResp, error) {
+// ParseMakeGatewayKeyResp parses an HTTP response from a MakeGatewayKeyWithResponse call
+func ParseMakeGatewayKeyResp(rsp *http.Response) (*MakeGatewayKeyResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &MakeGatewaySpanKeyResp{
+	response := &MakeGatewayKeyResp{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest GatewaySpanKeyResponse
+		var dest GatewayKeyResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -46040,15 +45979,15 @@ func ParseMakeGatewaySpanKeyResp(rsp *http.Response) (*MakeGatewaySpanKeyResp, e
 	return response, nil
 }
 
-// ParseCancelGatewaySpanKeyResp parses an HTTP response from a CancelGatewaySpanKeyWithResponse call
-func ParseCancelGatewaySpanKeyResp(rsp *http.Response) (*CancelGatewaySpanKeyResp, error) {
+// ParseCancelGatewayKeyResp parses an HTTP response from a CancelGatewayKeyWithResponse call
+func ParseCancelGatewayKeyResp(rsp *http.Response) (*CancelGatewayKeyResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &CancelGatewaySpanKeyResp{
+	response := &CancelGatewayKeyResp{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -46067,6 +46006,67 @@ func ParseCancelGatewaySpanKeyResp(rsp *http.Response) (*CancelGatewaySpanKeyRes
 			return nil, err
 		}
 		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCheckGatewayHealthResp parses an HTTP response from a CheckGatewayHealthWithResponse call
+func ParseCheckGatewayHealthResp(rsp *http.Response) (*CheckGatewayHealthResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CheckGatewayHealthResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest HealthStatusResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse

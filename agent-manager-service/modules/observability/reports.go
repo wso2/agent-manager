@@ -69,12 +69,12 @@ var storeName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 
 // healthReport is observability-query's last report, one row per instance.
 type healthReport struct {
-	Instance           string     `gorm:"column:instance;primaryKey"`
-	Store              string     `gorm:"column:store"`
-	StoreReachable     *bool      `gorm:"column:store_reachable"`
-	NewestSpan         *time.Time `gorm:"column:newest_span"`
-	KeysFileAgeSeconds int64      `gorm:"column:keys_file_age_seconds"`
-	Error              string     `gorm:"column:error"`
+	Instance       string     `gorm:"column:instance;primaryKey"`
+	Store          string     `gorm:"column:store"`
+	StoreReachable *bool      `gorm:"column:store_reachable"`
+	NewestSpan     *time.Time `gorm:"column:newest_span"`
+	KeysAgeSeconds int64      `gorm:"column:keys_age_seconds"`
+	Error          string     `gorm:"column:error"`
 	// RunnerAskedAgeSeconds is nil when no runner asked since the instance started.
 	RunnerAskedAgeSeconds *int64    `gorm:"column:runner_asked_age_seconds"`
 	RunsWaiting           *int64    `gorm:"column:runs_waiting"`
@@ -102,7 +102,7 @@ func (h reports) report(ctx context.Context, from *planeConn, msg obsproto.Messa
 	}
 	row := healthReport{
 		Instance: from.instance, Store: rep.Store, StoreReachable: rep.StoreReachable,
-		KeysFileAgeSeconds: max(rep.KeysFileAgeSeconds, 0), Error: rep.Error, ReportedAt: dbx.Now(),
+		KeysAgeSeconds: max(rep.KeysAgeSeconds, 0), Error: rep.Error, ReportedAt: dbx.Now(),
 		RunnerAskedAgeSeconds: notBelowZero(rep.RunnerAskedAgeSeconds), RunsWaiting: notBelowZero(rep.RunsWaiting),
 	}
 	if rep.NewestSpan != nil {
@@ -113,7 +113,7 @@ func (h reports) report(ctx context.Context, from *planeConn, msg obsproto.Messa
 	if _, err := dbx.Upsert(db, &row, func(db *gorm.DB) error {
 		return db.Model(&healthReport{}).Where("instance = ?", row.Instance).Updates(map[string]any{
 			"store": row.Store, "store_reachable": row.StoreReachable, "newest_span": row.NewestSpan,
-			"keys_file_age_seconds": row.KeysFileAgeSeconds, "error": row.Error, "reported_at": row.ReportedAt,
+			"keys_age_seconds": row.KeysAgeSeconds, "error": row.Error, "reported_at": row.ReportedAt,
 			"runner_asked_age_seconds": row.RunnerAskedAgeSeconds, "runs_waiting": row.RunsWaiting,
 		}).Error
 	}); err != nil {
@@ -168,10 +168,10 @@ func (h reports) health(ctx context.Context, now time.Time) map[string]any {
 	}
 	detail := map[string]any{
 		"store": r.Store, "instance": r.Instance, "reportedAt": r.ReportedAt.UTC(),
-		"keysFileAgeSeconds": r.KeysFileAgeSeconds,
-		collector:            collectorLine(r, now),
-		keysLine:             keysAgeLine(r, now),
-		runnerLine:           runnerAskedLine(r, now),
+		"keysAgeSeconds": r.KeysAgeSeconds,
+		collector:        collectorLine(r, now),
+		keysLine:         keysAgeLine(r, now),
+		runnerLine:       runnerAskedLine(r, now),
 	}
 	var notes []string
 	if r.RunsWaiting != nil {
@@ -183,7 +183,7 @@ func (h reports) health(ctx context.Context, now time.Time) map[string]any {
 	if now.Sub(r.ReportedAt) > staleReport {
 		notes = append(notes, reportIsStale)
 	}
-	if time.Duration(r.KeysFileAgeSeconds)*time.Second > staleKeys {
+	if time.Duration(r.KeysAgeSeconds)*time.Second > staleKeys {
 		notes = append(notes, keysAreStale)
 	}
 	if r.StoreReachable != nil {
@@ -252,18 +252,18 @@ func collectorLine(r healthReport, now time.Time) string {
 // good fetch, observability-query started; past a stale report, only as it
 // was reported.
 func keysAgeLine(r healthReport, now time.Time) string {
-	line := "fetched, or observability-query started, " + age(keysFileAge(r, now)) + " ago"
+	line := "fetched, or observability-query started, " + age(keysAge(r, now)) + " ago"
 	if now.Sub(r.ReportedAt) > staleReport {
 		line += " at the last report"
 	}
 	return line
 }
 
-// keysFileAge is how long ago the keys were last fetched good when
+// keysAge is how long ago the keys were last fetched good when
 // reported, plus the time since a report that isn't stale; past that they may
 // have been fetched since.
-func keysFileAge(r healthReport, now time.Time) time.Duration {
-	reported := time.Duration(r.KeysFileAgeSeconds) * time.Second
+func keysAge(r healthReport, now time.Time) time.Duration {
+	reported := time.Duration(r.KeysAgeSeconds) * time.Second
 	if since := now.Sub(r.ReportedAt); since > 0 && since <= staleReport {
 		return reported + since
 	}

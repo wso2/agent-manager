@@ -3958,7 +3958,7 @@ type AgentSetup struct {
 	// GatewayOtlpEndpoint The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
 	// `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
 	// their spans there with their gateway key as `Authorization: Bearer`. Absent with no
-	// plane, and for the shared plane when the module's `gateway-otlp-endpoint` setting is
+	// plane, and for the shared plane when the module's `gateway_otlp_endpoint` setting is
 	// unset.
 	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
 
@@ -5583,6 +5583,37 @@ type GatewayEnvironmentResponseIsolationTier string
 // - SELF_HOSTED: the customer runs it and connects it to the platform.
 type GatewayHosting string
 
+// GatewayKeyInfo defines model for GatewayKeyInfo.
+type GatewayKeyInfo struct {
+	// CreatedAt When the key was made
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id Gateway key ID
+	Id string `json:"id"`
+
+	// SentOverConnection True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
+	SentOverConnection bool `json:"sentOverConnection"`
+}
+
+// GatewayKeyListResponse defines model for GatewayKeyListResponse.
+type GatewayKeyListResponse struct {
+	// Count Number of keys
+	Count int              `json:"count"`
+	List  []GatewayKeyInfo `json:"list"`
+}
+
+// GatewayKeyResponse defines model for GatewayKeyResponse.
+type GatewayKeyResponse struct {
+	// CreatedAt When the key was made
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id Gateway key ID
+	Id string `json:"id"`
+
+	// Key The gateway key (only returned once)
+	Key string `json:"key"`
+}
+
 // GatewayListResponse defines model for GatewayListResponse.
 type GatewayListResponse struct {
 	// Count Number of items in this page.
@@ -5654,37 +5685,6 @@ type GatewayRegistrationSpec struct {
 	// deprecated aliases (REGULAR -> BOTH, AI -> EGRESS) so gateway charts pinned to
 	// an older version keep registering; responses always emit canonical values.
 	Type *GatewayType `json:"type,omitempty"`
-}
-
-// GatewaySpanKeyInfo defines model for GatewaySpanKeyInfo.
-type GatewaySpanKeyInfo struct {
-	// CreatedAt When the key was made
-	CreatedAt time.Time `json:"createdAt"`
-
-	// Id Gateway key ID
-	Id string `json:"id"`
-
-	// SentOverConnection True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
-	SentOverConnection bool `json:"sentOverConnection"`
-}
-
-// GatewaySpanKeyListResponse defines model for GatewaySpanKeyListResponse.
-type GatewaySpanKeyListResponse struct {
-	// Count Number of keys
-	Count int                  `json:"count"`
-	List  []GatewaySpanKeyInfo `json:"list"`
-}
-
-// GatewaySpanKeyResponse defines model for GatewaySpanKeyResponse.
-type GatewaySpanKeyResponse struct {
-	// CreatedAt When the key was made
-	CreatedAt time.Time `json:"createdAt"`
-
-	// Id Gateway key ID
-	Id string `json:"id"`
-
-	// Key The gateway key (only returned once)
-	Key string `json:"key"`
 }
 
 // GatewaySpec defines model for GatewaySpec.

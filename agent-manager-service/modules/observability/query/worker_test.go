@@ -749,7 +749,7 @@ func TestRunnerTokenIsNeededAndNoSecretIsLogged(t *testing.T) {
 	assert.NotContains(t, logs, s.token, "the runner token was logged")
 }
 
-// TestOnlyAListedJudgeHostIsCalled: a judge connection whose host and port are in query.judge-hosts goes to the runner,
+// TestOnlyAListedJudgeHostIsCalled: a judge connection whose host and port are in query.judge_hosts goes to the runner,
 // compared lower-cased and with the scheme's port when the address names none; another host, or no list, fails the
 // run with the host and the setting to add it to.
 func TestOnlyAListedJudgeHostIsCalled(t *testing.T) {
@@ -790,7 +790,7 @@ func TestOnlyAListedJudgeHostIsCalled(t *testing.T) {
 		var failure runFailure
 		require.ErrorAs(t, err, &failure, "%v %s", tc.hosts, tc.baseURL)
 		assert.Equal(t, "the judge connection's host "+tc.refused+" is not one this plane's runners may call: "+
-			"whoever runs the plane adds it to query.judge-hosts", failure.Error())
+			"whoever runs the plane adds it to query.judge_hosts", failure.Error())
 	}
 }
 
@@ -809,7 +809,7 @@ func TestUserPortAndRunnerPortServeOnlyTheirOwnRoutes(t *testing.T) {
 		}
 	}
 	ids := "?projectId=" + m.ProjectID + "&agentId=" + m.AgentID
-	for _, path := range []string{"/traces" + ids, "/traces/export" + ids, "/monitors/" + m.ID + "/runs" + ids, "/healthz", obsproto.PathKeys, "/"} {
+	for _, path := range []string{apiPrefix + "/traces" + ids, apiPrefix + "/traces/export" + ids, apiPrefix + "/monitors/" + m.ID + "/runs" + ids, "/healthz", obsproto.PathKeys, "/"} {
 		for _, token := range []string{s.token, userToken} {
 			req, err := http.NewRequest(http.MethodGet, s.port.URL+path, nil)
 			require.NoError(t, err)
@@ -1083,7 +1083,7 @@ func TestALastAttemptStoppedByAnErrorFails(t *testing.T) {
 	assert.Equal(t, runFailed, run.State, deref(run.Error))
 	assert.Contains(t, deref(run.Error), errTraceStore.Error())
 	assert.Positive(t, s.scores.tried.Load(), "no batch was saved before the span read failed")
-	summary := read[MonitorScoresResponse](t, s, s.reader(t, m), "/monitors/"+m.ID+"/scores"+s.params(m))
+	summary := read[MonitorScoresResponse](t, s, s.reader(t, m), apiPrefix+"/monitors/"+m.ID+"/scores"+s.params(m))
 	require.Len(t, summary.Evaluators, 2)
 	for _, e := range summary.Evaluators {
 		assert.Equal(t, 5, e.Count, "%s shows the stopped run's totals", e.EvaluatorName)

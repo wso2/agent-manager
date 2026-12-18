@@ -96,9 +96,9 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return err
 	}
-	origins := splitList(config("query.allowed-origins"))
+	origins := splitList(config("query.allowed_origins"))
 	if err := query.CheckOrigins(origins); err != nil {
-		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.allowed-origins"), err)
+		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.allowed_origins"), err)
 	}
 	var cleaner store.Cleaner
 	if b.Cleaner != nil {
@@ -141,25 +141,25 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	// With file login, user tokens are checked with amp-api's keys.
 	whose, keysURL := "the identity provider", idp.keysURL
 	if idp == (identityProvider{}) {
-		if config("query.keys-url") == "" {
-			return coreAddressNotSet("query.keys-url")
+		if config("query.keys_url") == "" {
+			return coreAddressNotSet("query.keys_url")
 		}
-		if keysURL, err = urlSetting(config, "query.keys-url"); err != nil {
+		if keysURL, err = urlSetting(config, "query.keys_url"); err != nil {
 			return err
 		}
 		whose = "amp-api"
 	}
-	sealer, err := query.LoadSealer(cmp.Or(config("query.encryption-key-file"), obsinit.EncryptionKeyFile))
+	sealer, err := query.LoadSealer(cmp.Or(config("query.encryption_key_file"), obsinit.EncryptionKeyFile))
 	if err != nil {
-		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.encryption-key-file"), err)
+		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.encryption_key_file"), err)
 	}
 	database := planedb.Config{
-		URL: config("query.database-url"), User: config("query.database-user"), Password: config("query.database-password"),
-		File: cmp.Or(config("query.database-file"), obsinit.DatabaseFile),
+		URL: config("query.database_url"), User: config("query.database_user"), Password: config("query.database_password"),
+		File: cmp.Or(config("query.database_file"), obsinit.DatabaseFile),
 	}
 	db, err := planedb.Open(ctx, database, log)
 	if err != nil {
-		return fmt.Errorf("observability: observability-query's own database (%s, %s): %w", backends.EnvName("query.database-url"), backends.EnvName("query.database-file"), err)
+		return fmt.Errorf("observability: observability-query's own database (%s, %s): %w", backends.EnvName("query.database_url"), backends.EnvName("query.database_file"), err)
 	}
 	settings := query.NewSettings(db, sealer, channel.Reopen, log)
 	// The schedule ends before its database closes.
@@ -169,13 +169,13 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		scheduling.Wait()
 		planedb.Close(db)
 	}()
-	signer, err := query.LoadSigner(cmp.Or(config("query.signing-key-file"), obsinit.SigningKeyFile), db)
+	signer, err := query.LoadSigner(cmp.Or(config("query.signing_key_file"), obsinit.SigningKeyFile), db)
 	if err != nil {
-		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.signing-key-file"), err)
+		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.signing_key_file"), err)
 	}
 	signer.RefuseWhileOff(channel)
 	// The organizations the plane serves, kept so a restart knows them before amp-api answers.
-	orgs, err := query.LoadOrgs(cmp.Or(config("query.orgs-file"), defaultOrgsFile), log)
+	orgs, err := query.LoadOrgs(cmp.Or(config("query.orgs_file"), defaultOrgsFile), log)
 	if err != nil {
 		return fmt.Errorf("observability: %w", err)
 	}
@@ -213,7 +213,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	}
 	// The runner port: the runner routes and nothing else, never the user API's port.
 	runnerSrv := &http.Server{
-		Addr:              cmp.Or(config("query.runner-listen"), defaultRunnerListen),
+		Addr:              cmp.Or(config("query.runner_listen"), defaultRunnerListen),
 		Handler:           runners.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       runnerReadTimeout,
@@ -224,7 +224,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 	if runnerSrv.Addr == srv.Addr {
-		return fmt.Errorf("observability: %s and %s must differ: the runner routes have a port of their own", backends.EnvName("query.runner-listen"), backends.EnvName("query.listen"))
+		return fmt.Errorf("observability: %s and %s must differ: the runner routes have a port of their own", backends.EnvName("query.runner_listen"), backends.EnvName("query.listen"))
 	}
 	ln, err := listen("tcp", srv.Addr)
 	if err != nil {
@@ -259,12 +259,12 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	return listenAndServe(ctx, served{srv, ln}, served{runnerSrv, runnerLn})
 }
 
-// newRunners serves the evaluation runners that send the runner token in query.runner-token-file.
+// newRunners serves the evaluation runners that send the runner token in query.runner_token_file.
 func newRunners(config func(string) string, log *slog.Logger) (*query.Runners, error) {
-	path := cmp.Or(config("query.runner-token-file"), obsinit.RunnerTokenFile)
+	path := cmp.Or(config("query.runner_token_file"), obsinit.RunnerTokenFile)
 	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
 	if err != nil {
-		return nil, fmt.Errorf("observability: %s: %w; amp-observability init writes it", backends.EnvName("query.runner-token-file"), err)
+		return nil, fmt.Errorf("observability: %s: %w; amp-observability init writes it", backends.EnvName("query.runner_token_file"), err)
 	}
 	runners, err := query.NewRunners(strings.TrimSpace(string(b)), log)
 	if err != nil {
@@ -273,13 +273,13 @@ func newRunners(config func(string) string, log *slog.Logger) (*query.Runners, e
 	return runners, nil
 }
 
-// workerSettings are how much one batch for a runner holds (query.runner-batch-traces, query.runner-batch-mb) and
-// the judge hosts runners may call (query.judge-hosts).
+// workerSettings are how much one batch for a runner holds (query.runner_batch_traces, query.runner_batch_mb) and
+// the judge hosts runners may call (query.judge_hosts).
 func workerSettings(config func(string) string) (query.WorkerSettings, error) {
 	cfg := query.WorkerSettings{BatchTraces: query.DefaultRunnerBatchTraces, BatchBytes: query.DefaultRunnerBatchBytes}
-	hosts, err := query.ParseJudgeHosts(splitList(config("query.judge-hosts")))
+	hosts, err := query.ParseJudgeHosts(splitList(config("query.judge_hosts")))
 	if err != nil {
-		return cfg, fmt.Errorf("observability: %s: %w", backends.EnvName("query.judge-hosts"), err)
+		return cfg, fmt.Errorf("observability: %s: %w", backends.EnvName("query.judge_hosts"), err)
 	}
 	cfg.JudgeHosts = hosts
 	for _, f := range []struct {
@@ -287,8 +287,8 @@ func workerSettings(config func(string) string) (query.WorkerSettings, error) {
 		max  int
 		into func(int)
 	}{
-		{"query.runner-batch-traces", 1000, func(n int) { cfg.BatchTraces = n }},
-		{"query.runner-batch-mb", 64, func(n int) { cfg.BatchBytes = n << 20 }},
+		{"query.runner_batch_traces", 1000, func(n int) { cfg.BatchTraces = n }},
+		{"query.runner_batch_mb", 64, func(n int) { cfg.BatchBytes = n << 20 }},
 	} {
 		v := config(f.key)
 		if v == "" {
@@ -303,19 +303,19 @@ func workerSettings(config func(string) string) (query.WorkerSettings, error) {
 	return cfg, nil
 }
 
-// coreHostDefaults fills the addresses query.core-host stands for where unset.
+// coreHostDefaults fills the addresses query.core_host stands for where unset.
 func coreHostDefaults(config func(string) string) (func(string) string, error) {
-	host := config("query.core-host")
+	host := config("query.core_host")
 	if host == "" {
 		return config, nil
 	}
 	if !bareHost(host) {
-		return nil, fmt.Errorf("observability: %s must be a host name alone, with no scheme, port or path", backends.EnvName("query.core-host"))
+		return nil, fmt.Errorf("observability: %s must be a host name alone, with no scheme, port or path", backends.EnvName("query.core_host"))
 	}
 	derived := map[string]string{
-		"query.channel-url":     "wss://" + host + ":9243" + obsproto.PathChannel,
-		"query.keys-url":        "https://" + host + "/auth/external/jwks.json",
-		"query.allowed-origins": "https://" + strings.ToLower(host),
+		"query.channel_url":     "wss://" + host + ":9243" + obsproto.PathChannel,
+		"query.keys_url":        "https://" + host + "/auth/external/jwks.json",
+		"query.allowed_origins": "https://" + strings.ToLower(host),
 	}
 	return func(key string) string { return cmp.Or(config(key), derived[key]) }, nil
 }
@@ -337,7 +337,7 @@ func bareHost(v string) bool {
 
 // coreAddressNotSet is the error for a core address that no key sets.
 func coreAddressNotSet(key string) error {
-	return fmt.Errorf("observability: %s is not set: set it, or %s to Agent Manager's host name", backends.EnvName(key), backends.EnvName("query.core-host"))
+	return fmt.Errorf("observability: %s is not set: set it, or %s to Agent Manager's host name", backends.EnvName(key), backends.EnvName("query.core_host"))
 }
 
 // version is reported when the channel opens; the image sets it at build time.
@@ -345,9 +345,9 @@ var version = "dev"
 
 // newChannel is observability-query's channel to amp-api, built from its settings.
 func newChannel(config func(string) string, log *slog.Logger) (*query.Channel, error) {
-	target := config("query.channel-url")
+	target := config("query.channel_url")
 	if target == "" {
-		return nil, coreAddressNotSet("query.channel-url")
+		return nil, coreAddressNotSet("query.channel_url")
 	}
 	skipVerify, err := coreSkipVerify(config)
 	if err != nil {
@@ -355,12 +355,12 @@ func newChannel(config func(string) string, log *slog.Logger) (*query.Channel, e
 	}
 	tlsConfig, err := query.CoreTLS(target, skipVerify)
 	if err != nil {
-		return nil, fmt.Errorf("observability: %s: %w", backends.EnvName("query.channel-url"), err)
+		return nil, fmt.Errorf("observability: %s: %w", backends.EnvName("query.channel_url"), err)
 	}
 	if skipVerify {
-		log.Warn("observability-query: not checking amp-api's certificate (" + backends.EnvName("query.core-insecure-skip-verify") + "); give amp-api a real certificate in production")
+		log.Warn("observability-query: not checking amp-api's certificate (" + backends.EnvName("query.core_insecure_skip_verify") + "); give amp-api a real certificate in production")
 	}
-	credential, err := readCredential(config("query.credential-file"))
+	credential, err := readCredential(config("query.credential_file"))
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +373,7 @@ func newChannel(config func(string) string, log *slog.Logger) (*query.Channel, e
 
 // identityProvider is where an identity provider's public keys are: at
 // keysURL, or, when it is empty, where issuer's discovery document says. The
-// zero value is file login, whose keys are amp-api's at query.keys-url.
+// zero value is file login, whose keys are amp-api's at query.keys_url.
 type identityProvider struct {
 	keysURL string
 	issuer  string
@@ -382,10 +382,10 @@ type identityProvider struct {
 // userTokens are the user tokens serve accepts, without their keys: file
 // login's, signed with the core's keys, or an identity provider's. An issuer
 // that is an http or https URL is an identity provider's, whose keys are at
-// query.key-manager-jwks-url when it is set, else where the issuer's
+// query.key_manager_jwks_url when it is set, else where the issuer's
 // discovery document says.
 func userTokens(config func(string) string) (users query.UserTokens, idp identityProvider, err error) {
-	const keysKey, issuerKey, audienceKey = "query.key-manager-jwks-url", "query.key-manager-issuer", "query.key-manager-audience"
+	const keysKey, issuerKey, audienceKey = "query.key_manager_jwks_url", "query.key_manager_issuer", "query.key_manager_audience"
 	users.Issuers = splitList(cmp.Or(config(issuerKey), fileLoginIssuer))
 	users.Audiences = splitList(cmp.Or(config(audienceKey), fileLoginAudience))
 	for key, list := range map[string][]string{issuerKey: users.Issuers, audienceKey: users.Audiences} {
@@ -424,27 +424,27 @@ func urlSetting(config func(string) string, key string) (string, error) {
 	return v, nil
 }
 
-// coreSkipVerify is query.core-insecure-skip-verify: true or false,
+// coreSkipVerify is query.core_insecure_skip_verify: true or false,
 // unset meaning false.
 func coreSkipVerify(config func(string) string) (bool, error) {
-	switch config("query.core-insecure-skip-verify") {
+	switch config("query.core_insecure_skip_verify") {
 	case "", "false":
 		return false, nil
 	case "true":
 		return true, nil
 	}
-	return false, fmt.Errorf("observability: %s must be true or false", backends.EnvName("query.core-insecure-skip-verify"))
+	return false, fmt.Errorf("observability: %s must be true or false", backends.EnvName("query.core_insecure_skip_verify"))
 }
 
 // readCredential reads the workload credential from its file; the error
 // never holds it.
 func readCredential(path string) (string, error) {
 	if path == "" {
-		return "", fmt.Errorf("observability: %s is not set", backends.EnvName("query.credential-file"))
+		return "", fmt.Errorf("observability: %s is not set", backends.EnvName("query.credential_file"))
 	}
 	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
 	if err != nil {
-		return "", fmt.Errorf("observability: %s: %w", backends.EnvName("query.credential-file"), err)
+		return "", fmt.Errorf("observability: %s: %w", backends.EnvName("query.credential_file"), err)
 	}
 	c := strings.TrimSpace(string(b))
 	if c == "" {

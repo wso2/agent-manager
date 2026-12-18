@@ -258,7 +258,7 @@ func (c *Channel) open(ctx context.Context) (*websocket.Conn, error) {
 			c.log.Warn("observability-query: amp-api doesn't accept observability-query's credential; rerun observability-credential")
 			c.refused = true
 		case notFound && !c.missing:
-			c.log.Warn("observability-query: the channel URL answered 404: the observability module is off in amp-api, or query.channel-url is wrong")
+			c.log.Warn("observability-query: the channel URL answered 404: the observability module is off in amp-api, or query.channel_url is wrong")
 			c.missing = true
 		case !credential && !notFound && c.refusals == 0 && !c.off:
 			c.log.Warn("observability-query: opening the channel to amp-api failed; trying again", "error", err)

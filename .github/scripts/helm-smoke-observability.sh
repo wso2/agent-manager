@@ -101,9 +101,9 @@ amp_args=(upgrade --install "$AMP_RELEASE" "$AMP_CHART" -n "$AMP_NS" --create-na
     --set "publicUrl=http://localhost:$API_PORT"
     --set internalTls.existingSecret=amp-int --set gateway.controlPlane.caSecret=amp-ca
     --set modules.observability.enabled=true
-    --set "modules.observability.otlpUrl=http://localhost:$OTLP_PORT"
+    --set "modules.observability.otlpEndpoint=http://localhost:$OTLP_PORT"
     --set "modules.observability.queryUrl=http://localhost:$QUERY_PORT"
-    --set "modules.observability.gatewayOtlpUrl=$GATEWAY_OTLP"
+    --set "modules.observability.gatewayOtlpEndpoint=$GATEWAY_OTLP"
     --wait --timeout "${HELM_TIMEOUT}s")
 obs_args=(upgrade --install "$OBS_RELEASE" "$OBS_CHART" -n "$OBS_NS" --create-namespace
     -f "$OBS_VALUES" --wait --timeout "${HELM_TIMEOUT}s")

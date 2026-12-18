@@ -5,9 +5,9 @@ trace store, and observability-query, the observability module's query
 service, reads them. It reads one agent's traces at a time, named by the IDs of
 its project and agent, with a signed-in user's token:
 
-  1. list the agent's traces     GET /traces?projectId=&agentId=&startTime=&endTime=
-  2. list each trace's spans     GET /traces/{traceId}/spans?projectId=&agentId=&startTime=&endTime=
-  3. read each span              GET /traces/{traceId}/spans/{spanId}?projectId=&agentId=
+  1. list the agent's traces     GET /api/v1/traces?projectId=&agentId=&startTime=&endTime=
+  2. list each trace's spans     GET /api/v1/traces/{traceId}/spans?projectId=&agentId=&startTime=&endTime=
+  3. read each span              GET /api/v1/traces/{traceId}/spans/{spanId}?projectId=&agentId=
 
 Step 3 returns a span with its `name`, `kind`, `attributes` (raw gen_ai.* map),
 `resource` and trace, span and parent IDs: the shape the emission tier's
@@ -61,7 +61,7 @@ def poll_traces(client: AmpClient, scope: TraceScope, timeout_s: int = 120) -> l
         "startTime": _rfc3339(now - timedelta(minutes=5)),
         "endTime": _rfc3339(now + timedelta(minutes=5)),
     }
-    base = scope.query_url.rstrip("/")
+    base = scope.query_url.rstrip("/") + "/api/v1"
     ids = {"projectId": scope.project_id, "agentId": scope.agent_id}
     session = requests.Session()
 

@@ -50,7 +50,7 @@ The commands below put Agent Manager's release `amp` in namespace `amp` and the 
    helm upgrade amp <chart> -n amp --reuse-values \
      --set internalTls.existingSecret=amp-int \
      --set modules.observability.enabled=true \
-     --set modules.observability.otlpUrl=https://otlp.example.com \
+     --set modules.observability.otlpEndpoint=https://otlp.example.com \
      --set modules.observability.queryUrl=https://traces.example.com
    ```
 
@@ -76,12 +76,12 @@ The commands below put Agent Manager's release `amp` in namespace `amp` and the 
      --set agentManager.internalUrl=https://amp.amp.svc:9243 \
      --set agentManager.caSecret=amp-ca \
      --set agentManager.credential.existingSecret=observability-query-credential \
-     --set 'config.query\.keys-url=https://amp.example.com/auth/external/jwks.json' \
-     --set 'config.query\.allowed-origins=https://amp.example.com' \
+     --set config.query.keys_url=https://amp.example.com/auth/external/jwks.json \
+     --set config.query.allowed_origins=https://amp.example.com \
      --wait
    ```
 
-   `<version>` is the Agent Manager release. `query.keys-url` is Agent Manager's public keys at its public host, which check signed-in users' tokens. Use https: whoever answers there decides which tokens are accepted. With both in one cluster, `http://amp.amp.svc:8080/auth/external/jwks.json` also reaches them, without TLS. `query.allowed-origins` is the console's origin, which may read traces from a browser. With your own ClickHouse, leave out `--wait` ([Your own ClickHouse](#your-own-clickhouse)).
+   `<version>` is the Agent Manager release. `query.keys_url` is Agent Manager's public keys at its public host, which check signed-in users' tokens. Use https: whoever answers there decides which tokens are accepted. With both in one cluster, `http://amp.amp.svc:8080/auth/external/jwks.json` also reaches them, without TLS. `query.allowed_origins` is the console's origin, which may read traces from a browser. With your own ClickHouse, leave out `--wait` ([Your own ClickHouse](#your-own-clickhouse)).
 
 5. Check that observability-query connected:
 
@@ -91,7 +91,7 @@ The commands below put Agent Manager's release `amp` in namespace `amp` and the 
 
    It shows `ok` once observability-query is connected, and `degraded` while none is.
 
-With Agent Manager in another cluster, `config.query\.core-host` stands for both settings above: with `amp.example.com` the keys are at `https://amp.example.com/auth/external/jwks.json` and the console's origin is `https://amp.example.com`. `agentManager.internalUrl` still names the internal server, `https://amp-internal.example.com:443` for example.
+With Agent Manager in another cluster, `config.query.core_host` stands for both settings above: with `amp.example.com` the keys are at `https://amp.example.com/auth/external/jwks.json` and the console's origin is `https://amp.example.com`. `agentManager.internalUrl` still names the internal server, `https://amp-internal.example.com:443` for example.
 
 ## Settings
 
@@ -102,7 +102,7 @@ With Agent Manager in another cluster, `config.query\.core-host` stands for both
 | `agentManager.insecureSkipVerify` | `false` | Skip checking the internal server's certificate, only for a trial against the one Agent Manager made itself. Not with `caSecret`. |
 | `agentManager.credential.existingSecret` | | The Secret holding observability-query's workload credential. Required. |
 | `agentManager.credential.key` | `credential` | Its key. |
-| `config` | | The data plane's settings, as in [`observability.yaml`](../../compose/observability.yaml): `query.keys-url`, `query.allowed-origins`, `query.core-host`, `clickhouse.url`, `clickhouse.database`, `clickhouse.ttl-days`, the identity provider's keys, the MCP server's `query.public-url` and `query.mcp-authorization-server`, and `query.judge-hosts` ([Data-plane settings](../../../docs/platform/observability.md#data-plane-settings)). No password goes here. The chart sets the keys only it knows, and refuses them here. |
+| `config` | | The data plane's settings, nested under their sections as in [`observability.yaml`](../../compose/observability.yaml) (`--set config.query.keys_url=...`): `query.keys_url`, `query.allowed_origins`, `query.core_host`, `clickhouse.url`, `clickhouse.database`, `clickhouse.ttl_days`, the identity provider's keys, the MCP server's `query.public_url` and `query.mcp_authorization_server`, and `query.judge_hosts` ([Data-plane settings](../../../docs/platform/observability.md#data-plane-settings)). No password goes here. The chart sets the keys only it knows, and refuses them here. |
 | `runner.enabled` | `false` | Run evaluation runners ([The evaluation runner](#the-evaluation-runner)). |
 | `runner.image` | `amp-evaluation-runner:dev`, the release's in a released chart | The runner's image. |
 | `runner.replicas` | `1` | Copies of the runner. Each scores one batch at a time. |
@@ -133,9 +133,9 @@ Until it connects, observability-query signs no span key, so agents get none, an
 
 ## Exposing the data plane
 
-Agents send spans to the collector's Service, `<fullname>-collector`, on port 4318. Browsers and amctl read traces from observability-query's Service, `<fullname>-query`, on port 8080; the same port, and so `query.ingress`, carries the MCP server at `/mcp` ([From an MCP client](../../../docs/platform/observability.md#from-an-mcp-client)). To reach them from outside the cluster, set `collector.ingress` and `query.ingress` (or a Service of type `LoadBalancer`), with TLS, and give their addresses to Agent Manager's module as `otlpUrl` and `queryUrl`. [Before exposing the data plane beyond localhost](../../../docs/platform/observability.md#before-exposing-the-data-plane-beyond-localhost) lists what to check.
+Agents send spans to the collector's Service, `<fullname>-collector`, on port 4318. Browsers and amctl read traces from observability-query's Service, `<fullname>-query`, on port 8080; the same port, and so `query.ingress`, carries the MCP server at `/mcp` ([From an MCP client](../../../docs/platform/observability.md#from-an-mcp-client)). To reach them from outside the cluster, set `collector.ingress` and `query.ingress` (or a Service of type `LoadBalancer`), with TLS, and give their addresses to Agent Manager's module as `otlpEndpoint` and `queryUrl`. [Before exposing the data plane beyond localhost](../../../docs/platform/observability.md#before-exposing-the-data-plane-beyond-localhost) lists what to check.
 
-AI gateways send their spans over OTLP/gRPC to the collector's Service on port 4319 (`collector.service.gatewayPort`), with a gateway key that observability-query signs and keeps in its own database, so every copy serves and cancels the same keys. Give that address, as gateways reach it, to Agent Manager's module as `gatewayOtlpUrl`: `http://amp-observability-collector.observability.svc:4319` for gateways in the cluster. For a gateway outside it, use a Service of type `LoadBalancer` or a proxy that passes gRPC, with TLS: each export carries the gateway key ([Gateway spans](../../../docs/platform/observability.md#gateway-spans)).
+AI gateways send their spans over OTLP/gRPC to the collector's Service on port 4319 (`collector.service.gatewayPort`), with a gateway key that observability-query signs and keeps in its own database, so every copy serves and cancels the same keys. Give that address, as gateways reach it, to Agent Manager's module as `gatewayOtlpEndpoint`: `http://amp-observability-collector.observability.svc:4319` for gateways in the cluster. For a gateway outside it, use a Service of type `LoadBalancer` or a proxy that passes gRPC, with TLS: each export carries the gateway key ([Gateway spans](../../../docs/platform/observability.md#gateway-spans)).
 
 ## Your own ClickHouse
 
@@ -148,7 +148,8 @@ clickhouse:
   bundled: false
   existingSecret: clickhouse-logins
 config:
-  clickhouse.url: https://clickhouse.example.com:8443
+  clickhouse:
+    url: https://clickhouse.example.com:8443
 ```
 
 The data plane uses five logins: `amp_migrator` (the schema), `amp_reader`, `amp_cleaner` and `amp_scorer` (observability-query) and `amp_writer` (the collector). Choose their passwords and put them in a Secret in the release namespace:

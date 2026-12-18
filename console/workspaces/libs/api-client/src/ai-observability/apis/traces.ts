@@ -45,7 +45,10 @@ export function isQueryUnreachable(error: unknown): boolean {
   return (error as { unreachable?: unknown } | null | undefined)?.unreachable === true;
 }
 
-/** GETs path from observability-query with the user token and no cookies. */
+/** Where observability-query serves its trace, score and run routes, under the query URL. */
+const QUERY_API = "/api/v1";
+
+/** GETs path, under QUERY_API, from observability-query with the user token and no cookies. */
 export async function queryGET(
   path: string,
   searchParams: Record<string, string | string[]>,
@@ -57,7 +60,7 @@ export async function queryGET(
   for (const [key, value] of Object.entries(searchParams)) {
     for (const item of Array.isArray(value) ? value : [value]) query.append(key, item);
   }
-  const res = await fetchWithBackendToken(`${queryUrl.replace(/\/+$/, "")}${path}?${query.toString()}`, {
+  const res = await fetchWithBackendToken(`${queryUrl.replace(/\/+$/, "")}${QUERY_API}${path}?${query.toString()}`, {
     method: "GET",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     credentials: "omit",

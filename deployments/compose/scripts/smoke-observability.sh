@@ -172,8 +172,10 @@ else
   # Reads files from CONTAINER's volumes as root, in a throwaway container of
   # the data plane's image: CONTAINER COMMAND...
   in_volumes_of() { local c=$1; shift; docker run --rm --volumes-from "$c" --user 0:0 --network none --entrypoint "$1" "$OBS_IMAGE" "${@:2}"; }
+  # A settings file, each setting on a line as its dotted key (clickhouse.url).
+  flat_settings() { awk '/^[a-z_]+:$/{sec=substr($0, 1, length($0)-1); next} /^  [^ ]/{sub(/^  /, ""); print sec "." $0; next} {print}'; }
   # The schema step's settings, which observability-init writes.
-  MIGRATE_SETTINGS=$(in_volumes_of "$MIGRATE_C" cat /amp/migrate/settings.yaml)
+  MIGRATE_SETTINGS=$(in_volumes_of "$MIGRATE_C" cat /amp/migrate/settings.yaml | flat_settings)
   # The span table, in the database the store's settings name (clickhouse.database).
   SPAN_TABLE="$(sed -n "s/^clickhouse.database: *[\"']*\([A-Za-z0-9_]*\).*/\1/p" <<<"$MIGRATE_SETTINGS").otel_traces"
   # The compose command that started amp-api: its project, folder and files.
@@ -351,7 +353,7 @@ send() {
 read_query() {
   local auth=()
   [ "$1" != - ] && auth=(-H "@$1")
-  curl -s -o "$BODY" -w '%{http_code}' ${auth[@]+"${auth[@]}"} "$QUERY$2"
+  curl -s -o "$BODY" -w '%{http_code}' ${auth[@]+"${auth[@]}"} "$QUERY/api/v1$2"
 }
 # Whether the agent's trace list, read with HEADER_FILE (the user token by
 # default), holds TRACE, waiting up to WAIT seconds: TRACE [WAIT [HEADER_FILE]].
@@ -522,7 +524,7 @@ if [ "$KUBERNETES" = no ]; then
   # observability-query skips the check of amp-api's self-signed certificate
   # only because its setting says so, logged that warning once since it last
   # started, and connected without a restart.
-  check query-skips-core-cert-check-by-setting true "$(in_volumes_of "$QUERY_C" cat /amp/query/settings.yaml | sed -n 's/^query.core-insecure-skip-verify: "*\([a-z]*\)"*$/\1/p')"
+  check query-skips-core-cert-check-by-setting true "$(in_volumes_of "$QUERY_C" cat /amp/query/settings.yaml | flat_settings | sed -n 's/^query.core_insecure_skip_verify: "*\([a-z]*\)"*$/\1/p')"
   check query-warned-of-skipped-cert-check-once 1 "$(docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$QUERY_C")" "$QUERY_C" 2>&1 | grep -c "not checking amp-api's certificate (MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)")"
   check query-restarts 0 "$(docker inspect -f '{{.RestartCount}}' "$QUERY_C")"
   check query-connected-to-core yes "$(yes_no grep -q 'connected to the core' <(docker logs "$QUERY_C" 2>&1))"
@@ -539,15 +541,15 @@ if [ "$KUBERNETES" = no ]; then
   # serves its public key at the keys URL under the key's kid.
   GATEWAY_C=$(container gateway-runtime)
   if [ -n "$GATEWAY_C" ]; then
-    check span-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key)"
-    check span-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key/span-key)"
-    check gateway-runtime-reads-span-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-span-key/span-key')"
-    in_volumes_of "$API_C" cat /amp/gateway-span-key/span-key | sed 's/^.*Bearer //' > "$DIR/gateway.jwt"
-    check gateway-key-issuer agent-manager-ai-gateway "$(claims_of "$DIR/gateway.jwt" | jq -r .iss)"
+    check gateway-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-key)"
+    check gateway-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-key/key)"
+    check gateway-runtime-reads-gateway-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-key/key')"
+    in_volumes_of "$API_C" cat /amp/gateway-key/key | sed 's/^.*Bearer //' > "$DIR/gateway.jwt"
+    check gateway-key-issuer amp-obs-plane "$(claims_of "$DIR/gateway.jwt" | jq -r .iss)"
     GATEWAY_KID=$(header_of "$DIR/gateway.jwt" | jq -r '.kid // empty')
     check keys-url-serves-gateway-key yes "$(keys_url | jq -r --arg k "$GATEWAY_KID" 'if $k != "" and any(.keys[]; .kid == $k) then "yes" else "no" end')"
   else
-    for c in span-key-folder span-key-file gateway-runtime-reads-span-key gateway-key-issuer keys-url-serves-gateway-key; do
+    for c in gateway-key-folder gateway-key-file gateway-runtime-reads-gateway-key gateway-key-issuer keys-url-serves-gateway-key; do
       skip "$c" "no gateway-runtime"
     done
   fi
@@ -588,6 +590,7 @@ CREATED=yes
 if agent_key "$DIR/agent.jwt"; then check agent-key ok ok; else check agent-key ok none; exit 1; fi
 bearer "$DIR/agent.jwt" "$DIR/agent.h"
 check agent-key-issuer amp-obs-plane "$(claims_of "$DIR/agent.jwt" | jq -r .iss)"
+check agent-key-audience amp-agent-spans "$(claims_of "$DIR/agent.jwt" | jq -r '.aud | join(",")')"
 HEADER=$(header_of "$DIR/agent.jwt")
 CLAIMS=$(claims_of "$DIR/agent.jwt")
 claim() { jq -r --arg c "$1" '.[$c] // empty' <<<"$CLAIMS"; }

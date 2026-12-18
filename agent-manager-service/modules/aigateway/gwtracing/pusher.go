@@ -28,7 +28,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwkey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
 )
 
@@ -55,7 +55,7 @@ type Payload struct {
 // Targets makes what a gateway's connection is sent, and cancels the sent
 // keys it replaces.
 type Targets interface {
-	ConnectionTarget(ctx context.Context, orgID, gatewayID string) (gwspankey.Target, error)
+	ConnectionTarget(ctx context.Context, orgID, gatewayID string) (gwkey.Target, error)
 	Delivered(ctx context.Context, orgID, gatewayID string, replaces []string) error
 	Undelivered(ctx context.Context, orgID, gatewayID, keyID string) error
 }

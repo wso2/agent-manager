@@ -132,7 +132,7 @@ export function composeBundle(version: string): { url: string; dir: string } {
   };
 }
 
-/** Agent Manager's host name, as the plane's query.core-host names it. */
+/** Agent Manager's host name, as the plane's query.core_host names it. */
 export function agentManagerHost(): string {
   try {
     return new URL(getAgentManagerUrl()).hostname;
@@ -154,12 +154,15 @@ export function planeCommands() {
     ].join("\n"),
     env: "cp .env.example .env",
     yaml: [
-      `query.core-host: ${agentManagerHost()}`,
-      "clickhouse.url: <your ClickHouse's https URL>",
+      "clickhouse:",
+      "  url: <your ClickHouse's https URL>",
+      "query:",
+      `  core_host: ${agentManagerHost()}`,
     ].join("\n"),
     idp: [
-      "query.key-manager-issuer: <your identity provider's issuer>",
-      "query.key-manager-audience: <the audiences Agent Manager accepts from it>",
+      "query:",
+      "  key_manager_issuer: <your identity provider's issuer>",
+      "  key_manager_audience: <the audiences Agent Manager accepts from it>",
     ].join("\n"),
     setupSql: [
       "docker compose run --rm observability-setup-sql > observability-setup.sql",

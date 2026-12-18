@@ -34,8 +34,8 @@ func TestAgentSetupReadsBothURLs(t *testing.T) {
 		t.Errorf("unset = %+v, %v; want no shared plane", got, err)
 	}
 	set := map[string]string{
-		"otlp-endpoint": "https://otel.example.com/", "query-url": "https://traces.example.com:8443/q/",
-		"gateway-otlp-endpoint": "https://gateway-otel.example.com:4319/",
+		"otlp_endpoint": "https://otel.example.com/", "query_url": "https://traces.example.com:8443/q/",
+		"gateway_otlp_endpoint": "https://gateway-otel.example.com:4319/",
 	}
 	got, err = agentSetup(func(k string) string { return set[k] })
 	if err != nil || got != (AgentSetup{
@@ -49,10 +49,10 @@ func TestAgentSetupReadsBothURLs(t *testing.T) {
 // A shared plane needs both its addresses, and the gateways' address only with them.
 func TestAgentSetupRefusesHalfASharedPlane(t *testing.T) {
 	for _, set := range []map[string]string{
-		{"otlp-endpoint": "http://localhost:4318"},
-		{"query-url": "http://localhost:9098"},
-		{"gateway-otlp-endpoint": "http://otel-collector:4319"},
-		{"otlp-endpoint": "http://localhost:4318", "gateway-otlp-endpoint": "http://otel-collector:4319"},
+		{"otlp_endpoint": "http://localhost:4318"},
+		{"query_url": "http://localhost:9098"},
+		{"gateway_otlp_endpoint": "http://otel-collector:4319"},
+		{"otlp_endpoint": "http://localhost:4318", "gateway_otlp_endpoint": "http://otel-collector:4319"},
 	} {
 		if got, err := agentSetup(func(k string) string { return set[k] }); err == nil || strings.Contains(err.Error(), "://") {
 			t.Errorf("%v: %+v, %v; want a refusal naming the settings and not the URLs", set, got, err)
@@ -62,7 +62,7 @@ func TestAgentSetupRefusesHalfASharedPlane(t *testing.T) {
 
 // The setup names the gateways' collector address only when it is set, and says there is no plane when none serves the organization.
 func TestSetupNamesTheGatewayAddressOnlyWhenSet(t *testing.T) {
-	both := map[string]string{"otlp-endpoint": "http://localhost:4318", "query-url": "http://localhost:9098"}
+	both := map[string]string{"otlp_endpoint": "http://localhost:4318", "query_url": "http://localhost:9098"}
 	for _, tc := range []struct {
 		set  map[string]string
 		gw   string
@@ -73,7 +73,7 @@ func TestSetupNamesTheGatewayAddressOnlyWhenSet(t *testing.T) {
 		{nil, "", `{"plane":"none"}`},
 	} {
 		shared, err := agentSetup(func(k string) string {
-			if k == "gateway-otlp-endpoint" {
+			if k == "gateway_otlp_endpoint" {
 				return tc.gw
 			}
 			return tc.set[k]
@@ -89,7 +89,7 @@ func TestSetupNamesTheGatewayAddressOnlyWhenSet(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/observability/setup", nil)
 		setup.getSetup(rec, req.WithContext(modkit.WithOrgID(req.Context(), orgA)))
 		if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != tc.want {
-			t.Errorf("gateway-otlp-endpoint=%q: %d %s, want %s", tc.gw, rec.Code, got, tc.want)
+			t.Errorf("gateway_otlp_endpoint=%q: %d %s, want %s", tc.gw, rec.Code, got, tc.want)
 		}
 	}
 }
@@ -116,21 +116,21 @@ func TestGatewayEndpointIsHostAndPortOnly(t *testing.T) {
 		got, err := gatewayEndpoint(func(string) string { return tc.value })
 		switch {
 		case tc.want != "" && (err != nil || got != tc.want):
-			t.Errorf("gateway-otlp-endpoint=%q: %q, %v, want %q", tc.value, got, err, tc.want)
-		case tc.want == "" && (err == nil || !strings.Contains(err.Error(), envName("gateway-otlp-endpoint")) || strings.Contains(err.Error(), "s3cret")):
-			t.Errorf("gateway-otlp-endpoint=%q: %v, want a refusal naming the setting and not the URL", tc.value, err)
+			t.Errorf("gateway_otlp_endpoint=%q: %q, %v, want %q", tc.value, got, err, tc.want)
+		case tc.want == "" && (err == nil || !strings.Contains(err.Error(), envName("gateway_otlp_endpoint")) || strings.Contains(err.Error(), "s3cret")):
+			t.Errorf("gateway_otlp_endpoint=%q: %v, want a refusal naming the setting and not the URL", tc.value, err)
 		}
 	}
 }
 
 func TestBaseURLRefusals(t *testing.T) {
 	for _, tc := range []struct{ key, value string }{
-		{"query-url", "traces.example.com"},
-		{"query-url", "ftp://traces.example.com"},
-		{"query-url", "https://user:s3cret@traces.example.com"},
-		{"query-url", "https://traces.example.com/?token=s3cret"},
-		{"query-url", "https://traces.example.com/#s3cret"},
-		{"otlp-endpoint", "http://localhost:4318/v1/traces"},
+		{"query_url", "traces.example.com"},
+		{"query_url", "ftp://traces.example.com"},
+		{"query_url", "https://user:s3cret@traces.example.com"},
+		{"query_url", "https://traces.example.com/?token=s3cret"},
+		{"query_url", "https://traces.example.com/#s3cret"},
+		{"otlp_endpoint", "http://localhost:4318/v1/traces"},
 	} {
 		_, err := baseURL(func(string) string { return tc.value }, tc.key)
 		if err == nil || !strings.Contains(err.Error(), envName(tc.key)) || strings.Contains(err.Error(), "s3cret") {
@@ -162,16 +162,16 @@ func TestQueryURLIsHTTPSUnlessOnThisMachine(t *testing.T) {
 		{"http://notlocalhost:9098", false},
 		{"http://:9098", false},
 	} {
-		got, err := baseURL(func(string) string { return tc.value }, "query-url")
+		got, err := baseURL(func(string) string { return tc.value }, "query_url")
 		switch {
 		case tc.ok && (err != nil || got == ""):
-			t.Errorf("query-url=%q: %q, %v, want it accepted", tc.value, got, err)
-		case !tc.ok && (err == nil || !strings.Contains(err.Error(), envName("query-url")) || strings.Contains(err.Error(), "://")):
-			t.Errorf("query-url=%q: %v, want a refusal naming the setting and not the URL", tc.value, err)
+			t.Errorf("query_url=%q: %q, %v, want it accepted", tc.value, got, err)
+		case !tc.ok && (err == nil || !strings.Contains(err.Error(), envName("query_url")) || strings.Contains(err.Error(), "://")):
+			t.Errorf("query_url=%q: %v, want a refusal naming the setting and not the URL", tc.value, err)
 		}
 	}
 	// Agents may reach the collector over http inside a private network.
-	if _, err := baseURL(func(string) string { return "http://collector.internal:4318" }, "otlp-endpoint"); err != nil {
-		t.Errorf("otlp-endpoint over http to another host: %v, want it accepted", err)
+	if _, err := baseURL(func(string) string { return "http://collector.internal:4318" }, "otlp_endpoint"); err != nil {
+		t.Errorf("otlp_endpoint over http to another host: %v, want it accepted", err)
 	}
 }

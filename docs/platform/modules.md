@@ -494,7 +494,7 @@ The `observability` module is split as the AI Gateway is: the binary holds only 
 - keeps the newest `run.report` of each monitor, which observability-query sends when a run ends, and shows it as the monitor's `latestRun`;
 - serves a monitor run's rerun, audited as `monitor:rerun`, and passes it to observability-query as a `run.rerun` message.
 
-It opens no store and holds no store setting or password: its settings are `otlp-endpoint`, `query-url` and `gateway-otlp-endpoint`. A test fails the build if `cmd/amp` or `cmd/amp-core` links the trace store, the query service or the data plane's init, or if `cmd/amp-observability` links the control part or the core.
+It opens no store and holds no store setting or password: its settings are `otlp_endpoint`, `query_url` and `gateway_otlp_endpoint`. A test fails the build if `cmd/amp` or `cmd/amp-core` links the trace store, the query service or the data plane's init, or if `cmd/amp-observability` links the control part or the core.
 
 No other module reads traces. Evaluation is part of this module: observability-query reads the traces a monitor run scores itself and hands them to the evaluation runners. observability-query accepts only user tokens on its read API, and no `traces.read/v1` capability is built.
 

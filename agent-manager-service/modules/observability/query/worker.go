@@ -342,7 +342,7 @@ func (w *RunWorker) plan(ctx context.Context, run runRow) (*runWork, error) {
 					return nil, runFailure("the judge connection has no key: an Agent Manager Admin sets it again")
 				case !w.cfg.JudgeHosts[judgeHost(conn.BaseURL)]:
 					return nil, runFailure(fmt.Sprintf("the judge connection's host %s is not one this plane's runners may call: "+
-						"whoever runs the plane adds it to query.judge-hosts", judgeHost(conn.BaseURL)))
+						"whoever runs the plane adds it to query.judge_hosts", judgeHost(conn.BaseURL)))
 				}
 				rw.judge, rw.key = &runnerJudge{BaseURL: conn.BaseURL, Model: conn.Model, APIKey: conn.APIKey}, conn.APIKey
 			}

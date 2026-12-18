@@ -131,7 +131,7 @@ func newFakePlane(t *testing.T) *fakePlane {
 func (p *fakePlane) sign(ask obsproto.KeySign) (string, error) {
 	now := time.Now()
 	claims := jwt.MapClaims{
-		"iss": obsproto.AgentKeyIssuer, "sub": ask.Agent, "jti": uuid.NewString(),
+		"iss": obsproto.KeyIssuer, "aud": obsproto.AgentKeyAudience, "sub": ask.Agent, "jti": uuid.NewString(),
 		"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Duration(ask.LifetimeSeconds) * time.Second).Unix(),
 		"org_id": ask.OrgID, "project_uid": ask.ProjectID, "component_uid": ask.AgentID, "environment_uid": ask.EnvironmentID,
 		"organization": ask.Organization, "project": ask.Project, "agent": ask.Agent,

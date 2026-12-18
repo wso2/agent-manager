@@ -62,29 +62,40 @@ files set them on observability-init.
 {{- define "obs.chartSettings" -}}
 {{- $f := include "obs.fullname" . -}}
 {{- $host := trimSuffix "/" (trimPrefix "https://" (toString .Values.agentManager.internalUrl)) -}}
+{{- $query := dict
+  "channel_url" (printf "wss://%s/api/internal/v1/ws/observability/connect" $host)
+  "credential_file" "/amp/credential/credential"
+  "core_insecure_skip_verify" (ternary "true" "false" (eq (toString .Values.agentManager.insecureSkipVerify) "true"))
+-}}
+{{- with .Values.query.database.url -}}
+{{- $_ := set $query "database_url" . -}}
+{{- $_ := set $query "database_user" $.Values.query.database.user -}}
+{{- end -}}
 {{- $s := dict
-  "query.channel-url" (printf "wss://%s/api/internal/v1/ws/observability/connect" $host)
-  "query.credential-file" "/amp/credential/credential"
-  "query.core-insecure-skip-verify" (ternary "true" "false" (eq (toString .Values.agentManager.insecureSkipVerify) "true"))
-  "collector.keys-url" (printf "http://%s-query:%d/keys" $f (int .Values.query.service.port))
+  "query" $query
+  "collector" (dict "keys_url" (printf "http://%s-query:%d/keys" $f (int .Values.query.service.port)))
 -}}
 {{- if .Values.clickhouse.bundled -}}
-{{- $_ := set $s "clickhouse.url" (printf "http://%s-clickhouse:8123" $f) -}}
-{{- end -}}
-{{- with .Values.query.database.url -}}
-{{- $_ := set $s "query.database-url" . -}}
-{{- $_ := set $s "query.database-user" $.Values.query.database.user -}}
+{{- $_ := set $s "clickhouse" (dict "url" (printf "http://%s-clickhouse:8123" $f)) -}}
 {{- end -}}
 {{- toYaml $s -}}
 {{- end -}}
 
-{{/* observability.yaml: config's keys that are set, and the chart's. */}}
+{{/*
+observability.yaml: config's settings that are set, nested under their
+sections as config is, and the chart's.
+*/}}
 {{- define "obs.settings" -}}
 {{- $s := include "obs.chartSettings" . | fromYaml -}}
-{{- range $k, $v := .Values.config -}}
-{{- if ne (toString $v) "" -}}
-{{- if not (kindIs "invalid" $v) -}}
-{{- $_ := set $s $k $v -}}
+{{- range $section, $names := .Values.config -}}
+{{- if kindIs "map" $names -}}
+{{- range $k, $v := $names -}}
+{{- if and (ne (toString $v) "") (not (kindIs "invalid" $v)) -}}
+{{- if not (hasKey $s $section) -}}
+{{- $_ := set $s $section (dict) -}}
+{{- end -}}
+{{- $_ := set (index $s $section) $k $v -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -157,33 +168,43 @@ value to set.
 {{- if and $am.caSecret (eq (toString $am.insecureSkipVerify) "true") -}}
 {{- fail "agentManager.caSecret and agentManager.insecureSkipVerify are both set: set one." -}}
 {{- end -}}
-{{- range $k, $v := .Values.config -}}
+{{- range $section, $names := .Values.config -}}
+{{- if not (or (kindIs "map" $names) (kindIs "invalid" $names)) -}}
+{{- fail (printf "config.%s is not a section: each setting is nested under its section, as in observability.yaml, such as config.query.keys_url (--set config.query.keys_url=...)." $section) -}}
+{{- end -}}
+{{- if kindIs "map" $names -}}
+{{- range $k, $v := $names -}}
 {{- if or (kindIs "map" $v) (kindIs "slice" $v) -}}
-{{- fail (printf "config.%s is not a single value: each config key is one name with dots, such as query.keys-url, so escape the dots with --set ('config.query\\.keys-url=...')." $k) -}}
+{{- fail (printf "config.%s.%s is not a single value." $section $k) -}}
 {{- end -}}
 {{- if hasSuffix "password" $k -}}
-{{- fail (printf "config.%s is a password, and no password goes in config: the bundled ClickHouse's are made at install, and your own ClickHouse's are read from clickhouse.existingSecret." $k) -}}
+{{- fail (printf "config.%s.%s is a password, and no password goes in config: the bundled ClickHouse's are made at install, and your own ClickHouse's are read from clickhouse.existingSecret." $section $k) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- $owned := dict
-  "query.channel-url" "set agentManager.internalUrl"
-  "query.credential-file" "set agentManager.credential"
-  "query.core-insecure-skip-verify" "set agentManager.insecureSkipVerify"
-  "query.signing-key-file" "the init Job writes the signing key into its own Secret"
-  "query.encryption-key-file" "the init Job writes the encryption key beside the signing key"
-  "query.database-url" "set query.database.url"
-  "query.database-user" "set query.database.user"
-  "query.database-file" "the chart keeps the SQLite file on its PersistentVolumeClaim"
+  "query.channel_url" "set agentManager.internalUrl"
+  "query.credential_file" "set agentManager.credential"
+  "query.core_insecure_skip_verify" "set agentManager.insecureSkipVerify"
+  "query.signing_key_file" "the init Job writes the signing key into its own Secret"
+  "query.encryption_key_file" "the init Job writes the encryption key beside the signing key"
+  "query.database_url" "set query.database.url"
+  "query.database_user" "set query.database.user"
+  "query.database_file" "the chart keeps the SQLite file on its PersistentVolumeClaim"
   "query.listen" "observability-query listens on its container's port 8080"
-  "collector.keys-url" "the collector reads observability-query's Service"
-  "query.file-owner" "Secrets carry no file owner"
-  "migrate.file-owner" "Secrets carry no file owner"
-  "store.file-owner" "Secrets carry no file owner"
-  "collector.file-owner" "Secrets carry no file owner"
+  "collector.keys_url" "the collector reads observability-query's Service"
+  "query.file_owner" "Secrets carry no file owner"
+  "migrate.file_owner" "Secrets carry no file owner"
+  "store.file_owner" "Secrets carry no file owner"
+  "collector.file_owner" "Secrets carry no file owner"
 -}}
-{{- range $k, $v := .Values.config -}}
-{{- if and (hasKey $owned $k) (ne (toString $v) "") (not (kindIs "invalid" $v)) -}}
-{{- fail (printf "config.%s is set by the chart: %s." $k (get $owned $k)) -}}
+{{- range $section, $names := .Values.config -}}
+{{- range $k, $v := $names -}}
+{{- $key := printf "%s.%s" $section $k -}}
+{{- if and (hasKey $owned $key) (ne (toString $v) "") (not (kindIs "invalid" $v)) -}}
+{{- fail (printf "config.%s is set by the chart: %s." $key (get $owned $key)) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- $db := .Values.query.database -}}
@@ -199,14 +220,14 @@ value to set.
 {{- $set := include "obs.settings" . | fromYaml -}}
 {{- $ch := .Values.clickhouse -}}
 {{- if $ch.bundled -}}
-{{- if index .Values.config "clickhouse.url" -}}
+{{- if index (default (dict) .Values.config.clickhouse) "url" -}}
 {{- fail "config.clickhouse.url is set, but clickhouse.bundled is true: the bundled ClickHouse's URL is the chart's. For your own ClickHouse, set clickhouse.bundled=false." -}}
 {{- end -}}
 {{- if $ch.existingSecret -}}
 {{- fail "clickhouse.existingSecret is set, but clickhouse.bundled is true: the init Job generates the bundled ClickHouse's passwords. For your own ClickHouse, set clickhouse.bundled=false." -}}
 {{- end -}}
 {{- else -}}
-{{- if not (get $set "clickhouse.url") -}}
+{{- if not (dig "clickhouse" "url" "" $set) -}}
 {{- fail "config.clickhouse.url is required with clickhouse.bundled=false: your ClickHouse's HTTP(S) URL, https://clickhouse.example.com:8443." -}}
 {{- end -}}
 {{- if not $ch.existingSecret -}}
@@ -215,21 +236,21 @@ value to set.
 {{- end -}}
 {{- /* The keys that check users' tokens, as serve checks them. */ -}}
 {{- $issuers := list -}}
-{{- range splitList "," (toString (get $set "query.key-manager-issuer" | default "amp-file-auth")) -}}
+{{- range splitList "," (toString (dig "query" "key_manager_issuer" "" $set | default "amp-file-auth")) -}}
 {{- if trim . -}}{{- $issuers = append $issuers (trim .) -}}{{- end -}}
 {{- end -}}
 {{- $providers := 0 -}}
 {{- range $issuers -}}
 {{- if regexMatch `(?i)^https?://[^/\s]+` . -}}{{- $providers = add1 $providers -}}{{- end -}}
 {{- end -}}
-{{- if get $set "query.key-manager-jwks-url" -}}
+{{- if dig "query" "key_manager_jwks_url" "" $set -}}
 {{- if has "amp-file-auth" $issuers -}}
-{{- fail "config.query.key-manager-jwks-url is set: set config.query.key-manager-issuer to the identity provider's issuer too." -}}
+{{- fail "config.query.key_manager_jwks_url is set: set config.query.key_manager_issuer to the identity provider's issuer too." -}}
 {{- end -}}
-{{- else if and (eq $providers 0) (not (or (get $set "query.keys-url") (get $set "query.core-host"))) -}}
-{{- fail "config.query.keys-url is required with file sign-in: Agent Manager's public keys, which check users' tokens, at <public URL>/auth/external/jwks.json, or http://amp.amp.svc:8080/auth/external/jwks.json with both in one cluster. With an identity provider, set config.query.key-manager-issuer to its issuer URL instead." -}}
+{{- else if and (eq $providers 0) (not (or (dig "query" "keys_url" "" $set) (dig "query" "core_host" "" $set))) -}}
+{{- fail "config.query.keys_url is required with file sign-in: Agent Manager's public keys, which check users' tokens, at <public URL>/auth/external/jwks.json, or http://amp.amp.svc:8080/auth/external/jwks.json with both in one cluster. With an identity provider, set config.query.key_manager_issuer to its issuer URL instead." -}}
 {{- else if and (gt $providers 0) (gt (len $issuers) 1) -}}
-{{- fail "config.query.key-manager-issuer names an identity provider and other issuers: set config.query.key-manager-jwks-url to the keys address they share." -}}
+{{- fail "config.query.key_manager_issuer names an identity provider and other issuers: set config.query.key_manager_jwks_url to the keys address they share." -}}
 {{- end -}}
 {{- range $c := list "query" "collector" -}}
 {{- $ing := (index $.Values $c).ingress -}}

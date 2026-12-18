@@ -84,7 +84,7 @@ services:
       - amp-secrets:/var/lib/agent-manager/secrets
       - gateway-config:/out/gateway
       # The bundled gateway's key folder, which it gives to amp-api.
-      - gateway-span-key:/out/gateway/gateway-span-key
+      - gateway-key:/out/gateway/gateway-key
       - fileauth-config:/out/fileauth
     networks: [amp]
 
@@ -116,14 +116,14 @@ services:
       STACK_QUERY_URL: http://localhost:${AMP_QUERY_PORT:-9098}
       # Where the AI Gateway module writes the bundled gateway's key, which
       # gateway-runtime reads.
-      STACK_GATEWAY_SPAN_KEY_FILE: /amp/gateway-span-key/span-key
+      STACK_GATEWAY_KEY_FILE: /amp/gateway-key/key
     volumes:
       - ./amp.yaml:/etc/amp/amp.yaml:ro
       - ./secrets:/run/secrets:ro
       - amp-data:/var/lib/agent-manager
       - amp-secrets:/var/lib/agent-manager/secrets
       - gateway-config:/amp/gw:ro
-      - gateway-span-key:/amp/gateway-span-key
+      - gateway-key:/amp/gateway-key
       - fileauth-config:/amp/fileauth:ro
       # AMP_INTERNAL_TLS_DIR, a folder with cert.pem and key.pem; unset, an
       # empty volume that nothing reads.
@@ -221,12 +221,12 @@ services:
         case ",$$(echo "$$AMP_PROFILES" | tr -d ' ')," in
           *,observability,*)
             i=0
-            while [ ! -s /amp/gateway-span-key/span-key ] && [ $$i -lt 60 ]; do i=$$((i+1)); sleep 1; done
-            if key="$$(cat /amp/gateway-span-key/span-key 2>/dev/null)" && [ -n "$$key" ]; then
+            while [ ! -s /amp/gateway-key/key ] && [ $$i -lt 60 ]; do i=$$((i+1)); sleep 1; done
+            if key="$$(cat /amp/gateway-key/key 2>/dev/null)" && [ -n "$$key" ]; then
               export OTEL_EXPORTER_OTLP_TRACES_HEADERS="$$key"
               set -- --pol.config /amp/gw/gateway-runtime.toml
             else
-              echo "gateway-runtime: no gateway key in /amp/gateway-span-key/span-key, so gateway spans are off until gateway-runtime is restarted" >&2
+              echo "gateway-runtime: no gateway key in /amp/gateway-key/key, so gateway spans are off until gateway-runtime is restarted" >&2
             fi
             ;;
         esac
@@ -246,7 +246,7 @@ services:
       AMP_PROFILES: ${COMPOSE_PROFILES:-}
     volumes:
       - gateway-config:/amp/gw:ro
-      - gateway-span-key:/amp/gateway-span-key:ro
+      - gateway-key:/amp/gateway-key:ro
       - ./gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
     depends_on:
       gateway-controller:
@@ -408,7 +408,7 @@ services:
     user: *query-user
     command: ["serve", "--config", "/amp/query/settings.yaml"]
     environment:
-      MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE: /amp/query/reader-password
+      MODULE_OBSERVABILITY_CLICKHOUSE_READER_PASSWORD_FILE: /amp/query/reader-password
       MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE: /amp/query/cleaner-password
       MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE: /amp/query/scorer-password
     ports:
@@ -421,7 +421,7 @@ services:
       # Its signing key folder: the image makes it 0700 for its user, and no
       # other container mounts it.
       - observability-signing:/amp/signing
-      # Its own database, a SQLite file unless query.database-url names a
+      # Its own database, a SQLite file unless query.database_url names a
       # PostgreSQL one: the copy of the evaluation settings, the schedule and
       # the runs. No other container mounts it. Back it up.
       - observability-data:/amp/data
@@ -475,7 +475,7 @@ volumes:
   amp-secrets:
   gateway-config:
   gateway-data:
-  gateway-span-key:
+  gateway-key:
   fileauth-config:
   amp-internal-tls:
   observability-query-credential:

@@ -724,7 +724,7 @@ func checkPlaneName(raw string) (string, error) {
 // checkPlaneAddresses checks the shape of the three addresses only, as the shared plane's settings are checked:
 // amp-api never calls them. The error names the field, never the value.
 func checkPlaneAddresses(a planeAddresses) (planeAddresses, error) {
-	otlp, err := checkBaseURL("otlp-endpoint", a.OTLPEndpoint)
+	otlp, err := checkBaseURL("otlp_endpoint", a.OTLPEndpoint)
 	if err = addressError("otlpEndpoint", a.OTLPEndpoint, otlp, err); err != nil {
 		return planeAddresses{}, err
 	}
@@ -732,7 +732,7 @@ func checkPlaneAddresses(a planeAddresses) (planeAddresses, error) {
 	if err = addressError("gatewayOtlpEndpoint", a.GatewayOTLPEndpoint, gateway, err); err != nil {
 		return planeAddresses{}, err
 	}
-	query, err := checkBaseURL("query-url", a.QueryURL)
+	query, err := checkBaseURL("query_url", a.QueryURL)
 	if err = addressError("queryUrl", a.QueryURL, query, err); err != nil {
 		return planeAddresses{}, err
 	}

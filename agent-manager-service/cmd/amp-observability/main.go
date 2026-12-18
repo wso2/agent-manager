@@ -183,7 +183,7 @@ func initDir(dir string, config func(string) string) error {
 	}
 	cfg := obsinit.Config{
 		Store: s, Owners: owners,
-		KeysURL: cmp.Or(config("collector.keys-url"), obsinit.DefaultKeysURL),
+		KeysURL: cmp.Or(config("collector.keys_url"), obsinit.DefaultKeysURL),
 	}
 	if err := obsinit.Write(cfg, dir); err != nil {
 		return fmt.Errorf("observability: %w", err)
@@ -191,16 +191,16 @@ func initDir(dir string, config func(string) string) error {
 	return nil
 }
 
-// fileOwners are the owners of each reader's folder, from the file-owner settings.
+// fileOwners are the owners of each reader's folder, from the file_owner settings.
 func fileOwners(config func(string) string) (map[string]*initfiles.Owner, error) {
 	owners := map[string]*initfiles.Owner{}
 	var errs []error
 	for _, f := range []struct{ dir, key string }{
-		{obsinit.QueryDir, "query.file-owner"},
-		{obsinit.MigrateDir, "migrate.file-owner"},
-		{obsinit.StoreDir, "store.file-owner"},
-		{obsinit.CollectorDir, "collector.file-owner"},
-		{obsinit.RunnerDir, "runner.file-owner"},
+		{obsinit.QueryDir, "query.file_owner"},
+		{obsinit.MigrateDir, "migrate.file_owner"},
+		{obsinit.StoreDir, "store.file_owner"},
+		{obsinit.CollectorDir, "collector.file_owner"},
+		{obsinit.RunnerDir, "runner.file_owner"},
 	} {
 		o, err := initfiles.ParseOwner(config(f.key))
 		if err != nil {

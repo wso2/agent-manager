@@ -64,7 +64,7 @@ func send(srv *Server, method, target, token string) *httptest.ResponseRecorder 
 
 // runPaths are a monitor's run routes for one of its runs, by name.
 func runPaths(m monitorCopy, runID string) map[string][2]string {
-	base := "/monitors/" + m.ID + "/runs"
+	base := apiPrefix + "/monitors/" + m.ID + "/runs"
 	ids := "?projectId=" + m.ProjectID + "&agentId=" + m.AgentID
 	return map[string][2]string{
 		"list": {http.MethodGet, base + ids},
