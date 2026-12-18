@@ -46,12 +46,14 @@ type runRoute struct {
 	handler         http.HandlerFunc
 }
 
+// readMonitors is the permission the run routes need.
+var readMonitors = permission{obsproto.UserMonitorReadScope, "read monitors"}
+
 // routes are the run routes, as the OpenAPI document describes them.
 func (h runRoutes) routes() []runRoute {
-	read := permission{obsproto.UserMonitorReadScope, "read monitors"}
 	return []runRoute{
-		{http.MethodGet, "/monitors/{monitorId}/runs", read, h.list},
-		{http.MethodGet, "/monitors/{monitorId}/runs/{runId}", read, h.get},
+		{http.MethodGet, "/monitors/{monitorId}/runs", readMonitors, h.list},
+		{http.MethodGet, "/monitors/{monitorId}/runs/{runId}", readMonitors, h.get},
 	}
 }
 

@@ -71,7 +71,7 @@ func TestAgentHandlerForwardsToService(t *testing.T) {
 			return errBoom
 		},
 	}
-	h := NewAgentHandler(svc)
+	h := NewAgentHandler(svc, nil)
 	ctx := context.Background()
 
 	agents, total, err := h.ListAgents(ctx, "org", "proj", 5, 10)
@@ -153,7 +153,7 @@ func (s *infraSvcStub) CreateProject(_ context.Context, ouID string, payload api
 
 func TestProjectHandler(t *testing.T) {
 	svc := &infraSvcStub{}
-	h := NewProjectHandler(svc)
+	h := NewProjectHandler(svc, nil)
 
 	projects, total, err := h.ListProjects(context.Background(), "org", 3, 6)
 	require.NoError(t, err)

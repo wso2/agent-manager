@@ -152,8 +152,9 @@ export const evalPlugin: PluginManifest = {
       type: "nav-item",
       id: "evaluators-nav",
       level: "org",
-      section: "evaluation",
-      order: 10,
+      // In the Agent management section, after Agent identities (20).
+      section: "agents",
+      order: 30,
       label: "Evaluators",
       icon: Code,
       route: orgNav.evaluators,

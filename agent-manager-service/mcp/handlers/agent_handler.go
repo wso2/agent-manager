@@ -26,10 +26,13 @@ import (
 
 type AgentHandler struct {
 	agentSvc services.AgentManagerService
+	// events, when set, drops a deleted agent's event subscriptions, as the REST route does.
+	events services.EventsCleaner
 }
 
-func NewAgentHandler(agentSvc services.AgentManagerService) *AgentHandler {
-	return &AgentHandler{agentSvc: agentSvc}
+// NewAgentHandler returns the agent handler; events may be nil.
+func NewAgentHandler(agentSvc services.AgentManagerService, events services.EventsCleaner) *AgentHandler {
+	return &AgentHandler{agentSvc: agentSvc, events: events}
 }
 
 func (h *AgentHandler) ListAgents(ctx context.Context, ouID string, projName string, limit int32, offset int32) ([]*models.AgentResponse, int32, error) {
@@ -43,4 +46,19 @@ func (h *AgentHandler) GetAgent(ctx context.Context, ouID string, projectName st
 
 func (h *AgentHandler) CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv1.CreateAgentRequest) error {
 	return h.agentSvc.CreateAgent(ctx, ouID, projectName, req)
+}
+
+// UpdateAgentBasicInfo keeps the agent's identity: the zero AgentIdentityUpdate leaves it untouched.
+func (h *AgentHandler) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv1.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
+	return h.agentSvc.UpdateAgentBasicInfo(ctx, ouID, projectName, agentName, req, services.AgentIdentityUpdate{})
+}
+
+func (h *AgentHandler) DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) error {
+	if err := h.agentSvc.DeleteAgent(ctx, ouID, projectName, agentName); err != nil {
+		return err
+	}
+	if h.events != nil {
+		h.events.RemoveForAgent(ctx, ouID, projectName, agentName)
+	}
+	return nil
 }

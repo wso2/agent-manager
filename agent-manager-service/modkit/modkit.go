@@ -347,6 +347,18 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
+// PermissionDenied is a tool's refusal for a permission the caller lacks besides the one the tool was registered
+// with, found with Runtime.Can because it depends on the arguments, as a route's AlsoRequires would check it. The
+// core answers it as it answers a missing scope, and records it as an authorization denial, not as a failed call.
+type PermissionDenied struct {
+	// Permission is the permission missing, named as Runtime.Can takes it.
+	Permission string
+	// Message is what the caller sees.
+	Message string
+}
+
+func (e *PermissionDenied) Error() string { return e.Message }
+
 // Reject returns an Error with status 400.
 func Reject(format string, args ...any) error {
 	return &Error{Status: http.StatusBadRequest, Message: fmt.Sprintf(format, args...)}

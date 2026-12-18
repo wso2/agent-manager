@@ -142,7 +142,7 @@ type evaluation struct {
 
 // evaluationRoutes mounts the evaluator, monitor and judge connection routes; each change is also queued for the plane through copy.
 func evaluationRoutes(rt modkit.Runtime, copy settingsCopy) {
-	e := evaluation{db: rt.DB, core: rt.Core, can: rt.Can, secrets: rt.Secrets, log: rt.Logger(), copy: copy, notify: notifierOf(rt)}
+	e := newEvaluation(rt, copy)
 	const evaluators = "/observability/evaluators"
 	const monitors = "/observability/agents/{agentName}/monitors"
 	const monitor = monitors + "/{monitorName}"
@@ -171,6 +171,11 @@ func evaluationRoutes(rt modkit.Runtime, copy settingsCopy) {
 	} {
 		rt.Handle(r.method, r.path, r.perm, r.h, r.opts...)
 	}
+}
+
+// newEvaluation is what serves the evaluation routes and tools, from rt.
+func newEvaluation(rt modkit.Runtime, copy settingsCopy) evaluation {
+	return evaluation{db: rt.DB, core: rt.Core, can: rt.Can, secrets: rt.Secrets, log: rt.Logger(), copy: copy, notify: notifierOf(rt)}
 }
 
 // maxEvaluationBody caps a request body on the evaluation routes.

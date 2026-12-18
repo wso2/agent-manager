@@ -47,14 +47,24 @@ interface ComingSoonEntry {
   route: { path: string; wildPath: string };
   section: string;
   order: number;
+  dividerBefore?: boolean;
 }
 
 const COMING_SOON: ComingSoonEntry[] = [
-  { id: "analytics", label: "Analytics", icon: ChartColumn, route: orgNav.analytics, section: "observability", order: 10 },
+  // A standalone item after Credentials (3) and before Events (10), not in a section.
+  {
+    id: "analytics",
+    label: "Analytics",
+    icon: ChartColumn,
+    route: orgNav.analytics,
+    section: "footer",
+    order: 5,
+    dividerBefore: true,
+  },
 ];
 
 // Models are the models plugin's pages, under the Models section, so they have no placeholder here.
-// Items of optional modules (Agent identities, Groups, Roles, Evaluators, and the org-wide
+// Items of optional modules (Agent identities, Evaluators, and the org-wide
 // Traces, Logs, Metrics and Monitors placeholders) are not listed
 // here: the shell keeps the items of a module's plugin in the menu, locked, while the
 // plugin is off (see PluginManifest.requires).
@@ -78,6 +88,7 @@ const comingSoonContributions = COMING_SOON.flatMap(
       label: entry.label,
       icon: entry.icon,
       route: entry.route,
+      ...(entry.dividerBefore ? { dividerBefore: true } : {}),
     },
   ],
 );

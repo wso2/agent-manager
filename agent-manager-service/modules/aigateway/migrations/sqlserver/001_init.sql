@@ -814,3 +814,23 @@ CREATE TABLE mod_ai_gateway_llm_proxy_providers (
     CONSTRAINT ck_mod_ai_gateway_llm_proxy_providers_1 CHECK (key_name IS NULL OR LEN(CONCAT(CAST(key_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
 CREATE INDEX idx_mod_ai_gateway_llm_proxy_providers_provider_id ON mod_ai_gateway_llm_proxy_providers (provider_id);
+
+CREATE TABLE mod_ai_gateway_llm_provider_key_revocations (
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    provider_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    key_name NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_provider_key_revocations PRIMARY KEY NONCLUSTERED (provider_id, key_name),
+    CONSTRAINT ck_mod_ai_gateway_llm_provider_key_revocations_1 CHECK (LEN(CONCAT(CAST(key_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+);
+CREATE INDEX idx_mod_ai_gateway_llm_provider_key_revocations_org_id ON mod_ai_gateway_llm_provider_key_revocations (org_id);
+
+CREATE TABLE mod_ai_gateway_llm_proxy_retirements (
+    proxy_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    proxy_handle NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_proxy_retirements PRIMARY KEY (proxy_id),
+    CONSTRAINT ck_mod_ai_gateway_llm_proxy_retirements_1 CHECK (LEN(CONCAT(CAST(proxy_handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+);
+CREATE INDEX idx_mod_ai_gateway_llm_proxy_retirements_org_id ON mod_ai_gateway_llm_proxy_retirements (org_id);

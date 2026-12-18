@@ -313,7 +313,10 @@ func (s *testSession) CallTool(ctx context.Context, p *gomcp.CallToolParams) (*g
 func setupTestServer(t *testing.T) (*testSession, *MockToolsetHandler) {
 	t.Helper()
 	mock := NewMockToolsetHandler()
-	tools := &Tools{Deployments: mock, LLMProviders: mock, MCPProxies: mock, AgentConfigs: mock, Core: mock}
+	tools := &Tools{
+		Deployments: mock, LLMProviders: mock, MCPProxies: mock, AgentConfigs: mock, Core: mock,
+		Gateways: mock, Costs: mock, AgentSettings: mock, LLMProxies: mock, Catalog: mock, A2AProxies: mock,
+	}
 	return setupTestServerWithToolsets(t, tools), mock
 }
 
@@ -351,14 +354,25 @@ var allToolSpecs = func() []toolTestSpec {
 	specs = append(specs, llmProviderToolSpecs()...)
 	specs = append(specs, mcpProxyToolSpecs()...)
 	specs = append(specs, agentConfigToolSpecs()...)
+	specs = append(specs, agentConfigManageToolSpecs()...)
+	specs = append(specs, llmProviderDeployToolSpecs()...)
+	specs = append(specs, mcpProxyManageToolSpecs()...)
+	specs = append(specs, gatewayToolSpecs()...)
+	specs = append(specs, costToolSpecs()...)
+	specs = append(specs, agentSettingsToolSpecs()...)
+	specs = append(specs, proxyAndCatalogToolSpecs()...)
 	return specs
 }()
 
-// unionScopes covers every permission any tool declares.
+// secondPermissions are checked by tools beside the one they are registered under, as their REST routes require
+// both.
+var secondPermissions = []rbac.Permission{gwperm.DeployNonProduction}
+
+// unionScopes covers every permission any tool declares, and the second permissions.
 func unionScopes() string {
 	seen := map[string]bool{}
 	var scopes []string
-	for _, spec := range allToolSpecs {
+	for _, spec := range append(slices.Clone(allToolSpecs), toolTestSpec{permissions: secondPermissions}) {
 		for _, perm := range spec.permissions {
 			if !seen[perm.Scope()] {
 				seen[perm.Scope()] = true
@@ -427,5 +441,53 @@ func TestToolSpecs(t *testing.T) {
 			}
 			spec.validateCall(t, calls[0].([]interface{}))
 		})
+	}
+}
+
+// callTool calls a tool and returns whether it failed and its text.
+func callTool(t *testing.T, s *testSession, name string, args map[string]any) (bool, string) {
+	t.Helper()
+	res, err := s.CallTool(context.Background(), &gomcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("CallTool %s: %v", name, err)
+	}
+	return res.IsError, res.Content[0].(*gomcp.TextContent).Text
+}
+
+// mustCall calls a tool that must succeed and returns its text.
+func mustCall(t *testing.T, s *testSession, name string, args map[string]any) string {
+	t.Helper()
+	failed, text := callTool(t, s, name, args)
+	if failed {
+		t.Fatalf("%s failed: %s", name, text)
+	}
+	return text
+}
+
+// mustFail calls a tool that must fail and returns its message.
+func mustFail(t *testing.T, s *testSession, name string, args map[string]any) string {
+	t.Helper()
+	failed, text := callTool(t, s, name, args)
+	if !failed {
+		t.Fatalf("%s succeeded, want an error: %s", name, text)
+	}
+	return text
+}
+
+// argAt returns a recorded call's argument.
+func argAt(t *testing.T, m *MockToolsetHandler, method string, i int) interface{} {
+	t.Helper()
+	calls := m.calls[method]
+	if len(calls) == 0 {
+		t.Fatalf("%s was not called; calls: %v", method, m.calls)
+	}
+	return calls[0].([]interface{})[i]
+}
+
+// assertNoSecret fails when text carries the test credential.
+func assertNoSecret(t *testing.T, text string) {
+	t.Helper()
+	if strings.Contains(text, testSecret) || strings.Contains(text, "sk-must-never") {
+		t.Errorf("output carries the credential: %s", text)
 	}
 }

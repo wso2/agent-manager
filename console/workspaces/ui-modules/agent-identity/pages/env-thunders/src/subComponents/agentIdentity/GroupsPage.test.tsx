@@ -87,24 +87,22 @@ describe("GroupsPage", () => {
       { orgName: "acme", envName: "dev" },
       { offset: 0, limit: 10 },
     ]);
-    // Several environments: one tab each, plus the create action in the tab bar.
-    expect(screen.getByRole("tab", { name: "Development" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Production" })).toBeInTheDocument();
+    // The Roles | Groups tabs, Groups selected, plus the create action in the tab bar.
+    expect(screen.getByRole("tab", { name: "Groups" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("button", { name: "Create group" })).toBeInTheDocument();
   });
 
-  it("switches environment from the tab bar", () => {
+  it("links the Roles tab, keeping the environment", () => {
     apiState.queries.useListAgentIdentityGroups = {
       data: { groups: [group("g1", "on-call")], total: 1 },
     };
-    renderPage();
+    renderPage("/org/acme/thunder-instances/groups?envName=prod");
 
-    fireEvent.click(screen.getByRole("tab", { name: "Production" }));
-
-    expect(screen.getByRole("tab", { name: "Production" })).toHaveAttribute(
-      "aria-selected",
-      "true",
+    expect(screen.getByRole("tab", { name: "Roles" })).toHaveAttribute(
+      "href",
+      "/org/acme/thunder-instances/roles?envName=prod",
     );
+    expect(screen.getByRole("tab", { name: "Roles" })).toHaveAttribute("aria-selected", "false");
     expect(last(apiState.calls.useListAgentIdentityGroups)?.[0]).toEqual({
       orgName: "acme",
       envName: "prod",

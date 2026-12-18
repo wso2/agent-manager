@@ -23,6 +23,7 @@ import (
 
 	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -41,6 +42,7 @@ const (
 	testGatewayID     = "00000000-0000-0000-0000-0000000000a1"
 	testProxyID       = "test-proxy"
 	testGuardrailName = "pii-masking"
+	testPlanID        = "gold"
 	// testSecret stands in for an upstream credential; no tool output may contain it.
 	testSecret = "Bearer sk-must-never-be-returned"
 )
@@ -52,14 +54,26 @@ func setupTestServer(t *testing.T) (*gomcp.ClientSession, *MockToolsetHandler) {
 
 	// records every method call so tests can verify wiring after a tool invocation.
 	mock := NewMockToolsetHandler()
-	toolsets := &Toolsets{
-		ProjectToolset:     mock,
-		AgentToolset:       mock,
-		EnvironmentToolset: mock,
-		LLMProviderToolset: mock,
-		MCPServerToolset:   mock,
+	return setupTestServerWithMock(t, mock), mock
+}
+
+// allToolsets backs every core toolset with mock.
+func allToolsets(mock *MockToolsetHandler) *Toolsets {
+	return &Toolsets{
+		ProjectToolset:             mock,
+		AgentToolset:               mock,
+		EnvironmentToolset:         mock,
+		LLMProviderToolset:         mock,
+		LLMProviderTemplateToolset: mock,
+		MCPServerToolset:           mock,
+		SubscriptionPlanToolset:    mock,
 	}
-	return setupTestServerWithToolsets(t, toolsets), mock
+}
+
+// setupTestServerWithMock is setupTestServer over a mock the test has prepared.
+func setupTestServerWithMock(t *testing.T, mock *MockToolsetHandler) *gomcp.ClientSession {
+	t.Helper()
+	return setupTestServerWithToolsets(t, allToolsets(mock))
 }
 
 // lower-level helper used when a test needs to register only a subset of toolsets
@@ -112,7 +126,10 @@ type toolTestSpec struct {
 	name string
 
 	// Toolset group names, used by partial-registration tests
-	toolset string // "project", "agent", "environment", "llm_provider" or "mcp_server"
+	toolset string // "project", "agent", "environment", "llm_provider", "llm_provider_template", "mcp_server" or "subscription_plan"
+
+	// action is the audit action the tool must declare: the one its REST route derives. Required.
+	action audit.Action
 
 	// Permissions the tool must declare via addTool. Required: the
 	// registration test fails any tool whose spec leaves this empty.
@@ -139,6 +156,8 @@ var allToolSpecs = func() []toolTestSpec {
 	specs = append(specs, agentToolSpecs()...)
 	specs = append(specs, environmentToolSpecs()...)
 	specs = append(specs, providerAndServerToolSpecs()...)
+	specs = append(specs, llmProviderWriteToolSpecs()...)
+	specs = append(specs, subscriptionPlanToolSpecs()...)
 	return specs
 }()
 

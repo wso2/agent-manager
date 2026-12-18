@@ -244,9 +244,15 @@ func (s *LLMProviderDeploymentService) DeployLLMProvider(ctx context.Context, pr
 
 	var applied *reconcile.Applied
 	err = s.tx(ctx, func(tx *gorm.DB) error {
+		if err := s.requireStillPlaced(ctx, tx, ouID, provider.UUID, gatewayUUID); err != nil {
+			return err
+		}
 		applied, err = s.core.Deploy(ctx, tx, providerPlacement(provider, ouID, gatewayUUID))
 		return err
 	})
+	if errors.Is(err, ErrPlacementChanged) {
+		return nil, err
+	}
 	if err != nil {
 		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: failed to deploy", "providerID", logsafe.SanitizeForLog(providerID), "error", err)
 		return nil, fmt.Errorf("failed to create deployment: %w", err)
@@ -254,6 +260,32 @@ func (s *LLMProviderDeploymentService) DeployLLMProvider(ctx context.Context, pr
 
 	slog.Info("LLMProviderDeploymentService.DeployLLMProvider: deployment started", "providerID", logsafe.SanitizeForLog(providerID), "deploymentID", applied.DeploymentID)
 	return applied.Deployment, nil
+}
+
+// requireStillPlaced refuses with ErrPlacementChanged a redeploy to a gateway that the caller's ExpectPlacement
+// named but the provider has since been taken off. The caller's permission check passed for a placement that
+// included the gateway, so redeploying it without one would place the provider again where another request removed
+// it. The status rows are locked first and the check is made in the deploy's transaction, so an undeploy cannot
+// commit between them. A gateway the expectation does not name is a new placement the caller was allowed to make,
+// and a deploy with no expectation, as REST makes, is not checked.
+func (s *LLMProviderDeploymentService) requireStillPlaced(ctx context.Context, tx *gorm.DB, ouID string, providerUUID, gatewayUUID uuid.UUID) error {
+	if !expectsPlacementOn(ctx, gatewayUUID.String()) {
+		return nil
+	}
+	if err := s.deploymentRepo.LockStatusRows(ctx, tx, ouID, []uuid.UUID{providerUUID}); err != nil {
+		return err
+	}
+	var placed int64
+	if err := tx.WithContext(ctx).Model(&gwmodels.DeploymentStatusRecord{}).
+		Where("artifact_id = ? AND org_id = ? AND gateway_id = ? AND status_desired = ?",
+			providerUUID, ouID, gatewayUUID, gwmodels.DeploymentStatusDeployed).
+		Count(&placed).Error; err != nil {
+		return fmt.Errorf("failed to check the provider's placement: %w", err)
+	}
+	if placed == 0 {
+		return ErrPlacementChanged
+	}
+	return nil
 }
 
 // validateDeployBase accepts only a deploy of the current configuration. Redeploying an earlier deployment is a

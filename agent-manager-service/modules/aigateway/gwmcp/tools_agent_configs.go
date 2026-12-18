@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 
@@ -285,32 +286,18 @@ func requireProductionTier(
 	ctx context.Context, toolName string, t *Tools, ouID string,
 	envNames []string, named bool,
 ) ([]string, []string, error) {
-	if t.Can != nil && t.Can(ctx, short(gwperm.DeployProduction)) {
-		return envNames, nil, nil
-	}
-	if t.Core == nil {
-		return nil, nil, fmt.Errorf("%s: environment lookup is not available", toolName)
-	}
-	envs, err := t.Core.ListEnvironments(ctx, ouID)
+	refused, err := productionWithoutScope(ctx, toolName, t, ouID, envNames)
 	if err != nil {
-		return nil, nil, wrapToolError(toolName, err)
-	}
-	production := make(map[string]bool, len(envs))
-	for _, env := range envs {
-		if env.IsProduction {
-			production[env.Name] = true
-		}
-	}
-	var allowed, refused []string
-	for _, name := range envNames {
-		if production[name] {
-			refused = append(refused, name)
-		} else {
-			allowed = append(allowed, name)
-		}
+		return nil, nil, err
 	}
 	if len(refused) == 0 {
 		return envNames, nil, nil
+	}
+	var allowed []string
+	for _, name := range envNames {
+		if !slices.Contains(refused, name) {
+			allowed = append(allowed, name)
+		}
 	}
 	if !named && len(allowed) > 0 {
 		return allowed, refused, nil
@@ -318,6 +305,34 @@ func requireProductionTier(
 	return nil, nil, fmt.Errorf("%s: %s is required to configure production environment %s. "+
 		"Pass only non-production environments, or use a token with that scope",
 		toolName, gwperm.Scope(gwperm.DeployProduction), strings.Join(refused, ", "))
+}
+
+// productionWithoutScope returns the production environments among envNames when the caller lacks the production
+// deploy scope, and none when it has it.
+func productionWithoutScope(ctx context.Context, toolName string, t *Tools, ouID string, envNames []string) ([]string, error) {
+	if t.Can != nil && t.Can(ctx, short(gwperm.DeployProduction)) {
+		return nil, nil
+	}
+	if t.Core == nil {
+		return nil, fmt.Errorf("%s: environment lookup is not available", toolName)
+	}
+	envs, err := t.Core.ListEnvironments(ctx, ouID)
+	if err != nil {
+		return nil, wrapToolError(toolName, err)
+	}
+	production := make(map[string]bool, len(envs))
+	for _, env := range envs {
+		if env.IsProduction {
+			production[env.Name] = true
+		}
+	}
+	var refused []string
+	for _, name := range envNames {
+		if production[name] {
+			refused = append(refused, name)
+		}
+	}
+	return refused, nil
 }
 
 // attachedProxies lists the per-agent LLM proxy each environment got, so a

@@ -93,6 +93,11 @@ type AgentModelConfigResponse struct {
 	EnvironmentVariables []EnvironmentVariableConfig       `json:"environmentVariables"`
 	CreatedAt            time.Time                         `json:"createdAt"`
 	UpdatedAt            time.Time                         `json:"updatedAt"`
+
+	// Revision identifies the stored configuration this response was read from: its name, description and
+	// per-environment targets and settings. It is never rendered. A caller that builds an update from this response
+	// passes it to the service's ExpectAgentConfigRevision so the update refuses once the configuration has changed.
+	Revision string `json:"-"`
 }
 
 // EnvModelConfigResponse represents environment-specific config in response

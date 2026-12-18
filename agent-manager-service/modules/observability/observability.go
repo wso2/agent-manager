@@ -154,6 +154,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	}
 	planeRoutes(rt, planes{db: rt.DB, host: rt, core: rt.Core, hub: h, log: rt.Logger()})
 	evaluationRoutes(rt, settings)
+	evaluationTools(rt, newEvaluation(rt, settings))
 	h.addCopy(obsproto.CopySettings, settings.full)
 	h.completeOnSend(obsproto.KindSettingChanged, settings.current)
 	h.on(obsproto.KindHealthReport, reports{db: rt.DB, log: rt.Logger()}.report)

@@ -89,6 +89,18 @@ type Gateway struct {
 	ModelChecker    *gwsvc.ModelChecker
 	ModelTargetKeys *gwsvc.ModelTargetKeys
 
+	// The services below back the module's MCP tools, which call the same methods the REST controllers do.
+	LLMProxyService           *gwsvc.LLMProxyService
+	LLMProxyDeploymentService *gwsvc.LLMProxyDeploymentService
+	CatalogService            gwsvc.CatalogService
+	BudgetService             gwsvc.BudgetService
+	CostService               gwsvc.CostService
+	PricingService            gwsvc.PricingService
+	MCPProxyScopeService      gwsvc.MCPProxyScopeService
+	MCPProxyIssuerService     gwsvc.MCPProxyIssuerService
+	A2AAgentCardService       gwsvc.A2AAgentCardService
+	A2AProxyService           gwsvc.A2AProxyService
+
 	// CostManagementDisabled is COST_MANAGEMENT_ENABLED false: the cost routes answer 404.
 	CostManagementDisabled bool `wire:"-"`
 }

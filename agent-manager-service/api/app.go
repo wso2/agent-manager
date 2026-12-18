@@ -165,17 +165,17 @@ func MakeHTTPHandlerWithModules(params *wiring.AppParams, extraAPIRoutes func(*h
 	// that refuse to act when they cannot be audited would fail every MCP call
 	// that reaches them. Auth stays outermost so claims are present by the time
 	// a handler emits.
-	mcpMiddleware := func(next http.Handler) http.Handler {
-		return params.AuthMiddleware(
-			middleware.WithAuditRecorder(params.AuditRecorder, audit.SurfaceMCP)(next),
-		)
-	}
+	mcpMiddleware := mcpMiddlewareOf(params.AuthMiddleware, params.AuditRecorder)
 	mcpDeps := mcp.Dependencies{
 		InfraResourceManager: params.InfraResourceManager,
 		AgentManagerService:  params.AgentManagerService,
 		EnvironmentService:   params.EnvironmentService,
 		LLMProviderService:   params.LLMProviderService,
 		MCPServerService:     params.MCPServerService,
+		// The plan tools and the delete tools' event cleanup, as the REST routes have them.
+		SubscriptionPlanService:    params.SubscriptionPlanService,
+		LLMProviderTemplateService: params.LLMProviderTemplateService,
+		EventsCleaner:              params.EventsCleaner,
 	}
 	if modules != nil {
 		mcpDeps.ModuleTools = moduleTools{modules}
@@ -301,4 +301,15 @@ func (m moduleTools) ModuleTools() []tools.ModuleTool {
 		})
 	}
 	return out
+}
+
+// mcpMiddlewareOf is what every /mcp request goes through: authentication, the audit recorder, and a check of the
+// token's organization, which tools rely on as the only source of it. A token without an ouId, or with an ouId that
+// is not a UUID, is refused with 403 before any tool runs, and the refusal is recorded, as on a REST route. Unlike
+// REST, the token may leave ouHandle out: tools find the organization by its ID.
+func mcpMiddlewareOf(auth func(http.Handler) http.Handler, recorder audit.Recorder) func(http.Handler) http.Handler {
+	requireOrg := middleware.RequireTokenOrgID()
+	return func(next http.Handler) http.Handler {
+		return auth(middleware.WithAuditRecorder(recorder, audit.SurfaceMCP)(requireOrg(next.ServeHTTP)))
+	}
 }

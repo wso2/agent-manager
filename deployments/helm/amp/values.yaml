@@ -48,8 +48,8 @@ modules:
   # Finds AI agents the organization runs outside Agent Manager. The source
   # code scan is a docker run command an admin runs on their own machine; it
   # saves a results file that the admin uploads in the console. scannerImage
-  # is the image that command runs. No scanner image is released yet, so the
-  # console refuses to build the command until it is set.
+  # is the image that command runs. A release sets it to the scanner image
+  # released with it; unset, the console refuses to build the command.
   shadow-ai-discovery:
     enabled: false
     scannerImage: ""

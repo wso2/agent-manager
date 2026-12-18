@@ -69,8 +69,24 @@ type LLMProxyRepository interface {
 	// being released, and returns every record so marked, this time or before. The caller revokes each record's key,
 	// then calls ForgetProviders for those whose key is gone. It ends an update that KeepDroppedProviders marked.
 	MarkDroppedProviders(ctx context.Context, ouID string, proxyUUID uuid.UUID) ([]gwmodels.LLMProxyProvider, error)
-	// ForgetProviders deletes the record and stored key of each of providerUUIDs that is still being released.
-	ForgetProviders(ctx context.Context, ouID string, proxyUUID uuid.UUID, providerUUIDs []uuid.UUID) error
+	// ForgetProviders deletes the record and stored key of each of released that is still being released under the
+	// same key name.
+	ForgetProviders(ctx context.Context, ouID string, proxyUUID uuid.UUID, released []gwmodels.LLMProxyProvider) error
+	// RecordKeyRevocations records, for revocation, the key the proxy holds on each additional provider it keeps a
+	// record of; fallbackKeyName names a key recorded without a name. Call it before deleting the proxy.
+	RecordKeyRevocations(ctx context.Context, ouID string, proxyUUID uuid.UUID, fallbackKeyName string) error
+	// PendingKeyRevocations lists the keys of deleted proxies still to be revoked in the organization.
+	PendingKeyRevocations(ctx context.Context, ouID string) ([]gwmodels.PendingKeyRevocation, error)
+	// ForgetKeyRevocation deletes a pending revocation once its key is revoked.
+	ForgetKeyRevocation(ctx context.Context, providerUUID uuid.UUID, keyName string) error
+	// RecordRetirement records, in tx, that the proxy is to be retired: tx is the transaction that detaches it.
+	RecordRetirement(ctx context.Context, tx *gorm.DB, ouID string, proxyUUID uuid.UUID, proxyHandle string) error
+	// Retirements lists the organization's proxies still to be retired that were recorded before recordedBefore.
+	Retirements(ctx context.Context, ouID string, recordedBefore time.Time) ([]gwmodels.LLMProxyRetirement, error)
+	// ForgetRetirement deletes a proxy's retirement once it is retired, or no longer to be.
+	ForgetRetirement(ctx context.Context, proxyUUID uuid.UUID) error
+	// IsMapped reports whether an agent configuration's environment uses the proxy.
+	IsMapped(ctx context.Context, proxyUUID uuid.UUID) (bool, error)
 	Exists(proxyID, ouID string) (bool, error)
 	// IsAgentOrMonitorProxy reports whether AMS created the proxy for an agent's LLM configuration or a monitor.
 	IsAgentOrMonitorProxy(ctx context.Context, proxyHandle, ouID string) (bool, error)
@@ -553,31 +569,118 @@ func (r *LLMProxyRepo) MarkDroppedProviders(
 	return marked, nil
 }
 
-// ForgetProviders deletes the record and stored key of each of providerUUIDs the proxy is still releasing. It
-// changes nothing unless it can forget all of them.
-func (r *LLMProxyRepo) ForgetProviders(ctx context.Context, ouID string, proxyUUID uuid.UUID, providerUUIDs []uuid.UUID) error {
-	if len(providerUUIDs) == 0 {
+// ForgetProviders deletes the record and stored key of each of released the proxy is still releasing under the key
+// name it was released with: a provider re-added and released again since holds a newer key, which another release
+// is revoking. It changes nothing unless it can forget all of them.
+func (r *LLMProxyRepo) ForgetProviders(
+	ctx context.Context, ouID string, proxyUUID uuid.UUID, released []gwmodels.LLMProxyProvider,
+) error {
+	if len(released) == 0 {
 		return nil
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if _, err := dbx.LockRows(tx, "mod_ai_gateway_llm_proxies", "provider_id", "id = ?", proxyUUID); err != nil {
 			return fmt.Errorf("lock proxy %s: %w", proxyUUID, err)
 		}
-		for _, id := range providerUUIDs {
-			res := tx.Where("proxy_id = ? AND provider_id = ? AND releasing = ?", proxyUUID, id, true).
+		for _, row := range released {
+			res := tx.Where("proxy_id = ? AND provider_id = ? AND releasing = ? AND COALESCE(key_name, '') = ?",
+				proxyUUID, row.ProviderUUID, true, row.KeyName).
 				Delete(&gwmodels.LLMProxyProvider{})
 			if res.Error != nil {
-				return fmt.Errorf("forget additional provider %s of proxy %s: %w", id, proxyUUID, res.Error)
+				return fmt.Errorf("forget additional provider %s of proxy %s: %w", row.ProviderUUID, proxyUUID, res.Error)
 			}
 			if res.RowsAffected == 0 {
 				continue
 			}
-			if err := r.secrets.In(tx).Delete(ctx, ouID, gwsecret.LLMProxyProvider(proxyUUID, id.String())); err != nil {
+			if err := r.secrets.In(tx).Delete(ctx, ouID, gwsecret.LLMProxyProvider(proxyUUID, row.ProviderUUID.String())); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// RecordKeyRevocations records the key the proxy holds on each additional provider it keeps a record of, routed to or
+// being released, as a pending revocation. A key already pending stays as it is.
+func (r *LLMProxyRepo) RecordKeyRevocations(ctx context.Context, ouID string, proxyUUID uuid.UUID, fallbackKeyName string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var rows []gwmodels.LLMProxyProvider
+		if err := tx.Where("proxy_id = ?", proxyUUID).Find(&rows).Error; err != nil {
+			return fmt.Errorf("read the additional providers of proxy %s: %w", proxyUUID, err)
+		}
+		now := dbx.Now()
+		for _, row := range rows {
+			name := row.KeyName
+			if name == "" {
+				name = fallbackKeyName
+			}
+			pending := gwmodels.PendingKeyRevocation{OrgID: ouID, ProviderUUID: row.ProviderUUID, KeyName: name, CreatedAt: now}
+			if _, err := dbx.InsertIfAbsent(tx, &pending); err != nil {
+				return fmt.Errorf("record the key of additional provider %s of proxy %s for revocation: %w",
+					row.ProviderUUID, proxyUUID, err)
+			}
+		}
+		return nil
+	})
+}
+
+// PendingKeyRevocations lists the organization's keys still to be revoked, oldest first.
+func (r *LLMProxyRepo) PendingKeyRevocations(ctx context.Context, ouID string) ([]gwmodels.PendingKeyRevocation, error) {
+	pending := []gwmodels.PendingKeyRevocation{}
+	if err := r.db.WithContext(ctx).Where("org_id = ?", ouID).Order("created_at").Find(&pending).Error; err != nil {
+		return nil, fmt.Errorf("list pending key revocations: %w", err)
+	}
+	return pending, nil
+}
+
+// ForgetKeyRevocation deletes a pending revocation.
+func (r *LLMProxyRepo) ForgetKeyRevocation(ctx context.Context, providerUUID uuid.UUID, keyName string) error {
+	if err := r.db.WithContext(ctx).Where("provider_id = ? AND key_name = ?", providerUUID, keyName).
+		Delete(&gwmodels.PendingKeyRevocation{}).Error; err != nil {
+		return fmt.Errorf("forget the pending revocation of key %s: %w", keyName, err)
+	}
+	return nil
+}
+
+// RecordRetirement records the proxy's retirement in tx. A retirement already recorded stays as it is.
+func (r *LLMProxyRepo) RecordRetirement(
+	ctx context.Context, tx *gorm.DB, ouID string, proxyUUID uuid.UUID, proxyHandle string,
+) error {
+	row := gwmodels.LLMProxyRetirement{ProxyUUID: proxyUUID, OrgID: ouID, ProxyHandle: proxyHandle, CreatedAt: dbx.Now()}
+	if _, err := dbx.InsertIfAbsent(tx.WithContext(ctx), &row); err != nil {
+		return fmt.Errorf("record the retirement of proxy %s: %w", proxyHandle, err)
+	}
+	return nil
+}
+
+// Retirements lists the organization's retirements recorded before recordedBefore, oldest first.
+func (r *LLMProxyRepo) Retirements(
+	ctx context.Context, ouID string, recordedBefore time.Time,
+) ([]gwmodels.LLMProxyRetirement, error) {
+	rows := []gwmodels.LLMProxyRetirement{}
+	if err := r.db.WithContext(ctx).Where("org_id = ? AND created_at < ?", ouID, recordedBefore).
+		Order("created_at").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("list proxy retirements: %w", err)
+	}
+	return rows, nil
+}
+
+// ForgetRetirement deletes a proxy's retirement.
+func (r *LLMProxyRepo) ForgetRetirement(ctx context.Context, proxyUUID uuid.UUID) error {
+	if err := r.db.WithContext(ctx).Where("proxy_id = ?", proxyUUID).Delete(&gwmodels.LLMProxyRetirement{}).Error; err != nil {
+		return fmt.Errorf("forget the retirement of proxy %s: %w", proxyUUID, err)
+	}
+	return nil
+}
+
+// IsMapped reports whether an environment of an agent configuration uses the proxy.
+func (r *LLMProxyRepo) IsMapped(ctx context.Context, proxyUUID uuid.UUID) (bool, error) {
+	var n int64
+	if err := r.db.WithContext(ctx).Table("mod_ai_gateway_agent_model_config_llm").Where("llm_proxy_id = ?", proxyUUID).
+		Count(&n).Error; err != nil {
+		return false, fmt.Errorf("check whether proxy %s is in use: %w", proxyUUID, err)
+	}
+	return n > 0, nil
 }
 
 // prepareAdditionalProviders stages each additional provider's key before the owning transaction.

@@ -662,13 +662,20 @@ func guardrailMajor(version string) string {
 var credentialParamNames = []string{
 	"apikey", "secret", "password", "passwd", "passphrase", "credential",
 	"accesskey", "privatekey", "subscriptionkey", "accountkey",
-	"accesstoken", "authtoken", "bearertoken",
+	"accesstoken", "authtoken", "bearertoken", "refreshtoken", "idtoken", "sessiontoken",
 }
 
 // credentialParam returns the dotted path of the first parameter in params
 // whose name holds a credential, at any depth, or "". A name that is exactly
 // "key" or "token" counts too, but names such as keywords or maxTokens do not.
 func credentialParam(params map[string]any, prefix string) string {
+	// params may itself be a header entry, such as a top-level {"name": "Authorization", "value": ...}.
+	if isCredentialHeaderEntry(params) {
+		if prefix == "" {
+			return "value"
+		}
+		return prefix + ".value"
+	}
 	for name, value := range params {
 		path := name
 		if prefix != "" {
@@ -677,18 +684,23 @@ func credentialParam(params map[string]any, prefix string) string {
 		if isCredentialName(name) {
 			return path
 		}
-		switch v := value.(type) {
-		case map[string]any:
-			if p := credentialParam(v, path); p != "" {
+		if p := credentialInValue(value, path); p != "" {
+			return p
+		}
+	}
+	return ""
+}
+
+// credentialInValue scans one parameter value for a credential, descending through maps and through lists at any
+// depth, lists of lists included.
+func credentialInValue(value any, path string) string {
+	switch v := value.(type) {
+	case map[string]any:
+		return credentialParam(v, path)
+	case []any:
+		for i, item := range v {
+			if p := credentialInValue(item, fmt.Sprintf("%s[%d]", path, i)); p != "" {
 				return p
-			}
-		case []any:
-			for i, item := range v {
-				if m, ok := item.(map[string]any); ok {
-					if p := credentialParam(m, fmt.Sprintf("%s[%d]", path, i)); p != "" {
-						return p
-					}
-				}
 			}
 		}
 	}
@@ -706,8 +718,9 @@ func redactCredentialParams(params map[string]any) map[string]any {
 		return nil
 	}
 	out := make(map[string]any, len(params))
+	header := isCredentialHeaderEntry(params)
 	for name, value := range params {
-		if isCredentialName(name) {
+		if isCredentialName(name) || (header && name == "value") {
 			out[name] = redactedValue
 			continue
 		}
@@ -731,13 +744,46 @@ func redactCredentialValue(value any) any {
 	}
 }
 
-func isCredentialName(name string) bool {
-	normalized := strings.Map(func(r rune) rune {
+// credentialHeaderNames are header names, normalized as isCredentialName does, whose value is a credential.
+var credentialHeaderNames = []string{"authorization", "proxyauthorization", "cookie", "setcookie"}
+
+// isCredentialHeaderEntry reports whether m is a header entry, such as set-headers takes, {"name": ..., "value": ...},
+// that names a credential header: Authorization, Cookie or any credential-named header such as X-API-Key. Its value
+// is a credential even though the parameter is named "value".
+// isCredentialHeaderName reports whether name is a header whose value is a credential, such as Authorization or Cookie.
+func isCredentialHeaderName(name string) bool {
+	normalized := normalizeParamName(name)
+	for _, h := range credentialHeaderNames {
+		if normalized == h {
+			return true
+		}
+	}
+	return false
+}
+
+func isCredentialHeaderEntry(m map[string]any) bool {
+	name, ok := m["name"].(string)
+	if !ok {
+		return false
+	}
+	if _, has := m["value"]; !has {
+		return false
+	}
+	return isCredentialName(name) || isCredentialHeaderName(name)
+}
+
+// normalizeParamName lowercases name and removes the separators - _ . and space.
+func normalizeParamName(name string) string {
+	return strings.Map(func(r rune) rune {
 		if r == '-' || r == '_' || r == '.' || r == ' ' {
 			return -1
 		}
 		return unicode.ToLower(r)
 	}, name)
+}
+
+func isCredentialName(name string) bool {
+	normalized := normalizeParamName(name)
 	if normalized == "key" || normalized == "token" {
 		return true
 	}

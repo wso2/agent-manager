@@ -59,6 +59,10 @@ done
 for f in deployments/compose/docker-compose.evaluation.yml deployments/compose/observability/docker-compose.evaluation.yml; do
 	check "$f takes the runner image from .env" grep -qF "image: \${AMP_EVALUATION_RUNNER_IMAGE:-" "$f"
 done
+check "product chart's scanner image pinned" \
+	grep -qx "    scannerImage: ghcr.io/wso2/acp-agent-discovery-scanner:v$version" deployments/helm/amp/values.yaml
+check "bundle's scanner image pinned" \
+	grep -qx "ACP_AGENT_DISCOVERY_SCANNER_IMAGE=ghcr.io/wso2/acp-agent-discovery-scanner:v$version" deployments/compose/.env.example
 # The release commit's chart builds as the docs say: no stale lock to refuse it.
 check "product chart builds at the release version" helm dependency build deployments/helm/amp >/dev/null
 

@@ -805,3 +805,26 @@ tables:
     indexes: [[provider_id]]
     foreign_keys:
       - {columns: [org_id, proxy_id], references: mod_ai_gateway_llm_proxies, ref_columns: [org_id, id], on_delete: cascade}
+
+  # A key a deleted proxy held on an additional provider, whose revocation has not succeeded yet. Recorded before the
+  # proxy goes, so a failed revocation is retried by a later save; deleted once the key is revoked.
+  - name: mod_ai_gateway_llm_provider_key_revocations
+    columns:
+      - {name: org_id, type: id}
+      - {name: provider_id, type: id}
+      - {name: key_name, type: text, size: 255}
+      - {name: created_at, type: time}
+    primary_key: [provider_id, key_name]
+    indexes: [[org_id]]
+
+  # A proxy an agent configuration stopped using, still to be undeployed and deleted with its provider keys. Recorded
+  # in the transaction that detaches the proxy, so a failed retirement is retried; deleted once the proxy is gone.
+  # No foreign key: the row outlives the proxy's deletion until it is forgotten.
+  - name: mod_ai_gateway_llm_proxy_retirements
+    columns:
+      - {name: proxy_id, type: id}
+      - {name: org_id, type: id}
+      - {name: proxy_handle, type: text, size: 255}
+      - {name: created_at, type: time}
+    primary_key: [proxy_id]
+    indexes: [[org_id]]
