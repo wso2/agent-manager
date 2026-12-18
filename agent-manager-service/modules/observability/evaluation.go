@@ -159,7 +159,7 @@ func evaluationRoutes(rt modkit.Runtime, copy settingsCopy) {
 		{http.MethodGet, monitors, PermMonitorRead, e.listMonitors, nil},
 		{http.MethodPost, monitors, PermMonitorCreate, e.createMonitor, nil},
 		{http.MethodGet, monitor, PermMonitorRead, e.getMonitor, nil},
-		{http.MethodPatch, monitor, PermMonitorUpdate, e.updateMonitor, nil},
+		{http.MethodPut, monitor, PermMonitorUpdate, e.updateMonitor, nil},
 		{http.MethodDelete, monitor, PermMonitorDelete, e.deleteMonitor, nil},
 		{http.MethodPost, monitor + "/start", PermMonitorExecute, e.startMonitor, []modkit.RouteOption{modkit.Audit(ActionMonitorStart)}},
 		{http.MethodPost, monitor + "/stop", PermMonitorExecute, e.stopMonitor, []modkit.RouteOption{modkit.Audit(ActionMonitorStop)}},

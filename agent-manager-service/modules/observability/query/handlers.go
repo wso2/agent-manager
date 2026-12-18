@@ -31,6 +31,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 const (
@@ -136,12 +137,13 @@ func (h handlers) listTraces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := TraceListResponse{
-		Traces:     make([]TraceOverview, 0, len(page.Traces)),
+		List:       make([]TraceOverview, 0, len(page.Traces)),
 		Pagination: tracePagination(window, page),
 	}
 	for _, t := range page.Traces {
-		resp.Traces = append(resp.Traces, overview(t))
+		resp.List = append(resp.List, overview(t))
 	}
+	resp.Count = len(resp.List)
 	if withScores {
 		ids := make([]string, len(page.Traces))
 		for i, t := range page.Traces {
@@ -152,8 +154,8 @@ func (h handlers) listTraces(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, r, err)
 			return
 		}
-		for i := range resp.Traces {
-			resp.Traces[i].Scores = sums[resp.Traces[i].TraceID]
+		for i := range resp.List {
+			resp.List[i].Scores = sums[resp.List[i].TraceID]
 		}
 	}
 	h.ok(w, r, resp)
@@ -179,7 +181,7 @@ func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := TraceExportResponse{
-		Traces:     make([]FullTrace, 0, len(page.Traces)),
+		List:       make([]FullTrace, 0, len(page.Traces)),
 		Pagination: tracePagination(window, page),
 	}
 	// The export takes no cursor, so it offers none.
@@ -209,9 +211,10 @@ func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
 				full.Spans = append(full.Spans, toSpan(t.TraceID, sp.Details()))
 			}
 			resp.SpansTruncated = resp.SpansTruncated || len(spans.Spans) < spans.Total
-			resp.Traces = append(resp.Traces, full)
+			resp.List = append(resp.List, full)
 		}
 	}
+	resp.Count = len(resp.List)
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q",
 		"traces-export-"+time.Now().UTC().Format("20060102-150405")+".json"))
 	w.Header().Set("Cache-Control", "no-store")
@@ -243,7 +246,7 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := SpanListResponse{
-		Spans:      make([]SpanSummary, 0, len(page.Spans)),
+		List:       make([]SpanSummary, 0, len(page.Spans)),
 		Pagination: Pagination{Limit: window.limit, Total: page.Total},
 	}
 	for _, sp := range page.Spans {
@@ -260,8 +263,9 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 				InputTokens: sp.Tokens.InputTokens, OutputTokens: sp.Tokens.OutputTokens, TotalTokens: sp.Tokens.TotalTokens,
 			}
 		}
-		resp.Spans = append(resp.Spans, sum)
+		resp.List = append(resp.List, sum)
 	}
+	resp.Count = len(resp.List)
 	if withScores {
 		if resp.Scores, err = h.scoresOfTrace(r, r.PathValue("traceId"), window.start, window.end); err != nil {
 			h.fail(w, r, err)
@@ -455,5 +459,5 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, ErrorResponse{Error: "error", Message: msg})
+	httpx.WriteErrorResponse(w, status, msg)
 }

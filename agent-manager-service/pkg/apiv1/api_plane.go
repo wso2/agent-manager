@@ -23,13 +23,13 @@ import (
 type PlaneAPIService service
 
 type ApiConnectObservabilityPlaneRequest struct {
-	ctx                              context.Context
-	ApiService                       *PlaneAPIService
-	connectObservabilityPlaneRequest *ConnectObservabilityPlaneRequest
+	ctx                        context.Context
+	ApiService                 *PlaneAPIService
+	observabilityPlaneDocument *ObservabilityPlaneDocument
 }
 
-func (r ApiConnectObservabilityPlaneRequest) ConnectObservabilityPlaneRequest(connectObservabilityPlaneRequest ConnectObservabilityPlaneRequest) ApiConnectObservabilityPlaneRequest {
-	r.connectObservabilityPlaneRequest = &connectObservabilityPlaneRequest
+func (r ApiConnectObservabilityPlaneRequest) ObservabilityPlaneDocument(observabilityPlaneDocument ObservabilityPlaneDocument) ApiConnectObservabilityPlaneRequest {
+	r.observabilityPlaneDocument = &observabilityPlaneDocument
 	return r
 }
 
@@ -77,8 +77,8 @@ func (a *PlaneAPIService) ConnectObservabilityPlaneExecute(r ApiConnectObservabi
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.connectObservabilityPlaneRequest == nil {
-		return localVarReturnValue, nil, reportError("connectObservabilityPlaneRequest is required and must be specified")
+	if r.observabilityPlaneDocument == nil {
+		return localVarReturnValue, nil, reportError("observabilityPlaneDocument is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -99,7 +99,7 @@ func (a *PlaneAPIService) ConnectObservabilityPlaneExecute(r ApiConnectObservabi
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.connectObservabilityPlaneRequest
+	localVarPostBody = r.observabilityPlaneDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -123,7 +123,7 @@ func (a *PlaneAPIService) ConnectObservabilityPlaneExecute(r ApiConnectObservabi
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -134,7 +134,7 @@ func (a *PlaneAPIService) ConnectObservabilityPlaneExecute(r ApiConnectObservabi
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -145,7 +145,7 @@ func (a *PlaneAPIService) ConnectObservabilityPlaneExecute(r ApiConnectObservabi
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -156,7 +156,7 @@ func (a *PlaneAPIService) ConnectObservabilityPlaneExecute(r ApiConnectObservabi
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -279,7 +279,7 @@ func (a *PlaneAPIService) CreateObservabilityPlaneCredentialExecute(r ApiCreateO
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -290,7 +290,7 @@ func (a *PlaneAPIService) CreateObservabilityPlaneCredentialExecute(r ApiCreateO
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -301,7 +301,7 @@ func (a *PlaneAPIService) CreateObservabilityPlaneCredentialExecute(r ApiCreateO
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -312,7 +312,7 @@ func (a *PlaneAPIService) CreateObservabilityPlaneCredentialExecute(r ApiCreateO
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -436,7 +436,7 @@ func (a *PlaneAPIService) CreateObservabilityPlaneJoinCodeExecute(r ApiCreateObs
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -447,7 +447,7 @@ func (a *PlaneAPIService) CreateObservabilityPlaneJoinCodeExecute(r ApiCreateObs
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -458,7 +458,7 @@ func (a *PlaneAPIService) CreateObservabilityPlaneJoinCodeExecute(r ApiCreateObs
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -469,7 +469,7 @@ func (a *PlaneAPIService) CreateObservabilityPlaneJoinCodeExecute(r ApiCreateObs
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -591,7 +591,7 @@ func (a *PlaneAPIService) DisconnectObservabilityPlaneExecute(r ApiDisconnectObs
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -602,7 +602,7 @@ func (a *PlaneAPIService) DisconnectObservabilityPlaneExecute(r ApiDisconnectObs
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -613,7 +613,7 @@ func (a *PlaneAPIService) DisconnectObservabilityPlaneExecute(r ApiDisconnectObs
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -624,7 +624,7 @@ func (a *PlaneAPIService) DisconnectObservabilityPlaneExecute(r ApiDisconnectObs
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -655,7 +655,7 @@ type ApiGetObservabilityPlaneRequest struct {
 	ApiService *PlaneAPIService
 }
 
-func (r ApiGetObservabilityPlaneRequest) Execute() (*ObservabilityPlane, *http.Response, error) {
+func (r ApiGetObservabilityPlaneRequest) Execute() (*ObservabilityPlaneDocument, *http.Response, error) {
 	return r.ApiService.GetObservabilityPlaneExecute(r)
 }
 
@@ -679,13 +679,13 @@ func (a *PlaneAPIService) GetObservabilityPlane(ctx context.Context) ApiGetObser
 
 // Execute executes the request
 //
-//	@return ObservabilityPlane
-func (a *PlaneAPIService) GetObservabilityPlaneExecute(r ApiGetObservabilityPlaneRequest) (*ObservabilityPlane, *http.Response, error) {
+//	@return ObservabilityPlaneDocument
+func (a *PlaneAPIService) GetObservabilityPlaneExecute(r ApiGetObservabilityPlaneRequest) (*ObservabilityPlaneDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *ObservabilityPlane
+		localVarReturnValue *ObservabilityPlaneDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "PlaneAPIService.GetObservabilityPlane")
@@ -739,7 +739,7 @@ func (a *PlaneAPIService) GetObservabilityPlaneExecute(r ApiGetObservabilityPlan
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -750,7 +750,7 @@ func (a *PlaneAPIService) GetObservabilityPlaneExecute(r ApiGetObservabilityPlan
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -761,7 +761,7 @@ func (a *PlaneAPIService) GetObservabilityPlaneExecute(r ApiGetObservabilityPlan
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -807,7 +807,7 @@ func (r ApiJoinObservabilityPlaneRequest) JoinObservabilityPlaneRequest(joinObse
 	return r
 }
 
-func (r ApiJoinObservabilityPlaneRequest) Execute() (*ObservabilityPlane, *http.Response, error) {
+func (r ApiJoinObservabilityPlaneRequest) Execute() (*ObservabilityPlaneDocument, *http.Response, error) {
 	return r.ApiService.JoinObservabilityPlaneExecute(r)
 }
 
@@ -830,13 +830,13 @@ func (a *PlaneAPIService) JoinObservabilityPlane(ctx context.Context) ApiJoinObs
 
 // Execute executes the request
 //
-//	@return ObservabilityPlane
-func (a *PlaneAPIService) JoinObservabilityPlaneExecute(r ApiJoinObservabilityPlaneRequest) (*ObservabilityPlane, *http.Response, error) {
+//	@return ObservabilityPlaneDocument
+func (a *PlaneAPIService) JoinObservabilityPlaneExecute(r ApiJoinObservabilityPlaneRequest) (*ObservabilityPlaneDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *ObservabilityPlane
+		localVarReturnValue *ObservabilityPlaneDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "PlaneAPIService.JoinObservabilityPlane")
@@ -895,7 +895,7 @@ func (a *PlaneAPIService) JoinObservabilityPlaneExecute(r ApiJoinObservabilityPl
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -906,7 +906,7 @@ func (a *PlaneAPIService) JoinObservabilityPlaneExecute(r ApiJoinObservabilityPl
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -917,7 +917,7 @@ func (a *PlaneAPIService) JoinObservabilityPlaneExecute(r ApiJoinObservabilityPl
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -928,7 +928,7 @@ func (a *PlaneAPIService) JoinObservabilityPlaneExecute(r ApiJoinObservabilityPl
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1052,7 +1052,7 @@ func (a *PlaneAPIService) RemoveObservabilityPlaneOrganizationExecute(r ApiRemov
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1063,7 +1063,7 @@ func (a *PlaneAPIService) RemoveObservabilityPlaneOrganizationExecute(r ApiRemov
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1074,7 +1074,7 @@ func (a *PlaneAPIService) RemoveObservabilityPlaneOrganizationExecute(r ApiRemov
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1085,7 +1085,7 @@ func (a *PlaneAPIService) RemoveObservabilityPlaneOrganizationExecute(r ApiRemov
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()

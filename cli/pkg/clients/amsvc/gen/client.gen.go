@@ -20218,6 +20218,38 @@ func NewListMonitorsRequest(server string, agentName ObservabilityAgentName, par
 	if params != nil {
 		queryValues := queryURL.Query()
 
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
 		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 			return nil, err
 		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
@@ -20486,7 +20518,7 @@ func NewUpdateMonitorRequestWithBody(server string, agentName ObservabilityAgent
 		queryURL.RawQuery = queryValues.Encode()
 	}
 
-	req, err := http.NewRequest("PATCH", queryURL.String(), body)
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -32219,10 +32251,10 @@ type ListMonitorsResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *MonitorListResponse
-	JSON400      *ObservabilityBadRequest
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityResourceNotFound
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32245,13 +32277,13 @@ func (r ListMonitorsResp) StatusCode() int {
 type CreateMonitorResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON201      *MonitorResponse
-	JSON400      *ObservabilityBadRequest
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityResourceNotFound
-	JSON409      *ObservabilityConflict
-	JSON413      *ObservabilityTooLarge
+	JSON201      *MonitorDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON413      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32274,10 +32306,10 @@ func (r CreateMonitorResp) StatusCode() int {
 type DeleteMonitorResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON400      *ObservabilityBadRequest
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityResourceNotFound
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32300,11 +32332,11 @@ func (r DeleteMonitorResp) StatusCode() int {
 type GetMonitorResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *MonitorResponse
-	JSON400      *ObservabilityBadRequest
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityResourceNotFound
+	JSON200      *MonitorDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32327,12 +32359,12 @@ func (r GetMonitorResp) StatusCode() int {
 type UpdateMonitorResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *MonitorResponse
-	JSON400      *ObservabilityBadRequest
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityResourceNotFound
-	JSON413      *ObservabilityTooLarge
+	JSON200      *MonitorDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON413      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32355,11 +32387,11 @@ func (r UpdateMonitorResp) StatusCode() int {
 type RerunMonitorRunResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON400      *ObservabilityBadRequest
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityResourceNotFound
-	JSON409      *ObservabilityConflict
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32382,12 +32414,12 @@ func (r RerunMonitorRunResp) StatusCode() int {
 type StartMonitorResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *MonitorResponse
-	JSON400      *ObservabilityBadRequest
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityResourceNotFound
-	JSON409      *ObservabilityConflict
+	JSON200      *MonitorDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32410,12 +32442,12 @@ func (r StartMonitorResp) StatusCode() int {
 type StopMonitorResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *MonitorResponse
-	JSON400      *ObservabilityBadRequest
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityResourceNotFound
-	JSON409      *ObservabilityConflict
+	JSON200      *MonitorDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32439,13 +32471,13 @@ type CreateSpanKeyResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *TokenResponse
-	JSON400      *ObservabilityErrorResponse
-	JSON401      *ObservabilityUnauthorized
-	JSON404      *ObservabilityErrorResponse
-	JSON409      *ObservabilityErrorResponse
-	JSON429      *ObservabilityErrorResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON429      *ErrorResponse
 	JSON501      *ModuleDisabled
-	JSON503      *ObservabilityErrorResponse
+	JSON503      *ErrorResponse
 }
 
 // Status returns HTTPResponse.Status
@@ -32468,9 +32500,9 @@ type ListEvaluatorsResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *EvaluatorListResponse
-	JSON400      *ObservabilityBadRequest
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32493,12 +32525,12 @@ func (r ListEvaluatorsResp) StatusCode() int {
 type CreateEvaluatorResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON201      *EvaluatorResponse
-	JSON400      *ObservabilityBadRequest
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON409      *ObservabilityConflict
-	JSON413      *ObservabilityTooLarge
+	JSON201      *EvaluatorDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON413      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32521,10 +32553,10 @@ func (r CreateEvaluatorResp) StatusCode() int {
 type DeleteEvaluatorResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityResourceNotFound
-	JSON409      *ObservabilityConflict
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32547,10 +32579,10 @@ func (r DeleteEvaluatorResp) StatusCode() int {
 type GetEvaluatorResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *EvaluatorResponse
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityResourceNotFound
+	JSON200      *EvaluatorDocument
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32573,13 +32605,13 @@ func (r GetEvaluatorResp) StatusCode() int {
 type UpdateEvaluatorResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *EvaluatorResponse
-	JSON400      *ObservabilityBadRequest
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityResourceNotFound
-	JSON409      *ObservabilityConflict
-	JSON413      *ObservabilityTooLarge
+	JSON200      *EvaluatorDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON413      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32602,10 +32634,10 @@ func (r UpdateEvaluatorResp) StatusCode() int {
 type GetJudgeConnectionResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *JudgeConnectionResponse
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityErrorResponse
+	JSON200      *JudgeConnectionDocument
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32628,11 +32660,11 @@ func (r GetJudgeConnectionResp) StatusCode() int {
 type SetJudgeConnectionResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *JudgeConnectionResponse
-	JSON400      *ObservabilityBadRequest
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON413      *ObservabilityTooLarge
+	JSON200      *JudgeConnectionDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON413      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32655,10 +32687,10 @@ func (r SetJudgeConnectionResp) StatusCode() int {
 type DisconnectObservabilityPlaneResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityErrorResponse
-	JSON409      *ObservabilityErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32681,10 +32713,10 @@ func (r DisconnectObservabilityPlaneResp) StatusCode() int {
 type GetObservabilityPlaneResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *ObservabilityPlane
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON404      *ObservabilityErrorResponse
+	JSON200      *ObservabilityPlaneDocument
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32708,10 +32740,10 @@ type ConnectObservabilityPlaneResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON201      *ObservabilityPlaneCredential
-	JSON400      *ObservabilityBadRequest
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON409      *ObservabilityErrorResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32735,10 +32767,10 @@ type CreateObservabilityPlaneCredentialResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *ObservabilityPlaneCredential
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityErrorResponse
-	JSON404      *ObservabilityErrorResponse
-	JSON409      *ObservabilityConflict
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32761,11 +32793,11 @@ func (r CreateObservabilityPlaneCredentialResp) StatusCode() int {
 type JoinObservabilityPlaneResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *ObservabilityPlane
-	JSON400      *ObservabilityErrorResponse
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityForbidden
-	JSON409      *ObservabilityErrorResponse
+	JSON200      *ObservabilityPlaneDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32789,10 +32821,10 @@ type CreateObservabilityPlaneJoinCodeResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON201      *ObservabilityPlaneJoinCode
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityErrorResponse
-	JSON404      *ObservabilityErrorResponse
-	JSON409      *ObservabilityErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32815,10 +32847,10 @@ func (r CreateObservabilityPlaneJoinCodeResp) StatusCode() int {
 type RemoveObservabilityPlaneOrganizationResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON401      *ObservabilityUnauthorized
-	JSON403      *ObservabilityErrorResponse
-	JSON404      *ObservabilityErrorResponse
-	JSON409      *ObservabilityErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -32842,8 +32874,8 @@ type GetAgentSetupResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *AgentSetup
-	JSON401      *ObservabilityUnauthorized
-	JSON404      *ObservabilityNotFound
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -52446,28 +52478,28 @@ func ParseListMonitorsResp(rsp *http.Response) (*ListMonitorsResp, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityBadRequest
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityResourceNotFound
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -52500,49 +52532,49 @@ func ParseCreateMonitorResp(rsp *http.Response) (*CreateMonitorResp, error) {
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest MonitorResponse
+		var dest MonitorDocument
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON201 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityBadRequest
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityResourceNotFound
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityConflict
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
-		var dest ObservabilityTooLarge
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -52575,28 +52607,28 @@ func ParseDeleteMonitorResp(rsp *http.Response) (*DeleteMonitorResp, error) {
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityBadRequest
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityResourceNotFound
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -52629,35 +52661,35 @@ func ParseGetMonitorResp(rsp *http.Response) (*GetMonitorResp, error) {
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest MonitorResponse
+		var dest MonitorDocument
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityBadRequest
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityResourceNotFound
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -52690,42 +52722,42 @@ func ParseUpdateMonitorResp(rsp *http.Response) (*UpdateMonitorResp, error) {
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest MonitorResponse
+		var dest MonitorDocument
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityBadRequest
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityResourceNotFound
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
-		var dest ObservabilityTooLarge
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -52758,35 +52790,35 @@ func ParseRerunMonitorRunResp(rsp *http.Response) (*RerunMonitorRunResp, error) 
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityBadRequest
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityResourceNotFound
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityConflict
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -52819,42 +52851,42 @@ func ParseStartMonitorResp(rsp *http.Response) (*StartMonitorResp, error) {
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest MonitorResponse
+		var dest MonitorDocument
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityBadRequest
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityResourceNotFound
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityConflict
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -52887,42 +52919,42 @@ func ParseStopMonitorResp(rsp *http.Response) (*StopMonitorResp, error) {
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest MonitorResponse
+		var dest MonitorDocument
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityBadRequest
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityResourceNotFound
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityConflict
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -52962,35 +52994,35 @@ func ParseCreateSpanKeyResp(rsp *http.Response) (*CreateSpanKeyResp, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53004,7 +53036,7 @@ func ParseCreateSpanKeyResp(rsp *http.Response) (*CreateSpanKeyResp, error) {
 		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53037,21 +53069,21 @@ func ParseListEvaluatorsResp(rsp *http.Response) (*ListEvaluatorsResp, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityBadRequest
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53084,42 +53116,42 @@ func ParseCreateEvaluatorResp(rsp *http.Response) (*CreateEvaluatorResp, error) 
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest EvaluatorResponse
+		var dest EvaluatorDocument
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON201 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityBadRequest
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityConflict
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
-		var dest ObservabilityTooLarge
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53152,28 +53184,28 @@ func ParseDeleteEvaluatorResp(rsp *http.Response) (*DeleteEvaluatorResp, error) 
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityResourceNotFound
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityConflict
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53206,28 +53238,28 @@ func ParseGetEvaluatorResp(rsp *http.Response) (*GetEvaluatorResp, error) {
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest EvaluatorResponse
+		var dest EvaluatorDocument
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityResourceNotFound
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53260,49 +53292,49 @@ func ParseUpdateEvaluatorResp(rsp *http.Response) (*UpdateEvaluatorResp, error) 
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest EvaluatorResponse
+		var dest EvaluatorDocument
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityBadRequest
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityResourceNotFound
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityConflict
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
-		var dest ObservabilityTooLarge
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53335,28 +53367,28 @@ func ParseGetJudgeConnectionResp(rsp *http.Response) (*GetJudgeConnectionResp, e
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest JudgeConnectionResponse
+		var dest JudgeConnectionDocument
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53389,35 +53421,35 @@ func ParseSetJudgeConnectionResp(rsp *http.Response) (*SetJudgeConnectionResp, e
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest JudgeConnectionResponse
+		var dest JudgeConnectionDocument
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityBadRequest
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
-		var dest ObservabilityTooLarge
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53450,28 +53482,28 @@ func ParseDisconnectObservabilityPlaneResp(rsp *http.Response) (*DisconnectObser
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53504,28 +53536,28 @@ func ParseGetObservabilityPlaneResp(rsp *http.Response) (*GetObservabilityPlaneR
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ObservabilityPlane
+		var dest ObservabilityPlaneDocument
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53565,28 +53597,28 @@ func ParseConnectObservabilityPlaneResp(rsp *http.Response) (*ConnectObservabili
 		response.JSON201 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityBadRequest
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53626,28 +53658,28 @@ func ParseCreateObservabilityPlaneCredentialResp(rsp *http.Response) (*CreateObs
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityConflict
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53680,35 +53712,35 @@ func ParseJoinObservabilityPlaneResp(rsp *http.Response) (*JoinObservabilityPlan
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ObservabilityPlane
+		var dest ObservabilityPlaneDocument
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityForbidden
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53748,28 +53780,28 @@ func ParseCreateObservabilityPlaneJoinCodeResp(rsp *http.Response) (*CreateObser
 		response.JSON201 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53802,28 +53834,28 @@ func ParseRemoveObservabilityPlaneOrganizationResp(rsp *http.Response) (*RemoveO
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ObservabilityErrorResponse
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -53863,14 +53895,14 @@ func ParseGetAgentSetupResp(rsp *http.Response) (*GetAgentSetupResp, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ObservabilityUnauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ObservabilityNotFound
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

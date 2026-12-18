@@ -32,6 +32,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 // controlSettings are the keys the control part reads.
@@ -220,7 +221,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// writeError writes an error body with status.
+// writeError writes the core's error body with status: msg and the status's code.
 func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": http.StatusText(status), "message": msg})
+	httpx.WriteErrorResponse(w, status, msg)
 }

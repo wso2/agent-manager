@@ -191,20 +191,20 @@ func (c *Client) ListTraces(ctx context.Context, p *ListTracesParams) (*TraceOve
 		q.Set("cursor", p.Cursor)
 	}
 	var out struct {
-		TraceOverviewResponse
-		Pagination *queryPaging `json:"pagination"`
+		List       []TraceOverview `json:"list"`
+		Pagination *queryPaging    `json:"pagination"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/traces", q, &out); err != nil {
 		return nil, err
 	}
+	res := &TraceOverviewResponse{Traces: out.List, TotalCount: len(out.List)}
 	if pg := out.Pagination; pg != nil {
-		out.TotalCount, out.NextCursor = pg.totalCount(len(out.Traces)), pg.NextCursor
+		res.TotalCount, res.NextCursor = pg.totalCount(len(out.List)), pg.NextCursor
 	}
-	return &out.TraceOverviewResponse, nil
+	return res, nil
 }
 
-// queryPaging is the pagination object observability-query sends in place of
-// the observer's top-level paging fields.
+// queryPaging is the pagination object of an observability-query list.
 type queryPaging struct {
 	Total      *int   `json:"total"`
 	NextCursor string `json:"nextCursor"`
@@ -223,16 +223,21 @@ func (c *Client) ExportTraces(ctx context.Context, p *ExportTracesParams) (*Trac
 	q := url.Values{}
 	setCommonParams(q, p)
 	var out struct {
-		TraceExportResponse
-		Pagination *queryPaging `json:"pagination"`
+		List           []FullTrace  `json:"list"`
+		Pagination     *queryPaging `json:"pagination"`
+		SpansTruncated bool         `json:"spansTruncated"`
+		FailedTraceIDs []string     `json:"failedTraceIds"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/traces/export", q, &out); err != nil {
 		return nil, err
 	}
-	if pg := out.Pagination; pg != nil {
-		out.TotalCount = pg.totalCount(len(out.Traces))
+	res := &TraceExportResponse{
+		Traces: out.List, TotalCount: len(out.List), SpansTruncated: out.SpansTruncated, FailedTraceIDs: out.FailedTraceIDs,
 	}
-	return &out.TraceExportResponse, nil
+	if pg := out.Pagination; pg != nil {
+		res.TotalCount = pg.totalCount(len(out.List))
+	}
+	return res, nil
 }
 
 // GetTraceSpans lists a trace's spans.
@@ -244,16 +249,17 @@ func (c *Client) GetTraceSpans(ctx context.Context, traceID string, p *GetTraceS
 	}
 	setOptionalString(q, "sortOrder", p.SortOrder)
 	var out struct {
-		SpanListResponse
-		Pagination *queryPaging `json:"pagination"`
+		List       []SpanSummary `json:"list"`
+		Pagination *queryPaging  `json:"pagination"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/traces/"+url.PathEscape(traceID)+"/spans", q, &out); err != nil {
 		return nil, err
 	}
+	res := &SpanListResponse{Spans: out.List, TotalCount: len(out.List)}
 	if pg := out.Pagination; pg != nil {
-		out.TotalCount = pg.totalCount(len(out.Spans))
+		res.TotalCount = pg.totalCount(len(out.List))
 	}
-	return &out.SpanListResponse, nil
+	return res, nil
 }
 
 // GetSpanDetail returns one span of a trace.

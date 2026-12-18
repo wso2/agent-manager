@@ -70,7 +70,7 @@ export async function queryGET(
     throw Object.assign(new Error(QUERY_UNREACHABLE), { cause, unreachable: true });
   });
   if (!res.ok) {
-    // observability-query's error body says why, as {"message": "..."}.
+    // observability-query's error body says why, as {"message": "...", "code": "..."}.
     const body = await res.json().catch(() => undefined);
     const message =
       typeof body?.message === "string" && body.message
@@ -93,26 +93,26 @@ interface ModuleTracePagination {
 }
 
 interface ModuleTraceList {
-  traces?: TraceOverview[];
+  list?: TraceOverview[];
   pagination?: ModuleTracePagination;
 }
 
 interface ModuleTraceExport {
-  traces?: FullTrace[];
+  list?: FullTrace[];
   pagination?: ModuleTracePagination;
   spansTruncated?: boolean;
   failedTraceIds?: string[];
 }
 
 interface ModuleSpanList {
-  spans?: TraceSpanSummary[];
+  list?: TraceSpanSummary[];
   pagination?: { limit?: number; total?: number };
   scores?: TraceScoresResponse;
 }
 
 /** The module's trace list as the trace page reads it. */
 export function toTraceList(body: ModuleTraceList): TraceListResponse {
-  const traces = body.traces ?? [];
+  const traces = body.list ?? [];
   const page = body.pagination ?? {};
   return {
     traces,
@@ -123,7 +123,7 @@ export function toTraceList(body: ModuleTraceList): TraceListResponse {
 
 /** The module's trace export as the export file holds it. */
 export function toTraceExport(body: ModuleTraceExport): TraceExportResponse {
-  const traces = body.traces ?? [];
+  const traces = body.list ?? [];
   const page = body.pagination ?? {};
   return {
     traces,
@@ -135,7 +135,7 @@ export function toTraceExport(body: ModuleTraceExport): TraceExportResponse {
 
 /** The module's span list as the trace drawer reads it. */
 export function toSpanList(body: ModuleSpanList): TraceSpanSummaryListResponse {
-  const spans = body.spans ?? [];
+  const spans = body.list ?? [];
   const list: TraceSpanSummaryListResponse = {
     spans,
     totalCount: body.pagination?.total ?? spans.length,

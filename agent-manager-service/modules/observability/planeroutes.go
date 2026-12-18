@@ -157,44 +157,48 @@ type PlaneOrganization struct {
 	JoinedAt time.Time `json:"joinedAt"`
 }
 
-// PlaneView is a plane as its page shows it: never its credential or a join code. Serving says whether it serves the
-// caller's organization now; the owner's organization moves onto it when it first opens the channel.
-type PlaneView struct {
-	ID                  string              `json:"id"`
-	Name                string              `json:"name"`
-	OTLPEndpoint        string              `json:"otlpEndpoint"`
-	GatewayOTLPEndpoint string              `json:"gatewayOtlpEndpoint"`
-	QueryURL            string              `json:"queryUrl"`
-	Owner               bool                `json:"owner"`
-	Serving             bool                `json:"serving"`
-	CredentialID        string              `json:"credentialId,omitempty"`
-	ConnectedBy         string              `json:"connectedBy,omitempty"`
-	ConnectedAt         time.Time           `json:"connectedAt"`
-	FirstOpenedAt       *time.Time          `json:"firstOpenedAt,omitempty"`
-	Connected           bool                `json:"connected"`
-	LastSeenAt          *time.Time          `json:"lastSeenAt,omitempty"`
-	Report              *PlaneReport        `json:"report,omitempty"`
-	Organizations       []PlaneOrganization `json:"organizations,omitempty"`
+// PlaneDocument is a plane as its page shows it: never its credential or a join code. The server sets its metadata,
+// named and identified by the plane's ID, and its status.
+type PlaneDocument struct {
+	APIVersion string            `json:"apiVersion"`
+	Kind       string            `json:"kind"`
+	Metadata   *DocumentMetadata `json:"metadata,omitempty"`
+	Spec       PlaneSpec         `json:"spec"`
+	Status     *PlaneStatus      `json:"status,omitempty"`
+}
+
+// PlaneSpec is the plane's name and the addresses agents, gateways and browsers reach it at.
+type PlaneSpec struct {
+	Name                string `json:"name"`
+	OTLPEndpoint        string `json:"otlpEndpoint"`
+	GatewayOTLPEndpoint string `json:"gatewayOtlpEndpoint"`
+	QueryURL            string `json:"queryUrl"`
+}
+
+// PlaneStatus is the plane as the caller's organization sees it now. Serving says whether it serves that organization;
+// the owner's organization moves onto it when it first opens the channel.
+type PlaneStatus struct {
+	Owner         bool                `json:"owner"`
+	Serving       bool                `json:"serving"`
+	Connected     bool                `json:"connected"`
+	CredentialID  string              `json:"credentialId,omitempty"`
+	ConnectedBy   string              `json:"connectedBy,omitempty"`
+	FirstOpenedAt *time.Time          `json:"firstOpenedAt,omitempty"`
+	LastSeenAt    *time.Time          `json:"lastSeenAt,omitempty"`
+	Report        *PlaneReport        `json:"report,omitempty"`
+	Organizations []PlaneOrganization `json:"organizations,omitempty"`
 }
 
 // PlaneCredential is a plane with its credential, which is shown only here.
 type PlaneCredential struct {
-	Plane      PlaneView `json:"plane"`
-	Credential string    `json:"credential"`
+	Plane      PlaneDocument `json:"plane"`
+	Credential string        `json:"credential"`
 }
 
 // JoinCode is a join code, shown only here.
 type JoinCode struct {
 	Code      string    `json:"code"`
 	ExpiresAt time.Time `json:"expiresAt"`
-}
-
-// ConnectPlaneRequest is what connecting a plane takes.
-type ConnectPlaneRequest struct {
-	Name                string `json:"name"`
-	OTLPEndpoint        string `json:"otlpEndpoint"`
-	GatewayOTLPEndpoint string `json:"gatewayOtlpEndpoint"`
-	QueryURL            string `json:"queryUrl"`
 }
 
 // JoinPlaneRequest is what joining a plane takes.
@@ -228,12 +232,18 @@ func (p planes) callerPlane(ctx context.Context, db *gorm.DB, org string) (row p
 	return plane{}, false, false, nil
 }
 
-// view is row as org, its owner or not, sees it now.
-func (p planes) view(ctx context.Context, row plane, org string, owner bool) (PlaneView, error) {
+// document is row as org, its owner or not, sees it now.
+func (p planes) document(ctx context.Context, row plane, org string, owner bool) (PlaneDocument, error) {
 	db := p.db().WithContext(ctx)
-	v := PlaneView{
-		ID: row.ID, Name: row.Name, Owner: owner, ConnectedAt: row.ConnectedAt.UTC(),
-		OTLPEndpoint: row.OTLPEndpoint, GatewayOTLPEndpoint: row.GatewayOTLPEndpoint, QueryURL: row.QueryURL,
+	connected := row.ConnectedAt.UTC()
+	v := &PlaneStatus{Owner: owner}
+	doc := PlaneDocument{
+		APIVersion: apiVersion, Kind: kindPlane,
+		Metadata: &DocumentMetadata{Name: row.ID, UID: row.ID, CreationTimestamp: &connected},
+		Spec: PlaneSpec{
+			Name: row.Name, OTLPEndpoint: row.OTLPEndpoint, GatewayOTLPEndpoint: row.GatewayOTLPEndpoint, QueryURL: row.QueryURL,
+		},
+		Status: v,
 	}
 	if owner && row.ConnectedBy != nil {
 		v.ConnectedBy = *row.ConnectedBy
@@ -244,7 +254,7 @@ func (p planes) view(ctx context.Context, row plane, org string, owner bool) (Pl
 	}
 	var state planeState
 	if err := db.Where("plane_id = ?", row.ID).Limit(1).Find(&state).Error; err != nil {
-		return PlaneView{}, err
+		return PlaneDocument{}, err
 	}
 	now := time.Now()
 	switch {
@@ -267,7 +277,7 @@ func (p planes) view(ctx context.Context, row plane, org string, owner bool) (Pl
 	}
 	var on []planeOrg
 	if err := db.Where("plane_id = ?", row.ID).Order("joined_at, org_id").Find(&on).Error; err != nil {
-		return PlaneView{}, err
+		return PlaneDocument{}, err
 	}
 	for _, o := range on {
 		key, _ := orgKey(o.OrgID)
@@ -296,7 +306,7 @@ func (p planes) view(ctx context.Context, row plane, org string, owner bool) (Pl
 	if owner {
 		v.CredentialID = row.CredentialID
 	}
-	return v, nil
+	return doc, nil
 }
 
 // getPlane serves GET /observability/plane: the plane the caller's organization owns or is on, without its credential.
@@ -316,7 +326,7 @@ func (p planes) getPlane(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "the organization has connected and joined no observability plane")
 		return
 	}
-	v, err := p.view(ctx, row, org, owner)
+	v, err := p.document(ctx, row, org, owner)
 	if err != nil {
 		p.fail(w, r, "reading the organization's plane", err)
 		return
@@ -328,13 +338,18 @@ func (p planes) getPlane(w http.ResponseWriter, r *http.Request) {
 // caller's organization moves onto the plane when the plane first opens the channel, not now.
 func (p planes) connect(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var body ConnectPlaneRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*maxAddress))
+	var doc PlaneDocument
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8*maxAddress))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "the body holds name, otlpEndpoint, gatewayOtlpEndpoint and queryUrl, and nothing else")
+	if err := dec.Decode(&doc); err != nil {
+		writeError(w, http.StatusBadRequest, "spec holds name, otlpEndpoint, gatewayOtlpEndpoint and queryUrl, and nothing else")
 		return
 	}
+	if err := checkEnvelope(doc.APIVersion, doc.Kind, kindPlane); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	body := doc.Spec
 	name, err := checkPlaneName(body.Name)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -394,7 +409,7 @@ func (p planes) connect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "the organization already connected a plane: make a new credential, or disconnect it first")
 		return
 	}
-	v, err := p.view(ctx, row, org, true)
+	v, err := p.document(ctx, row, org, true)
 	if err != nil {
 		p.fail(w, r, "reading the plane", err)
 		return
@@ -460,7 +475,7 @@ func (p planes) newCredential(w http.ResponseWriter, r *http.Request) {
 	}
 	revoked := row.CredentialID
 	row.CredentialID, row.Subject = cred.ID, subject
-	v, err := p.view(ctx, row, org, true)
+	v, err := p.document(ctx, row, org, true)
 	if err != nil {
 		p.fail(w, r, "reading the plane", err)
 		return
@@ -577,7 +592,7 @@ func (p planes) join(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, msg)
 		return
 	}
-	v, err := p.view(ctx, joined, org, false)
+	v, err := p.document(ctx, joined, org, false)
 	if err != nil {
 		p.fail(w, r, "reading the plane", err)
 		return
@@ -716,7 +731,7 @@ func (p planes) disconnect(w http.ResponseWriter, r *http.Request) {
 func checkPlaneName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
 	if name == "" || utf8.RuneCountInString(name) > maxPlaneName || strings.ContainsFunc(name, unicode.IsControl) {
-		return "", fmt.Errorf("name is required: up to %d characters, with no control character", maxPlaneName)
+		return "", fmt.Errorf("spec.name is required: up to %d characters, with no control character", maxPlaneName)
 	}
 	return name, nil
 }
@@ -725,15 +740,15 @@ func checkPlaneName(raw string) (string, error) {
 // amp-api never calls them. The error names the field, never the value.
 func checkPlaneAddresses(a planeAddresses) (planeAddresses, error) {
 	otlp, err := checkBaseURL("otlp_endpoint", a.OTLPEndpoint)
-	if err = addressError("otlpEndpoint", a.OTLPEndpoint, otlp, err); err != nil {
+	if err = addressError("spec.otlpEndpoint", a.OTLPEndpoint, otlp, err); err != nil {
 		return planeAddresses{}, err
 	}
 	gateway, err := checkGatewayURL(a.GatewayOTLPEndpoint)
-	if err = addressError("gatewayOtlpEndpoint", a.GatewayOTLPEndpoint, gateway, err); err != nil {
+	if err = addressError("spec.gatewayOtlpEndpoint", a.GatewayOTLPEndpoint, gateway, err); err != nil {
 		return planeAddresses{}, err
 	}
 	query, err := checkBaseURL("query_url", a.QueryURL)
-	if err = addressError("queryUrl", a.QueryURL, query, err); err != nil {
+	if err = addressError("spec.queryUrl", a.QueryURL, query, err); err != nil {
 		return planeAddresses{}, err
 	}
 	return planeAddresses{OTLPEndpoint: otlp, GatewayOTLPEndpoint: gateway, QueryURL: query}, nil

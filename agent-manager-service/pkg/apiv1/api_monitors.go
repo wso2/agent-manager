@@ -23,11 +23,11 @@ import (
 type MonitorsAPIService service
 
 type ApiCreateMonitorRequest struct {
-	ctx                  context.Context
-	ApiService           *MonitorsAPIService
-	agentName            string
-	project              *string
-	createMonitorRequest *CreateMonitorRequest
+	ctx             context.Context
+	ApiService      *MonitorsAPIService
+	agentName       string
+	project         *string
+	monitorDocument *MonitorDocument
 }
 
 // The name of the agent&#39;s project.
@@ -36,12 +36,12 @@ func (r ApiCreateMonitorRequest) Project(project string) ApiCreateMonitorRequest
 	return r
 }
 
-func (r ApiCreateMonitorRequest) CreateMonitorRequest(createMonitorRequest CreateMonitorRequest) ApiCreateMonitorRequest {
-	r.createMonitorRequest = &createMonitorRequest
+func (r ApiCreateMonitorRequest) MonitorDocument(monitorDocument MonitorDocument) ApiCreateMonitorRequest {
+	r.monitorDocument = &monitorDocument
 	return r
 }
 
-func (r ApiCreateMonitorRequest) Execute() (*MonitorResponse, *http.Response, error) {
+func (r ApiCreateMonitorRequest) Execute() (*MonitorDocument, *http.Response, error) {
 	return r.ApiService.CreateMonitorExecute(r)
 }
 
@@ -66,13 +66,13 @@ func (a *MonitorsAPIService) CreateMonitor(ctx context.Context, agentName string
 
 // Execute executes the request
 //
-//	@return MonitorResponse
-func (a *MonitorsAPIService) CreateMonitorExecute(r ApiCreateMonitorRequest) (*MonitorResponse, *http.Response, error) {
+//	@return MonitorDocument
+func (a *MonitorsAPIService) CreateMonitorExecute(r ApiCreateMonitorRequest) (*MonitorDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *MonitorResponse
+		localVarReturnValue *MonitorDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MonitorsAPIService.CreateMonitor")
@@ -89,8 +89,8 @@ func (a *MonitorsAPIService) CreateMonitorExecute(r ApiCreateMonitorRequest) (*M
 	if r.project == nil {
 		return localVarReturnValue, nil, reportError("project is required and must be specified")
 	}
-	if r.createMonitorRequest == nil {
-		return localVarReturnValue, nil, reportError("createMonitorRequest is required and must be specified")
+	if r.monitorDocument == nil {
+		return localVarReturnValue, nil, reportError("monitorDocument is required and must be specified")
 	}
 
 	parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
@@ -112,7 +112,7 @@ func (a *MonitorsAPIService) CreateMonitorExecute(r ApiCreateMonitorRequest) (*M
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.createMonitorRequest
+	localVarPostBody = r.monitorDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -136,7 +136,7 @@ func (a *MonitorsAPIService) CreateMonitorExecute(r ApiCreateMonitorRequest) (*M
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -147,7 +147,7 @@ func (a *MonitorsAPIService) CreateMonitorExecute(r ApiCreateMonitorRequest) (*M
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -158,7 +158,7 @@ func (a *MonitorsAPIService) CreateMonitorExecute(r ApiCreateMonitorRequest) (*M
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -169,7 +169,7 @@ func (a *MonitorsAPIService) CreateMonitorExecute(r ApiCreateMonitorRequest) (*M
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -180,7 +180,7 @@ func (a *MonitorsAPIService) CreateMonitorExecute(r ApiCreateMonitorRequest) (*M
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -191,7 +191,7 @@ func (a *MonitorsAPIService) CreateMonitorExecute(r ApiCreateMonitorRequest) (*M
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 413 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -328,7 +328,7 @@ func (a *MonitorsAPIService) DeleteMonitorExecute(r ApiDeleteMonitorRequest) (*h
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -339,7 +339,7 @@ func (a *MonitorsAPIService) DeleteMonitorExecute(r ApiDeleteMonitorRequest) (*h
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -350,7 +350,7 @@ func (a *MonitorsAPIService) DeleteMonitorExecute(r ApiDeleteMonitorRequest) (*h
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -361,7 +361,7 @@ func (a *MonitorsAPIService) DeleteMonitorExecute(r ApiDeleteMonitorRequest) (*h
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -401,7 +401,7 @@ func (r ApiGetMonitorRequest) Project(project string) ApiGetMonitorRequest {
 	return r
 }
 
-func (r ApiGetMonitorRequest) Execute() (*MonitorResponse, *http.Response, error) {
+func (r ApiGetMonitorRequest) Execute() (*MonitorDocument, *http.Response, error) {
 	return r.ApiService.GetMonitorExecute(r)
 }
 
@@ -424,13 +424,13 @@ func (a *MonitorsAPIService) GetMonitor(ctx context.Context, agentName string, m
 
 // Execute executes the request
 //
-//	@return MonitorResponse
-func (a *MonitorsAPIService) GetMonitorExecute(r ApiGetMonitorRequest) (*MonitorResponse, *http.Response, error) {
+//	@return MonitorDocument
+func (a *MonitorsAPIService) GetMonitorExecute(r ApiGetMonitorRequest) (*MonitorDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *MonitorResponse
+		localVarReturnValue *MonitorDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MonitorsAPIService.GetMonitor")
@@ -490,7 +490,7 @@ func (a *MonitorsAPIService) GetMonitorExecute(r ApiGetMonitorRequest) (*Monitor
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -501,7 +501,7 @@ func (a *MonitorsAPIService) GetMonitorExecute(r ApiGetMonitorRequest) (*Monitor
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -512,7 +512,7 @@ func (a *MonitorsAPIService) GetMonitorExecute(r ApiGetMonitorRequest) (*Monitor
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -523,7 +523,7 @@ func (a *MonitorsAPIService) GetMonitorExecute(r ApiGetMonitorRequest) (*Monitor
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -563,11 +563,25 @@ type ApiListMonitorsRequest struct {
 	ApiService *MonitorsAPIService
 	agentName  string
 	project    *string
+	limit      *int32
+	offset     *int32
 }
 
 // The name of the agent&#39;s project.
 func (r ApiListMonitorsRequest) Project(project string) ApiListMonitorsRequest {
 	r.project = &project
+	return r
+}
+
+// How many to return, at most 100.
+func (r ApiListMonitorsRequest) Limit(limit int32) ApiListMonitorsRequest {
+	r.limit = &limit
+	return r
+}
+
+// How many to skip.
+func (r ApiListMonitorsRequest) Offset(offset int32) ApiListMonitorsRequest {
+	r.offset = &offset
 	return r
 }
 
@@ -617,6 +631,12 @@ func (a *MonitorsAPIService) ListMonitorsExecute(r ApiListMonitorsRequest) (*Mon
 	}
 
 	parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
+	if r.limit != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "limit", r.limit, "")
+	}
+	if r.offset != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "offset", r.offset, "")
+	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 
@@ -657,7 +677,7 @@ func (a *MonitorsAPIService) ListMonitorsExecute(r ApiListMonitorsRequest) (*Mon
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -668,7 +688,7 @@ func (a *MonitorsAPIService) ListMonitorsExecute(r ApiListMonitorsRequest) (*Mon
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -679,7 +699,7 @@ func (a *MonitorsAPIService) ListMonitorsExecute(r ApiListMonitorsRequest) (*Mon
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -690,7 +710,7 @@ func (a *MonitorsAPIService) ListMonitorsExecute(r ApiListMonitorsRequest) (*Mon
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -835,7 +855,7 @@ func (a *MonitorsAPIService) RerunMonitorRunExecute(r ApiRerunMonitorRunRequest)
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -846,7 +866,7 @@ func (a *MonitorsAPIService) RerunMonitorRunExecute(r ApiRerunMonitorRunRequest)
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -857,7 +877,7 @@ func (a *MonitorsAPIService) RerunMonitorRunExecute(r ApiRerunMonitorRunRequest)
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -868,7 +888,7 @@ func (a *MonitorsAPIService) RerunMonitorRunExecute(r ApiRerunMonitorRunRequest)
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -879,7 +899,7 @@ func (a *MonitorsAPIService) RerunMonitorRunExecute(r ApiRerunMonitorRunRequest)
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -919,7 +939,7 @@ func (r ApiStartMonitorRequest) Project(project string) ApiStartMonitorRequest {
 	return r
 }
 
-func (r ApiStartMonitorRequest) Execute() (*MonitorResponse, *http.Response, error) {
+func (r ApiStartMonitorRequest) Execute() (*MonitorDocument, *http.Response, error) {
 	return r.ApiService.StartMonitorExecute(r)
 }
 
@@ -944,13 +964,13 @@ func (a *MonitorsAPIService) StartMonitor(ctx context.Context, agentName string,
 
 // Execute executes the request
 //
-//	@return MonitorResponse
-func (a *MonitorsAPIService) StartMonitorExecute(r ApiStartMonitorRequest) (*MonitorResponse, *http.Response, error) {
+//	@return MonitorDocument
+func (a *MonitorsAPIService) StartMonitorExecute(r ApiStartMonitorRequest) (*MonitorDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *MonitorResponse
+		localVarReturnValue *MonitorDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MonitorsAPIService.StartMonitor")
@@ -1010,7 +1030,7 @@ func (a *MonitorsAPIService) StartMonitorExecute(r ApiStartMonitorRequest) (*Mon
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1021,7 +1041,7 @@ func (a *MonitorsAPIService) StartMonitorExecute(r ApiStartMonitorRequest) (*Mon
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1032,7 +1052,7 @@ func (a *MonitorsAPIService) StartMonitorExecute(r ApiStartMonitorRequest) (*Mon
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1043,7 +1063,7 @@ func (a *MonitorsAPIService) StartMonitorExecute(r ApiStartMonitorRequest) (*Mon
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1054,7 +1074,7 @@ func (a *MonitorsAPIService) StartMonitorExecute(r ApiStartMonitorRequest) (*Mon
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1103,7 +1123,7 @@ func (r ApiStopMonitorRequest) Project(project string) ApiStopMonitorRequest {
 	return r
 }
 
-func (r ApiStopMonitorRequest) Execute() (*MonitorResponse, *http.Response, error) {
+func (r ApiStopMonitorRequest) Execute() (*MonitorDocument, *http.Response, error) {
 	return r.ApiService.StopMonitorExecute(r)
 }
 
@@ -1128,13 +1148,13 @@ func (a *MonitorsAPIService) StopMonitor(ctx context.Context, agentName string, 
 
 // Execute executes the request
 //
-//	@return MonitorResponse
-func (a *MonitorsAPIService) StopMonitorExecute(r ApiStopMonitorRequest) (*MonitorResponse, *http.Response, error) {
+//	@return MonitorDocument
+func (a *MonitorsAPIService) StopMonitorExecute(r ApiStopMonitorRequest) (*MonitorDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *MonitorResponse
+		localVarReturnValue *MonitorDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MonitorsAPIService.StopMonitor")
@@ -1194,7 +1214,7 @@ func (a *MonitorsAPIService) StopMonitorExecute(r ApiStopMonitorRequest) (*Monit
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1205,7 +1225,7 @@ func (a *MonitorsAPIService) StopMonitorExecute(r ApiStopMonitorRequest) (*Monit
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1216,7 +1236,7 @@ func (a *MonitorsAPIService) StopMonitorExecute(r ApiStopMonitorRequest) (*Monit
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1227,7 +1247,7 @@ func (a *MonitorsAPIService) StopMonitorExecute(r ApiStopMonitorRequest) (*Monit
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1238,7 +1258,7 @@ func (a *MonitorsAPIService) StopMonitorExecute(r ApiStopMonitorRequest) (*Monit
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1274,12 +1294,12 @@ func (a *MonitorsAPIService) StopMonitorExecute(r ApiStopMonitorRequest) (*Monit
 }
 
 type ApiUpdateMonitorRequest struct {
-	ctx                  context.Context
-	ApiService           *MonitorsAPIService
-	agentName            string
-	monitorName          string
-	project              *string
-	updateMonitorRequest *UpdateMonitorRequest
+	ctx             context.Context
+	ApiService      *MonitorsAPIService
+	agentName       string
+	monitorName     string
+	project         *string
+	monitorDocument *MonitorDocument
 }
 
 // The name of the agent&#39;s project.
@@ -1288,20 +1308,21 @@ func (r ApiUpdateMonitorRequest) Project(project string) ApiUpdateMonitorRequest
 	return r
 }
 
-func (r ApiUpdateMonitorRequest) UpdateMonitorRequest(updateMonitorRequest UpdateMonitorRequest) ApiUpdateMonitorRequest {
-	r.updateMonitorRequest = &updateMonitorRequest
+func (r ApiUpdateMonitorRequest) MonitorDocument(monitorDocument MonitorDocument) ApiUpdateMonitorRequest {
+	r.monitorDocument = &monitorDocument
 	return r
 }
 
-func (r ApiUpdateMonitorRequest) Execute() (*MonitorResponse, *http.Response, error) {
+func (r ApiUpdateMonitorRequest) Execute() (*MonitorDocument, *http.Response, error) {
 	return r.ApiService.UpdateMonitorExecute(r)
 }
 
 /*
 UpdateMonitor Change a monitor
 
-Changes the fields the body names. A field of the other kind of monitor is ignored.
-A past monitor's window is checked against the last 30 days only when the window
+metadata.name must be the monitor's name in the path, and spec.type its type. An
+optional spec field the body leaves out is kept. A field of the other kind of monitor is
+ignored. A past monitor's window is checked against the last 30 days only when the window
 changes. A change never starts or stops the monitor.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
@@ -1320,13 +1341,13 @@ func (a *MonitorsAPIService) UpdateMonitor(ctx context.Context, agentName string
 
 // Execute executes the request
 //
-//	@return MonitorResponse
-func (a *MonitorsAPIService) UpdateMonitorExecute(r ApiUpdateMonitorRequest) (*MonitorResponse, *http.Response, error) {
+//	@return MonitorDocument
+func (a *MonitorsAPIService) UpdateMonitorExecute(r ApiUpdateMonitorRequest) (*MonitorDocument, *http.Response, error) {
 	var (
-		localVarHTTPMethod  = http.MethodPatch
+		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *MonitorResponse
+		localVarReturnValue *MonitorDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "MonitorsAPIService.UpdateMonitor")
@@ -1344,8 +1365,8 @@ func (a *MonitorsAPIService) UpdateMonitorExecute(r ApiUpdateMonitorRequest) (*M
 	if r.project == nil {
 		return localVarReturnValue, nil, reportError("project is required and must be specified")
 	}
-	if r.updateMonitorRequest == nil {
-		return localVarReturnValue, nil, reportError("updateMonitorRequest is required and must be specified")
+	if r.monitorDocument == nil {
+		return localVarReturnValue, nil, reportError("monitorDocument is required and must be specified")
 	}
 
 	parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
@@ -1367,7 +1388,7 @@ func (a *MonitorsAPIService) UpdateMonitorExecute(r ApiUpdateMonitorRequest) (*M
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.updateMonitorRequest
+	localVarPostBody = r.monitorDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -1391,7 +1412,7 @@ func (a *MonitorsAPIService) UpdateMonitorExecute(r ApiUpdateMonitorRequest) (*M
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1402,7 +1423,7 @@ func (a *MonitorsAPIService) UpdateMonitorExecute(r ApiUpdateMonitorRequest) (*M
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1413,7 +1434,7 @@ func (a *MonitorsAPIService) UpdateMonitorExecute(r ApiUpdateMonitorRequest) (*M
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 403 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1424,7 +1445,7 @@ func (a *MonitorsAPIService) UpdateMonitorExecute(r ApiUpdateMonitorRequest) (*M
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -1435,7 +1456,7 @@ func (a *MonitorsAPIService) UpdateMonitorExecute(r ApiUpdateMonitorRequest) (*M
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 413 {
-			var v ObservabilityErrorResponse
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
