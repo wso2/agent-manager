@@ -400,7 +400,10 @@ func TestLLMConfig_ExternalAgentProxyUpdateOnSelfHostedPlacement(t *testing.T) {
 		f.svc.llmProxyService = &LLMProxyService{proxyRepo: &gwrepomocks.LLMProxyRepositoryMock{
 			GetByIDFunc: func(string, string) (*gwmodels.LLMProxy, error) { return nil, errReachedProxyWrite },
 			MarkDroppedProvidersFunc: func(context.Context, string, uuid.UUID) ([]gwmodels.LLMProxyProvider, error) {
-				return nil, nil
+				return []gwmodels.LLMProxyProvider{}, nil
+			},
+			PendingKeyRevocationsFunc: func(context.Context, string) ([]gwmodels.PendingKeyRevocation, error) {
+				return []gwmodels.PendingKeyRevocation{}, nil
 			},
 		}}
 		return f, &gwmodels.EnvAgentModelMapping{EnvironmentUUID: f.env("dev"), LLMProxy: proxy}

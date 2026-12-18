@@ -223,9 +223,25 @@ func (s *LLMProxyService) MarkDroppedAdditionalProviders(
 
 // ForgetAdditionalProviders deletes the record and stored key of each released provider whose key is revoked.
 func (s *LLMProxyService) ForgetAdditionalProviders(
-	ctx context.Context, ouID string, proxyUUID uuid.UUID, providerUUIDs []uuid.UUID,
+	ctx context.Context, ouID string, proxyUUID uuid.UUID, released []gwmodels.LLMProxyProvider,
 ) error {
-	return s.proxyRepo.ForgetProviders(ctx, ouID, proxyUUID, providerUUIDs)
+	return s.proxyRepo.ForgetProviders(ctx, ouID, proxyUUID, released)
+}
+
+// RecordKeyRevocations records the keys the proxy holds on its additional providers for revocation, before the
+// proxy is deleted.
+func (s *LLMProxyService) RecordKeyRevocations(ctx context.Context, ouID string, proxyUUID uuid.UUID, fallbackKeyName string) error {
+	return s.proxyRepo.RecordKeyRevocations(ctx, ouID, proxyUUID, fallbackKeyName)
+}
+
+// PendingKeyRevocations lists the keys of deleted proxies still to be revoked in the organization.
+func (s *LLMProxyService) PendingKeyRevocations(ctx context.Context, ouID string) ([]gwmodels.PendingKeyRevocation, error) {
+	return s.proxyRepo.PendingKeyRevocations(ctx, ouID)
+}
+
+// ForgetKeyRevocation deletes a pending revocation once its key is revoked.
+func (s *LLMProxyService) ForgetKeyRevocation(ctx context.Context, providerUUID uuid.UUID, keyName string) error {
+	return s.proxyRepo.ForgetKeyRevocation(ctx, providerUUID, keyName)
 }
 
 // errProxyUpdateCommitted marks an update error that came after the update was saved, so the caller restores the

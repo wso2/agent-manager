@@ -735,3 +735,14 @@ tables:
     indexes: [[provider_id]]
     foreign_keys:
       - {columns: [org_id, proxy_id], references: mod_ai_gateway_llm_proxies, ref_columns: [org_id, id], on_delete: cascade}
+
+  # A key a deleted proxy held on an additional provider, whose revocation has not succeeded yet. Recorded before the
+  # proxy goes, so a failed revocation is retried by a later save; deleted once the key is revoked.
+  - name: mod_ai_gateway_llm_provider_key_revocations
+    columns:
+      - {name: org_id, type: id}
+      - {name: provider_id, type: id}
+      - {name: key_name, type: text, size: 255}
+      - {name: created_at, type: time}
+    primary_key: [provider_id, key_name]
+    indexes: [[org_id]]

@@ -45,7 +45,10 @@ import (
 //			ExistsFunc: func(proxyID string, ouID string) (bool, error) {
 //				panic("mock out the Exists method")
 //			},
-//			ForgetProvidersFunc: func(ctx context.Context, ouID string, proxyUUID uuid.UUID, providerUUIDs []uuid.UUID) error {
+//			ForgetKeyRevocationFunc: func(ctx context.Context, providerUUID uuid.UUID, keyName string) error {
+//				panic("mock out the ForgetKeyRevocation method")
+//			},
+//			ForgetProvidersFunc: func(ctx context.Context, ouID string, proxyUUID uuid.UUID, released []gwmodels.LLMProxyProvider) error {
 //				panic("mock out the ForgetProviders method")
 //			},
 //			GetByIDFunc: func(proxyID string, ouID string) (*gwmodels.LLMProxy, error) {
@@ -74,6 +77,12 @@ import (
 //			},
 //			MarkDroppedProvidersFunc: func(ctx context.Context, ouID string, proxyUUID uuid.UUID) ([]gwmodels.LLMProxyProvider, error) {
 //				panic("mock out the MarkDroppedProviders method")
+//			},
+//			PendingKeyRevocationsFunc: func(ctx context.Context, ouID string) ([]gwmodels.PendingKeyRevocation, error) {
+//				panic("mock out the PendingKeyRevocations method")
+//			},
+//			RecordKeyRevocationsFunc: func(ctx context.Context, ouID string, proxyUUID uuid.UUID, fallbackKeyName string) error {
+//				panic("mock out the RecordKeyRevocations method")
 //			},
 //			UpdateFunc: func(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error {
 //				panic("mock out the Update method")
@@ -118,8 +127,11 @@ type LLMProxyRepositoryMock struct {
 	// ExistsFunc mocks the Exists method.
 	ExistsFunc func(proxyID string, ouID string) (bool, error)
 
+	// ForgetKeyRevocationFunc mocks the ForgetKeyRevocation method.
+	ForgetKeyRevocationFunc func(ctx context.Context, providerUUID uuid.UUID, keyName string) error
+
 	// ForgetProvidersFunc mocks the ForgetProviders method.
-	ForgetProvidersFunc func(ctx context.Context, ouID string, proxyUUID uuid.UUID, providerUUIDs []uuid.UUID) error
+	ForgetProvidersFunc func(ctx context.Context, ouID string, proxyUUID uuid.UUID, released []gwmodels.LLMProxyProvider) error
 
 	// GetByIDFunc mocks the GetByID method.
 	GetByIDFunc func(proxyID string, ouID string) (*gwmodels.LLMProxy, error)
@@ -147,6 +159,12 @@ type LLMProxyRepositoryMock struct {
 
 	// MarkDroppedProvidersFunc mocks the MarkDroppedProviders method.
 	MarkDroppedProvidersFunc func(ctx context.Context, ouID string, proxyUUID uuid.UUID) ([]gwmodels.LLMProxyProvider, error)
+
+	// PendingKeyRevocationsFunc mocks the PendingKeyRevocations method.
+	PendingKeyRevocationsFunc func(ctx context.Context, ouID string) ([]gwmodels.PendingKeyRevocation, error)
+
+	// RecordKeyRevocationsFunc mocks the RecordKeyRevocations method.
+	RecordKeyRevocationsFunc func(ctx context.Context, ouID string, proxyUUID uuid.UUID, fallbackKeyName string) error
 
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error
@@ -248,6 +266,15 @@ type LLMProxyRepositoryMock struct {
 			// OuID is the ouID argument value.
 			OuID string
 		}
+		// ForgetKeyRevocation holds details about calls to the ForgetKeyRevocation method.
+		ForgetKeyRevocation []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ProviderUUID is the providerUUID argument value.
+			ProviderUUID uuid.UUID
+			// KeyName is the keyName argument value.
+			KeyName string
+		}
 		// ForgetProviders holds details about calls to the ForgetProviders method.
 		ForgetProviders []struct {
 			// Ctx is the ctx argument value.
@@ -256,8 +283,8 @@ type LLMProxyRepositoryMock struct {
 			OuID string
 			// ProxyUUID is the proxyUUID argument value.
 			ProxyUUID uuid.UUID
-			// ProviderUUIDs is the providerUUIDs argument value.
-			ProviderUUIDs []uuid.UUID
+			// Released is the released argument value.
+			Released []gwmodels.LLMProxyProvider
 		}
 		// GetByID holds details about calls to the GetByID method.
 		GetByID []struct {
@@ -344,6 +371,24 @@ type LLMProxyRepositoryMock struct {
 			// ProxyUUID is the proxyUUID argument value.
 			ProxyUUID uuid.UUID
 		}
+		// PendingKeyRevocations holds details about calls to the PendingKeyRevocations method.
+		PendingKeyRevocations []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+		}
+		// RecordKeyRevocations holds details about calls to the RecordKeyRevocations method.
+		RecordKeyRevocations []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ProxyUUID is the proxyUUID argument value.
+			ProxyUUID uuid.UUID
+			// FallbackKeyName is the fallbackKeyName argument value.
+			FallbackKeyName string
+		}
 		// Update holds details about calls to the Update method.
 		Update []struct {
 			// Ctx is the ctx argument value.
@@ -387,6 +432,7 @@ type LLMProxyRepositoryMock struct {
 	lockDeleteInProject       sync.RWMutex
 	lockDeleteInProjectTx     sync.RWMutex
 	lockExists                sync.RWMutex
+	lockForgetKeyRevocation   sync.RWMutex
 	lockForgetProviders       sync.RWMutex
 	lockGetByID               sync.RWMutex
 	lockGetByIDAndProject     sync.RWMutex
@@ -397,6 +443,8 @@ type LLMProxyRepositoryMock struct {
 	lockListByProject         sync.RWMutex
 	lockListByProvider        sync.RWMutex
 	lockMarkDroppedProviders  sync.RWMutex
+	lockPendingKeyRevocations sync.RWMutex
+	lockRecordKeyRevocations  sync.RWMutex
 	lockUpdate                sync.RWMutex
 	lockUpdateDescription     sync.RWMutex
 	lockUpdateInTx            sync.RWMutex
@@ -778,26 +826,66 @@ func (mock *LLMProxyRepositoryMock) ExistsCalls() []struct {
 	return calls
 }
 
+// ForgetKeyRevocation calls ForgetKeyRevocationFunc.
+func (mock *LLMProxyRepositoryMock) ForgetKeyRevocation(ctx context.Context, providerUUID uuid.UUID, keyName string) error {
+	if mock.ForgetKeyRevocationFunc == nil {
+		panic("LLMProxyRepositoryMock.ForgetKeyRevocationFunc: method is nil but LLMProxyRepository.ForgetKeyRevocation was just called")
+	}
+	callInfo := struct {
+		Ctx          context.Context
+		ProviderUUID uuid.UUID
+		KeyName      string
+	}{
+		Ctx:          ctx,
+		ProviderUUID: providerUUID,
+		KeyName:      keyName,
+	}
+	mock.lockForgetKeyRevocation.Lock()
+	mock.calls.ForgetKeyRevocation = append(mock.calls.ForgetKeyRevocation, callInfo)
+	mock.lockForgetKeyRevocation.Unlock()
+	return mock.ForgetKeyRevocationFunc(ctx, providerUUID, keyName)
+}
+
+// ForgetKeyRevocationCalls gets all the calls that were made to ForgetKeyRevocation.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.ForgetKeyRevocationCalls())
+func (mock *LLMProxyRepositoryMock) ForgetKeyRevocationCalls() []struct {
+	Ctx          context.Context
+	ProviderUUID uuid.UUID
+	KeyName      string
+} {
+	var calls []struct {
+		Ctx          context.Context
+		ProviderUUID uuid.UUID
+		KeyName      string
+	}
+	mock.lockForgetKeyRevocation.RLock()
+	calls = mock.calls.ForgetKeyRevocation
+	mock.lockForgetKeyRevocation.RUnlock()
+	return calls
+}
+
 // ForgetProviders calls ForgetProvidersFunc.
-func (mock *LLMProxyRepositoryMock) ForgetProviders(ctx context.Context, ouID string, proxyUUID uuid.UUID, providerUUIDs []uuid.UUID) error {
+func (mock *LLMProxyRepositoryMock) ForgetProviders(ctx context.Context, ouID string, proxyUUID uuid.UUID, released []gwmodels.LLMProxyProvider) error {
 	if mock.ForgetProvidersFunc == nil {
 		panic("LLMProxyRepositoryMock.ForgetProvidersFunc: method is nil but LLMProxyRepository.ForgetProviders was just called")
 	}
 	callInfo := struct {
-		Ctx           context.Context
-		OuID          string
-		ProxyUUID     uuid.UUID
-		ProviderUUIDs []uuid.UUID
+		Ctx       context.Context
+		OuID      string
+		ProxyUUID uuid.UUID
+		Released  []gwmodels.LLMProxyProvider
 	}{
-		Ctx:           ctx,
-		OuID:          ouID,
-		ProxyUUID:     proxyUUID,
-		ProviderUUIDs: providerUUIDs,
+		Ctx:       ctx,
+		OuID:      ouID,
+		ProxyUUID: proxyUUID,
+		Released:  released,
 	}
 	mock.lockForgetProviders.Lock()
 	mock.calls.ForgetProviders = append(mock.calls.ForgetProviders, callInfo)
 	mock.lockForgetProviders.Unlock()
-	return mock.ForgetProvidersFunc(ctx, ouID, proxyUUID, providerUUIDs)
+	return mock.ForgetProvidersFunc(ctx, ouID, proxyUUID, released)
 }
 
 // ForgetProvidersCalls gets all the calls that were made to ForgetProviders.
@@ -805,16 +893,16 @@ func (mock *LLMProxyRepositoryMock) ForgetProviders(ctx context.Context, ouID st
 //
 //	len(mockedLLMProxyRepository.ForgetProvidersCalls())
 func (mock *LLMProxyRepositoryMock) ForgetProvidersCalls() []struct {
-	Ctx           context.Context
-	OuID          string
-	ProxyUUID     uuid.UUID
-	ProviderUUIDs []uuid.UUID
+	Ctx       context.Context
+	OuID      string
+	ProxyUUID uuid.UUID
+	Released  []gwmodels.LLMProxyProvider
 } {
 	var calls []struct {
-		Ctx           context.Context
-		OuID          string
-		ProxyUUID     uuid.UUID
-		ProviderUUIDs []uuid.UUID
+		Ctx       context.Context
+		OuID      string
+		ProxyUUID uuid.UUID
+		Released  []gwmodels.LLMProxyProvider
 	}
 	mock.lockForgetProviders.RLock()
 	calls = mock.calls.ForgetProviders
@@ -1187,6 +1275,86 @@ func (mock *LLMProxyRepositoryMock) MarkDroppedProvidersCalls() []struct {
 	mock.lockMarkDroppedProviders.RLock()
 	calls = mock.calls.MarkDroppedProviders
 	mock.lockMarkDroppedProviders.RUnlock()
+	return calls
+}
+
+// PendingKeyRevocations calls PendingKeyRevocationsFunc.
+func (mock *LLMProxyRepositoryMock) PendingKeyRevocations(ctx context.Context, ouID string) ([]gwmodels.PendingKeyRevocation, error) {
+	if mock.PendingKeyRevocationsFunc == nil {
+		panic("LLMProxyRepositoryMock.PendingKeyRevocationsFunc: method is nil but LLMProxyRepository.PendingKeyRevocations was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		OuID string
+	}{
+		Ctx:  ctx,
+		OuID: ouID,
+	}
+	mock.lockPendingKeyRevocations.Lock()
+	mock.calls.PendingKeyRevocations = append(mock.calls.PendingKeyRevocations, callInfo)
+	mock.lockPendingKeyRevocations.Unlock()
+	return mock.PendingKeyRevocationsFunc(ctx, ouID)
+}
+
+// PendingKeyRevocationsCalls gets all the calls that were made to PendingKeyRevocations.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.PendingKeyRevocationsCalls())
+func (mock *LLMProxyRepositoryMock) PendingKeyRevocationsCalls() []struct {
+	Ctx  context.Context
+	OuID string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		OuID string
+	}
+	mock.lockPendingKeyRevocations.RLock()
+	calls = mock.calls.PendingKeyRevocations
+	mock.lockPendingKeyRevocations.RUnlock()
+	return calls
+}
+
+// RecordKeyRevocations calls RecordKeyRevocationsFunc.
+func (mock *LLMProxyRepositoryMock) RecordKeyRevocations(ctx context.Context, ouID string, proxyUUID uuid.UUID, fallbackKeyName string) error {
+	if mock.RecordKeyRevocationsFunc == nil {
+		panic("LLMProxyRepositoryMock.RecordKeyRevocationsFunc: method is nil but LLMProxyRepository.RecordKeyRevocations was just called")
+	}
+	callInfo := struct {
+		Ctx             context.Context
+		OuID            string
+		ProxyUUID       uuid.UUID
+		FallbackKeyName string
+	}{
+		Ctx:             ctx,
+		OuID:            ouID,
+		ProxyUUID:       proxyUUID,
+		FallbackKeyName: fallbackKeyName,
+	}
+	mock.lockRecordKeyRevocations.Lock()
+	mock.calls.RecordKeyRevocations = append(mock.calls.RecordKeyRevocations, callInfo)
+	mock.lockRecordKeyRevocations.Unlock()
+	return mock.RecordKeyRevocationsFunc(ctx, ouID, proxyUUID, fallbackKeyName)
+}
+
+// RecordKeyRevocationsCalls gets all the calls that were made to RecordKeyRevocations.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.RecordKeyRevocationsCalls())
+func (mock *LLMProxyRepositoryMock) RecordKeyRevocationsCalls() []struct {
+	Ctx             context.Context
+	OuID            string
+	ProxyUUID       uuid.UUID
+	FallbackKeyName string
+} {
+	var calls []struct {
+		Ctx             context.Context
+		OuID            string
+		ProxyUUID       uuid.UUID
+		FallbackKeyName string
+	}
+	mock.lockRecordKeyRevocations.RLock()
+	calls = mock.calls.RecordKeyRevocations
+	mock.lockRecordKeyRevocations.RUnlock()
 	return calls
 }
 

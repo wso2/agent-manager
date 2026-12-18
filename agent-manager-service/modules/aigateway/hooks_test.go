@@ -67,7 +67,7 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 	g := migrated(t)
 	var tables []string
 	require.NoError(t, g.Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mod_ai_gateway_%'`).Scan(&tables).Error)
-	require.Len(t, tables, 44)
+	require.Len(t, tables, 45)
 	cascadesFrom := func(table string) []string {
 		var fks []struct {
 			Table    string `gorm:"column:table"`
@@ -101,7 +101,10 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 			assert.True(t, covered(table, environmentTables), "%s names an environment but the environment finalize hook leaves its rows", table)
 		}
 		if slices.Contains(columns, "provider_id") {
-			assert.Contains(t, []string{"mod_ai_gateway_llm_providers", "mod_ai_gateway_llm_provider_teardowns", "mod_ai_gateway_llm_proxies", "mod_ai_gateway_llm_proxy_providers"},
+			assert.Contains(t, []string{
+				"mod_ai_gateway_llm_providers", "mod_ai_gateway_llm_provider_teardowns", "mod_ai_gateway_llm_proxies", "mod_ai_gateway_llm_proxy_providers",
+				"mod_ai_gateway_llm_provider_key_revocations",
+			},
 				table, "%s names an LLM provider but the provider's delete hooks neither remove nor guard its rows", table)
 		}
 		if slices.Contains(columns, "mcp_server_id") {

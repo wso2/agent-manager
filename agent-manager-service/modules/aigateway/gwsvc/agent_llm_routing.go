@@ -291,7 +291,8 @@ func (s *agentConfigurationService) revokeAdditionalProviderKeys(
 
 // releaseDroppedProviders releases the additional providers the proxy no longer routes to: it revokes the proxy's key
 // on each, then forgets those whose key is gone. A provider whose revocation fails stays recorded, and is released
-// again by the next save or by deleting the configuration. It returns what failed.
+// again by the next save or by deleting the configuration. It also retries the organization's pending revocations of
+// deleted proxies' keys. It returns what failed.
 func (s *agentConfigurationService) releaseDroppedProviders(
 	ctx context.Context, ouID, proxyHandle string, proxyUUID uuid.UUID,
 ) []error {
@@ -305,7 +306,7 @@ func (s *agentConfigurationService) releaseDroppedProviders(
 		return []error{fmt.Errorf("release the dropped providers of proxy %s: %w", proxyHandle, err)}
 	}
 	var errs []error
-	revoked := make([]uuid.UUID, 0, len(marked))
+	revoked := make([]gwmodels.LLMProxyProvider, 0, len(marked))
 	for _, row := range marked {
 		if row.KeyName != "" {
 			err := s.llmProviderAPIKeyService.RevokeAPIKey(ctx, ouID, row.ProviderUUID.String(), row.KeyName)
@@ -316,15 +317,57 @@ func (s *agentConfigurationService) releaseDroppedProviders(
 				continue
 			}
 		}
-		revoked = append(revoked, row.ProviderUUID)
+		revoked = append(revoked, row)
 	}
-	if len(revoked) == 0 {
-		return errs
+	if len(revoked) > 0 {
+		if err := s.llmProxyService.ForgetAdditionalProviders(ctx, ouID, proxyUUID, revoked); err != nil {
+			s.logger.Warn("Failed to forget released providers; the next release retries it",
+				"proxyHandle", proxyHandle, "error", err)
+			errs = append(errs, fmt.Errorf("forget the released providers of proxy %s: %w", proxyHandle, err))
+		}
 	}
-	if err := s.llmProxyService.ForgetAdditionalProviders(ctx, ouID, proxyUUID, revoked); err != nil {
-		s.logger.Warn("Failed to forget released providers; the next release retries it",
+	// Pending keys of other deleted proxies are retried here too, but don't fail this proxy's release.
+	s.revokePendingProviderKeys(ctx, ouID)
+	return errs
+}
+
+// retireProxyKeys records each key the proxy holds on an additional provider as a pending revocation, then revokes
+// the organization's pending keys. Call it before deleting the proxy: a key whose revocation fails stays recorded,
+// and a later save retries it. It returns an error only when the keys could not be recorded, and the proxy, which
+// still records them, must then be kept.
+func (s *agentConfigurationService) retireProxyKeys(ctx context.Context, ouID, proxyHandle string, proxyUUID uuid.UUID) (int, error) {
+	if proxyUUID == uuid.Nil {
+		return 0, nil
+	}
+	if err := s.llmProxyService.RecordKeyRevocations(ctx, ouID, proxyUUID, proxyHandle); err != nil {
+		s.logger.Error("Failed to record a proxy's provider keys for revocation; keeping the proxy",
 			"proxyHandle", proxyHandle, "error", err)
-		errs = append(errs, fmt.Errorf("forget the released providers of proxy %s: %w", proxyHandle, err))
+		return 0, fmt.Errorf("record the provider keys of proxy %s: %w", proxyHandle, err)
+	}
+	return len(s.revokePendingProviderKeys(ctx, ouID)), nil
+}
+
+// revokePendingProviderKeys revokes the keys of deleted proxies still pending in the organization, and forgets each
+// one revoked. It returns what failed; a failed key stays pending for the next call.
+func (s *agentConfigurationService) revokePendingProviderKeys(ctx context.Context, ouID string) []error {
+	pending, err := s.llmProxyService.PendingKeyRevocations(ctx, ouID)
+	if err != nil {
+		s.logger.Warn("Failed to list pending provider key revocations", "error", err)
+		return []error{err}
+	}
+	var errs []error
+	for _, p := range pending {
+		err := s.llmProviderAPIKeyService.RevokeAPIKey(ctx, ouID, p.ProviderUUID.String(), p.KeyName)
+		if err != nil && !errors.Is(err, gwerr.ErrLLMProviderNotFound) {
+			s.logger.Warn("Failed to revoke a deleted proxy's provider key; a later save retries it",
+				"providerUUID", p.ProviderUUID, "keyName", p.KeyName, "error", err)
+			errs = append(errs, fmt.Errorf("revoke key %s of provider %s: %w", p.KeyName, p.ProviderUUID, err))
+			continue
+		}
+		if err := s.llmProxyService.ForgetKeyRevocation(ctx, p.ProviderUUID, p.KeyName); err != nil {
+			s.logger.Warn("Failed to forget a revoked provider key", "keyName", p.KeyName, "error", err)
+			errs = append(errs, err)
+		}
 	}
 	return errs
 }

@@ -1368,6 +1368,15 @@ CREATE TABLE mod_ai_gateway_llm_proxy_providers (
     CONSTRAINT ck_mod_ai_gateway_llm_proxy_providers_1 CHECK (key_name IS NULL OR LEN(CONCAT(CAST(key_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
 CREATE INDEX idx_mod_ai_gateway_llm_proxy_providers_provider_id ON mod_ai_gateway_llm_proxy_providers (provider_id);
+CREATE TABLE mod_ai_gateway_llm_provider_key_revocations (
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    provider_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    key_name NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_provider_key_revocations PRIMARY KEY NONCLUSTERED (provider_id, key_name),
+    CONSTRAINT ck_mod_ai_gateway_llm_provider_key_revocations_1 CHECK (LEN(CONCAT(CAST(key_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+);
+CREATE INDEX idx_mod_ai_gateway_llm_provider_key_revocations_org_id ON mod_ai_gateway_llm_provider_key_revocations (org_id);
 
 -- module ai-gateway 004_mcp_proxy_external_auth
 CREATE TABLE mod_ai_gateway_mcp_proxy_external_auth (
@@ -1889,7 +1898,7 @@ CREATE TABLE schema_migrations (
     CONSTRAINT pk_schema_migrations PRIMARY KEY (component, version)
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'core', N'001_baseline', N'28bc289bc23a3600c7be6b2e6951edfaa7a05d5d0ea607e5404046d0ffd2080b', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'daf3ef9f080ebb367418841bb9d82f46725171257de0bdf4b1e6b753b7708cd6', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'a6e2957cc219c8f5930f04e428f38c1af50023ac7343800478aba81e04ea3c8c', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'004_mcp_proxy_external_auth', N'7907e27855aa49eed01ac31e7b6f1ae01a678144fbef13be8853c73b6e4a6459', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'73d16c8d65a46f7c7a881da56ce47e0857b9fd2c01bfec82dbe6aece955e186b', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'6f37f638ca714588c92f5d1a960b5c7b434ca8a7ac86c2f58d9d8b40c3d21fb6', SYSUTCDATETIME());

@@ -689,3 +689,12 @@ CREATE TABLE mod_ai_gateway_llm_proxy_providers (
     CONSTRAINT ck_mod_ai_gateway_llm_proxy_providers_1 CHECK (releasing IN (0, 1))
 );
 CREATE INDEX idx_mod_ai_gateway_llm_proxy_providers_provider_id ON mod_ai_gateway_llm_proxy_providers (provider_id);
+
+CREATE TABLE mod_ai_gateway_llm_provider_key_revocations (
+    org_id TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    key_name TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_provider_key_revocations PRIMARY KEY (provider_id, key_name)
+);
+CREATE INDEX idx_mod_ai_gateway_llm_provider_key_revocations_org_id ON mod_ai_gateway_llm_provider_key_revocations (org_id);
