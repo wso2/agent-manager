@@ -27,7 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -356,19 +356,19 @@ func modelProvidersJSON(in []modelProviderInput) (json.RawMessage, error) {
 	if len(in) == 0 {
 		return nil, nil
 	}
-	doc := make([]apiv1.LLMModelProvider, 0, len(in))
+	doc := make([]apiv2.LLMModelProvider, 0, len(in))
 	for i, mp := range in {
 		id := strings.TrimSpace(mp.ID)
 		if id == "" {
 			return nil, fmt.Errorf("model_providers[%d].id is required", i)
 		}
-		vendor := apiv1.LLMModelProvider{Id: id, Name: optionalString(mp.Name)}
+		vendor := apiv2.LLMModelProvider{Id: id, Name: optionalString(mp.Name)}
 		for j, m := range mp.Models {
 			mid := strings.TrimSpace(m.ID)
 			if mid == "" {
 				return nil, fmt.Errorf("model_providers[%d].models[%d].id is required", i, j)
 			}
-			vendor.Models = append(vendor.Models, apiv1.LLMModel{Id: mid, Name: optionalString(m.Name), Description: optionalString(m.Description)})
+			vendor.Models = append(vendor.Models, apiv2.LLMModel{Id: mid, Name: optionalString(m.Name), Description: optionalString(m.Description)})
 		}
 		doc = append(doc, vendor)
 	}

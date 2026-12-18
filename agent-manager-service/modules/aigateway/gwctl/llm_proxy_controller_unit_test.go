@@ -39,7 +39,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -495,8 +495,8 @@ func TestDecodeBudgetKind_RefusesContentAfterTheBudget(t *testing.T) {
 // emptyCatalog is a price catalog with nothing in it.
 type emptyCatalog struct{ gwsvc.PricingService }
 
-func (emptyCatalog) Catalog(context.Context, string, gwsvc.PricingQuery) (*apiv1.ModelPriceList, error) {
-	return &apiv1.ModelPriceList{}, nil
+func (emptyCatalog) Catalog(context.Context, string, gwsvc.PricingQuery) (*apiv2.ModelPriceList, error) {
+	return &apiv2.ModelPriceList{}, nil
 }
 
 // The query limits count characters, not bytes.
@@ -516,34 +516,34 @@ func TestGetPricing_CountsTheCharactersOfTheQuery(t *testing.T) {
 type stubBudgets struct {
 	gwsvc.BudgetService
 	err      error
-	imported *apiv1.BudgetImportResult
+	imported *apiv2.BudgetImportResult
 	gotName  string
 	gotQuery []string
 }
 
-func (s *stubBudgets) Import(_ context.Context, _, _ string, file io.Reader, dryRun bool, onExisting string) (*apiv1.BudgetImportResult, error) {
+func (s *stubBudgets) Import(_ context.Context, _, _ string, file io.Reader, dryRun bool, onExisting string) (*apiv2.BudgetImportResult, error) {
 	body, _ := io.ReadAll(file)
 	s.gotQuery = []string{string(body), map[bool]string{true: "dry", false: "apply"}[dryRun], onExisting}
 	return s.imported, s.err
 }
 
-func (s *stubBudgets) Get(_ context.Context, _, name string) (*apiv1.Budget, error) {
+func (s *stubBudgets) Get(_ context.Context, _, name string) (*apiv2.Budget, error) {
 	s.gotName = name
 	if s.err != nil {
 		return nil, s.err
 	}
-	return &apiv1.Budget{Kind: "Budget", Metadata: apiv1.BudgetMetadata{Name: name}}, nil
+	return &apiv2.Budget{Kind: "Budget", Metadata: apiv2.BudgetMetadata{Name: name}}, nil
 }
 
-func (s *stubBudgets) Usage(_ context.Context, _, name string, _, _ int32) (*apiv1.BudgetUsageListResponse, error) {
+func (s *stubBudgets) Usage(_ context.Context, _, name string, _, _ int32) (*apiv2.BudgetUsageListResponse, error) {
 	s.gotName = name
 	if s.err != nil {
 		return nil, s.err
 	}
-	return &apiv1.BudgetUsageListResponse{}, nil
+	return &apiv2.BudgetUsageListResponse{}, nil
 }
 
-func (s *stubBudgets) Update(_ context.Context, _, _ string, kind apiv1.Budget) (*apiv1.Budget, error) {
+func (s *stubBudgets) Update(_ context.Context, _, _ string, kind apiv2.Budget) (*apiv2.Budget, error) {
 	if s.err != nil {
 		return nil, s.err
 	}
@@ -561,11 +561,11 @@ type stubCosts struct {
 	err error
 }
 
-func (s *stubCosts) Costs(_ context.Context, _, orgName, groupBy string, _ []string) (*apiv1.CostReport, error) {
+func (s *stubCosts) Costs(_ context.Context, _, orgName, groupBy string, _ []string) (*apiv2.CostReport, error) {
 	if s.err != nil {
 		return nil, s.err
 	}
-	return &apiv1.CostReport{CostByGroup: []apiv1.CostByGroup{{Id: *apiv1.NewNullableString(apiv1.PtrString(orgName + "/" + groupBy))}}}, nil
+	return &apiv2.CostReport{CostByGroup: []apiv2.CostByGroup{{Id: *apiv2.NewNullableString(apiv2.PtrString(orgName + "/" + groupBy))}}}, nil
 }
 
 func budgetRequest(method, target string, body io.Reader) *http.Request {
@@ -650,12 +650,12 @@ func TestBudgetController_ImportTakesACSVFile(t *testing.T) {
 		return w
 	}
 
-	s := &stubBudgets{imported: &apiv1.BudgetImportResult{Summary: apiv1.BudgetImportSummary{Valid: 1, Created: 1}}}
+	s := &stubBudgets{imported: &apiv2.BudgetImportResult{Summary: apiv2.BudgetImportSummary{Valid: 1, Created: 1}}}
 	w := post(NewBudgetController(s), "?dryRun=true&onExisting=update", "text/csv; charset=utf-8")
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, []string{csv, "dry", "update"}, s.gotQuery)
 
-	w = post(NewBudgetController(&stubBudgets{imported: &apiv1.BudgetImportResult{Summary: apiv1.BudgetImportSummary{Error: 1}}}), "", "text/csv")
+	w = post(NewBudgetController(&stubBudgets{imported: &apiv2.BudgetImportResult{Summary: apiv2.BudgetImportSummary{Error: 1}}}), "", "text/csv")
 	assert.Equal(t, http.StatusBadRequest, w.Code, "a file with a failed row is refused, with the same result")
 
 	w = post(NewBudgetController(&stubBudgets{}), "", "application/json")
@@ -697,15 +697,15 @@ func TestCostController_ReportsByTheOrganizationsHandle(t *testing.T) {
 // kindCapturingBudgets records the Budget kind a create or update hands the service.
 type kindCapturingBudgets struct {
 	gwsvc.BudgetService
-	got *apiv1.Budget
+	got *apiv2.Budget
 }
 
-func (k *kindCapturingBudgets) Create(_ context.Context, _, _ string, kind apiv1.Budget) (*apiv1.Budget, error) {
+func (k *kindCapturingBudgets) Create(_ context.Context, _, _ string, kind apiv2.Budget) (*apiv2.Budget, error) {
 	k.got = &kind
 	return &kind, nil
 }
 
-func (k *kindCapturingBudgets) Update(_ context.Context, _, _ string, kind apiv1.Budget) (*apiv1.Budget, error) {
+func (k *kindCapturingBudgets) Update(_ context.Context, _, _ string, kind apiv2.Budget) (*apiv2.Budget, error) {
 	k.got = &kind
 	return &kind, nil
 }

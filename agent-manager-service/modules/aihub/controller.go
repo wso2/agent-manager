@@ -26,7 +26,7 @@ import (
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -102,7 +102,7 @@ func intQueryParam(r *http.Request, name string, def int) int {
 }
 
 func (c *controller) CreateAPIPortal(w http.ResponseWriter, r *http.Request) {
-	var doc apiv1.ApiPortalDocument
+	var doc apiv2.ApiPortalDocument
 	if !decodeAPIPortalBody(w, r, &doc) {
 		return
 	}
@@ -129,7 +129,7 @@ func (c *controller) GetAPIPortal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *controller) UpdateAPIPortal(w http.ResponseWriter, r *http.Request) {
-	var doc apiv1.ApiPortalDocument
+	var doc apiv2.ApiPortalDocument
 	if !decodeAPIPortalBody(w, r, &doc) {
 		return
 	}

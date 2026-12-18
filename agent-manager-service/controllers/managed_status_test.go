@@ -26,7 +26,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -111,7 +111,7 @@ func TestReadsFailWhenTheManagedStatusCannotBeRead(t *testing.T) {
 
 func TestManagedDocument(t *testing.T) {
 	assert.Nil(t, managedDocument(nil))
-	assert.Equal(t, &apiv1.ManagedStatus{
+	assert.Equal(t, &apiv2.ManagedStatus{
 		Manager: "ai-gateway", ManagerDisplayName: "AI Gateway", ManagerActive: true, SourceLabel: "prod-eu",
 		EditableFields: []string{"description"},
 	}, managedDocument(&models.ManagedStatus{

@@ -31,7 +31,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -244,7 +244,7 @@ func resolveTracingConfig(existingConfig *gwmodels.AgentConfig, enableAutoInstru
 }
 
 // resolveAPIConfig resolves CORS, API key, and OAuth security config: request > DB > env-var defaults (only if withDefaults).
-func resolveAPIConfig(existingConfig *gwmodels.AgentConfig, enableApiKeySecurity *bool, corsConfig *apiv1.CORSConfig, enableOAuthSecurity *bool, oauthConfig *apiv1.OAuthConfig, withDefaults bool) resolvedCORSConfig {
+func resolveAPIConfig(existingConfig *gwmodels.AgentConfig, enableApiKeySecurity *bool, corsConfig *apiv2.CORSConfig, enableOAuthSecurity *bool, oauthConfig *apiv2.OAuthConfig, withDefaults bool) resolvedCORSConfig {
 	var resolved resolvedCORSConfig
 	if withDefaults {
 		defaultCORS := agentCORSDefaults.Load()
@@ -399,7 +399,7 @@ func buildPolicies(cfg resolvedCORSConfig) []map[string]interface{} {
 // auto instrumentation) on an existing release binding without redeploying or promoting the
 // agent. Triggers a pod rollout so policy changes take effect immediately. Any field omitted
 // from the request keeps its current DB value.
-func (s *AgentGatewayService) UpdateAgentDeploySettings(ctx context.Context, ouID, projectName, agentName, envName string, req *apiv1.UpdateAgentDeploySettingsRequest) error {
+func (s *AgentGatewayService) UpdateAgentDeploySettings(ctx context.Context, ouID, projectName, agentName, envName string, req *apiv2.UpdateAgentDeploySettingsRequest) error {
 	s.logger.Info("Updating agent deploy settings", "agentName", agentName, "ouID", ouID, "projectName", projectName, "environment", envName)
 
 	if envName == "" {

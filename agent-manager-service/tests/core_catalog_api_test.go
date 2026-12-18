@@ -26,7 +26,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -35,7 +35,7 @@ func catalogPath(suffix string) string {
 	return "/api/v1/catalog-items" + suffix
 }
 
-func catalogItemNames(list apiv1.CatalogItemListResponse) []string {
+func catalogItemNames(list apiv2.CatalogItemListResponse) []string {
 	names := []string{}
 	for _, it := range list.List {
 		names = append(names, it.Name)
@@ -59,7 +59,7 @@ func TestCoreCatalogAPI(t *testing.T) {
 	}
 
 	t.Run("lists every project's agents newest first", func(t *testing.T) {
-		list := decodeAs[apiv1.CatalogItemListResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, catalogPath(""), nil))
+		list := decodeAs[apiv2.CatalogItemListResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, catalogPath(""), nil))
 		assert.Equal(t, []string{"support", "linter", "billing"}, catalogItemNames(list))
 		assert.Equal(t, int32(3), list.Count)
 		assert.Equal(t, int32(3), list.Pagination.GetTotal())
@@ -68,7 +68,7 @@ func TestCoreCatalogAPI(t *testing.T) {
 		assert.Equal(t, "agent", first.Kind)
 		assert.Equal(t, "Agent support", first.DisplayName)
 		assert.Equal(t, "about support", first.GetDescription())
-		assert.Equal(t, apiv1.CatalogProjectRef{Name: "apps", DisplayName: "Apps"}, first.Project)
+		assert.Equal(t, apiv2.CatalogProjectRef{Name: "apps", DisplayName: "Apps"}, first.Project)
 		assert.Equal(t, map[string]string{"team": "apps"}, first.GetLabels())
 		require.NotNil(t, first.CreatedBy)
 		assert.Equal(t, "core-tester", first.CreatedBy.Id, "the subject that created the agent")
@@ -77,14 +77,14 @@ func TestCoreCatalogAPI(t *testing.T) {
 	})
 
 	t.Run("pages and filters", func(t *testing.T) {
-		page := decodeAs[apiv1.CatalogItemListResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, catalogPath("?limit=1&offset=1"), nil))
+		page := decodeAs[apiv2.CatalogItemListResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, catalogPath("?limit=1&offset=1"), nil))
 		assert.Equal(t, []string{"linter"}, catalogItemNames(page))
 		assert.Equal(t, int32(3), page.Pagination.GetTotal())
 
-		apps := decodeAs[apiv1.CatalogItemListResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, catalogPath("?project=apps"), nil))
+		apps := decodeAs[apiv2.CatalogItemListResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, catalogPath("?project=apps"), nil))
 		assert.Equal(t, []string{"support", "billing"}, catalogItemNames(apps))
 
-		tools := decodeAs[apiv1.CatalogItemListResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, catalogPath("?label=team:tools"), nil))
+		tools := decodeAs[apiv2.CatalogItemListResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, catalogPath("?label=team:tools"), nil))
 		assert.Equal(t, []string{"linter"}, catalogItemNames(tools))
 
 		for _, q := range []string{"limit=0", "limit=501", "offset=-1", "label=team"} {
@@ -97,10 +97,10 @@ func TestCoreCatalogAPI(t *testing.T) {
 	})
 
 	t.Run("gets an agent's entry", func(t *testing.T) {
-		got := decodeAs[apiv1.CatalogAgent](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, catalogPath("/agents/support?project=apps"), nil))
+		got := decodeAs[apiv2.CatalogAgent](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, catalogPath("/agents/support?project=apps"), nil))
 		assert.Equal(t, "agent", got.Kind)
 		assert.Equal(t, "support", got.Name)
-		assert.Equal(t, apiv1.CatalogProjectRef{Name: "apps", DisplayName: "Apps"}, got.Project)
+		assert.Equal(t, apiv2.CatalogProjectRef{Name: "apps", DisplayName: "Apps"}, got.Project)
 		assert.False(t, got.Identity.IsSet() && got.Identity.Get() != nil, "the agent has no trusted identity")
 
 		for _, tc := range []struct{ path, code string }{
@@ -124,7 +124,7 @@ func TestCoreCatalogAPI(t *testing.T) {
 	})
 
 	t.Run("stays inside the organization", func(t *testing.T) {
-		list := decodeAs[apiv1.CatalogItemListResponse](t, mustCall(t, w.stranger, http.StatusOK, http.MethodGet, catalogPath(""), nil))
+		list := decodeAs[apiv2.CatalogItemListResponse](t, mustCall(t, w.stranger, http.StatusOK, http.MethodGet, catalogPath(""), nil))
 		assert.Empty(t, list.List)
 		status, _ := call(t, w.stranger, http.MethodGet, catalogPath("/agents/support?project=apps"), nil)
 		assert.Equal(t, http.StatusNotFound, status)

@@ -23,19 +23,19 @@ import (
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
 const kindLLMProviderTemplate = "LlmProviderTemplate"
 
 // llmProviderTemplateDocument renders a template as a document.
-func llmProviderTemplateDocument(t *models.LLMProviderTemplateResponse, managed map[string]*models.ManagedStatus) apiv1.LlmProviderTemplateDocument {
-	doc := apiv1.LlmProviderTemplateDocument{
+func llmProviderTemplateDocument(t *models.LLMProviderTemplateResponse, managed map[string]*models.ManagedStatus) apiv2.LlmProviderTemplateDocument {
+	doc := apiv2.LlmProviderTemplateDocument{
 		ApiVersion: documentGroupVersion,
 		Kind:       kindLLMProviderTemplate,
-		Metadata:   apiv1.DocumentMetadata{Name: t.Handle},
-		Spec:       apiv1.LlmProviderTemplateSpec{DisplayName: t.DisplayName},
+		Metadata:   apiv2.DocumentMetadata{Name: t.Handle},
+		Spec:       apiv2.LlmProviderTemplateSpec{DisplayName: t.DisplayName},
 	}
 	if t.UUID != "" {
 		doc.Metadata.Uid = &t.UUID
@@ -48,20 +48,20 @@ func llmProviderTemplateDocument(t *models.LLMProviderTemplateResponse, managed 
 		doc.Spec.Description = &t.Description
 	}
 	if m := t.Metadata; m != nil {
-		meta := &apiv1.LLMProviderTemplateMetadata{}
+		meta := &apiv2.LLMProviderTemplateMetadata{}
 		meta.EndpointUrl = optionalString(m.EndpointURL)
 		meta.LogoUrl = optionalString(m.LogoURL)
 		meta.OpenapiSpecUrl = optionalString(m.OpenapiSpecURL)
 		meta.Openapi = optionalString(m.OpenAPISpec)
 		if a := m.Auth; a != nil {
-			meta.Auth = &apiv1.LLMProviderTemplateAuth{
+			meta.Auth = &apiv2.LLMProviderTemplateAuth{
 				Type: optionalString(a.Type), Header: optionalString(a.Header), ValuePrefix: optionalString(a.ValuePrefix),
 			}
 		}
 		doc.Spec.Metadata = meta
 	}
 	if !t.BuiltIn {
-		status := &apiv1.ManagedDocumentStatus{CreatedBy: optionalString(t.CreatedBy), Managed: managedDocument(managed[t.UUID])}
+		status := &apiv2.ManagedDocumentStatus{CreatedBy: optionalString(t.CreatedBy), Managed: managedDocument(managed[t.UUID])}
 		if !t.UpdatedAt.IsZero() {
 			updated := t.UpdatedAt
 			status.UpdateTimestamp = &updated
@@ -72,8 +72,8 @@ func llmProviderTemplateDocument(t *models.LLMProviderTemplateResponse, managed 
 }
 
 // llmProviderTemplateList renders one page of templates in the list envelope.
-func llmProviderTemplateList(templates []*models.LLMProviderTemplateResponse, managed map[string]*models.ManagedStatus, limit, offset, total int32) apiv1.LLMProviderTemplateListResponse {
-	list := make([]apiv1.LlmProviderTemplateDocument, 0, len(templates))
+func llmProviderTemplateList(templates []*models.LLMProviderTemplateResponse, managed map[string]*models.ManagedStatus, limit, offset, total int32) apiv2.LLMProviderTemplateListResponse {
+	list := make([]apiv2.LlmProviderTemplateDocument, 0, len(templates))
 	for _, t := range templates {
 		doc := llmProviderTemplateDocument(t, managed)
 		// A specification can be megabytes; a list leaves it out, and reading the one template returns it.
@@ -83,17 +83,17 @@ func llmProviderTemplateList(templates []*models.LLMProviderTemplateResponse, ma
 		list = append(list, doc)
 	}
 	count := int32(len(list))
-	return apiv1.LLMProviderTemplateListResponse{
+	return apiv2.LLMProviderTemplateListResponse{
 		Count:      &count,
 		List:       list,
-		Pagination: &apiv1.Pagination{Limit: &limit, Offset: &offset, Total: &total},
+		Pagination: &apiv2.Pagination{Limit: &limit, Offset: &offset, Total: &total},
 	}
 }
 
 // llmProviderTemplateFromDocument turns a posted or put document into what the service stores. A PUT replaces
 // the spec: what it leaves out is cleared.
 func llmProviderTemplateFromDocument(body []byte) (repositories.LLMProviderTemplateInput, error) {
-	var doc apiv1.LlmProviderTemplateDocument
+	var doc apiv2.LlmProviderTemplateDocument
 	if err := json.Unmarshal(body, &doc); err != nil {
 		var syntax *json.SyntaxError
 		if errors.As(err, &syntax) || !json.Valid(body) {

@@ -24,7 +24,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/keymanager"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -66,7 +66,7 @@ func (c *oauth2KeyController) ListOAuth2Keys(w http.ResponseWriter, r *http.Requ
 
 // CreateOAuth2Key handles POST /oauth2-keys.
 func (c *oauth2KeyController) CreateOAuth2Key(w http.ResponseWriter, r *http.Request) {
-	var doc apiv1.OAuth2KeyDocument
+	var doc apiv2.OAuth2KeyDocument
 	if !readDocument(w, r, &doc, func() (string, string, string) { return doc.ApiVersion, doc.Kind, doc.Metadata.Name },
 		utils.KindOAuth2Key, "OAuth2 key", "") {
 		return
@@ -93,7 +93,7 @@ func (c *oauth2KeyController) GetOAuth2Key(w http.ResponseWriter, r *http.Reques
 
 // UpdateOAuth2Key handles PUT /oauth2-keys/{keyName}.
 func (c *oauth2KeyController) UpdateOAuth2Key(w http.ResponseWriter, r *http.Request) {
-	var doc apiv1.OAuth2KeyDocument
+	var doc apiv2.OAuth2KeyDocument
 	name := r.PathValue(utils.PathParamOAuth2KeyName)
 	if !readDocument(w, r, &doc, func() (string, string, string) { return doc.ApiVersion, doc.Kind, doc.Metadata.Name },
 		utils.KindOAuth2Key, "OAuth2 key", name) {
@@ -126,7 +126,7 @@ func (c *oauth2KeyController) DeleteOAuth2Key(w http.ResponseWriter, r *http.Req
 
 // GenerateOAuth2KeyToken handles POST /oauth2-keys/{keyName}/token.
 func (c *oauth2KeyController) GenerateOAuth2KeyToken(w http.ResponseWriter, r *http.Request) {
-	var body apiv1.OAuth2KeyTokenRequest
+	var body apiv2.OAuth2KeyTokenRequest
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}

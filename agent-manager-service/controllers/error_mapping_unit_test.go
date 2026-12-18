@@ -27,7 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -45,7 +45,7 @@ func TestHandleCommonErrors_ValidationErrorWithSentinel_KeepsItsOwnMessage(t *te
 	), "Failed to promote agent")
 
 	require.Equal(t, http.StatusBadRequest, rr.Code)
-	var body apiv1.ErrorResponse
+	var body apiv2.ErrorResponse
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	assert.Equal(t, "Promotion blocked: the agent identity for \"staging\" is still being provisioned", body.Message)
 	require.NotNil(t, body.Reason)
@@ -60,7 +60,7 @@ func TestHandleCommonErrors_AuditRecorderUnavailable_Is503(t *testing.T) {
 	HandleCommonErrors(rr, fmt.Errorf("wrapped: %w", audit.ErrRecorderUnavailable), "Failed to remove the card source")
 
 	assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
-	var body apiv1.ErrorResponse
+	var body apiv2.ErrorResponse
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	assert.Equal(t, httpx.ErrCodeServiceUnavailable, body.Code)
 	assert.Nil(t, body.Reason, "the sink's error stays in the log")

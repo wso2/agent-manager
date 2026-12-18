@@ -29,7 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -52,10 +52,10 @@ func samplePortal() *Portal {
 	}
 }
 
-func portalDoc(name string, spec apiv1.ApiPortalSpec) apiv1.ApiPortalDocument {
-	return apiv1.ApiPortalDocument{
+func portalDoc(name string, spec apiv2.ApiPortalSpec) apiv2.ApiPortalDocument {
+	return apiv2.ApiPortalDocument{
 		ApiVersion: GroupVersion, Kind: KindAPIPortal,
-		Metadata: apiv1.AIHubDocumentMetadata{Name: name}, Spec: spec,
+		Metadata: apiv2.AIHubDocumentMetadata{Name: name}, Spec: spec,
 	}
 }
 
@@ -104,7 +104,7 @@ func TestAPIPortalList(t *testing.T) {
 }
 
 func TestPortalInputFromDocument(t *testing.T) {
-	spec := apiv1.ApiPortalSpec{
+	spec := apiv2.ApiPortalSpec{
 		DisplayName: strPtr("Partners"), Url: strPtr("https://p.example.com"),
 		SharedKey: strPtr(strings.Repeat("a", 64)),
 	}
@@ -116,20 +116,20 @@ func TestPortalInputFromDocument(t *testing.T) {
 		SharedKey: strings.Repeat("a", 64),
 	}, in)
 
-	bad := map[string]apiv1.ApiPortalDocument{
-		"wrong apiVersion": func() apiv1.ApiPortalDocument {
+	bad := map[string]apiv2.ApiPortalDocument{
+		"wrong apiVersion": func() apiv2.ApiPortalDocument {
 			d := portalDoc("partners", spec)
 			d.ApiVersion = "v1"
 			return d
 		}(),
-		"wrong kind": func() apiv1.ApiPortalDocument {
+		"wrong kind": func() apiv2.ApiPortalDocument {
 			d := portalDoc("partners", spec)
 			d.Kind = "McpProxy"
 			return d
 		}(),
 		"no metadata.name":    portalDoc(" ", spec),
-		"no spec.displayName": portalDoc("partners", apiv1.ApiPortalSpec{Url: spec.Url}),
-		"no spec.url":         portalDoc("partners", apiv1.ApiPortalSpec{DisplayName: spec.DisplayName}),
+		"no spec.displayName": portalDoc("partners", apiv2.ApiPortalSpec{Url: spec.Url}),
+		"no spec.url":         portalDoc("partners", apiv2.ApiPortalSpec{DisplayName: spec.DisplayName}),
 	}
 	for name, doc := range bad {
 		t.Run(name, func(t *testing.T) {
@@ -141,7 +141,7 @@ func TestPortalInputFromDocument(t *testing.T) {
 
 func TestPortalUpdateFromDocument(t *testing.T) {
 	t.Run("fields left out stay unset, so they keep their stored values", func(t *testing.T) {
-		up, err := portalUpdateFromDocument(portalDoc("partners", apiv1.ApiPortalSpec{PublicUrl: strPtr("")}), "partners")
+		up, err := portalUpdateFromDocument(portalDoc("partners", apiv2.ApiPortalSpec{PublicUrl: strPtr("")}), "partners")
 		require.NoError(t, err)
 		assert.Nil(t, up.Name)
 		assert.Nil(t, up.URL)
@@ -151,7 +151,7 @@ func TestPortalUpdateFromDocument(t *testing.T) {
 	})
 
 	t.Run("metadata.name must be the portal in the path", func(t *testing.T) {
-		_, err := portalUpdateFromDocument(portalDoc("other", apiv1.ApiPortalSpec{}), "partners")
+		_, err := portalUpdateFromDocument(portalDoc("other", apiv2.ApiPortalSpec{}), "partners")
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput)
 		assert.Contains(t, err.Error(), "does not match")
 	})

@@ -30,7 +30,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // The limits of the REST pricing query.
@@ -94,9 +94,9 @@ type budgetSummary struct {
 	DisplayName   string                     `json:"display_name,omitempty"`
 	Status        string                     `json:"status,omitempty"`
 	Labels        []string                   `json:"labels,omitempty"`
-	Limit         apiv1.BudgetLimit          `json:"limit"`
-	Filters       []apiv1.BudgetFilter       `json:"filters,omitempty"`
-	CurrentPeriod *apiv1.BudgetCurrentPeriod `json:"current_period,omitempty"`
+	Limit         apiv2.BudgetLimit          `json:"limit"`
+	Filters       []apiv2.BudgetFilter       `json:"filters,omitempty"`
+	CurrentPeriod *apiv2.BudgetCurrentPeriod `json:"current_period,omitempty"`
 }
 
 type listBudgetsOutput struct {
@@ -256,7 +256,7 @@ func listBudgets(t *Tools) func(context.Context, listBudgetsInput) (any, error) 
 	}
 }
 
-func toBudgetSummary(b apiv1.Budget) budgetSummary {
+func toBudgetSummary(b apiv2.Budget) budgetSummary {
 	s := budgetSummary{
 		Name: b.Metadata.Name, DisplayName: deref(b.Spec.DisplayName), Status: deref(b.Spec.Status),
 		Labels: b.Metadata.Labels, Limit: b.Spec.Limit, Filters: b.Spec.Filters,
@@ -308,8 +308,8 @@ func getBudgetUsage(t *Tools) func(context.Context, budgetUsageInput) (any, erro
 
 // decodeBudget reads a Budget document as the REST create and update do: unknown fields and anything after the
 // document are refused, and the server-set status is dropped.
-func decodeBudget(raw json.RawMessage) (apiv1.Budget, error) {
-	var b apiv1.Budget
+func decodeBudget(raw json.RawMessage) (apiv2.Budget, error) {
+	var b apiv2.Budget
 	if len(bytes.TrimSpace(raw)) == 0 || !utf8.Valid(raw) {
 		return b, errors.New("budget is required: pass the Budget document as an object. Call get_budget to see its shape")
 	}

@@ -25,7 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
@@ -49,9 +49,9 @@ func templateGatewayConfig(handle string) string {
 func TestLLMRoutesBuiltInTemplateGatewayConfig(t *testing.T) {
 	a := newRouteAPI(t)
 
-	cfg := expectInto[apiv1.LlmProviderTemplateGatewayConfig](t, a.do(http.MethodGet, templateGatewayConfig("anthropic"), nil), http.StatusOK)
+	cfg := expectInto[apiv2.LlmProviderTemplateGatewayConfig](t, a.do(http.MethodGet, templateGatewayConfig("anthropic"), nil), http.StatusOK)
 	require.NotNil(t, cfg.PromptTokens)
-	require.Equal(t, apiv1.ExtractionIdentifier{Location: "payload", Identifier: "$.usage.input_tokens"}, *cfg.PromptTokens)
+	require.Equal(t, apiv2.ExtractionIdentifier{Location: "payload", Identifier: "$.usage.input_tokens"}, *cfg.PromptTokens)
 	require.Nil(t, cfg.TotalTokens, "anthropic reports no total")
 
 	rec := a.do(http.MethodPut, templateGatewayConfig("anthropic"), map[string]any{})
@@ -66,15 +66,15 @@ func TestLLMRoutesTemplateGatewayConfigLifecycle(t *testing.T) {
 	handle := unique("custom-tpl")
 	expect(t, a.do(http.MethodPost, llmTemplatesPath, llmTemplateDoc(handle, map[string]any{"displayName": "Custom"})), http.StatusCreated)
 
-	empty := expectInto[apiv1.LlmProviderTemplateGatewayConfig](t, a.do(http.MethodGet, templateGatewayConfig(handle), nil), http.StatusOK)
-	require.Equal(t, apiv1.LlmProviderTemplateGatewayConfig{}, empty)
+	empty := expectInto[apiv2.LlmProviderTemplateGatewayConfig](t, a.do(http.MethodGet, templateGatewayConfig(handle), nil), http.StatusOK)
+	require.Equal(t, apiv2.LlmProviderTemplateGatewayConfig{}, empty)
 
 	put := map[string]any{
 		"promptTokens": map[string]any{"location": "payload", "identifier": "$.usage.in"},
 		"totalTokens":  map[string]any{"location": "header", "identifier": "x-total"},
 	}
 	expect(t, a.do(http.MethodPut, templateGatewayConfig(handle), put), http.StatusOK)
-	got := expectInto[apiv1.LlmProviderTemplateGatewayConfig](t, a.do(http.MethodGet, templateGatewayConfig(handle), nil), http.StatusOK)
+	got := expectInto[apiv2.LlmProviderTemplateGatewayConfig](t, a.do(http.MethodGet, templateGatewayConfig(handle), nil), http.StatusOK)
 	require.NotNil(t, got.PromptTokens)
 	require.Equal(t, "$.usage.in", got.PromptTokens.Identifier)
 	require.NotNil(t, got.TotalTokens)
@@ -86,8 +86,8 @@ func TestLLMRoutesTemplateGatewayConfigLifecycle(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 
 	expect(t, a.do(http.MethodPost, llmTemplatesPath, llmTemplateDoc(handle, map[string]any{"displayName": "Again"})), http.StatusCreated)
-	again := expectInto[apiv1.LlmProviderTemplateGatewayConfig](t, a.do(http.MethodGet, templateGatewayConfig(handle), nil), http.StatusOK)
-	require.Equal(t, apiv1.LlmProviderTemplateGatewayConfig{}, again, "the deleted template's settings went with it")
+	again := expectInto[apiv2.LlmProviderTemplateGatewayConfig](t, a.do(http.MethodGet, templateGatewayConfig(handle), nil), http.StatusOK)
+	require.Equal(t, apiv2.LlmProviderTemplateGatewayConfig{}, again, "the deleted template's settings went with it")
 }
 
 // A template the core does not have has no gateway settings.

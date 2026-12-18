@@ -22,7 +22,7 @@ import (
 	"net/http"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -51,11 +51,11 @@ func writtenStatuses(ctx context.Context, lookup services.ManagedLookup, kind st
 }
 
 // managedDocument is a managed status as documents report it, or nil for a row no module manages.
-func managedDocument(m *models.ManagedStatus) *apiv1.ManagedStatus {
+func managedDocument(m *models.ManagedStatus) *apiv2.ManagedStatus {
 	if m == nil {
 		return nil
 	}
-	return &apiv1.ManagedStatus{
+	return &apiv2.ManagedStatus{
 		Manager: m.Manager, ManagerDisplayName: m.ManagerDisplayName, ManagerActive: m.ManagerActive,
 		SourceLabel: m.SourceLabel, EditableFields: m.EditableFields,
 	}

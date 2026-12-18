@@ -25,7 +25,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/growthanalytics"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
 
@@ -62,7 +62,7 @@ func registerConfigRoutes(mux *http.ServeMux, modules func() []string) {
 			on = append(on, modules()...)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(apiv1.ConfigResponse{
+		if err := json.NewEncoder(w).Encode(apiv2.ConfigResponse{
 			ConsoleAnalyticsEnabled: &consoleAnalytics,
 			EventsEnabled:           &eventsOn,
 			CostManagementEnabled:   &costOn,

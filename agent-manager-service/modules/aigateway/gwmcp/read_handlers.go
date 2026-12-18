@@ -29,7 +29,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // The handlers below call the service methods the module's REST controllers call, with the same arguments.
@@ -72,7 +72,7 @@ func NewCostHandler(costs gwsvc.CostService, budgets gwsvc.BudgetService, pricin
 	return &CostHandler{costs: costs, budgets: budgets, pricing: pricing, orgs: orgs}
 }
 
-func (h *CostHandler) Costs(ctx context.Context, ouID, groupBy string, filters []string) (*apiv1.CostReport, error) {
+func (h *CostHandler) Costs(ctx context.Context, ouID, groupBy string, filters []string) (*apiv2.CostReport, error) {
 	org, err := h.orgs.GetOrg(ctx, ouID)
 	if err != nil {
 		return nil, err
@@ -80,24 +80,24 @@ func (h *CostHandler) Costs(ctx context.Context, ouID, groupBy string, filters [
 	return h.costs.Costs(ctx, ouID, org.Handle, groupBy, filters)
 }
 
-func (h *CostHandler) ListBudgets(ctx context.Context, ouID string, filters, labels []string, search, status string, limit, offset int32) (*apiv1.BudgetListResponse, error) {
+func (h *CostHandler) ListBudgets(ctx context.Context, ouID string, filters, labels []string, search, status string, limit, offset int32) (*apiv2.BudgetListResponse, error) {
 	return h.budgets.List(ctx, ouID, filters, labels, search, status, limit, offset)
 }
 
-func (h *CostHandler) GetBudget(ctx context.Context, ouID, name string) (*apiv1.Budget, error) {
+func (h *CostHandler) GetBudget(ctx context.Context, ouID, name string) (*apiv2.Budget, error) {
 	return h.budgets.Get(ctx, ouID, name)
 }
 
-func (h *CostHandler) BudgetUsage(ctx context.Context, ouID, name string, limit, offset int32) (*apiv1.BudgetUsageListResponse, error) {
+func (h *CostHandler) BudgetUsage(ctx context.Context, ouID, name string, limit, offset int32) (*apiv2.BudgetUsageListResponse, error) {
 	return h.budgets.Usage(ctx, ouID, name, limit, offset)
 }
 
 // CreateBudget records the token subject as the creator, as the REST create does.
-func (h *CostHandler) CreateBudget(ctx context.Context, ouID string, budget apiv1.Budget) (*apiv1.Budget, error) {
+func (h *CostHandler) CreateBudget(ctx context.Context, ouID string, budget apiv2.Budget) (*apiv2.Budget, error) {
 	return h.budgets.Create(ctx, ouID, modkit.PrincipalFrom(ctx).User, budget)
 }
 
-func (h *CostHandler) UpdateBudget(ctx context.Context, ouID, name string, budget apiv1.Budget) (*apiv1.Budget, error) {
+func (h *CostHandler) UpdateBudget(ctx context.Context, ouID, name string, budget apiv2.Budget) (*apiv2.Budget, error) {
 	return h.budgets.Update(ctx, ouID, name, budget)
 }
 
@@ -105,14 +105,14 @@ func (h *CostHandler) DeleteBudget(ctx context.Context, ouID, name string) error
 	return h.budgets.Delete(ctx, ouID, name)
 }
 
-func (h *CostHandler) ModelPrices(ctx context.Context, ouID string, q gwsvc.PricingQuery) (*apiv1.ModelPriceList, error) {
+func (h *CostHandler) ModelPrices(ctx context.Context, ouID string, q gwsvc.PricingQuery) (*apiv2.ModelPriceList, error) {
 	return h.pricing.Catalog(ctx, ouID, q)
 }
 
 // AgentGatewaySettings is the agent service the settings tools use: *gwsvc.AgentGatewayService is one.
 type AgentGatewaySettings interface {
 	AgentConfigurations(ctx context.Context, ouID, projectName, agentName, environment string) (*gwmodels.AgentConfig, error)
-	UpdateAgentDeploySettings(ctx context.Context, ouID, projectName, agentName, envName string, req *apiv1.UpdateAgentDeploySettingsRequest) error
+	UpdateAgentDeploySettings(ctx context.Context, ouID, projectName, agentName, envName string, req *apiv2.UpdateAgentDeploySettingsRequest) error
 }
 
 // AgentSettingsHandler serves an agent's gateway settings and A2A card in the default environment, as the REST
@@ -127,7 +127,7 @@ func NewAgentSettingsHandler(agents AgentGatewaySettings, cards gwsvc.A2AAgentCa
 }
 
 // AgentConfigurations reads the settings; an agent with none stored gets the defaults, as over REST.
-func (h *AgentSettingsHandler) AgentConfigurations(ctx context.Context, ouID, projectName, agentName string) (*apiv1.AgentConfigurationResponse, error) {
+func (h *AgentSettingsHandler) AgentConfigurations(ctx context.Context, ouID, projectName, agentName string) (*apiv2.AgentConfigurationResponse, error) {
 	env := gwmodels.DefaultEnvironmentName
 	cfg, err := h.agents.AgentConfigurations(ctx, ouID, projectName, agentName, env)
 	if errors.Is(err, gwrepo.ErrAgentConfigNotFound) {
@@ -136,12 +136,12 @@ func (h *AgentSettingsHandler) AgentConfigurations(ctx context.Context, ouID, pr
 	if err != nil {
 		return nil, err
 	}
-	resp := &apiv1.AgentConfigurationResponse{ProjectName: projectName, AgentName: agentName, Environment: env}
+	resp := &apiv2.AgentConfigurationResponse{ProjectName: projectName, AgentName: agentName, Environment: env}
 	gwconv.PopulateAgentConfiguration(resp, cfg)
 	return resp, nil
 }
 
-func (h *AgentSettingsHandler) UpdateAgentDeploySettings(ctx context.Context, ouID, projectName, agentName string, req *apiv1.UpdateAgentDeploySettingsRequest) error {
+func (h *AgentSettingsHandler) UpdateAgentDeploySettings(ctx context.Context, ouID, projectName, agentName string, req *apiv2.UpdateAgentDeploySettingsRequest) error {
 	modkit.EventEnvironment(ctx, gwmodels.DefaultEnvironmentName)
 	return h.agents.UpdateAgentDeploySettings(ctx, ouID, projectName, agentName, gwmodels.DefaultEnvironmentName, req)
 }

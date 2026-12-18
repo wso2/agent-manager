@@ -24,7 +24,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
@@ -46,26 +46,26 @@ func mcpServerList(raw json.RawMessage) []map[string]any {
 }
 
 // mcpServerDocument renders an MCP server as a document, with its credential redacted.
-func mcpServerDocument(s *models.MCPServerResponse, managed map[string]*models.ManagedStatus) apiv1.McpServerDocument {
-	doc := apiv1.McpServerDocument{
+func mcpServerDocument(s *models.MCPServerResponse, managed map[string]*models.ManagedStatus) apiv2.McpServerDocument {
+	doc := apiv2.McpServerDocument{
 		ApiVersion: documentGroupVersion,
 		Kind:       kindMCPServer,
-		Metadata: apiv1.DocumentMetadata{
+		Metadata: apiv2.DocumentMetadata{
 			Name: s.Handle, Uid: optionalString(s.UUID), Annotations: modkit.ProjectAnnotations(s.ProjectName),
 		},
-		Spec: apiv1.McpServerSpec{
+		Spec: apiv2.McpServerSpec{
 			DisplayName:     s.DisplayName,
 			Description:     optionalString(s.Description),
-			Upstream:        apiv1.McpServerUpstream{Url: s.Upstream.URL},
+			Upstream:        apiv2.McpServerUpstream{Url: s.Upstream.URL},
 			McpSpecVersions: s.SpecVersions,
 			Tools:           mcpServerList(s.Tools),
 			Prompts:         mcpServerList(s.Prompts),
 			Resources:       mcpServerList(s.Resources),
 		},
-		Status: &apiv1.ManagedDocumentStatus{CreatedBy: optionalString(s.CreatedBy), Managed: managedDocument(managed[s.UUID])},
+		Status: &apiv2.ManagedDocumentStatus{CreatedBy: optionalString(s.CreatedBy), Managed: managedDocument(managed[s.UUID])},
 	}
 	if a := s.Upstream.Auth; a != nil {
-		doc.Spec.Upstream.Auth = &apiv1.UpstreamAuth{Type: a.Type, Header: optionalString(a.Header)}
+		doc.Spec.Upstream.Auth = &apiv2.UpstreamAuth{Type: a.Type, Header: optionalString(a.Header)}
 		if a.SecretID != nil {
 			redacted := redactedCredential
 			doc.Spec.Upstream.Auth.Value = &redacted
@@ -86,22 +86,22 @@ func mcpServerDocument(s *models.MCPServerResponse, managed map[string]*models.M
 }
 
 // mcpServerListDocument renders one page of MCP servers in the list envelope.
-func mcpServerListDocument(servers []*models.MCPServerResponse, managed map[string]*models.ManagedStatus, limit, offset, total int32) apiv1.MCPServerListResponse {
-	list := make([]apiv1.McpServerDocument, 0, len(servers))
+func mcpServerListDocument(servers []*models.MCPServerResponse, managed map[string]*models.ManagedStatus, limit, offset, total int32) apiv2.MCPServerListResponse {
+	list := make([]apiv2.McpServerDocument, 0, len(servers))
 	for _, s := range servers {
 		list = append(list, mcpServerDocument(s, managed))
 	}
 	count := int32(len(list))
-	return apiv1.MCPServerListResponse{
+	return apiv2.MCPServerListResponse{
 		Count:      &count,
 		List:       list,
-		Pagination: &apiv1.Pagination{Limit: &limit, Offset: &offset, Total: &total},
+		Pagination: &apiv2.Pagination{Limit: &limit, Offset: &offset, Total: &total},
 	}
 }
 
 // mcpServerAuthFromDocument is what a write stores of the auth block. A credential left out or sent back redacted
 // is nil: the stored one is kept.
-func mcpServerAuthFromDocument(a *apiv1.UpstreamAuth) *models.MCPServerAuth {
+func mcpServerAuthFromDocument(a *apiv2.UpstreamAuth) *models.MCPServerAuth {
 	if a == nil {
 		return nil
 	}
@@ -127,7 +127,7 @@ func rawList[T any](field string, v []T) (json.RawMessage, error) {
 
 // mcpServerFromDocument turns a posted or put document into what the service stores. A PUT replaces the spec.
 func mcpServerFromDocument(body []byte) (repositories.MCPServerInput, error) {
-	var doc apiv1.McpServerDocument
+	var doc apiv2.McpServerDocument
 	if err := json.Unmarshal(body, &doc); err != nil {
 		var syntax *json.SyntaxError
 		if errors.As(err, &syntax) || !json.Valid(body) {
@@ -175,8 +175,8 @@ func mcpServerFromDocument(body []byte) (repositories.MCPServerInput, error) {
 }
 
 // mcpServerInfoDocument renders what an MCP server reported it offers.
-func mcpServerInfoDocument(info *models.MCPServerInfo) apiv1.MCPServerInfoFetchResponse {
-	return apiv1.MCPServerInfoFetchResponse{
+func mcpServerInfoDocument(info *models.MCPServerInfo) apiv2.MCPServerInfoFetchResponse {
+	return apiv2.MCPServerInfoFetchResponse{
 		Tools: info.Tools, Prompts: info.Prompts, Resources: info.Resources, ServerInfo: info.ServerInfo,
 		SupportedVersions: info.SupportedVersions,
 	}

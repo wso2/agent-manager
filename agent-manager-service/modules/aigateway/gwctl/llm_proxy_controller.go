@@ -32,7 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -108,22 +108,22 @@ func (c *llmController) providerHandle(ctx context.Context, ouID string, provide
 // when it fails.
 func (c *llmController) proxyDocument(
 	ctx context.Context, op, ouID, project string, proxy *gwmodels.LLMProxy,
-) (apiv1.LlmProxyDocument, string, error) {
+) (apiv2.LlmProxyDocument, string, error) {
 	log := logger.GetLogger(ctx)
 	placement, err := c.providerService.ProviderPlacement(ctx, ouID, []uuid.UUID{proxy.UUID})
 	if err != nil {
 		log.Error(op+": failed to read the placement", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
-		return apiv1.LlmProxyDocument{}, "Error fetching deployed gateways", err
+		return apiv2.LlmProxyDocument{}, "Error fetching deployed gateways", err
 	}
 	handle, err := c.providerHandle(ctx, ouID, proxy.ProviderUUID, map[uuid.UUID]string{})
 	if err != nil {
 		log.Error(op+": failed to read the provider", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
-		return apiv1.LlmProxyDocument{}, "Failed to render LLM proxy", err
+		return apiv2.LlmProxyDocument{}, "Failed to render LLM proxy", err
 	}
 	marks, err := c.proxyService.ImportMarks(ctx, ouID, proxy)
 	if err != nil {
 		log.Error(op+": failed to read the import mark", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
-		return apiv1.LlmProxyDocument{}, "Failed to render LLM proxy", err
+		return apiv2.LlmProxyDocument{}, "Failed to render LLM proxy", err
 	}
 	var managed *gwmodels.ImportedArtifact
 	if mark, ok := marks[proxy.UUID]; ok {
@@ -132,7 +132,7 @@ func (c *llmController) proxyDocument(
 	doc, err := gwconv.LLMProxyDocument(proxy, project, handle, placement[proxy.UUID], managed)
 	if err != nil {
 		log.Error(op+": failed to render the document", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
-		return apiv1.LlmProxyDocument{}, "Failed to render LLM proxy", err
+		return apiv2.LlmProxyDocument{}, "Failed to render LLM proxy", err
 	}
 	return doc, "", nil
 }
@@ -140,11 +140,11 @@ func (c *llmController) proxyDocument(
 // renderLLMProxy builds the proxy's document; on failure it writes a 500.
 func (c *llmController) renderLLMProxy(
 	w http.ResponseWriter, ctx context.Context, op, ouID, project string, proxy *gwmodels.LLMProxy,
-) (apiv1.LlmProxyDocument, bool) {
+) (apiv2.LlmProxyDocument, bool) {
 	doc, message, err := c.proxyDocument(ctx, op, ouID, project, proxy)
 	if err != nil {
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, message)
-		return apiv1.LlmProxyDocument{}, false
+		return apiv2.LlmProxyDocument{}, false
 	}
 	return doc, true
 }

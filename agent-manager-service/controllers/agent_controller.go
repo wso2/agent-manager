@@ -32,7 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/growthanalytics"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -404,7 +404,7 @@ func (c *agentController) GenerateName(w http.ResponseWriter, r *http.Request) {
 	// Extract path parameters
 	ouID := middleware.OUIDFromRequest(r)
 	// Parse and validate request body
-	var payload apiv1.ResourceNameRequest
+	var payload apiv2.ResourceNameRequest
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		log.Error("GenerateName: failed to decode request body", "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -425,7 +425,7 @@ func (c *agentController) GenerateName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := &apiv1.ResourceNameResponse{
+	response := &apiv2.ResourceNameResponse{
 		Name:         candidateName,
 		DisplayName:  payload.DisplayName,
 		ResourceType: payload.ResourceType,

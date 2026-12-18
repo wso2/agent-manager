@@ -31,13 +31,13 @@ import (
 	"sync"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // AgentTokenManagerService serves the public keys of amp-api's signing key.
 type AgentTokenManagerService interface {
 	// GetJWKS returns the JSON Web Key Set for token verification
-	GetJWKS(ctx context.Context) (*apiv1.JWKS, error)
+	GetJWKS(ctx context.Context) (*apiv2.JWKS, error)
 }
 
 // KeyPair holds a private/public RSA key pair with its metadata
@@ -211,14 +211,14 @@ func (s *agentTokenManagerService) loadPublicKey(path string) (*rsa.PublicKey, e
 }
 
 // GetJWKS returns the JSON Web Key Set containing all public keys
-func (s *agentTokenManagerService) GetJWKS(ctx context.Context) (*apiv1.JWKS, error) {
+func (s *agentTokenManagerService) GetJWKS(ctx context.Context) (*apiv2.JWKS, error) {
 	s.keyPairMutex.RLock()
 	defer s.keyPairMutex.RUnlock()
 
-	keys := make([]apiv1.JWK, 0, len(s.keyPairs))
+	keys := make([]apiv2.JWK, 0, len(s.keyPairs))
 
 	for keyID, keyPair := range s.keyPairs {
-		jwk := apiv1.JWK{
+		jwk := apiv2.JWK{
 			Kty: "RSA",
 			Alg: keyPair.Algorithm,
 			Use: "sig",
@@ -229,7 +229,7 @@ func (s *agentTokenManagerService) GetJWKS(ctx context.Context) (*apiv1.JWKS, er
 		keys = append(keys, jwk)
 	}
 
-	return &apiv1.JWKS{
+	return &apiv2.JWKS{
 		Keys: keys,
 	}, nil
 }

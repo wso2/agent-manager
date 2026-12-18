@@ -25,7 +25,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/modelv1"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -152,7 +152,7 @@ func (c *modelController) GetModel(w http.ResponseWriter, r *http.Request) {
 
 func (c *modelController) CreateModel(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var doc apiv1.ModelDocument
+	var doc apiv2.ModelDocument
 	if !readDocument(w, r, &doc, func() (string, string, string) { return doc.ApiVersion, doc.Kind, doc.Metadata.Name },
 		kindModel, "Model", "") {
 		return
@@ -169,7 +169,7 @@ func (c *modelController) CreateModel(w http.ResponseWriter, r *http.Request) {
 
 func (c *modelController) UpdateModel(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var doc apiv1.ModelDocument
+	var doc apiv2.ModelDocument
 	if !readDocument(w, r, &doc, func() (string, string, string) { return doc.ApiVersion, doc.Kind, doc.Metadata.Name },
 		kindModel, "Model", r.PathValue(pathParamModelID)) {
 		return
@@ -215,13 +215,13 @@ func (c *modelController) ListModelEndpoints(w http.ResponseWriter, r *http.Requ
 		HandleCommonErrors(w, err, "Failed to read the managed status")
 		return
 	}
-	list := make([]apiv1.ModelEndpointDocument, 0, len(all))
+	list := make([]apiv2.ModelEndpointDocument, 0, len(all))
 	for _, e := range all {
 		list = append(list, modelEndpointDocument(e, managed))
 	}
 	l, o := int32(limit), int32(offset)
-	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.ModelEndpointListResponse{
-		Count: int32(len(list)), List: list, Pagination: apiv1.Pagination{Limit: &l, Offset: &o, Total: &total},
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv2.ModelEndpointListResponse{
+		Count: int32(len(list)), List: list, Pagination: apiv2.Pagination{Limit: &l, Offset: &o, Total: &total},
 	})
 }
 
@@ -242,7 +242,7 @@ func (c *modelController) GetModelEndpoint(w http.ResponseWriter, r *http.Reques
 
 func (c *modelController) CreateModelEndpoint(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var doc apiv1.ModelEndpointDocument
+	var doc apiv2.ModelEndpointDocument
 	if !readDocument(w, r, &doc, func() (string, string, string) { return doc.ApiVersion, doc.Kind, doc.Metadata.Name },
 		kindModelEndpoint, "model endpoint", "") {
 		return
@@ -259,7 +259,7 @@ func (c *modelController) CreateModelEndpoint(w http.ResponseWriter, r *http.Req
 
 func (c *modelController) UpdateModelEndpoint(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var doc apiv1.ModelEndpointDocument
+	var doc apiv2.ModelEndpointDocument
 	if !readDocument(w, r, &doc, func() (string, string, string) { return doc.ApiVersion, doc.Kind, doc.Metadata.Name },
 		kindModelEndpoint, "model endpoint", r.PathValue(pathParamEndpointID)) {
 		return

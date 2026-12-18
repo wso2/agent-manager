@@ -30,7 +30,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/modelv1"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -60,7 +60,7 @@ func TestModelDocumentRoundTrip(t *testing.T) {
 	assert.Equal(t, "gpt", doc.Metadata.Name)
 	assert.Equal(t, "m-1", doc.Metadata.GetUid())
 	require.Len(t, doc.Spec.Targets, 2)
-	assert.Equal(t, apiv1.ModelTarget{Provider: "openai-prod", Name: "gpt-4o"}, doc.Spec.Targets[0], "no provider id, no empty alias")
+	assert.Equal(t, apiv2.ModelTarget{Provider: "openai-prod", Name: "gpt-4o"}, doc.Spec.Targets[0], "no provider id, no empty alias")
 	assert.Equal(t, "az", doc.Spec.Targets[1].GetAlias())
 	require.NotNil(t, doc.Spec.Routing)
 	assert.Equal(t, "model-round-robin", doc.Spec.Routing.Policy.Name)

@@ -31,7 +31,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
@@ -79,9 +79,9 @@ func (a *intAPI) pull(providerUID, key string) pulledProvider {
 }
 
 // deploymentsOn is the provider's deployment history on the gateway, newest first.
-func (a *intAPI) deploymentsOn(handle, gatewayID string) []apiv1.LLMDeploymentResponse {
+func (a *intAPI) deploymentsOn(handle, gatewayID string) []apiv2.LLMDeploymentResponse {
 	a.t.Helper()
-	return expectInto[[]apiv1.LLMDeploymentResponse](a.t,
+	return expectInto[[]apiv2.LLMDeploymentResponse](a.t,
 		a.do(http.MethodGet, llmDeploymentsPath(handle)+"?gatewayId="+gatewayID, nil), http.StatusOK)
 }
 
@@ -93,17 +93,17 @@ func TestLLMProviderGatewayConfigIsReadAndWritten(t *testing.T) {
 	handle := unique("cfg")
 	expect(t, a.do(http.MethodPost, "/llm-providers", coreProviderDoc(handle, "https://u1.example.com/v1")), http.StatusCreated)
 
-	got := expectInto[apiv1.LlmProviderGatewayConfig](t, a.do(http.MethodGet, llmProviderGatewayConfigPath(handle), nil), http.StatusOK)
+	got := expectInto[apiv2.LlmProviderGatewayConfig](t, a.do(http.MethodGet, llmProviderGatewayConfigPath(handle), nil), http.StatusOK)
 	require.Equal(t, "/", *got.Context)
 	require.Empty(t, got.Gateways)
 
-	saved := expectInto[apiv1.LlmProviderGatewayConfig](t, a.do(http.MethodPut, llmProviderGatewayConfigPath(handle),
+	saved := expectInto[apiv2.LlmProviderGatewayConfig](t, a.do(http.MethodPut, llmProviderGatewayConfigPath(handle),
 		map[string]any{"context": "/" + handle, "gateways": []string{gw.Name}, "inCatalog": false}), http.StatusOK)
 	require.Equal(t, "/"+handle, *saved.Context)
 	require.Equal(t, []string{gw.Name}, saved.Gateways)
 	require.False(t, *saved.InCatalog)
 
-	got = expectInto[apiv1.LlmProviderGatewayConfig](t, a.do(http.MethodGet, llmProviderGatewayConfigPath(handle), nil), http.StatusOK)
+	got = expectInto[apiv2.LlmProviderGatewayConfig](t, a.do(http.MethodGet, llmProviderGatewayConfigPath(handle), nil), http.StatusOK)
 	require.Equal(t, saved.Context, got.Context)
 	require.Equal(t, []string{gw.Name}, got.Gateways)
 
@@ -120,7 +120,7 @@ func TestUpstreamChangeRedeploysEveryPlacement(t *testing.T) {
 	handle := unique("upstream")
 	doc := coreProviderDoc(handle, "https://u1.example.com/v1")
 	expect(t, a.do(http.MethodPost, "/llm-providers", doc), http.StatusCreated)
-	saved := expectInto[apiv1.LlmProviderGatewayConfig](t, a.do(http.MethodPut, llmProviderGatewayConfigPath(handle),
+	saved := expectInto[apiv2.LlmProviderGatewayConfig](t, a.do(http.MethodPut, llmProviderGatewayConfigPath(handle),
 		map[string]any{"context": "/" + handle, "gateways": []string{a.gateway.Name, g2.Name}}), http.StatusOK)
 	require.ElementsMatch(t, []string{a.gateway.Name, g2.Name}, saved.Gateways)
 	uid := *seedUID(t, a, handle)
@@ -265,7 +265,7 @@ func TestGatewayConfigNeedsItsOwnPermission(t *testing.T) {
 // seedUID is the core id of the provider with the handle.
 func seedUID(t *testing.T, a *intAPI, handle string) *string {
 	t.Helper()
-	got := expectInto[apiv1.LlmProviderDocument](t, a.do(http.MethodGet, "/llm-providers/"+handle, nil), http.StatusOK)
+	got := expectInto[apiv2.LlmProviderDocument](t, a.do(http.MethodGet, "/llm-providers/"+handle, nil), http.StatusOK)
 	require.NotNil(t, got.Metadata.Uid)
 	return got.Metadata.Uid
 }
@@ -290,11 +290,11 @@ func TestGatewayConfigPutClearsOmittedSettings(t *testing.T) {
 	uid := *seedUID(t, a, handle)
 	require.Len(t, a.pullPolicies(uid), 3, "api-key-auth and both rate limits are deployed")
 
-	saved := expectInto[apiv1.LlmProviderGatewayConfig](t,
+	saved := expectInto[apiv2.LlmProviderGatewayConfig](t,
 		a.do(http.MethodPut, llmProviderGatewayConfigPath(handle), map[string]any{"context": "/" + handle, "vhost": nil}), http.StatusOK)
 	require.Equal(t, []string{a.gateway.Name}, saved.Gateways, "an omitted gateways keeps the placement")
 
-	got := expectInto[apiv1.LlmProviderGatewayConfig](t, a.do(http.MethodGet, llmProviderGatewayConfigPath(handle), nil), http.StatusOK)
+	got := expectInto[apiv2.LlmProviderGatewayConfig](t, a.do(http.MethodGet, llmProviderGatewayConfigPath(handle), nil), http.StatusOK)
 	require.Nil(t, got.Security, "an omitted setting is cleared")
 	require.Nil(t, got.RateLimiting)
 	require.Nil(t, got.Vhost, "a null setting is cleared")

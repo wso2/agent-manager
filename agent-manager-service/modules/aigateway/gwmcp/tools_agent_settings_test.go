@@ -24,24 +24,24 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
 const testA2AAgent = "a2a-agent"
 
-func (m *MockToolsetHandler) AgentConfigurations(_ context.Context, ouID, projectName, agentName string) (*apiv1.AgentConfigurationResponse, error) {
+func (m *MockToolsetHandler) AgentConfigurations(_ context.Context, ouID, projectName, agentName string) (*apiv2.AgentConfigurationResponse, error) {
 	m.recordCall("AgentConfigurations", ouID, projectName, agentName)
 	on := true
 	header := "Authorization"
-	return &apiv1.AgentConfigurationResponse{
+	return &apiv2.AgentConfigurationResponse{
 		ProjectName: projectName, AgentName: agentName, Environment: gwmodels.DefaultEnvironmentName,
-		EnableApiKeySecurity: &on, OauthConfig: &apiv1.OAuthConfig{HeaderName: &header, Issuers: []string{"https://idp.example.com"}},
+		EnableApiKeySecurity: &on, OauthConfig: &apiv2.OAuthConfig{HeaderName: &header, Issuers: []string{"https://idp.example.com"}},
 	}, nil
 }
 
 func (m *MockToolsetHandler) UpdateAgentDeploySettings(
-	_ context.Context, ouID, projectName, agentName string, req *apiv1.UpdateAgentDeploySettingsRequest,
+	_ context.Context, ouID, projectName, agentName string, req *apiv2.UpdateAgentDeploySettingsRequest,
 ) error {
 	m.recordCall("UpdateAgentDeploySettings", ouID, projectName, agentName, req)
 	return nil
@@ -94,7 +94,7 @@ func agentSettingsToolSpecs() []toolTestSpec {
 			expectedMethod: "UpdateAgentDeploySettings",
 			validateCall: func(t *testing.T, args []interface{}) {
 				agentCall(t, args)
-				req := args[3].(*apiv1.UpdateAgentDeploySettingsRequest)
+				req := args[3].(*apiv2.UpdateAgentDeploySettingsRequest)
 				if req.EnableApiKeySecurity == nil || *req.EnableApiKeySecurity || req.ResilienceTimeoutSeconds == nil || *req.ResilienceTimeoutSeconds != 30 ||
 					req.EnableOAuthSecurity != nil {
 					t.Errorf("request: got %+v", req)

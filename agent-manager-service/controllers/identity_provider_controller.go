@@ -25,7 +25,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -139,7 +139,7 @@ func readPage(w http.ResponseWriter, r *http.Request) (repositories.Page, bool) 
 
 // DiscoverIdentityProviderEndpoints handles POST /identity-providers/discover.
 func (c *identityProviderController) DiscoverIdentityProviderEndpoints(w http.ResponseWriter, r *http.Request) {
-	var body apiv1.IdentityProviderDiscoveryRequest
+	var body apiv2.IdentityProviderDiscoveryRequest
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
@@ -152,8 +152,8 @@ func (c *identityProviderController) DiscoverIdentityProviderEndpoints(w http.Re
 }
 
 // decodeIdentityProviderDocument reads a posted IdentityProvider document (see readDocument).
-func decodeIdentityProviderDocument(w http.ResponseWriter, r *http.Request, pathName string) (*apiv1.IdentityProviderDocument, bool) {
-	var doc apiv1.IdentityProviderDocument
+func decodeIdentityProviderDocument(w http.ResponseWriter, r *http.Request, pathName string) (*apiv2.IdentityProviderDocument, bool) {
+	var doc apiv2.IdentityProviderDocument
 	ok := readDocument(w, r, &doc, func() (string, string, string) { return doc.ApiVersion, doc.Kind, doc.Metadata.Name },
 		utils.KindIdentityProvider, "identity provider", pathName)
 	return &doc, ok

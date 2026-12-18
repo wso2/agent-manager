@@ -27,7 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
@@ -187,7 +187,7 @@ func (c *mcpServerController) DeleteMCPServer(w http.ResponseWriter, r *http.Req
 func (c *mcpServerController) FetchMCPServerInfo(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
-	var req apiv1.FetchMCPServerInfoRequest
+	var req apiv2.FetchMCPServerInfoRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxMCPServerDocumentBytes)).Decode(&req); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return

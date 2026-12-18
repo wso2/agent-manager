@@ -32,7 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // llmDeploymentQuery is the query a restore names its deployment with.
@@ -54,7 +54,7 @@ func TestLLMRoutesProviderDeploymentLifecycle(t *testing.T) {
 	uid := *llmCreateProvider(t, a, handle, gw.Name).Metadata.Uid
 	base := llmDeploymentsPath(handle)
 
-	list := expectInto[[]apiv1.LLMDeploymentResponse](t, a.do(http.MethodGet, base+"?gatewayId="+gwID, nil), http.StatusOK)
+	list := expectInto[[]apiv2.LLMDeploymentResponse](t, a.do(http.MethodGet, base+"?gatewayId="+gwID, nil), http.StatusOK)
 	require.Len(t, list, 1)
 	first := list[0]
 	require.NotEmpty(t, first.DeploymentId)
@@ -65,10 +65,10 @@ func TestLLMRoutesProviderDeploymentLifecycle(t *testing.T) {
 	require.Equal(t, "Cannot restore the deployment the gateway is already deploying or serving", errorMessage(t, rec))
 
 	undeployProvider(t, a, uid)
-	undeploying := expectInto[[]apiv1.LLMDeploymentResponse](t, a.do(http.MethodGet, base+"?status=UNDEPLOYING", nil), http.StatusOK)
+	undeploying := expectInto[[]apiv2.LLMDeploymentResponse](t, a.do(http.MethodGet, base+"?status=UNDEPLOYING", nil), http.StatusOK)
 	require.Len(t, undeploying, 1, "the undeploy is recorded")
 
-	restored := expectInto[apiv1.LLMDeploymentResponse](t,
+	restored := expectInto[apiv2.LLMDeploymentResponse](t,
 		a.do(http.MethodPost, base+"/restore"+llmDeploymentQuery(first.DeploymentId, gwID), nil), http.StatusOK)
 	require.Equal(t, first.DeploymentId, restored.DeploymentId)
 }
@@ -80,7 +80,7 @@ func TestLLMRoutesProviderDeploymentErrors(t *testing.T) {
 	handle := unique("deperr")
 	llmCreateProvider(t, a, handle, egress.Name)
 	base := llmDeploymentsPath(handle)
-	deps := expectInto[[]apiv1.LLMDeploymentResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
+	deps := expectInto[[]apiv2.LLMDeploymentResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
 	require.Len(t, deps, 1)
 	dep := deps[0]
 	unknown := uuid.NewString()

@@ -26,7 +26,7 @@ import (
 	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -496,7 +496,7 @@ func TestUpdateAgentKeepsUnrequestedFields(t *testing.T) {
 	if isErr {
 		t.Fatalf("update_agent: %s", text)
 	}
-	req := lastCall(mock, "UpdateAgentBasicInfo")[3].(*apiv1.UpdateAgentBasicInfoRequest)
+	req := lastCall(mock, "UpdateAgentBasicInfo")[3].(*apiv2.UpdateAgentBasicInfoRequest)
 	if req.DisplayName != "Stored" || req.Description != "" || req.Labels != nil {
 		t.Errorf("got %+v", req)
 	}
@@ -526,7 +526,7 @@ func TestUpdateProjectKeepsTheDescription(t *testing.T) {
 	if text, isErr := callToolWithMock(t, mock, "update_project", map[string]any{"project_name": testProjectName, "display_name": "Renamed"}); isErr {
 		t.Fatalf("update_project: %s", text)
 	}
-	req := lastCall(mock, "UpdateProject")[2].(apiv1.UpdateProjectRequest)
+	req := lastCall(mock, "UpdateProject")[2].(apiv2.UpdateProjectRequest)
 	if req.DisplayName != "Renamed" || req.Description != nil {
 		t.Errorf("got %+v", req)
 	}

@@ -36,7 +36,7 @@ import (
 	_ "github.com/wso2/agent-manager/agent-manager-service/clients/keymanager/drivers"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/oidc"
@@ -79,23 +79,23 @@ const (
 // IdentityProviderService manages an organization's identity providers.
 type IdentityProviderService interface {
 	// List returns a page of the organization's identity providers as documents.
-	List(ctx context.Context, ouID string, page repositories.Page) (*apiv1.IdentityProviderListResponse, error)
+	List(ctx context.Context, ouID string, page repositories.Page) (*apiv2.IdentityProviderListResponse, error)
 	// Get returns the identity provider with the given handle.
-	Get(ctx context.Context, ouID, handle string) (*apiv1.IdentityProviderDocument, error)
+	Get(ctx context.Context, ouID, handle string) (*apiv2.IdentityProviderDocument, error)
 	// Create registers an identity provider under handle.
-	Create(ctx context.Context, ouID, handle string, req *apiv1.IdentityProviderSpec) (*apiv1.IdentityProviderDocument, error)
+	Create(ctx context.Context, ouID, handle string, req *apiv2.IdentityProviderSpec) (*apiv2.IdentityProviderDocument, error)
 	// Update replaces the identity provider's spec. Except on a provision one, provisioning left out keeps
 	// its stored value, and a provisioning secret left out keeps the stored one while the authentication
 	// method is unchanged. The type is fixed at creation.
-	Update(ctx context.Context, ouID, handle string, req *apiv1.IdentityProviderSpec) (*apiv1.IdentityProviderDocument, error)
+	Update(ctx context.Context, ouID, handle string, req *apiv2.IdentityProviderSpec) (*apiv2.IdentityProviderDocument, error)
 	// Delete removes the identity provider and its stored credential.
 	Delete(ctx context.Context, ouID, handle string) error
 	// Configurations lists the identity provider types the platform registers applications on, for the
 	// settings.
-	Configurations() []apiv1.IdentityProviderConfiguration
+	Configurations() []apiv2.IdentityProviderConfiguration
 	// Discover reads the token, authorization and registration endpoints from a discovery document.
 	// Nothing is stored.
-	Discover(ctx context.Context, rawURL string) (*apiv1.IdentityProviderDiscoveryResponse, error)
+	Discover(ctx context.Context, rawURL string) (*apiv2.IdentityProviderDiscoveryResponse, error)
 	// Driver builds the driver for the identity provider with the given handle, authenticated with its
 	// provisioning credential. Drivers are reused across requests while the identity provider is
 	// unchanged, so the provisioning token they hold is too.
@@ -215,31 +215,31 @@ func refuseIdentityProviderChange(message string) error {
 	return &refusal{sentinel: utils.ErrIdentityProviderImmutable, message: message}
 }
 
-func (s *identityProviderService) List(ctx context.Context, ouID string, page repositories.Page) (*apiv1.IdentityProviderListResponse, error) {
+func (s *identityProviderService) List(ctx context.Context, ouID string, page repositories.Page) (*apiv2.IdentityProviderListResponse, error) {
 	idps, total, err := s.repo.List(ctx, ouID, page)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list identity providers: %w", err)
 	}
-	list := make([]apiv1.IdentityProviderDocument, 0, len(idps))
+	list := make([]apiv2.IdentityProviderDocument, 0, len(idps))
 	for i := range idps {
 		list = append(list, identityProviderDocument(&idps[i]))
 	}
-	return &apiv1.IdentityProviderListResponse{
+	return &apiv2.IdentityProviderListResponse{
 		Count: int32(len(list)), List: list, Pagination: pagination(page, total), //nolint:gosec // bounded by the org's rows
 	}, nil
 }
 
 // pagination describes page of a collection of total items.
-func pagination(page repositories.Page, total int64) *apiv1.Pagination {
+func pagination(page repositories.Page, total int64) *apiv2.Pagination {
 	limit, offset, all := int32(page.Limit), int32(page.Offset), int32(min(total, 1<<31-1)) //nolint:gosec // clamped
-	p := &apiv1.Pagination{Offset: &offset, Total: &all}
+	p := &apiv2.Pagination{Offset: &offset, Total: &all}
 	if page.Limit > 0 {
 		p.Limit = &limit
 	}
 	return p
 }
 
-func (s *identityProviderService) Get(ctx context.Context, ouID, handle string) (*apiv1.IdentityProviderDocument, error) {
+func (s *identityProviderService) Get(ctx context.Context, ouID, handle string) (*apiv2.IdentityProviderDocument, error) {
 	idp, err := s.repo.GetByHandle(ctx, ouID, strings.TrimSpace(handle))
 	if err != nil {
 		return nil, err
@@ -248,7 +248,7 @@ func (s *identityProviderService) Get(ctx context.Context, ouID, handle string) 
 	return &doc, nil
 }
 
-func (s *identityProviderService) Create(ctx context.Context, ouID, handle string, req *apiv1.IdentityProviderSpec) (*apiv1.IdentityProviderDocument, error) {
+func (s *identityProviderService) Create(ctx context.Context, ouID, handle string, req *apiv2.IdentityProviderSpec) (*apiv2.IdentityProviderDocument, error) {
 	if req == nil {
 		return nil, httpx.NewInvalidInputError("The spec is required.", "")
 	}
@@ -302,7 +302,7 @@ func (s *identityProviderService) Create(ctx context.Context, ouID, handle strin
 	return &doc, nil
 }
 
-func (s *identityProviderService) Update(ctx context.Context, ouID, handle string, req *apiv1.IdentityProviderSpec) (*apiv1.IdentityProviderDocument, error) {
+func (s *identityProviderService) Update(ctx context.Context, ouID, handle string, req *apiv2.IdentityProviderSpec) (*apiv2.IdentityProviderDocument, error) {
 	if req == nil {
 		return nil, httpx.NewInvalidInputError("The spec is required.", "")
 	}
@@ -416,7 +416,7 @@ func credentialField(method string) string {
 }
 
 // refuseProvisionFields refuses what only an identity provider the platform registers applications on has.
-func refuseProvisionFields(req *apiv1.IdentityProviderSpec) error {
+func refuseProvisionFields(req *apiv2.IdentityProviderSpec) error {
 	if req.Provisioning != nil {
 		return httpx.NewInvalidInputError("A provision identity provider has no provisioning: its applications are "+
 			"created in the identity server. Leave it out.", "")
@@ -427,7 +427,7 @@ func refuseProvisionFields(req *apiv1.IdentityProviderSpec) error {
 // applyCommon validates and sets what every identity provider has: its name, description, endpoints
 // and how gateways trust its tokens. Only an endpoint that changed is checked, so an identity provider
 // saved under a looser policy can still be edited.
-func (s *identityProviderService) applyCommon(ctx context.Context, idp *models.IdentityProvider, req *apiv1.IdentityProviderSpec) error {
+func (s *identityProviderService) applyCommon(ctx context.Context, idp *models.IdentityProvider, req *apiv2.IdentityProviderSpec) error {
 	var err error
 	if idp.DisplayName, err = identityProviderDisplayName(req.DisplayName); err != nil {
 		return err
@@ -491,19 +491,19 @@ func (s *identityProviderService) Delete(ctx context.Context, ouID, handle strin
 	return nil
 }
 
-func (s *identityProviderService) Configurations() []apiv1.IdentityProviderConfiguration {
-	list := []apiv1.IdentityProviderConfiguration{}
+func (s *identityProviderService) Configurations() []apiv2.IdentityProviderConfiguration {
+	list := []apiv2.IdentityProviderConfiguration{}
 	for _, o := range keymanager.TypeOptions() {
 		if o.KeyCreation != keymanager.KeyCreationRegister {
 			continue
 		}
-		configuration := apiv1.IdentityProviderConfiguration{Type: o.Type, DisplayName: o.Label, GrantTypes: []apiv1.IdentityProviderKeyPropertyOption{}}
+		configuration := apiv2.IdentityProviderConfiguration{Type: o.Type, DisplayName: o.Label, GrantTypes: []apiv2.IdentityProviderKeyPropertyOption{}}
 		for _, p := range o.Properties {
 			if p.Name != keymanager.PropertyGrantTypes {
 				continue
 			}
 			for _, opt := range p.Options {
-				configuration.GrantTypes = append(configuration.GrantTypes, apiv1.IdentityProviderKeyPropertyOption{Value: opt.Value, Label: opt.Label})
+				configuration.GrantTypes = append(configuration.GrantTypes, apiv2.IdentityProviderKeyPropertyOption{Value: opt.Value, Label: opt.Label})
 			}
 		}
 		list = append(list, configuration)
@@ -511,7 +511,7 @@ func (s *identityProviderService) Configurations() []apiv1.IdentityProviderConfi
 	return list
 }
 
-func (s *identityProviderService) Discover(ctx context.Context, rawURL string) (*apiv1.IdentityProviderDiscoveryResponse, error) {
+func (s *identityProviderService) Discover(ctx context.Context, rawURL string) (*apiv2.IdentityProviderDiscoveryResponse, error) {
 	var opts []oidc.Option
 	if !s.allowHTTP {
 		opts = append(opts, oidc.RequireHTTPS())
@@ -535,7 +535,7 @@ func (s *identityProviderService) Discover(ctx context.Context, rawURL string) (
 		withCorrelation(ctx, s.logger).Warn("Identity provider discovery failed", "error", err)
 		return nil, httpx.NewInvalidInputError(discoveryFailure(err), "")
 	}
-	return &apiv1.IdentityProviderDiscoveryResponse{
+	return &apiv2.IdentityProviderDiscoveryResponse{
 		TokenEndpoint:         utils.StrAsStrPointerIfNotEmpty(usable.TokenEndpoint),
 		AuthorizationEndpoint: utils.StrAsStrPointerIfNotEmpty(usable.AuthorizationEndpoint),
 		RegistrationEndpoint:  utils.StrAsStrPointerIfNotEmpty(usable.RegistrationEndpoint),
@@ -642,7 +642,7 @@ func (s *identityProviderService) Driver(ctx context.Context, ouID, handle strin
 
 // applyProvisioning validates p and writes it onto idp. On update, a secret left out keeps the stored
 // one while the method is unchanged. It reports whether a new secret was supplied.
-func (s *identityProviderService) applyProvisioning(ctx context.Context, idp *models.IdentityProvider, p *apiv1.IdentityProviderProvisioning, isUpdate bool) (bool, error) {
+func (s *identityProviderService) applyProvisioning(ctx context.Context, idp *models.IdentityProvider, p *apiv2.IdentityProviderProvisioning, isUpdate bool) (bool, error) {
 	registration := strings.TrimSpace(p.RegistrationEndpoint)
 	if registration == "" || registration != idp.Config.RegistrationEndpoint {
 		var err error
@@ -864,16 +864,16 @@ func registeringTypes() []string {
 
 // identityProviderDocument renders an identity provider as its document. Secrets are never rendered:
 // status.credentialStored says whether one is held.
-func identityProviderDocument(idp *models.IdentityProvider) apiv1.IdentityProviderDocument {
+func identityProviderDocument(idp *models.IdentityProvider) apiv2.IdentityProviderDocument {
 	uid, created, updated := idp.ID.String(), idp.CreatedAt, idp.UpdatedAt
 	cfg := idp.Config
-	doc := apiv1.IdentityProviderDocument{
+	doc := apiv2.IdentityProviderDocument{
 		ApiVersion: utils.DocumentGroupVersion,
 		Kind:       utils.KindIdentityProvider,
-		Metadata: apiv1.DocumentMetadata{
+		Metadata: apiv2.DocumentMetadata{
 			Name: idp.Handle, Uid: &uid, CreationTimestamp: &created,
 		},
-		Spec: apiv1.IdentityProviderSpec{
+		Spec: apiv2.IdentityProviderSpec{
 			DisplayName:           idp.DisplayName,
 			Description:           idp.Description,
 			Type:                  idp.Type,
@@ -882,15 +882,15 @@ func identityProviderDocument(idp *models.IdentityProvider) apiv1.IdentityProvid
 			Issuer:                utils.StrAsStrPointerIfNotEmpty(cfg.Issuer),
 			JwksUri:               utils.StrAsStrPointerIfNotEmpty(cfg.JWKSURI),
 		},
-		Status: &apiv1.IdentityProviderStatus{
-			CreatedBy: idp.CreatedBy, UpdateTimestamp: &updated, KeyProperties: []apiv1.IdentityProviderKeyProperty{},
+		Status: &apiv2.IdentityProviderStatus{
+			CreatedBy: idp.CreatedBy, UpdateTimestamp: &updated, KeyProperties: []apiv2.IdentityProviderKeyProperty{},
 		},
 	}
 	if cfg.JWKSURI != "" {
 		doc.Spec.JwksSkipTlsVerify = &cfg.JWKSSkipTLSVerify
 	}
 	if cfg.AgentID != nil {
-		doc.Spec.AgentId = &apiv1.IdentityProviderAgentID{Enabled: cfg.AgentID.Enabled, Claims: cfg.AgentID.Claims}
+		doc.Spec.AgentId = &apiv2.IdentityProviderAgentID{Enabled: cfg.AgentID.Enabled, Claims: cfg.AgentID.Claims}
 	}
 	if km, ok := keymanager.New(idp.Type, keymanager.Config{}, nil); ok {
 		doc.Status.KeyProperties = toKeyProperties(KeyProperties(idp, km))
@@ -899,10 +899,10 @@ func identityProviderDocument(idp *models.IdentityProvider) apiv1.IdentityProvid
 		return doc
 	}
 	doc.Status.CredentialStored = idp.CredentialRef != nil || idp.Credential != ""
-	doc.Spec.Provisioning = &apiv1.IdentityProviderProvisioning{
+	doc.Spec.Provisioning = &apiv2.IdentityProviderProvisioning{
 		RegistrationEndpoint: cfg.RegistrationEndpoint,
 		SupportedGrantTypes:  cfg.SupportedGrantTypes,
-		Auth: apiv1.IdentityProviderProvisioningAuth{
+		Auth: apiv2.IdentityProviderProvisioningAuth{
 			Method:     cfg.AuthMethod,
 			ClientId:   utils.StrAsStrPointerIfNotEmpty(cfg.ClientID),
 			Scopes:     cfg.Scopes,
@@ -948,18 +948,18 @@ func identityProviderAuditOptions(idp *models.IdentityProvider, secretChanged bo
 	return opts
 }
 
-func toKeyProperties(properties []keymanager.Property) []apiv1.IdentityProviderKeyProperty {
-	out := make([]apiv1.IdentityProviderKeyProperty, 0, len(properties))
+func toKeyProperties(properties []keymanager.Property) []apiv2.IdentityProviderKeyProperty {
+	out := make([]apiv2.IdentityProviderKeyProperty, 0, len(properties))
 	for _, p := range properties {
-		prop := apiv1.IdentityProviderKeyProperty{
+		prop := apiv2.IdentityProviderKeyProperty{
 			Name: p.Name, Label: p.Label, Type: p.Type, Description: utils.StrAsStrPointerIfNotEmpty(p.Description), Required: p.Required,
 			Default: p.Default,
 		}
 		for _, o := range p.Options {
-			prop.Options = append(prop.Options, apiv1.IdentityProviderKeyPropertyOption{Value: o.Value, Label: o.Label})
+			prop.Options = append(prop.Options, apiv2.IdentityProviderKeyPropertyOption{Value: o.Value, Label: o.Label})
 		}
 		if p.RequiredWhen != nil {
-			prop.RequiredWhen = &apiv1.IdentityProviderKeyPropertyCondition{Property: p.RequiredWhen.Property, AnyOf: p.RequiredWhen.AnyOf}
+			prop.RequiredWhen = &apiv2.IdentityProviderKeyPropertyCondition{Property: p.RequiredWhen.Property, AnyOf: p.RequiredWhen.AnyOf}
 		}
 		out = append(out, prop)
 	}
@@ -970,7 +970,7 @@ func trimmed(s *string) string { return strings.TrimSpace(utils.StrPointerAsStr(
 
 // applyAgentID validates the agentId block of a request against the issuer the identity provider is being
 // saved with and sets what to store: nothing when it is not used for agent identity.
-func (s *identityProviderService) applyAgentID(idp *models.IdentityProvider, req *apiv1.IdentityProviderAgentID) error {
+func (s *identityProviderService) applyAgentID(idp *models.IdentityProvider, req *apiv2.IdentityProviderAgentID) error {
 	idp.Config.AgentID = nil
 	if req == nil || !req.Enabled {
 		if req != nil && len(req.Claims) > 0 {

@@ -27,7 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/clients/keymanager"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // An identity provider failure answers with what it means and the identity provider's own explanation, not only a
@@ -81,7 +81,7 @@ func TestWriteOAuth2KeyError_ShowsTheIdentityProvidersExplanation(t *testing.T) 
 			writeOAuth2KeyError(rr, req, fmt.Errorf("register: %w", c.err), "Failed to create the OAuth2 key")
 
 			require.Equal(t, c.status, rr.Code)
-			var body apiv1.ErrorResponse
+			var body apiv2.ErrorResponse
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 			assert.Equal(t, c.message, body.Message)
 			assert.NotContains(t, body.Message, "internal", "the logged detail stays in the log")

@@ -16,7 +16,7 @@
 
 // Package controllers serves Shadow AI Discovery's routes, under /api/v1/shadow-ai-discovery. It is main's
 // controllers/shadow_agent_controller.go, ported to the module: the organization is the caller's (modkit.OrgID), and
-// the types are the API spec's (pkg/apiv1).
+// the types are the API spec's (pkg/apiv2).
 package controllers
 
 // These are main's controller tests (controllers/shadow_agent_controller_unit_test.go)
@@ -41,7 +41,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/services"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // runnerScanService answers CreateRunnerScan only.
@@ -146,7 +146,7 @@ func TestShadowUploadScanResults_DecodesTheBody(t *testing.T) {
 	require.True(t, svc.called)
 	assert.Equal(t, "ou-acme", svc.orgID)
 	require.Len(t, svc.req.Agents, 1)
-	var resp apiv1.ShadowScanResultsResponse
+	var resp apiv2.ShadowScanResultsResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, models.ShadowScanPartial, resp.Status)
 	assert.Equal(t, int32(2), resp.FindingsCount)

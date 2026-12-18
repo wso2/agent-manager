@@ -20,7 +20,7 @@ import (
 	"context"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 )
 
@@ -44,12 +44,12 @@ func (h *AgentHandler) GetAgent(ctx context.Context, ouID string, projectName st
 	return h.agentSvc.GetAgent(ctx, ouID, projectName, agentName)
 }
 
-func (h *AgentHandler) CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv1.CreateAgentRequest) error {
+func (h *AgentHandler) CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv2.CreateAgentRequest) error {
 	return h.agentSvc.CreateAgent(ctx, ouID, projectName, req)
 }
 
 // UpdateAgentBasicInfo keeps the agent's identity: the zero AgentIdentityUpdate leaves it untouched.
-func (h *AgentHandler) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv1.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
+func (h *AgentHandler) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv2.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
 	return h.agentSvc.UpdateAgentBasicInfo(ctx, ouID, projectName, agentName, req, services.AgentIdentityUpdate{})
 }
 

@@ -47,7 +47,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/modules/testmod"
@@ -305,7 +305,7 @@ func checkRoutesDocumented(t *testing.T, name string, documented []string, route
 // specOperations lists the API spec's operations tagged with module.
 func specOperations(module string) []string {
 	var out []string
-	for _, op := range apiv1.Operations {
+	for _, op := range apiv2.Operations {
 		if op.Module == module {
 			out = append(out, op.Method+" "+op.Path)
 		}
@@ -452,8 +452,8 @@ func TestObservabilityServesNoTraces(t *testing.T) {
 // module the server is built with.
 func TestSpecTagsOnlyKnownModules(t *testing.T) {
 	known := []string{"", aigateway.Name, aihub.Name, observability.Name, shadowaidiscovery.Name}
-	require.NotEmpty(t, apiv1.Operations)
-	for _, op := range apiv1.Operations {
+	require.NotEmpty(t, apiv2.Operations)
+	for _, op := range apiv2.Operations {
 		assert.Contains(t, known, op.Module, "%s %s", op.Method, op.Path)
 	}
 }
@@ -462,7 +462,7 @@ func TestSpecTagsOnlyKnownModules(t *testing.T) {
 // with a module, or it would answer 501 while the module is off.
 func TestNoCoreRouteIsTagged(t *testing.T) {
 	tagged := map[string]string{}
-	for _, op := range apiv1.Operations {
+	for _, op := range apiv2.Operations {
 		if op.Module != "" {
 			tagged[op.Method+" "+op.Path] = op.Module
 		}

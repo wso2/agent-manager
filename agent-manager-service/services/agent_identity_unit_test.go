@@ -30,7 +30,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
@@ -56,11 +56,11 @@ func agentWithIdentity(identity *models.AgentIdentity) *repomocks.PlatformReposi
 	}
 }
 
-func validIdentity() *apiv1.AgentIdentity {
-	return &apiv1.AgentIdentity{
+func validIdentity() *apiv2.AgentIdentity {
+	return &apiv2.AgentIdentity{
 		Source: string(models.AgentIdentitySourceTrustedIdP),
 		Issuer: "https://login.example.com/tenant/v2.0",
-		Claims: []apiv1.AgentIdentityClaim{{Claim: "tid", Value: " 72f "}, {Claim: "sub", Value: secretClaimValue}},
+		Claims: []apiv2.AgentIdentityClaim{{Claim: "tid", Value: " 72f "}, {Claim: "sub", Value: secretClaimValue}},
 	}
 }
 
@@ -107,50 +107,50 @@ func TestValidateAgentIdentity(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "https://tenant.auth0.com/", got.Issuer, "a trailing slash is kept: iss is compared exactly")
 
-	tooMany := make([]apiv1.AgentIdentityClaim, 0, 11)
+	tooMany := make([]apiv2.AgentIdentityClaim, 0, 11)
 	for _, k := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"} {
-		tooMany = append(tooMany, apiv1.AgentIdentityClaim{Claim: k, Value: "v"})
+		tooMany = append(tooMany, apiv2.AgentIdentityClaim{Claim: k, Value: "v"})
 	}
 	cases := []struct {
 		name   string
-		mutate func(*apiv1.AgentIdentity)
+		mutate func(*apiv2.AgentIdentity)
 		field  string
 	}{
-		{"unknown source", func(i *apiv1.AgentIdentity) { i.Source = "acp_managed" }, "identity.source"},
-		{"empty issuer", func(i *apiv1.AgentIdentity) { i.Issuer = "" }, "identity.issuer"},
-		{"http issuer", func(i *apiv1.AgentIdentity) { i.Issuer = "http://idp.example.com" }, "identity.issuer"},
-		{"relative issuer", func(i *apiv1.AgentIdentity) { i.Issuer = "idp.example.com" }, "identity.issuer"},
-		{"no host", func(i *apiv1.AgentIdentity) { i.Issuer = "https:///path" }, "identity.issuer"},
-		{"user info", func(i *apiv1.AgentIdentity) { i.Issuer = "https://u:p@idp.example.com" }, "identity.issuer"},
-		{"query", func(i *apiv1.AgentIdentity) { i.Issuer = "https://idp.example.com/?a=b" }, "identity.issuer"},
-		{"empty query", func(i *apiv1.AgentIdentity) { i.Issuer = "https://idp.example.com/?" }, "identity.issuer"},
-		{"fragment", func(i *apiv1.AgentIdentity) { i.Issuer = "https://idp.example.com/#x" }, "identity.issuer"},
-		{"quote", func(i *apiv1.AgentIdentity) { i.Issuer = "https://idp.example.com/'x" }, "identity.issuer"},
-		{"double quote", func(i *apiv1.AgentIdentity) { i.Issuer = `https://idp.example.com/"x` }, "identity.issuer"},
-		{"backslash", func(i *apiv1.AgentIdentity) { i.Issuer = `https://idp.example.com/\x` }, "identity.issuer"},
-		{"space", func(i *apiv1.AgentIdentity) { i.Issuer = "https://idp.example.com/a b" }, "identity.issuer"},
-		{"surrounding space", func(i *apiv1.AgentIdentity) { i.Issuer = " https://idp.example.com" }, "identity.issuer"},
-		{"control", func(i *apiv1.AgentIdentity) { i.Issuer = "https://idp.example.com/\x01" }, "identity.issuer"},
-		{"zero width space", func(i *apiv1.AgentIdentity) { i.Issuer = "https://idp.example.com/\u200b" }, "identity.issuer"},
-		{"byte order mark", func(i *apiv1.AgentIdentity) { i.Issuer = "\ufeffhttps://idp.example.com/" }, "identity.issuer"},
-		{"too long issuer", func(i *apiv1.AgentIdentity) { i.Issuer = "https://idp.example.com/" + strings.Repeat("a", 500) }, "identity.issuer"},
-		{"no claims", func(i *apiv1.AgentIdentity) { i.Claims = nil }, "identity.claims"},
-		{"eleven claims", func(i *apiv1.AgentIdentity) { i.Claims = tooMany }, "identity.claims"},
-		{"bad claim name", func(i *apiv1.AgentIdentity) { i.Claims[0].Claim = "has space" }, "identity.claims[0].claim"},
-		{"long claim name", func(i *apiv1.AgentIdentity) { i.Claims[0].Claim = strings.Repeat("a", 101) }, "identity.claims[0].claim"},
-		{"duplicate claim", func(i *apiv1.AgentIdentity) { i.Claims[1].Claim = "tid" }, "identity.claims[1].claim"},
-		{"blank value", func(i *apiv1.AgentIdentity) { i.Claims[0].Value = "   " }, "identity.claims[0].value"},
-		{"control in value", func(i *apiv1.AgentIdentity) { i.Claims[0].Value = "a\nb" }, "identity.claims[0].value"},
-		{"zero width space in value", func(i *apiv1.AgentIdentity) { i.Claims[0].Value = "a\u200bb" }, "identity.claims[0].value"},
-		{"byte order mark in value", func(i *apiv1.AgentIdentity) { i.Claims[0].Value = "\ufeffab" }, "identity.claims[0].value"},
-		{"long value", func(i *apiv1.AgentIdentity) { i.Claims[0].Value = strings.Repeat("v", 257) }, "identity.claims[0].value"},
+		{"unknown source", func(i *apiv2.AgentIdentity) { i.Source = "acp_managed" }, "identity.source"},
+		{"empty issuer", func(i *apiv2.AgentIdentity) { i.Issuer = "" }, "identity.issuer"},
+		{"http issuer", func(i *apiv2.AgentIdentity) { i.Issuer = "http://idp.example.com" }, "identity.issuer"},
+		{"relative issuer", func(i *apiv2.AgentIdentity) { i.Issuer = "idp.example.com" }, "identity.issuer"},
+		{"no host", func(i *apiv2.AgentIdentity) { i.Issuer = "https:///path" }, "identity.issuer"},
+		{"user info", func(i *apiv2.AgentIdentity) { i.Issuer = "https://u:p@idp.example.com" }, "identity.issuer"},
+		{"query", func(i *apiv2.AgentIdentity) { i.Issuer = "https://idp.example.com/?a=b" }, "identity.issuer"},
+		{"empty query", func(i *apiv2.AgentIdentity) { i.Issuer = "https://idp.example.com/?" }, "identity.issuer"},
+		{"fragment", func(i *apiv2.AgentIdentity) { i.Issuer = "https://idp.example.com/#x" }, "identity.issuer"},
+		{"quote", func(i *apiv2.AgentIdentity) { i.Issuer = "https://idp.example.com/'x" }, "identity.issuer"},
+		{"double quote", func(i *apiv2.AgentIdentity) { i.Issuer = `https://idp.example.com/"x` }, "identity.issuer"},
+		{"backslash", func(i *apiv2.AgentIdentity) { i.Issuer = `https://idp.example.com/\x` }, "identity.issuer"},
+		{"space", func(i *apiv2.AgentIdentity) { i.Issuer = "https://idp.example.com/a b" }, "identity.issuer"},
+		{"surrounding space", func(i *apiv2.AgentIdentity) { i.Issuer = " https://idp.example.com" }, "identity.issuer"},
+		{"control", func(i *apiv2.AgentIdentity) { i.Issuer = "https://idp.example.com/\x01" }, "identity.issuer"},
+		{"zero width space", func(i *apiv2.AgentIdentity) { i.Issuer = "https://idp.example.com/\u200b" }, "identity.issuer"},
+		{"byte order mark", func(i *apiv2.AgentIdentity) { i.Issuer = "\ufeffhttps://idp.example.com/" }, "identity.issuer"},
+		{"too long issuer", func(i *apiv2.AgentIdentity) { i.Issuer = "https://idp.example.com/" + strings.Repeat("a", 500) }, "identity.issuer"},
+		{"no claims", func(i *apiv2.AgentIdentity) { i.Claims = nil }, "identity.claims"},
+		{"eleven claims", func(i *apiv2.AgentIdentity) { i.Claims = tooMany }, "identity.claims"},
+		{"bad claim name", func(i *apiv2.AgentIdentity) { i.Claims[0].Claim = "has space" }, "identity.claims[0].claim"},
+		{"long claim name", func(i *apiv2.AgentIdentity) { i.Claims[0].Claim = strings.Repeat("a", 101) }, "identity.claims[0].claim"},
+		{"duplicate claim", func(i *apiv2.AgentIdentity) { i.Claims[1].Claim = "tid" }, "identity.claims[1].claim"},
+		{"blank value", func(i *apiv2.AgentIdentity) { i.Claims[0].Value = "   " }, "identity.claims[0].value"},
+		{"control in value", func(i *apiv2.AgentIdentity) { i.Claims[0].Value = "a\nb" }, "identity.claims[0].value"},
+		{"zero width space in value", func(i *apiv2.AgentIdentity) { i.Claims[0].Value = "a\u200bb" }, "identity.claims[0].value"},
+		{"byte order mark in value", func(i *apiv2.AgentIdentity) { i.Claims[0].Value = "\ufeffab" }, "identity.claims[0].value"},
+		{"long value", func(i *apiv2.AgentIdentity) { i.Claims[0].Value = strings.Repeat("v", 257) }, "identity.claims[0].value"},
 	}
 	for _, forbidden := range []string{"iss", "aud", "exp", "nbf", "iat", "jti", "scope", "scp", "roles", "groups", "permissions", "Scope"} {
 		cases = append(cases, struct {
 			name   string
-			mutate func(*apiv1.AgentIdentity)
+			mutate func(*apiv2.AgentIdentity)
 			field  string
-		}{"forbidden " + forbidden, func(i *apiv1.AgentIdentity) { i.Claims[0].Claim = forbidden }, "identity.claims[0].claim"})
+		}{"forbidden " + forbidden, func(i *apiv2.AgentIdentity) { i.Claims[0].Claim = forbidden }, "identity.claims[0].claim"})
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -286,7 +286,7 @@ func TestUpdateAgent_Identity(t *testing.T) {
 		log, buf := captureLogger()
 		svc := &agentManagerService{platform: platform, idps: validIdentityProviders(), logger: log}
 		_, err := svc.UpdateAgentBasicInfo(audit.WithRecorder(context.Background(), rec), "ou-1", "p", "bot",
-			&apiv1.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true, Identity: validIdentity()})
+			&apiv2.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true, Identity: validIdentity()})
 		require.NoError(t, err)
 		require.NotNil(t, got.Identity)
 		assert.Equal(t, "72f", got.Identity.Claims[1].Value)
@@ -303,7 +303,7 @@ func TestUpdateAgent_Identity(t *testing.T) {
 		rec := &recordingAuditor{}
 		svc := &agentManagerService{platform: platform, logger: discardLogger()}
 		_, err := svc.UpdateAgentBasicInfo(audit.WithRecorder(context.Background(), rec), "ou-1", "p", "bot",
-			&apiv1.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true})
+			&apiv2.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true})
 		require.ErrorIs(t, err, utils.ErrImmutableFieldChange)
 		assert.Empty(t, rec.events)
 	})
@@ -318,7 +318,7 @@ func TestUpdateAgent_Identity(t *testing.T) {
 		rec := &recordingAuditor{}
 		svc := &agentManagerService{platform: platform, logger: discardLogger()}
 		_, err := svc.UpdateAgentBasicInfo(audit.WithRecorder(context.Background(), rec), "ou-1", "p", "bot",
-			&apiv1.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{})
+			&apiv2.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{})
 		require.NoError(t, err)
 		assert.False(t, got.SetIdentity, "the store is told to leave the row alone")
 		assert.Nil(t, got.Identity)
@@ -333,7 +333,7 @@ func TestUpdateAgent_Identity(t *testing.T) {
 		rec := &recordingAuditor{}
 		svc := &agentManagerService{platform: platform, idps: validIdentityProviders(), logger: discardLogger()}
 		_, err := svc.UpdateAgentBasicInfo(audit.WithRecorder(context.Background(), rec), "ou-1", "p", "bot",
-			&apiv1.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true, Identity: validIdentity()})
+			&apiv2.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true, Identity: validIdentity()})
 		require.NoError(t, err)
 		assert.Empty(t, rec.events)
 	})
@@ -343,7 +343,7 @@ func TestUpdateAgent_Identity(t *testing.T) {
 		in := validIdentity()
 		in.Source = "identity_only"
 		_, err := svc.UpdateAgentBasicInfo(context.Background(), "ou-1", "p", "bot",
-			&apiv1.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true, Identity: in})
+			&apiv2.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true, Identity: in})
 		require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	})
 
@@ -356,7 +356,7 @@ func TestUpdateAgent_Identity(t *testing.T) {
 			}
 			svc := &agentManagerService{platform: platform, idps: validIdentityProviders(), logger: discardLogger()}
 			_, err := svc.UpdateAgentBasicInfo(context.Background(), "ou-1", "p", "bot",
-				&apiv1.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true, Identity: validIdentity()})
+				&apiv2.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true, Identity: validIdentity()})
 			require.ErrorIs(t, err, refusal)
 		}
 	})

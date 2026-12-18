@@ -19,7 +19,7 @@ package controllers
 import (
 	"net/http"
 
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 )
@@ -40,7 +40,7 @@ func NewSettingsController(identityProviders services.IdentityProviderService) S
 
 // GetSettings handles GET /settings.
 func (c *settingsController) GetSettings(w http.ResponseWriter, _ *http.Request) {
-	httpx.WriteSuccessResponse(w, http.StatusOK, &apiv1.Settings{
+	httpx.WriteSuccessResponse(w, http.StatusOK, &apiv2.Settings{
 		IdentityProviderConfiguration: c.identityProviders.Configurations(),
 	})
 }

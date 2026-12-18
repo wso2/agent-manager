@@ -16,7 +16,7 @@
 
 // Package controllers serves Shadow AI Discovery's routes, under /api/v1/shadow-ai-discovery. It is main's
 // controllers/shadow_agent_controller.go, ported to the module: the organization is the caller's (modkit.OrgID), and
-// the types are the API spec's (pkg/apiv1).
+// the types are the API spec's (pkg/apiv2).
 package controllers
 
 // These are main's inventory controller tests (controllers/shadow_inventory_controller_unit_test.go).
@@ -41,7 +41,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/services"
 	sa "github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/shadowagents"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // inventoryService answers UploadInventory only.
@@ -125,14 +125,14 @@ func TestShadowUploadInventory_ReadsTheFilePart(t *testing.T) {
 	assert.Equal(t, "agents.csv", svc.name)
 	assert.Equal(t, "id,name\na,A\n", string(svc.data))
 
-	var resp apiv1.ShadowInventoryUploadResponse
+	var resp apiv2.ShadowInventoryUploadResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, models.ShadowScanSucceeded, resp.Scan.Status)
 	assert.Equal(t, int32(2), resp.AgentsRead)
 	assert.Equal(t, int32(1), resp.AgentsSaved)
 	assert.Equal(t, int32(1), resp.LeftOut)
 	assert.Equal(t, int32(2), resp.ProblemCount)
-	assert.Equal(t, []apiv1.ShadowInventoryProblem{
+	assert.Equal(t, []apiv2.ShadowInventoryProblem{
 		{Row: 3, Message: "No id; the agent was left out.", LeftOut: true},
 		{Row: 4, Message: "url \"x\" is not an http or https link; the link was left out.", LeftOut: false},
 	}, resp.Problems)
@@ -231,7 +231,7 @@ func TestShadowListProviders_InventoryFormat(t *testing.T) {
 	newTestController(&inventoryService{}).ListProviders(w, httptest.NewRequest(http.MethodGet, "/", nil))
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.NotContains(t, w.Body.String(), "apiContract")
-	var resp apiv1.ShadowProviderListResponse
+	var resp apiv2.ShadowProviderListResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	for _, p := range resp.Providers {
 		if p.Provider != models.ShadowProviderCustom {
@@ -244,7 +244,7 @@ func TestShadowListProviders_InventoryFormat(t *testing.T) {
 		assert.Empty(t, p.Fields)
 		assert.Empty(t, p.Permissions)
 		require.Len(t, p.InventoryFields, 14)
-		assert.Equal(t, apiv1.ShadowInventoryField{
+		assert.Equal(t, apiv2.ShadowInventoryField{
 			Name: "id", Required: true, Example: "support-bot-prod",
 			Description: sa.InventoryFields()[0].Description,
 		}, p.InventoryFields[0])

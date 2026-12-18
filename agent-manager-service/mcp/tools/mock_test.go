@@ -23,7 +23,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -68,7 +68,7 @@ func (m *MockToolsetHandler) ListProjects(
 }
 
 func (m *MockToolsetHandler) CreateProject(
-	ctx context.Context, ouID string, payload apiv1.CreateProjectRequest,
+	ctx context.Context, ouID string, payload apiv2.CreateProjectRequest,
 ) (*models.ProjectResponse, error) {
 	m.recordCall("CreateProject", ouID, payload)
 	return &models.ProjectResponse{Name: payload.Name, CreatedAt: time.Time{}}, nil
@@ -99,7 +99,7 @@ func (m *MockToolsetHandler) GetAgent(
 }
 
 func (m *MockToolsetHandler) CreateAgent(
-	ctx context.Context, ouID string, projectName string, req *apiv1.CreateAgentRequest,
+	ctx context.Context, ouID string, projectName string, req *apiv2.CreateAgentRequest,
 ) error {
 	m.recordCall("CreateAgent", ouID, projectName, req)
 	return m.createAgentErr
@@ -321,7 +321,7 @@ func (m *MockToolsetHandler) GetProject(ctx context.Context, ouID string, projec
 	return &models.ProjectResponse{Name: projectName, DisplayName: "Stored Project", Description: "stored description"}, nil
 }
 
-func (m *MockToolsetHandler) UpdateProject(ctx context.Context, ouID string, projectName string, payload apiv1.UpdateProjectRequest) (*models.ProjectResponse, error) {
+func (m *MockToolsetHandler) UpdateProject(ctx context.Context, ouID string, projectName string, payload apiv2.UpdateProjectRequest) (*models.ProjectResponse, error) {
 	m.recordCall("UpdateProject", ouID, projectName, payload)
 	if err := m.errs["UpdateProject"]; err != nil {
 		return nil, err
@@ -336,7 +336,7 @@ func (m *MockToolsetHandler) DeleteProject(ctx context.Context, ouID string, pro
 
 // Agent lifecycle
 
-func (m *MockToolsetHandler) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv1.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
+func (m *MockToolsetHandler) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv2.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
 	m.recordCall("UpdateAgentBasicInfo", ouID, projectName, agentName, req)
 	if err := m.errs["UpdateAgentBasicInfo"]; err != nil {
 		return nil, err

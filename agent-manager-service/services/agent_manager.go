@@ -34,7 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -42,11 +42,11 @@ import (
 
 type AgentManagerService interface {
 	ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, limit int32, offset int32) ([]*models.AgentResponse, int32, error)
-	CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv1.CreateAgentRequest) error
-	UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv1.UpdateAgentBasicInfoRequest, identity AgentIdentityUpdate) (*models.AgentResponse, error)
+	CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv2.CreateAgentRequest) error
+	UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv2.UpdateAgentBasicInfoRequest, identity AgentIdentityUpdate) (*models.AgentResponse, error)
 	DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) error
 	GetAgent(ctx context.Context, ouID string, projectName string, agentName string) (*models.AgentResponse, error)
-	GenerateName(ctx context.Context, ouID string, payload apiv1.ResourceNameRequest) (string, error)
+	GenerateName(ctx context.Context, ouID string, payload apiv2.ResourceNameRequest) (string, error)
 	GetAgentIdentity(ctx context.Context, ouID string, projectName string, agentName string) ([]models.AgentIdentityEnvironmentView, error)
 	RegenerateAgentIdentitySecret(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (*models.AgentRegenerateSecretResponse, error)
 	RevokeAgentIdentitySecret(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (models.AgentRevokeSecretResponse, error)
@@ -265,7 +265,7 @@ func paginateSlice[T any](items []T, offset, limit int32) []T {
 
 // CreateAgent registers an external agent. Hosted (internal) agents need an
 // agent runtime, which this control plane does not provide.
-func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv1.CreateAgentRequest) error {
+func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv2.CreateAgentRequest) error {
 	if req.Provisioning.Type != string(utils.ExternalAgent) {
 		return fmt.Errorf("%w: only external agents can be created", httpx.ErrNotImplemented)
 	}
@@ -314,12 +314,12 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 type AgentIdentityUpdate struct {
 	// Set makes Identity the agent's identity; nil is not supported on update.
 	Set      bool
-	Identity *apiv1.AgentIdentity
+	Identity *apiv2.AgentIdentity
 }
 
 // UpdateAgentBasicInfo writes the agent's details and, when identity.Set, its
 // identity, in one transaction.
-func (s *agentManagerService) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv1.UpdateAgentBasicInfoRequest, identity AgentIdentityUpdate) (*models.AgentResponse, error) {
+func (s *agentManagerService) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv2.UpdateAgentBasicInfoRequest, identity AgentIdentityUpdate) (*models.AgentResponse, error) {
 	if identity.Set && identity.Identity == nil {
 		return nil, fmt.Errorf("%w: spec.identity cannot be removed; delete and recreate the agent to change identity mode", utils.ErrImmutableFieldChange)
 	}
@@ -369,7 +369,7 @@ func recordExternalIdentityChange(ctx context.Context, ouID, projectName, agentN
 	audit.RecordAncillary(ctx, audit.ActionAgentExternalIdentityUpdate, opts...)
 }
 
-func (s *agentManagerService) GenerateName(ctx context.Context, ouID string, payload apiv1.ResourceNameRequest) (string, error) {
+func (s *agentManagerService) GenerateName(ctx context.Context, ouID string, payload apiv2.ResourceNameRequest) (string, error) {
 	s.logger.Info("Generating resource name", "resourceType", payload.ResourceType, "displayName", payload.DisplayName, "ouID", ouID)
 	// Validate organization exists
 	org, err := s.platform.GetOrganization(ctx, ouID)

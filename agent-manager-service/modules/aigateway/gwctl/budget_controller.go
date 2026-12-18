@@ -31,7 +31,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -212,8 +212,8 @@ func (c *budgetController) DeleteBudget(w http.ResponseWriter, r *http.Request) 
 
 // decodeBudgetKind reads the Budget kind of a create or update, as JSON or, like the
 // gateway's API, as YAML (application/yaml). Unknown fields are rejected; status is ignored.
-func decodeBudgetKind(w http.ResponseWriter, r *http.Request) (apiv1.Budget, bool) {
-	var kind apiv1.Budget
+func decodeBudgetKind(w http.ResponseWriter, r *http.Request) (apiv2.Budget, bool) {
+	var kind apiv2.Budget
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBudgetRequestBytes))
 	// JSON decoding would replace bytes that are not UTF-8 instead of refusing them.
 	if err != nil || !utf8.Valid(body) {

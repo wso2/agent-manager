@@ -23,7 +23,7 @@ import (
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
@@ -36,13 +36,13 @@ const (
 )
 
 // llmProviderEndpointDocument renders an endpoint with its credential redacted.
-func llmProviderEndpointDocument(e *models.LLMProviderEndpoint) *apiv1.UpstreamEndpoint {
+func llmProviderEndpointDocument(e *models.LLMProviderEndpoint) *apiv2.UpstreamEndpoint {
 	if e == nil {
 		return nil
 	}
-	out := &apiv1.UpstreamEndpoint{Url: optionalString(e.URL), Ref: optionalString(e.Ref), ApiVersion: optionalString(e.APIVersion)}
+	out := &apiv2.UpstreamEndpoint{Url: optionalString(e.URL), Ref: optionalString(e.Ref), ApiVersion: optionalString(e.APIVersion)}
 	if a := e.Auth; a != nil {
-		out.Auth = &apiv1.UpstreamAuth{Type: a.Type, Header: optionalString(a.Header)}
+		out.Auth = &apiv2.UpstreamAuth{Type: a.Type, Header: optionalString(a.Header)}
 		if a.SecretID != nil {
 			redacted := redactedCredential
 			out.Auth.Value = &redacted
@@ -52,20 +52,20 @@ func llmProviderEndpointDocument(e *models.LLMProviderEndpoint) *apiv1.UpstreamE
 }
 
 // llmProviderDocument renders a provider as a document; list rows leave the OpenAPI document out.
-func llmProviderDocument(p *models.LLMProviderResponse, withOpenAPI bool, managed map[string]*models.ManagedStatus) apiv1.LlmProviderDocument {
-	doc := apiv1.LlmProviderDocument{
+func llmProviderDocument(p *models.LLMProviderResponse, withOpenAPI bool, managed map[string]*models.ManagedStatus) apiv2.LlmProviderDocument {
+	doc := apiv2.LlmProviderDocument{
 		ApiVersion: documentGroupVersion,
 		Kind:       kindLLMProvider,
-		Metadata:   apiv1.DocumentMetadata{Name: p.Handle, Uid: optionalString(p.UUID)},
-		Spec: apiv1.LlmProviderSpec{
+		Metadata:   apiv2.DocumentMetadata{Name: p.Handle, Uid: optionalString(p.UUID)},
+		Spec: apiv2.LlmProviderSpec{
 			DisplayName: p.DisplayName,
 			Description: optionalString(p.Description),
 			Template:    p.Template,
-			Upstream: apiv1.UpstreamConfig{
+			Upstream: apiv2.UpstreamConfig{
 				Main: llmProviderEndpointDocument(p.Upstream.Main), Sandbox: llmProviderEndpointDocument(p.Upstream.Sandbox),
 			},
 		},
-		Status: &apiv1.ManagedDocumentStatus{CreatedBy: optionalString(p.CreatedBy), Managed: managedDocument(managed[p.UUID])},
+		Status: &apiv2.ManagedDocumentStatus{CreatedBy: optionalString(p.CreatedBy), Managed: managedDocument(managed[p.UUID])},
 	}
 	if !p.CreatedAt.IsZero() {
 		created := p.CreatedAt
@@ -86,22 +86,22 @@ func llmProviderDocument(p *models.LLMProviderResponse, withOpenAPI bool, manage
 }
 
 // llmProviderList renders one page of providers in the list envelope.
-func llmProviderList(providers []*models.LLMProviderResponse, managed map[string]*models.ManagedStatus, limit, offset, total int32) apiv1.LLMProviderListResponse {
-	list := make([]apiv1.LlmProviderDocument, 0, len(providers))
+func llmProviderList(providers []*models.LLMProviderResponse, managed map[string]*models.ManagedStatus, limit, offset, total int32) apiv2.LLMProviderListResponse {
+	list := make([]apiv2.LlmProviderDocument, 0, len(providers))
 	for _, p := range providers {
 		list = append(list, llmProviderDocument(p, false, managed))
 	}
 	count := int32(len(list))
-	return apiv1.LLMProviderListResponse{
+	return apiv2.LLMProviderListResponse{
 		Count:      &count,
 		List:       list,
-		Pagination: &apiv1.Pagination{Limit: &limit, Offset: &offset, Total: &total},
+		Pagination: &apiv2.Pagination{Limit: &limit, Offset: &offset, Total: &total},
 	}
 }
 
 // llmProviderEndpointFromDocument is what a write stores of an endpoint. A credential left out or sent back
 // redacted is nil: the stored one is kept.
-func llmProviderEndpointFromDocument(e *apiv1.UpstreamEndpoint) *models.LLMProviderEndpoint {
+func llmProviderEndpointFromDocument(e *apiv2.UpstreamEndpoint) *models.LLMProviderEndpoint {
 	if e == nil {
 		return nil
 	}
@@ -118,7 +118,7 @@ func llmProviderEndpointFromDocument(e *apiv1.UpstreamEndpoint) *models.LLMProvi
 
 // llmProviderFromDocument turns a posted or put document into what the service stores. A PUT replaces the spec.
 func llmProviderFromDocument(body []byte) (repositories.LLMProviderInput, error) {
-	var doc apiv1.LlmProviderDocument
+	var doc apiv2.LlmProviderDocument
 	if err := json.Unmarshal(body, &doc); err != nil {
 		var syntax *json.SyntaxError
 		if errors.As(err, &syntax) || !json.Valid(body) {

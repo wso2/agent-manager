@@ -24,15 +24,15 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // KindMcpProxyIssuer is the kind of an MCP proxy issuer document.
 const KindMcpProxyIssuer = "MCPProxyIssuer"
 
 // MCPProxyIssuerDocument renders an issuer as its document: metadata.name is the issuer id.
-func MCPProxyIssuerDocument(v gwmodels.MCPProxyIssuerView) apiv1.McpProxyIssuerDocument {
-	meta := apiv1.GatewayDocumentMetadata{Name: v.Issuer.UUID.String()}
+func MCPProxyIssuerDocument(v gwmodels.MCPProxyIssuerView) apiv2.McpProxyIssuerDocument {
+	meta := apiv2.GatewayDocumentMetadata{Name: v.Issuer.UUID.String()}
 	if v.Issuer.UUID != uuid.Nil {
 		uid := v.Issuer.UUID.String()
 		meta.Uid = &uid
@@ -43,21 +43,21 @@ func MCPProxyIssuerDocument(v gwmodels.MCPProxyIssuerView) apiv1.McpProxyIssuerD
 	}
 
 	issuer := v.Issuer.Issuer
-	spec := apiv1.McpProxyIssuerSpec{Issuer: &issuer, Tools: make([]apiv1.McpProxyIssuerTool, 0, len(v.Rules))}
+	spec := apiv2.McpProxyIssuerSpec{Issuer: &issuer, Tools: make([]apiv2.McpProxyIssuerTool, 0, len(v.Rules))}
 	spec.Audience.Set(v.Issuer.Audience)
 	for _, rule := range v.Rules {
-		tool := apiv1.McpProxyIssuerTool{Name: rule.ToolName, Claims: make([]apiv1.McpProxyIssuerClaim, 0, len(rule.Claims))}
+		tool := apiv2.McpProxyIssuerTool{Name: rule.ToolName, Claims: make([]apiv2.McpProxyIssuerClaim, 0, len(rule.Claims))}
 		for _, c := range rule.Claims {
-			tool.Claims = append(tool.Claims, apiv1.McpProxyIssuerClaim{Claim: c.Claim, Values: c.Values})
+			tool.Claims = append(tool.Claims, apiv2.McpProxyIssuerClaim{Claim: c.Claim, Values: c.Values})
 		}
 		spec.Tools = append(spec.Tools, tool)
 	}
 
-	status := &apiv1.McpProxyIssuerStatus{
+	status := &apiv2.McpProxyIssuerStatus{
 		Trusted:            &v.Trusted,
-		ConnectedAgents:    make([]apiv1.McpProxyIssuerAgent, 0, len(v.ConnectedAgents)),
-		EffectiveAudiences: make([]apiv1.McpProxyIssuerAudience, 0, len(v.EffectiveAudiences)),
-		Tools:              make([]apiv1.McpProxyIssuerToolAccess, 0, len(v.Tools)),
+		ConnectedAgents:    make([]apiv2.McpProxyIssuerAgent, 0, len(v.ConnectedAgents)),
+		EffectiveAudiences: make([]apiv2.McpProxyIssuerAudience, 0, len(v.EffectiveAudiences)),
+		Tools:              make([]apiv2.McpProxyIssuerToolAccess, 0, len(v.Tools)),
 	}
 	if !v.Issuer.UpdatedAt.IsZero() {
 		revision := v.Issuer.UpdatedAt.UTC().Format(time.RFC3339Nano)
@@ -65,34 +65,34 @@ func MCPProxyIssuerDocument(v gwmodels.MCPProxyIssuerView) apiv1.McpProxyIssuerD
 	}
 	for _, a := range v.ConnectedAgents {
 		project := a.Project
-		status.ConnectedAgents = append(status.ConnectedAgents, apiv1.McpProxyIssuerAgent{Name: a.Name, Project: &project})
+		status.ConnectedAgents = append(status.ConnectedAgents, apiv2.McpProxyIssuerAgent{Name: a.Name, Project: &project})
 	}
 	for _, a := range v.EffectiveAudiences {
-		status.EffectiveAudiences = append(status.EffectiveAudiences, apiv1.McpProxyIssuerAudience{Environment: a.Environment, Audience: a.Audience})
+		status.EffectiveAudiences = append(status.EffectiveAudiences, apiv2.McpProxyIssuerAudience{Environment: a.Environment, Audience: a.Audience})
 	}
 	for _, t := range v.Tools {
 		access := "open"
 		if t.Restricted {
 			access = "restricted"
 		}
-		status.Tools = append(status.Tools, apiv1.McpProxyIssuerToolAccess{Name: t.Name, Access: access})
+		status.Tools = append(status.Tools, apiv2.McpProxyIssuerToolAccess{Name: t.Name, Access: access})
 	}
 
-	return apiv1.McpProxyIssuerDocument{ApiVersion: GroupVersion, Kind: KindMcpProxyIssuer, Metadata: meta, Spec: spec, Status: status}
+	return apiv2.McpProxyIssuerDocument{ApiVersion: GroupVersion, Kind: KindMcpProxyIssuer, Metadata: meta, Spec: spec, Status: status}
 }
 
 // MCPProxyIssuerList renders a proxy's issuers as the list envelope (not paginated, as for scopes).
-func MCPProxyIssuerList(views []gwmodels.MCPProxyIssuerView) apiv1.MCPProxyIssuerListResponse {
-	docs := make([]apiv1.McpProxyIssuerDocument, 0, len(views))
+func MCPProxyIssuerList(views []gwmodels.MCPProxyIssuerView) apiv2.MCPProxyIssuerListResponse {
+	docs := make([]apiv2.McpProxyIssuerDocument, 0, len(views))
 	for _, v := range views {
 		docs = append(docs, MCPProxyIssuerDocument(v))
 	}
 	count := int32(len(docs))
-	return apiv1.MCPProxyIssuerListResponse{Count: &count, List: docs}
+	return apiv2.MCPProxyIssuerListResponse{Count: &count, List: docs}
 }
 
 // MCPProxyIssuerFromDocument turns a posted or put document into the service input.
-func MCPProxyIssuerFromDocument(doc apiv1.McpProxyIssuerDocument) (gwmodels.MCPProxyIssuerInput, error) {
+func MCPProxyIssuerFromDocument(doc apiv2.McpProxyIssuerDocument) (gwmodels.MCPProxyIssuerInput, error) {
 	if doc.ApiVersion != GroupVersion {
 		return gwmodels.MCPProxyIssuerInput{}, fmt.Errorf("%w: apiVersion must be %q, got %q", ErrDocument, GroupVersion, doc.ApiVersion)
 	}
@@ -114,10 +114,10 @@ func MCPProxyIssuerFromDocument(doc apiv1.McpProxyIssuerDocument) (gwmodels.MCPP
 }
 
 // MCPProxyIssuerCreateFromDocument turns a posted create document into the service input.
-func MCPProxyIssuerCreateFromDocument(doc apiv1.McpProxyIssuerCreateDocument) (gwmodels.MCPProxyIssuerInput, error) {
+func MCPProxyIssuerCreateFromDocument(doc apiv2.McpProxyIssuerCreateDocument) (gwmodels.MCPProxyIssuerInput, error) {
 	issuer := doc.Spec.Issuer
-	return MCPProxyIssuerFromDocument(apiv1.McpProxyIssuerDocument{
+	return MCPProxyIssuerFromDocument(apiv2.McpProxyIssuerDocument{
 		ApiVersion: doc.ApiVersion, Kind: doc.Kind, Metadata: doc.Metadata,
-		Spec: apiv1.McpProxyIssuerSpec{Issuer: &issuer, Audience: doc.Spec.Audience, Tools: doc.Spec.Tools},
+		Spec: apiv2.McpProxyIssuerSpec{Issuer: &issuer, Audience: doc.Spec.Audience, Tools: doc.Spec.Tools},
 	})
 }

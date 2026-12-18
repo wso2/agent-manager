@@ -20,7 +20,7 @@ import (
 	"context"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 )
 
@@ -40,7 +40,7 @@ func (h *ProjectHandler) ListProjects(ctx context.Context, ouID string, limit in
 	return h.infraSvc.ListProjects(ctx, ouID, limit, offset)
 }
 
-func (h *ProjectHandler) CreateProject(ctx context.Context, ouID string, payload apiv1.CreateProjectRequest) (*models.ProjectResponse, error) {
+func (h *ProjectHandler) CreateProject(ctx context.Context, ouID string, payload apiv2.CreateProjectRequest) (*models.ProjectResponse, error) {
 	return h.infraSvc.CreateProject(ctx, ouID, payload)
 }
 
@@ -48,7 +48,7 @@ func (h *ProjectHandler) GetProject(ctx context.Context, ouID string, projectNam
 	return h.infraSvc.GetProject(ctx, ouID, projectName)
 }
 
-func (h *ProjectHandler) UpdateProject(ctx context.Context, ouID string, projectName string, payload apiv1.UpdateProjectRequest) (*models.ProjectResponse, error) {
+func (h *ProjectHandler) UpdateProject(ctx context.Context, ouID string, projectName string, payload apiv2.UpdateProjectRequest) (*models.ProjectResponse, error) {
 	return h.infraSvc.UpdateProject(ctx, ouID, projectName, payload)
 }
 

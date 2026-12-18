@@ -24,7 +24,7 @@ import (
 	"net/url"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -90,7 +90,7 @@ func (c *mcpController) GetMCPProxyDraft(w http.ResponseWriter, r *http.Request)
 }
 
 func (c *mcpController) SaveMCPProxyDraft(w http.ResponseWriter, r *http.Request) {
-	var req apiv1.MCPProxyPublicationDraftRequest
+	var req apiv2.MCPProxyPublicationDraftRequest
 	if !decodeBounded(w, r, &req, maxDraftRequestBytes) {
 		return
 	}
@@ -286,11 +286,11 @@ func (c *mcpController) ListMCPProxyPublications(w http.ResponseWriter, r *http.
 		writeAPIPortalError(w, r, err, "Failed to list the MCP proxy's listings")
 		return
 	}
-	items := make([]apiv1.MCPProxyPublicationSummary, 0, len(list))
+	items := make([]apiv2.MCPProxyPublicationSummary, 0, len(list))
 	for i := range list {
 		items = append(items, toPublicationSummary(&list[i]))
 	}
-	resp := apiv1.MCPProxyPublicationListResponse{Count: int32(len(items)), List: items} //nolint:gosec // at most one per portal
+	resp := apiv2.MCPProxyPublicationListResponse{Count: int32(len(items)), List: items} //nolint:gosec // at most one per portal
 	if gatewayURL != "" {
 		resp.GatewayUrl = &gatewayURL
 	}
@@ -452,8 +452,8 @@ func nonNilList(v []string) []string {
 	return v
 }
 
-func toOwners(p *Publication) apiv1.ListingOwners {
-	return apiv1.ListingOwners{
+func toOwners(p *Publication) apiv2.ListingOwners {
+	return apiv2.ListingOwners{
 		BusinessOwner:       p.BusinessOwner,
 		BusinessOwnerEmail:  p.BusinessOwnerEmail,
 		TechnicalOwner:      p.TechnicalOwner,
@@ -461,17 +461,17 @@ func toOwners(p *Publication) apiv1.ListingOwners {
 	}
 }
 
-func toDefinitionSummary(c DefinitionCounts) apiv1.MCPDefinitionSummary {
-	return apiv1.MCPDefinitionSummary{
+func toDefinitionSummary(c DefinitionCounts) apiv2.MCPDefinitionSummary {
+	return apiv2.MCPDefinitionSummary{
 		Tools:     int32(c.Tools),     //nolint:gosec // bounded by the definition size limit
 		Resources: int32(c.Resources), //nolint:gosec // bounded by the definition size limit
 		Prompts:   int32(c.Prompts),   //nolint:gosec // bounded by the definition size limit
 	}
 }
 
-func toDraftResponse(pub *Listing) apiv1.MCPProxyPublicationDraftResponse {
+func toDraftResponse(pub *Listing) apiv2.MCPProxyPublicationDraftResponse {
 	p := pub.Publication
-	return apiv1.MCPProxyPublicationDraftResponse{
+	return apiv2.MCPProxyPublicationDraftResponse{
 		PortalHandle:      pub.Portal.Handle,
 		ProxyId:           pub.ProxyHandle,
 		DisplayName:       p.DisplayName,
@@ -492,9 +492,9 @@ func toDraftResponse(pub *Listing) apiv1.MCPProxyPublicationDraftResponse {
 	}
 }
 
-func toPublicationResponse(pub *Listing) apiv1.MCPProxyPublicationResponse {
+func toPublicationResponse(pub *Listing) apiv2.MCPProxyPublicationResponse {
 	p := pub.Publication
-	return apiv1.MCPProxyPublicationResponse{
+	return apiv2.MCPProxyPublicationResponse{
 		PortalHandle:      pub.Portal.Handle,
 		PortalName:        pub.Portal.DisplayName,
 		ProxyId:           pub.ProxyHandle,
@@ -518,8 +518,8 @@ func toPublicationResponse(pub *Listing) apiv1.MCPProxyPublicationResponse {
 	}
 }
 
-func toPublicationSummary(s *ListingSummary) apiv1.MCPProxyPublicationSummary {
-	out := apiv1.MCPProxyPublicationSummary{
+func toPublicationSummary(s *ListingSummary) apiv2.MCPProxyPublicationSummary {
+	out := apiv2.MCPProxyPublicationSummary{
 		PortalHandle: s.Portal.Handle,
 		PortalName:   s.Portal.DisplayName,
 		HasDraft:     s.Draft != nil,
@@ -542,10 +542,10 @@ func toPublicationSummary(s *ListingSummary) apiv1.MCPProxyPublicationSummary {
 	return out
 }
 
-func toListingPlans(plans []PlanRef) []apiv1.ListingPlan {
-	out := make([]apiv1.ListingPlan, 0, len(plans))
+func toListingPlans(plans []PlanRef) []apiv2.ListingPlan {
+	out := make([]apiv2.ListingPlan, 0, len(plans))
 	for _, p := range plans {
-		out = append(out, apiv1.ListingPlan{Id: p.Handle, DisplayName: p.Name})
+		out = append(out, apiv2.ListingPlan{Id: p.Handle, DisplayName: p.Name})
 	}
 	return out
 }

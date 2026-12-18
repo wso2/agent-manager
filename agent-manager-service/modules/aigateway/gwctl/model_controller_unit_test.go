@@ -33,7 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -201,7 +201,7 @@ func TestPlacementWarningsNameTheGateways(t *testing.T) {
 func TestGatewayPoliciesRoundTrip(t *testing.T) {
 	assert.Nil(t, toGatewayPolicies(nil))
 	cond := "request.path == '/chat'"
-	in := []apiv1.GatewayPolicy{{Name: "token-limit", Version: "v1", Params: map[string]interface{}{"max": float64(10)}, ExecutionCondition: &cond}}
+	in := []apiv2.GatewayPolicy{{Name: "token-limit", Version: "v1", Params: map[string]interface{}{"max": float64(10)}, ExecutionCondition: &cond}}
 	out := toGatewayPolicies(in)
 	require.Len(t, out, 1)
 	assert.Equal(t, "token-limit", out[0].Name)

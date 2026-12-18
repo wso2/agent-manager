@@ -37,7 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/clients/keymanager"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/oidc"
@@ -103,10 +103,10 @@ func newIdentityProviderTestService(repo *repomocks.IdentityProviderRepositoryMo
 	}, discardLogger())
 }
 
-func ccProvisioning() *apiv1.IdentityProviderProvisioning {
-	return &apiv1.IdentityProviderProvisioning{
+func ccProvisioning() *apiv2.IdentityProviderProvisioning {
+	return &apiv2.IdentityProviderProvisioning{
 		RegistrationEndpoint: "https://idp.example.com/oauth2/register",
-		Auth: apiv1.IdentityProviderProvisioningAuth{
+		Auth: apiv2.IdentityProviderProvisioningAuth{
 			Method: keymanager.AuthClientCredentials, ClientId: strPtr("admin-client"), ClientSecret: strPtr("s3cret"),
 			Scopes: []string{"internal_dcr_create", " ", "internal_dcr_create"},
 		},
@@ -114,20 +114,20 @@ func ccProvisioning() *apiv1.IdentityProviderProvisioning {
 }
 
 // registeringSpec is a spec of a type the platform registers clients on, with provisioning p to send.
-func registeringSpec(typ string, p *apiv1.IdentityProviderProvisioning) *apiv1.IdentityProviderSpec {
-	return &apiv1.IdentityProviderSpec{
+func registeringSpec(typ string, p *apiv2.IdentityProviderProvisioning) *apiv2.IdentityProviderSpec {
+	return &apiv2.IdentityProviderSpec{
 		DisplayName: "Prod", Type: typ,
 		TokenEndpoint: "https://idp.example.com/oauth2/token", Provisioning: p,
 	}
 }
 
 // provisionSpec is a provision spec with the given token endpoint.
-func provisionSpec(tokenEndpoint string) *apiv1.IdentityProviderSpec {
-	return &apiv1.IdentityProviderSpec{DisplayName: "x", Type: models.IdentityProviderTypeProvision, TokenEndpoint: tokenEndpoint}
+func provisionSpec(tokenEndpoint string) *apiv2.IdentityProviderSpec {
+	return &apiv2.IdentityProviderSpec{DisplayName: "x", Type: models.IdentityProviderTypeProvision, TokenEndpoint: tokenEndpoint}
 }
 
 // storedSpec is the spec of storedCC as its document reads it back, with provisioning to send.
-func storedSpec(p *apiv1.IdentityProviderProvisioning) *apiv1.IdentityProviderSpec {
+func storedSpec(p *apiv2.IdentityProviderProvisioning) *apiv2.IdentityProviderSpec {
 	return registeringSpec("thunderid", p)
 }
 
@@ -149,7 +149,7 @@ func TestIdentityProviderCreateProvision(t *testing.T) {
 	repo, writes := identityProviderTestRepo(nil)
 	svc := newIdentityProviderTestService(repo, true)
 
-	resp, err := svc.Create(auditableCtx(t), identityProviderTestOU, "asgardeo", &apiv1.IdentityProviderSpec{
+	resp, err := svc.Create(auditableCtx(t), identityProviderTestOU, "asgardeo", &apiv2.IdentityProviderSpec{
 		DisplayName: "  Asgardeo  ", Type: models.IdentityProviderTypeProvision,
 		TokenEndpoint: "https://api.asgardeo.io/t/acme/oauth2/token", Description: strPtr("  Partner apps  "),
 		AuthorizationEndpoint: strPtr("https://api.asgardeo.io/t/acme/oauth2/authorize"),
@@ -210,12 +210,12 @@ func TestIdentityProviderCreateKeepsSecretOutOfConfigAndResponse(t *testing.T) {
 
 func TestIdentityProviderCreateRejectsInvalidInput(t *testing.T) {
 	strict, dev := false, true
-	valid := func(edit func(*apiv1.IdentityProviderSpec)) *apiv1.IdentityProviderSpec {
+	valid := func(edit func(*apiv2.IdentityProviderSpec)) *apiv2.IdentityProviderSpec {
 		req := provisionSpec("https://idp.example.com/token")
 		edit(req)
 		return req
 	}
-	registering := func(edit func(*apiv1.IdentityProviderSpec)) *apiv1.IdentityProviderSpec {
+	registering := func(edit func(*apiv2.IdentityProviderSpec)) *apiv2.IdentityProviderSpec {
 		req := registeringSpec("thunderid", ccProvisioning())
 		edit(req)
 		return req
@@ -224,52 +224,52 @@ func TestIdentityProviderCreateRejectsInvalidInput(t *testing.T) {
 		name         string
 		allowPrivate bool
 		handle       string
-		req          *apiv1.IdentityProviderSpec
+		req          *apiv2.IdentityProviderSpec
 	}{
-		{"missing display name", dev, "x", valid(func(r *apiv1.IdentityProviderSpec) { r.DisplayName = "" })},
-		{"missing token endpoint", dev, "x", valid(func(r *apiv1.IdentityProviderSpec) { r.TokenEndpoint = "" })},
-		{"http refused by default", strict, "x", valid(func(r *apiv1.IdentityProviderSpec) { r.TokenEndpoint = "http://idp.example.com/token" })},
-		{"private literal refused by default", strict, "x", valid(func(r *apiv1.IdentityProviderSpec) { r.TokenEndpoint = "https://10.1.2.3/token" })},
-		{"metadata literal refused by default", strict, "x", valid(func(r *apiv1.IdentityProviderSpec) { r.TokenEndpoint = "https://169.254.169.254/token" })},
-		{"not a URL", dev, "x", valid(func(r *apiv1.IdentityProviderSpec) { r.TokenEndpoint = "ftp://idp.example.com/token" })},
-		{"missing handle", dev, " ", valid(func(*apiv1.IdentityProviderSpec) {})},
-		{"bad handle", dev, "has space", valid(func(*apiv1.IdentityProviderSpec) {})},
-		{"reserved handle", dev, "discover", valid(func(*apiv1.IdentityProviderSpec) {})},
-		{"missing type", dev, "x", valid(func(r *apiv1.IdentityProviderSpec) { r.Type = "" })},
-		{"unknown type", dev, "x", valid(func(r *apiv1.IdentityProviderSpec) { r.Type = "self-managed" })},
-		{"provision with provisioning", dev, "x", valid(func(r *apiv1.IdentityProviderSpec) { r.Provisioning = ccProvisioning() })},
-		{"description too long", dev, "x", valid(func(r *apiv1.IdentityProviderSpec) { r.Description = strPtr(strings.Repeat("d", 1025)) })},
-		{"authorization endpoint not a URL", dev, "x", valid(func(r *apiv1.IdentityProviderSpec) { r.AuthorizationEndpoint = strPtr("authorize") })},
-		{"http authorization endpoint refused by default", strict, "x", valid(func(r *apiv1.IdentityProviderSpec) {
+		{"missing display name", dev, "x", valid(func(r *apiv2.IdentityProviderSpec) { r.DisplayName = "" })},
+		{"missing token endpoint", dev, "x", valid(func(r *apiv2.IdentityProviderSpec) { r.TokenEndpoint = "" })},
+		{"http refused by default", strict, "x", valid(func(r *apiv2.IdentityProviderSpec) { r.TokenEndpoint = "http://idp.example.com/token" })},
+		{"private literal refused by default", strict, "x", valid(func(r *apiv2.IdentityProviderSpec) { r.TokenEndpoint = "https://10.1.2.3/token" })},
+		{"metadata literal refused by default", strict, "x", valid(func(r *apiv2.IdentityProviderSpec) { r.TokenEndpoint = "https://169.254.169.254/token" })},
+		{"not a URL", dev, "x", valid(func(r *apiv2.IdentityProviderSpec) { r.TokenEndpoint = "ftp://idp.example.com/token" })},
+		{"missing handle", dev, " ", valid(func(*apiv2.IdentityProviderSpec) {})},
+		{"bad handle", dev, "has space", valid(func(*apiv2.IdentityProviderSpec) {})},
+		{"reserved handle", dev, "discover", valid(func(*apiv2.IdentityProviderSpec) {})},
+		{"missing type", dev, "x", valid(func(r *apiv2.IdentityProviderSpec) { r.Type = "" })},
+		{"unknown type", dev, "x", valid(func(r *apiv2.IdentityProviderSpec) { r.Type = "self-managed" })},
+		{"provision with provisioning", dev, "x", valid(func(r *apiv2.IdentityProviderSpec) { r.Provisioning = ccProvisioning() })},
+		{"description too long", dev, "x", valid(func(r *apiv2.IdentityProviderSpec) { r.Description = strPtr(strings.Repeat("d", 1025)) })},
+		{"authorization endpoint not a URL", dev, "x", valid(func(r *apiv2.IdentityProviderSpec) { r.AuthorizationEndpoint = strPtr("authorize") })},
+		{"http authorization endpoint refused by default", strict, "x", valid(func(r *apiv2.IdentityProviderSpec) {
 			r.TokenEndpoint, r.AuthorizationEndpoint = "https://8.8.8.8/token", strPtr("http://idp.example.com/authorize")
 		})},
-		{"unknown type with provisioning", dev, "x", registering(func(r *apiv1.IdentityProviderSpec) { r.Type = "okta" })},
-		{"keycloak is not registered", dev, "x", registering(func(r *apiv1.IdentityProviderSpec) { r.Type = "keycloak" })},
-		{"registering type without provisioning", dev, "x", registering(func(r *apiv1.IdentityProviderSpec) { r.Provisioning = nil })},
-		{"registering type without a registration endpoint", dev, "x", registering(func(r *apiv1.IdentityProviderSpec) { r.Provisioning.RegistrationEndpoint = " " })},
-		{"a grant the type does not offer", dev, "x", registering(func(r *apiv1.IdentityProviderSpec) {
+		{"unknown type with provisioning", dev, "x", registering(func(r *apiv2.IdentityProviderSpec) { r.Type = "okta" })},
+		{"keycloak is not registered", dev, "x", registering(func(r *apiv2.IdentityProviderSpec) { r.Type = "keycloak" })},
+		{"registering type without provisioning", dev, "x", registering(func(r *apiv2.IdentityProviderSpec) { r.Provisioning = nil })},
+		{"registering type without a registration endpoint", dev, "x", registering(func(r *apiv2.IdentityProviderSpec) { r.Provisioning.RegistrationEndpoint = " " })},
+		{"a grant the type does not offer", dev, "x", registering(func(r *apiv2.IdentityProviderSpec) {
 			r.Provisioning.SupportedGrantTypes = []string{"client_credentials", "password"}
 		})},
 		{"no spec", dev, "x", nil},
-		{"token endpoint too long", dev, "x", valid(func(r *apiv1.IdentityProviderSpec) {
+		{"token endpoint too long", dev, "x", valid(func(r *apiv2.IdentityProviderSpec) {
 			r.TokenEndpoint = "https://idp.example.com/" + strings.Repeat("t", 2048)
 		})},
-		{"authorization endpoint too long", dev, "x", valid(func(r *apiv1.IdentityProviderSpec) {
+		{"authorization endpoint too long", dev, "x", valid(func(r *apiv2.IdentityProviderSpec) {
 			r.AuthorizationEndpoint = strPtr("https://idp.example.com/" + strings.Repeat("a", 2048))
 		})},
-		{"client credentials without a client id", dev, "x", registering(func(r *apiv1.IdentityProviderSpec) { r.Provisioning.Auth.ClientId = strPtr(" ") })},
-		{"client id too long", dev, "x", registering(func(r *apiv1.IdentityProviderSpec) { r.Provisioning.Auth.ClientId = strPtr(strings.Repeat("c", 256)) })},
-		{"secret too long", dev, "x", registering(func(r *apiv1.IdentityProviderSpec) {
+		{"client credentials without a client id", dev, "x", registering(func(r *apiv2.IdentityProviderSpec) { r.Provisioning.Auth.ClientId = strPtr(" ") })},
+		{"client id too long", dev, "x", registering(func(r *apiv2.IdentityProviderSpec) { r.Provisioning.Auth.ClientId = strPtr(strings.Repeat("c", 256)) })},
+		{"secret too long", dev, "x", registering(func(r *apiv2.IdentityProviderSpec) {
 			r.Provisioning.Auth.ClientSecret = strPtr(strings.Repeat("s", 4097))
 		})},
-		{"basic without a username", dev, "x", registering(func(r *apiv1.IdentityProviderSpec) {
-			r.Provisioning.Auth = apiv1.IdentityProviderProvisioningAuth{Method: keymanager.AuthBasic, Password: strPtr("p")}
+		{"basic without a username", dev, "x", registering(func(r *apiv2.IdentityProviderSpec) {
+			r.Provisioning.Auth = apiv2.IdentityProviderProvisioningAuth{Method: keymanager.AuthBasic, Password: strPtr("p")}
 		})},
-		{"api key without the key", dev, "x", registering(func(r *apiv1.IdentityProviderSpec) {
-			r.Provisioning.Auth = apiv1.IdentityProviderProvisioningAuth{Method: keymanager.AuthAPIKey}
+		{"api key without the key", dev, "x", registering(func(r *apiv2.IdentityProviderSpec) {
+			r.Provisioning.Auth = apiv2.IdentityProviderProvisioningAuth{Method: keymanager.AuthAPIKey}
 		})},
-		{"an unknown auth method", dev, "x", registering(func(r *apiv1.IdentityProviderSpec) {
-			r.Provisioning.Auth = apiv1.IdentityProviderProvisioningAuth{Method: "mtls"}
+		{"an unknown auth method", dev, "x", registering(func(r *apiv2.IdentityProviderSpec) {
+			r.Provisioning.Auth = apiv2.IdentityProviderProvisioningAuth{Method: "mtls"}
 		})},
 	}
 	for _, tc := range cases {
@@ -324,19 +324,19 @@ func TestIdentityProviderCreateRejectsIncompleteCredential(t *testing.T) {
 	assert.Contains(t, httpx.IsValidationError(err).Message, "auth.clientSecret")
 
 	p = ccProvisioning()
-	p.Auth = apiv1.IdentityProviderProvisioningAuth{Method: keymanager.AuthAPIKey, ApiKey: strPtr("k"), HeaderName: strPtr("Bad Header")}
+	p.Auth = apiv2.IdentityProviderProvisioningAuth{Method: keymanager.AuthAPIKey, ApiKey: strPtr("k"), HeaderName: strPtr("Bad Header")}
 	_, err = svc.Create(auditableCtx(t), identityProviderTestOU, "x", registeringSpec("thunderid", p))
 	require.Error(t, err)
 	assert.NotNil(t, httpx.IsValidationError(err))
 
 	p = ccProvisioning()
-	p.Auth = apiv1.IdentityProviderProvisioningAuth{Method: keymanager.AuthAPIKey, ApiKey: strPtr("key\r\nX-Injected: 1")}
+	p.Auth = apiv2.IdentityProviderProvisioningAuth{Method: keymanager.AuthAPIKey, ApiKey: strPtr("key\r\nX-Injected: 1")}
 	_, err = svc.Create(auditableCtx(t), identityProviderTestOU, "x", registeringSpec("thunderid", p))
 	require.NotNil(t, httpx.IsValidationError(err), "a key that cannot be a header value is refused before it is stored")
 	assert.Equal(t, "auth.apiKey: the API key cannot contain a line break or another control character.", httpx.IsValidationError(err).Message)
 
 	p = ccProvisioning()
-	p.Auth = apiv1.IdentityProviderProvisioningAuth{Method: keymanager.AuthAPIKey, ApiKey: strPtr("k"), Scheme: strPtr("Bearer\r\nX-Injected: 1")}
+	p.Auth = apiv2.IdentityProviderProvisioningAuth{Method: keymanager.AuthAPIKey, ApiKey: strPtr("k"), Scheme: strPtr("Bearer\r\nX-Injected: 1")}
 	_, err = svc.Create(auditableCtx(t), identityProviderTestOU, "x", registeringSpec("thunderid", p))
 	require.NotNil(t, httpx.IsValidationError(err), "the scheme is written into the same header, so it is checked too")
 	assert.Equal(t, `auth.scheme: scheme must be a single word, such as "Bearer".`, httpx.IsValidationError(err).Message)
@@ -373,19 +373,19 @@ func TestIdentityProviderUpdateKeepsSecretWhileMethodIsUnchanged(t *testing.T) {
 	assert.Empty(t, (*writes)[0].Credential)
 
 	// Switching method needs the new method's credential: the stored one belongs to the old method.
-	p.Auth = apiv1.IdentityProviderProvisioningAuth{Method: keymanager.AuthBasic, Username: strPtr("admin")}
+	p.Auth = apiv2.IdentityProviderProvisioningAuth{Method: keymanager.AuthBasic, Username: strPtr("admin")}
 	_, err = svc.Update(auditableCtx(t), identityProviderTestOU, "prod", storedSpec(p))
 	require.Error(t, err)
 	assert.Contains(t, httpx.IsValidationError(err).Message, "auth.password")
 }
 
 func TestIdentityProviderUpdateDoesNotSendAKeptCredentialToAnotherServer(t *testing.T) {
-	update := func(stored *models.IdentityProvider, req *apiv1.IdentityProviderSpec) error {
+	update := func(stored *models.IdentityProvider, req *apiv2.IdentityProviderSpec) error {
 		repo, _ := identityProviderTestRepo(stored)
 		_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "prod", req)
 		return err
 	}
-	moved := func(p *apiv1.IdentityProviderProvisioning) *apiv1.IdentityProviderSpec {
+	moved := func(p *apiv2.IdentityProviderProvisioning) *apiv2.IdentityProviderSpec {
 		req := storedSpec(p)
 		req.TokenEndpoint = "https://elsewhere.example.com/oauth2/token"
 		return req
@@ -405,7 +405,7 @@ func TestIdentityProviderUpdateDoesNotSendAKeptCredentialToAnotherServer(t *test
 	require.NoError(t, update(storedCC("thunderid"), samePlace), "another path on the same server keeps it")
 	// The client secret stays at the token endpoint, but the token minted with it goes to the
 	// registration endpoint.
-	err = update(storedCC("thunderid"), func() *apiv1.IdentityProviderSpec {
+	err = update(storedCC("thunderid"), func() *apiv2.IdentityProviderSpec {
 		p := ccProvisioning()
 		p.Auth.ClientSecret = nil
 		p.RegistrationEndpoint = "https://elsewhere.example.com/register"
@@ -414,7 +414,7 @@ func TestIdentityProviderUpdateDoesNotSendAKeptCredentialToAnotherServer(t *test
 	require.NotNil(t, httpx.IsValidationError(err), "a token minted with the kept secret must not follow the registration endpoint: %v", err)
 	assert.Equal(t, "The provisioning.registrationEndpoint is on another server now, and the stored credential is only "+
 		"sent to the server it was entered for. Enter auth.clientSecret again to use it there.", httpx.IsValidationError(err).Message)
-	require.NoError(t, update(storedCC("thunderid"), func() *apiv1.IdentityProviderSpec {
+	require.NoError(t, update(storedCC("thunderid"), func() *apiv2.IdentityProviderSpec {
 		p := ccProvisioning()
 		p.Auth.ClientSecret = nil
 		p.RegistrationEndpoint = "https://idp.example.com/oauth2/v2/register"
@@ -422,13 +422,13 @@ func TestIdentityProviderUpdateDoesNotSendAKeptCredentialToAnotherServer(t *test
 	}()), "another registration path on the same server keeps it")
 
 	// A password or an API key is sent to the registration endpoint.
-	for method, p := range map[string]apiv1.IdentityProviderProvisioningAuth{
+	for method, p := range map[string]apiv2.IdentityProviderProvisioningAuth{
 		keymanager.AuthBasic:  {Method: keymanager.AuthBasic, Username: strPtr("admin")},
 		keymanager.AuthAPIKey: {Method: keymanager.AuthAPIKey, HeaderName: strPtr("Authorization")},
 	} {
 		stored := storedCC("wso2is")
 		stored.Config.AuthMethod, stored.Config.ClientID = method, ""
-		req := storedSpec(&apiv1.IdentityProviderProvisioning{RegistrationEndpoint: "https://elsewhere.example.com/register", Auth: p})
+		req := storedSpec(&apiv2.IdentityProviderProvisioning{RegistrationEndpoint: "https://elsewhere.example.com/register", Auth: p})
 		req.Type = "wso2is"
 		err := update(stored, req)
 		require.NotNil(t, httpx.IsValidationError(err), method)
@@ -436,7 +436,7 @@ func TestIdentityProviderUpdateDoesNotSendAKeptCredentialToAnotherServer(t *test
 
 		stored = storedCC("wso2is")
 		stored.Config.AuthMethod, stored.Config.ClientID = method, ""
-		req = storedSpec(&apiv1.IdentityProviderProvisioning{RegistrationEndpoint: "https://idp.example.com/oauth2/register", Auth: p})
+		req = storedSpec(&apiv2.IdentityProviderProvisioning{RegistrationEndpoint: "https://idp.example.com/oauth2/register", Auth: p})
 		req.Type = "wso2is"
 		req.TokenEndpoint = "https://elsewhere.example.com/oauth2/token"
 		require.NoError(t, update(stored, req), "%s: not sent to the token endpoint", method)
@@ -451,7 +451,7 @@ func TestIdentityProviderUpdateRefusesWhatIsFixedAtCreation(t *testing.T) {
 	cases := []struct {
 		name     string
 		existing *models.IdentityProvider
-		req      *apiv1.IdentityProviderSpec
+		req      *apiv2.IdentityProviderSpec
 	}{
 		{"type change", storedCC("thunderid"), registeringSpec("custom", ccProvisioning())},
 		{"registering type made provision", storedCC("thunderid"), provisionSpec("https://idp.example.com/oauth2/token")},
@@ -599,7 +599,7 @@ func TestIdentityProviderDiscoverKeepsOnlyEndpointsSavingAccepts(t *testing.T) {
 
 func TestIdentityProviderConfigurations(t *testing.T) {
 	repo, _ := identityProviderTestRepo(nil)
-	byName := map[string]apiv1.IdentityProviderConfiguration{}
+	byName := map[string]apiv2.IdentityProviderConfiguration{}
 	for _, p := range newIdentityProviderTestService(repo, true).Configurations() {
 		byName[p.Type] = p
 	}
@@ -619,7 +619,7 @@ func TestIdentityProviderConfigurations(t *testing.T) {
 }
 
 // keyProperty finds a property by name in an identity provider's status.
-func keyProperty(t *testing.T, doc *apiv1.IdentityProviderDocument, name string) apiv1.IdentityProviderKeyProperty {
+func keyProperty(t *testing.T, doc *apiv2.IdentityProviderDocument, name string) apiv2.IdentityProviderKeyProperty {
 	t.Helper()
 	for _, p := range doc.Status.KeyProperties {
 		if p.Name == name {
@@ -627,7 +627,7 @@ func keyProperty(t *testing.T, doc *apiv1.IdentityProviderDocument, name string)
 		}
 	}
 	t.Fatalf("%s declares no %s property", doc.Metadata.Name, name)
-	return apiv1.IdentityProviderKeyProperty{}
+	return apiv2.IdentityProviderKeyProperty{}
 }
 
 func TestIdentityProviderKeyProperties(t *testing.T) {
@@ -802,9 +802,9 @@ func TestIdentityProviderNameAndDescriptionAreCountedInCharacters(t *testing.T) 
 
 	basic := func(username string) error {
 		repo, _ := identityProviderTestRepo(nil)
-		p := &apiv1.IdentityProviderProvisioning{
+		p := &apiv2.IdentityProviderProvisioning{
 			RegistrationEndpoint: "https://idp.example.com/oauth2/register",
-			Auth:                 apiv1.IdentityProviderProvisioningAuth{Method: keymanager.AuthBasic, Username: &username, Password: strPtr("secret")},
+			Auth:                 apiv2.IdentityProviderProvisioningAuth{Method: keymanager.AuthBasic, Username: &username, Password: strPtr("secret")},
 		}
 		_, err := newIdentityProviderTestService(repo, true).Create(auditableCtx(t), identityProviderTestOU, "x", registeringSpec("wso2is", p))
 		return err
@@ -830,7 +830,7 @@ func TestIdentityProviderEndpointLengthIsCountedInCharacters(t *testing.T) {
 }
 
 func TestIdentityProviderBoundsItsLists(t *testing.T) {
-	create := func(p *apiv1.IdentityProviderProvisioning) error {
+	create := func(p *apiv2.IdentityProviderProvisioning) error {
 		repo, _ := identityProviderTestRepo(nil)
 		_, err := newIdentityProviderTestService(repo, true).Create(auditableCtx(t), identityProviderTestOU, "x", registeringSpec("thunderid", p))
 		return err
@@ -898,7 +898,7 @@ func TestIdentityProviderKeepsTrustFields(t *testing.T) {
 	spec := provisionSpec("https://idp.example.com/oauth2/token")
 	spec.Issuer = strPtr("  https://idp.example.com/oauth2/token  ")
 	spec.JwksUri = strPtr("https://idp.example.com/oauth2/jwks")
-	spec.JwksSkipTlsVerify = apiv1.PtrBool(true)
+	spec.JwksSkipTlsVerify = apiv2.PtrBool(true)
 	resp, err := svc.Create(auditableCtx(t), identityProviderTestOU, "partner", spec)
 	require.NoError(t, err)
 	stored := (*writes)[0].Config
@@ -911,7 +911,7 @@ func TestIdentityProviderKeepsTrustFields(t *testing.T) {
 
 	// Skipping TLS verification is about the JWKS fetch, so it goes with the JWKS URI.
 	spec = provisionSpec("https://idp.example.com/oauth2/token")
-	spec.JwksSkipTlsVerify = apiv1.PtrBool(true)
+	spec.JwksSkipTlsVerify = apiv2.PtrBool(true)
 	resp, err = svc.Create(auditableCtx(t), identityProviderTestOU, "bare", spec)
 	require.NoError(t, err)
 	assert.False(t, (*writes)[1].Config.JWKSSkipTLSVerify)
@@ -992,10 +992,10 @@ func TestIdentityProviderAuditRecordsTrustFields(t *testing.T) {
 }
 
 // agentIDSpec is a provision spec with an issuer, enabled for agent identity with the given claim names.
-func agentIDSpec(issuer string, claims ...string) *apiv1.IdentityProviderSpec {
+func agentIDSpec(issuer string, claims ...string) *apiv2.IdentityProviderSpec {
 	spec := provisionSpec("https://idp.example.com/oauth2/token")
 	spec.Issuer = strPtr(issuer)
-	spec.AgentId = &apiv1.IdentityProviderAgentID{Enabled: true, Claims: claims}
+	spec.AgentId = &apiv2.IdentityProviderAgentID{Enabled: true, Claims: claims}
 	return spec
 }
 
@@ -1012,7 +1012,7 @@ func TestIdentityProviderStoresAgentIDClaimsSorted(t *testing.T) {
 	assert.Equal(t, []string{"oid", "tid"}, resp.Spec.AgentId.Claims)
 
 	// Not enabled, or left out, stores nothing and reads back as absent.
-	for _, block := range []*apiv1.IdentityProviderAgentID{nil, {Enabled: false}} {
+	for _, block := range []*apiv2.IdentityProviderAgentID{nil, {Enabled: false}} {
 		spec := agentIDSpec("https://login.example.com/t/v2.0", "oid")
 		spec.AgentId = block
 		resp, err = svc.Create(auditableCtx(t), identityProviderTestOU, "plain", spec)
@@ -1038,7 +1038,7 @@ func TestIdentityProviderRefusesInvalidAgentID(t *testing.T) {
 	for i := range tooMany {
 		tooMany[i] = fmt.Sprintf("c%d", i)
 	}
-	cases := map[string]*apiv1.IdentityProviderSpec{
+	cases := map[string]*apiv2.IdentityProviderSpec{
 		"an http issuer":             agentIDSpec("http://login.example.com/t/v2.0", "oid"),
 		"an issuer with a query":     agentIDSpec(issuer+"?tenant=a", "oid"),
 		"an issuer with a fragment":  agentIDSpec(issuer+"#x", "oid"),
@@ -1074,19 +1074,19 @@ func TestIdentityProviderAgentIDStaysWhileAgentsUseIt(t *testing.T) {
 		idp.Config.AgentID = &models.IdentityProviderAgentID{Enabled: true, Claims: []string{"oid", "tid"}}
 		return idp
 	}
-	update := func(mutate func(*apiv1.IdentityProviderSpec)) *apiv1.IdentityProviderSpec {
+	update := func(mutate func(*apiv2.IdentityProviderSpec)) *apiv2.IdentityProviderSpec {
 		spec := storedSpec(ccProvisioning())
 		spec.Issuer = strPtr(issuer)
-		spec.AgentId = &apiv1.IdentityProviderAgentID{Enabled: true, Claims: []string{"tid", "oid"}}
+		spec.AgentId = &apiv2.IdentityProviderAgentID{Enabled: true, Claims: []string{"tid", "oid"}}
 		mutate(spec)
 		return spec
 	}
-	changes := map[string]func(*apiv1.IdentityProviderSpec){
-		"another issuer": func(s *apiv1.IdentityProviderSpec) { s.Issuer = strPtr("https://other.example.com") },
-		"other claims":   func(s *apiv1.IdentityProviderSpec) { s.AgentId.Claims = []string{"oid"} },
-		"turned off":     func(s *apiv1.IdentityProviderSpec) { s.AgentId = &apiv1.IdentityProviderAgentID{Enabled: false} },
-		"block left out": func(s *apiv1.IdentityProviderSpec) { s.AgentId = nil },
-		"issuer removed": func(s *apiv1.IdentityProviderSpec) { s.Issuer, s.AgentId = nil, nil },
+	changes := map[string]func(*apiv2.IdentityProviderSpec){
+		"another issuer": func(s *apiv2.IdentityProviderSpec) { s.Issuer = strPtr("https://other.example.com") },
+		"other claims":   func(s *apiv2.IdentityProviderSpec) { s.AgentId.Claims = []string{"oid"} },
+		"turned off":     func(s *apiv2.IdentityProviderSpec) { s.AgentId = &apiv2.IdentityProviderAgentID{Enabled: false} },
+		"block left out": func(s *apiv2.IdentityProviderSpec) { s.AgentId = nil },
+		"issuer removed": func(s *apiv2.IdentityProviderSpec) { s.Issuer, s.AgentId = nil, nil },
 	}
 	for name, mutate := range changes {
 		t.Run(name+" is refused while agents use the issuer", func(t *testing.T) {
@@ -1109,7 +1109,7 @@ func TestIdentityProviderAgentIDStaysWhileAgentsUseIt(t *testing.T) {
 
 	t.Run("an unchanged block never checks the agents", func(t *testing.T) {
 		repo, _ := identityProviderTestRepo(stored())
-		_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "prod", update(func(*apiv1.IdentityProviderSpec) {}))
+		_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "prod", update(func(*apiv2.IdentityProviderSpec) {}))
 		require.NoError(t, err)
 		assert.Empty(t, repo.IssuerInUseCalls())
 	})
@@ -1119,7 +1119,7 @@ func TestIdentityProviderAgentIDStaysWhileAgentsUseIt(t *testing.T) {
 		idp.Config.AgentID = nil
 		repo, _ := identityProviderTestRepo(idp)
 		_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "prod",
-			update(func(s *apiv1.IdentityProviderSpec) { s.AgentId = nil }))
+			update(func(s *apiv2.IdentityProviderSpec) { s.AgentId = nil }))
 		require.NoError(t, err)
 		assert.Empty(t, repo.IssuerInUseCalls())
 	})
@@ -1141,7 +1141,7 @@ func TestIdentityProviderAgentIDStaysWhileAgentsUseIt(t *testing.T) {
 		repo, writes := identityProviderTestRepo(stored())
 		repo.IssuerInUseFunc = func(context.Context, string, string) (bool, error) { return false, boom }
 		_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "prod",
-			update(func(s *apiv1.IdentityProviderSpec) { s.AgentId = nil }))
+			update(func(s *apiv2.IdentityProviderSpec) { s.AgentId = nil }))
 		require.ErrorIs(t, err, boom)
 		assert.Empty(t, *writes)
 	})
@@ -1185,7 +1185,7 @@ func TestIdentityProviderAgentIDIsOnOnlyOneProvider(t *testing.T) {
 		}
 		spec := storedSpec(ccProvisioning())
 		spec.Issuer = strPtr("https://plain.example.com")
-		spec.AgentId = &apiv1.IdentityProviderAgentID{Enabled: true, Claims: []string{"sub"}}
+		spec.AgentId = &apiv2.IdentityProviderAgentID{Enabled: true, Claims: []string{"sub"}}
 		_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "plain", spec)
 		require.ErrorIs(t, err, utils.ErrIdentityProviderImmutable)
 		assert.Contains(t, err.Error(), "Entra is already used for AgentID")
@@ -1205,7 +1205,7 @@ func TestIdentityProviderAgentIDIsOnOnlyOneProvider(t *testing.T) {
 		repo.IssuerInUseFunc = func(context.Context, string, string) (bool, error) { return false, nil }
 		spec := storedSpec(ccProvisioning())
 		spec.Issuer = strPtr(issuer)
-		spec.AgentId = &apiv1.IdentityProviderAgentID{Enabled: true, Claims: []string{"oid", "sub"}}
+		spec.AgentId = &apiv2.IdentityProviderAgentID{Enabled: true, Claims: []string{"oid", "sub"}}
 		_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "entra", spec)
 		require.NoError(t, err)
 		assert.Len(t, repo.UpdateCalls(), 1)

@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // moduleDisabled is the body of an operation whose module is off.
@@ -35,7 +35,7 @@ type moduleDisabled struct {
 // is not on (or not compiled in). The stub is registered on the mux itself,
 // behind sign-in but outside the route registrar: there is no permission to
 // check and nothing to audit, as the operation does not run.
-func registerModuleDisabled(mux *http.ServeMux, ops []apiv1.Operation, on func(string) bool) {
+func registerModuleDisabled(mux *http.ServeMux, ops []apiv2.Operation, on func(string) bool) {
 	for _, op := range ops {
 		if op.Module == "" || on(op.Module) {
 			continue

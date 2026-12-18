@@ -35,7 +35,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -123,7 +123,7 @@ func TestInfraResourceManager_GetOrganization(t *testing.T) {
 
 func TestInfraResourceManager_CreateProject(t *testing.T) {
 	const org = "acme"
-	payload := apiv1.CreateProjectRequest{
+	payload := apiv2.CreateProjectRequest{
 		Name:        "proj-a",
 		DisplayName: "Project A",
 		Description: strPtr("a description"),
@@ -167,7 +167,7 @@ func TestInfraResourceManager_CreateProject(t *testing.T) {
 
 func TestInfraResourceManager_UpdateProject(t *testing.T) {
 	const org, proj = "acme", "proj-a"
-	payload := apiv1.UpdateProjectRequest{
+	payload := apiv2.UpdateProjectRequest{
 		DisplayName: "New Name",
 		Description: utils.StrAsStrPointer("new desc"),
 	}
@@ -212,7 +212,7 @@ func TestInfraResourceManager_UpdateProject(t *testing.T) {
 				return &models.ProjectResponse{Name: proj}, nil
 			},
 		}
-		_, err := newInfraManager(oc).UpdateProject(context.Background(), org, proj, apiv1.UpdateProjectRequest{DisplayName: "N"})
+		_, err := newInfraManager(oc).UpdateProject(context.Background(), org, proj, apiv2.UpdateProjectRequest{DisplayName: "N"})
 		require.NoError(t, err)
 		assert.Nil(t, gotDescription)
 	})

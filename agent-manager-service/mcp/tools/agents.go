@@ -31,7 +31,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	reqlogger "github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -79,7 +79,7 @@ type updateAgentInput struct {
 // output structs and helpers
 type listAgentItem struct {
 	Name         string             `json:"name"`
-	Provisioning apiv1.Provisioning `json:"provisioning"`
+	Provisioning apiv2.Provisioning `json:"provisioning"`
 }
 type listAgentsOutput struct {
 	Total       int32           `json:"total"`
@@ -332,7 +332,7 @@ func updateAgent(handler AgentToolsetHandler) func(context.Context, *gomcp.CallT
 		if stored == nil {
 			return nil, nil, fmt.Errorf("update_agent: agent service returned an empty response")
 		}
-		req := apiv1.UpdateAgentBasicInfoRequest{DisplayName: stored.DisplayName, Description: stored.Description}
+		req := apiv2.UpdateAgentBasicInfoRequest{DisplayName: stored.DisplayName, Description: stored.Description}
 		if input.DisplayName != nil {
 			req.DisplayName = strings.TrimSpace(*input.DisplayName)
 		}
@@ -391,7 +391,7 @@ func listAgents(handler AgentToolsetHandler) func(context.Context, *gomcp.CallTo
 			}
 			formatted = append(formatted, listAgentItem{
 				Name: agent.Name,
-				Provisioning: apiv1.Provisioning{
+				Provisioning: apiv2.Provisioning{
 					Type: agent.Provisioning.Type,
 				},
 			})
@@ -576,15 +576,15 @@ func matchesSearch(value, search string) bool {
 	return strings.Contains(strings.ToLower(value), needle)
 }
 
-func buildExternalAgentRequest(name, displayName string, description *string) apiv1.CreateAgentRequest {
-	return apiv1.CreateAgentRequest{
+func buildExternalAgentRequest(name, displayName string, description *string) apiv2.CreateAgentRequest {
+	return apiv2.CreateAgentRequest{
 		Name:        name,
 		DisplayName: displayName,
 		Description: description,
-		Provisioning: apiv1.Provisioning{
+		Provisioning: apiv2.Provisioning{
 			Type: "external",
 		},
-		AgentType: &apiv1.AgentType{
+		AgentType: &apiv2.AgentType{
 			Type: "external-agent-api",
 		},
 	}

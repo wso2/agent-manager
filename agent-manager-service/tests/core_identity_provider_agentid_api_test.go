@@ -25,7 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // The agentId setting an identity provider is saved with comes back on create and on read, over HTTP, as the
@@ -44,12 +44,12 @@ func TestCoreIdentityProviderAgentIDRoundTrip(t *testing.T) {
 		},
 	}
 
-	created := decodeAs[apiv1.IdentityProviderDocument](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost, idps, identityProviderDoc("agents", spec)))
+	created := decodeAs[apiv2.IdentityProviderDocument](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost, idps, identityProviderDoc("agents", spec)))
 	require.NotNil(t, created.Spec.AgentId, "the create response carries agentId")
 	assert.True(t, created.Spec.AgentId.Enabled)
 	assert.Equal(t, []string{"oid", "tid"}, created.Spec.AgentId.Claims)
 
-	read := decodeAs[apiv1.IdentityProviderDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, idps+"/agents", nil))
+	read := decodeAs[apiv2.IdentityProviderDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, idps+"/agents", nil))
 	require.NotNil(t, read.Spec.AgentId, "a read carries agentId")
 	assert.Equal(t, []string{"oid", "tid"}, read.Spec.AgentId.Claims)
 }

@@ -21,7 +21,7 @@ import (
 	// "time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
@@ -41,9 +41,9 @@ type Toolsets struct {
 
 type ProjectToolsetHandler interface {
 	ListProjects(ctx context.Context, ouID string, limit int, offset int) ([]*models.ProjectResponse, int32, error)
-	CreateProject(ctx context.Context, ouID string, payload apiv1.CreateProjectRequest) (*models.ProjectResponse, error)
+	CreateProject(ctx context.Context, ouID string, payload apiv2.CreateProjectRequest) (*models.ProjectResponse, error)
 	GetProject(ctx context.Context, ouID string, projectName string) (*models.ProjectResponse, error)
-	UpdateProject(ctx context.Context, ouID string, projectName string, payload apiv1.UpdateProjectRequest) (*models.ProjectResponse, error)
+	UpdateProject(ctx context.Context, ouID string, projectName string, payload apiv2.UpdateProjectRequest) (*models.ProjectResponse, error)
 	// DeleteProject deletes the project and, as the REST route does, the event subscriptions it held.
 	DeleteProject(ctx context.Context, ouID string, projectName string) error
 }
@@ -51,9 +51,9 @@ type ProjectToolsetHandler interface {
 type AgentToolsetHandler interface {
 	ListAgents(ctx context.Context, ouID string, projName string, limit int32, offset int32) ([]*models.AgentResponse, int32, error)
 	GetAgent(ctx context.Context, ouID string, projectName string, agentName string) (*models.AgentResponse, error)
-	CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv1.CreateAgentRequest) error
+	CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv2.CreateAgentRequest) error
 	// UpdateAgentBasicInfo writes the agent's details and keeps its identity untouched.
-	UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv1.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error)
+	UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv2.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error)
 	// DeleteAgent deletes the agent and, as the REST route does, the event subscriptions it held.
 	DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) error
 }

@@ -27,7 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
@@ -70,7 +70,7 @@ func templateDocument(handle, displayName string, metadata map[string]any) map[s
 func TestCoreTemplatesWithGatewayOff(t *testing.T) {
 	app := templatesApp(t, nil)
 
-	list := decodeAs[apiv1.LLMProviderTemplateListResponse](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath(""), nil))
+	list := decodeAs[apiv2.LLMProviderTemplateListResponse](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath(""), nil))
 	names := make([]string, 0, len(list.List))
 	for _, d := range list.List {
 		names = append(names, d.Metadata.Name)
@@ -79,14 +79,14 @@ func TestCoreTemplatesWithGatewayOff(t *testing.T) {
 	require.NotNil(t, list.Pagination.Total)
 	assert.EqualValues(t, len(builtInTemplates), *list.Pagination.Total)
 
-	openai := decodeAs[apiv1.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath("/openai"), nil))
+	openai := decodeAs[apiv2.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath("/openai"), nil))
 	assert.Equal(t, "OpenAI", openai.Spec.DisplayName)
 	require.NotNil(t, openai.Spec.Metadata)
 	assert.Equal(t, "https://api.openai.com/v1", openai.Spec.Metadata.GetEndpointUrl())
 	assert.Equal(t, "Authorization", openai.Spec.Metadata.Auth.GetHeader())
 	assert.Equal(t, "Bearer ", openai.Spec.Metadata.Auth.GetValuePrefix())
 
-	created := decodeAs[apiv1.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, templatesPath(""),
+	created := decodeAs[apiv2.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, templatesPath(""),
 		templateDocument("inhouse", "In-house", map[string]any{
 			"endpointUrl": "https://llm.internal/v1",
 			"auth":        map[string]any{"type": "api-key", "header": "x-key"},
@@ -98,15 +98,15 @@ func TestCoreTemplatesWithGatewayOff(t *testing.T) {
 	status, body := call(t, app, http.MethodPost, templatesPath(""), templateDocument("inhouse", "Again", nil))
 	assert.Equal(t, http.StatusConflict, status, string(body))
 
-	got := decodeAs[apiv1.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath("/inhouse"), nil))
+	got := decodeAs[apiv2.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath("/inhouse"), nil))
 	assert.Equal(t, "In-house", got.Spec.DisplayName)
 	assert.Equal(t, "x-key", got.Spec.Metadata.Auth.GetHeader())
 
-	list = decodeAs[apiv1.LLMProviderTemplateListResponse](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath(""), nil))
+	list = decodeAs[apiv2.LLMProviderTemplateListResponse](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath(""), nil))
 	assert.EqualValues(t, len(builtInTemplates)+1, *list.Pagination.Total)
 	assert.Equal(t, "inhouse", list.List[len(list.List)-1].Metadata.Name, "org templates follow the built-ins")
 
-	updated := decodeAs[apiv1.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodPut, templatesPath("/inhouse"),
+	updated := decodeAs[apiv2.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodPut, templatesPath("/inhouse"),
 		templateDocument("inhouse", "In-house v2", map[string]any{"endpointUrl": "https://llm.internal/v2"})))
 	assert.Equal(t, "In-house v2", updated.Spec.DisplayName)
 	assert.Equal(t, "https://llm.internal/v2", updated.Spec.Metadata.GetEndpointUrl())
@@ -176,7 +176,7 @@ func TestCoreTemplatesRefusals(t *testing.T) {
 		})
 	}
 
-	page := decodeAs[apiv1.LLMProviderTemplateListResponse](t, mustCall(t, app, http.StatusOK, http.MethodGet,
+	page := decodeAs[apiv2.LLMProviderTemplateListResponse](t, mustCall(t, app, http.StatusOK, http.MethodGet,
 		templatesPath("?limit=2&offset=6"), nil))
 	require.Len(t, page.List, 2)
 	assert.Equal(t, "mistralai", page.List[0].Metadata.Name)
@@ -190,14 +190,14 @@ func TestTemplateKeepsAnUploadedSpecification(t *testing.T) {
 	app := templatesApp(t, nil)
 	const spec = "openapi: 3.0.0\ninfo:\n  title: Acme\n  version: '1'\npaths: {}\n"
 
-	created := decodeAs[apiv1.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, templatesPath(""),
+	created := decodeAs[apiv2.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, templatesPath(""),
 		templateDocument("acme", "Acme", map[string]any{"endpointUrl": "https://api.acme.example/v1", "openapi": spec})))
 	assert.Equal(t, spec, created.Spec.Metadata.GetOpenapi())
 
-	got := decodeAs[apiv1.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath("/acme"), nil))
+	got := decodeAs[apiv2.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath("/acme"), nil))
 	assert.Equal(t, spec, got.Spec.Metadata.GetOpenapi())
 
-	list := decodeAs[apiv1.LLMProviderTemplateListResponse](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath(""), nil))
+	list := decodeAs[apiv2.LLMProviderTemplateListResponse](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath(""), nil))
 	for _, d := range list.List {
 		if d.Metadata.Name == "acme" {
 			assert.Equal(t, "https://api.acme.example/v1", d.Spec.Metadata.GetEndpointUrl())
@@ -207,6 +207,6 @@ func TestTemplateKeepsAnUploadedSpecification(t *testing.T) {
 
 	mustCall(t, app, http.StatusOK, http.MethodPut, templatesPath("/acme"),
 		templateDocument("acme", "Acme", map[string]any{"endpointUrl": "https://api.acme.example/v1"}))
-	got = decodeAs[apiv1.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath("/acme"), nil))
+	got = decodeAs[apiv2.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath("/acme"), nil))
 	assert.False(t, got.Spec.Metadata.HasOpenapi(), "a PUT replaces the spec")
 }

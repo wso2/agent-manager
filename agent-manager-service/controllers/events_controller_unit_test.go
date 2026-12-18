@@ -31,7 +31,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 )
@@ -72,7 +72,7 @@ func TestEventsController_SavedSubscriptionSurvivesDescribeFailure(t *testing.T)
 	w := httptest.NewRecorder()
 	h.CreateSubscription(w, httptest.NewRequest(http.MethodPost, "/orgs/acme/events/subscriptions", strings.NewReader(body)))
 	require.Equal(t, http.StatusCreated, w.Code, "the subscription is saved; a 500 would make a retry create it twice")
-	var resp apiv1.EventSubscriptionResponse
+	var resp apiv2.EventSubscriptionResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, saved.ID.String(), resp.Id)
 	assert.Equal(t, saved.DestinationID.String(), resp.Destination.Id)

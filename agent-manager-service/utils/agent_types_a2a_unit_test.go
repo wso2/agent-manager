@@ -22,12 +22,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 func TestValidateAgentTypeAcceptsA2A(t *testing.T) {
 	subType := "a2a-agent"
-	err := validateAgentType(apiv1.AgentType{Type: string(AgentTypeAPI), SubType: &subType}, string(InternalAgent))
+	err := validateAgentType(apiv2.AgentType{Type: string(AgentTypeAPI), SubType: &subType}, string(InternalAgent))
 	assert.NoError(t, err)
 }
 
@@ -41,12 +41,12 @@ func TestValidateAgentCreatePayloadRejectsMismatchedAgentType(t *testing.T) {
 	assert.ErrorContains(t, err, `agentType.type must be "external-agent-api"`)
 }
 
-func externalAgentRequest(subType string) apiv1.CreateAgentRequest {
-	return apiv1.CreateAgentRequest{
+func externalAgentRequest(subType string) apiv2.CreateAgentRequest {
+	return apiv2.CreateAgentRequest{
 		Name:         "trip-planner",
 		DisplayName:  "Trip Planner",
-		Provisioning: apiv1.Provisioning{Type: string(ExternalAgent)},
-		AgentType:    &apiv1.AgentType{Type: string(AgentTypeExternalAPI), SubType: &subType},
+		Provisioning: apiv2.Provisioning{Type: string(ExternalAgent)},
+		AgentType:    &apiv2.AgentType{Type: string(AgentTypeExternalAPI), SubType: &subType},
 	}
 }
 
@@ -61,6 +61,6 @@ func TestCreateRejectsHealthChecksForExternalAgents(t *testing.T) {
 	tcp := "TCP"
 	request := externalAgentRequest("")
 	require.NoError(t, ValidateAgentCreatePayload(request))
-	request.HealthChecks = &apiv1.HealthChecks{Readiness: &apiv1.HealthCheck{Type: &tcp}}
+	request.HealthChecks = &apiv2.HealthChecks{Readiness: &apiv2.HealthCheck{Type: &tcp}}
 	assert.ErrorContains(t, ValidateAgentCreatePayload(request), "only allowed for internal agents built from a repository")
 }

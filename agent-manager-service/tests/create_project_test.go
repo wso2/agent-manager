@@ -32,7 +32,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
@@ -74,7 +74,7 @@ func TestCreateProject(t *testing.T) {
 		require.Equal(t, http.StatusAccepted, rr.Code)
 
 		// Parse response
-		var response apiv1.ProjectDocument
+		var response apiv2.ProjectDocument
 		err = json.Unmarshal(rr.Body.Bytes(), &response)
 		require.NoError(t, err)
 

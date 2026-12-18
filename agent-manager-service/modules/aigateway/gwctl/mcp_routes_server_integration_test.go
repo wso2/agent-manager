@@ -27,7 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // coreMCPServerDoc is a core MCP server document on url, authenticated with an api-key header, offering tools.
@@ -136,7 +136,7 @@ func TestMCPProxyTakesItsServersUpstream(t *testing.T) {
 	server := unique("srv")
 	proxy := server // a server's proxy is named after it
 	expect(t, a.do(http.MethodPost, "/mcp-servers", coreMCPServerDoc(server, "https://1.1.1.1/mcp", "forecast")), http.StatusCreated)
-	created := expectInto[apiv1.McpProxyDocument](t, a.do(http.MethodPost, "/mcp-proxies",
+	created := expectInto[apiv2.McpProxyDocument](t, a.do(http.MethodPost, "/mcp-proxies",
 		mcpFrontingProxyDoc(server, a.gateway.Name)), http.StatusCreated)
 	require.NotNil(t, created.Spec.McpServer)
 	assert.Equal(t, server, *created.Spec.McpServer)

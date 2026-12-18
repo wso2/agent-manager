@@ -23,7 +23,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -109,7 +109,7 @@ func (c *environmentController) ListEnvironments(w http.ResponseWriter, r *http.
 	}
 
 	// Convert to spec responses
-	specEnvs := make([]apiv1.GatewayEnvironmentResponse, len(envList.Environments))
+	specEnvs := make([]apiv2.GatewayEnvironmentResponse, len(envList.Environments))
 	for i, env := range envList.Environments {
 		specEnvs[i] = convertToSpecEnvironmentResponse(&env)
 	}
@@ -128,8 +128,8 @@ func getIntQueryParam(r *http.Request, key string, defaultValue int) int {
 }
 
 // convertToSpecEnvironmentResponse converts internal environment response to spec response
-func convertToSpecEnvironmentResponse(env *models.GatewayEnvironmentResponse) apiv1.GatewayEnvironmentResponse {
-	response := apiv1.GatewayEnvironmentResponse{
+func convertToSpecEnvironmentResponse(env *models.GatewayEnvironmentResponse) apiv2.GatewayEnvironmentResponse {
+	response := apiv2.GatewayEnvironmentResponse{
 		Id:           env.UUID,
 		Name:         env.Name,
 		DisplayName:  env.DisplayName,

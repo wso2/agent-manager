@@ -33,7 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -248,7 +248,7 @@ func keyBudget(t *testing.T, perms *Permissions) *budgetTestEnv {
 }
 
 // namedKeys are the key names of a budget's filters and exemptions, as returned.
-func namedKeys(b apiv1.Budget) (filters, exemptions []string) {
+func namedKeys(b apiv2.Budget) (filters, exemptions []string) {
 	for _, f := range b.Spec.Filters {
 		filters = append(filters, *f.Id)
 	}
@@ -317,14 +317,14 @@ func TestBudgetService_UsageNamesOnlyListedKeys(t *testing.T) {
 		spendRow(id, map[string]string{"apiKey": "shop-agent-key"}, november, "1", 2),
 		spendRow(id, map[string]string{"apiKey": "standalone-key"}, november, "2", 0),
 	}
-	entry := func(name, spent string, unpriced int64) apiv1.BudgetUsageEntry {
-		return apiv1.BudgetUsageEntry{Usage: map[string]string{"apiKey": name}, Spent: spent, UnpricedRequests: unpriced}
+	entry := func(name, spent string, unpriced int64) apiv2.BudgetUsageEntry {
+		return apiv2.BudgetUsageEntry{Usage: map[string]string{"apiKey": name}, Spent: spent, UnpricedRequests: unpriced}
 	}
 
 	page, err := budgets.Usage(ctx, budgetTestOrg, "by-key", 20, 0)
 	require.NoError(t, err)
 	assert.Equal(t, int32(3), page.Total)
-	assert.Equal(t, []apiv1.BudgetUsageEntry{
+	assert.Equal(t, []apiv2.BudgetUsageEntry{
 		entry("Other keys", "7.00", 3), entry("team-a", "4.00", 0), entry("standalone-key", "2.00", 0),
 	}, page.Usages, "hidden keys are one entry, ordered by its total (6 + 1)")
 
@@ -338,7 +338,7 @@ func TestBudgetService_UsageNamesOnlyListedKeys(t *testing.T) {
 	page, err = budgets.Usage(ctx, budgetTestOrg, "by-key", 20, 0)
 	require.NoError(t, err)
 	assert.Equal(t, int32(4), page.Total)
-	assert.Equal(t, []apiv1.BudgetUsageEntry{
+	assert.Equal(t, []apiv2.BudgetUsageEntry{
 		entry("org-openai", "6.00", 1), entry("team-a", "4.00", 0), entry("standalone-key", "2.00", 0), entry("Other keys", "1.00", 2),
 	}, page.Usages, "the platform's key is in no list, even an Admin's")
 
@@ -346,7 +346,7 @@ func TestBudgetService_UsageNamesOnlyListedKeys(t *testing.T) {
 	page, err = budgets.Usage(ctx, budgetTestOrg, "by-key", 20, 0)
 	require.NoError(t, err)
 	assert.Equal(t, int32(3), page.Total)
-	assert.Equal(t, []apiv1.BudgetUsageEntry{
+	assert.Equal(t, []apiv2.BudgetUsageEntry{
 		entry("org-openai", "6.00", 1), entry("team-a", "4.00", 0), entry("Other keys", "3.00", 2),
 	}, page.Usages, "a standalone proxy's key is combined with the platform's for one who cannot list proxy keys (1 + 2)")
 }
@@ -371,7 +371,7 @@ func storedKeyNames(c gwmodels.BudgetConfig) (filters, exemptions []string) {
 func TestBudgetService_UpdateKeepsTheKeysTheCallerWasNotShown(t *testing.T) {
 	ctx := context.Background()
 	env := keyBudget(t, developerPerms())
-	read := func() apiv1.Budget {
+	read := func() apiv2.Budget {
 		got, err := env.svc.Get(ctx, budgetTestOrg, "by-key")
 		require.NoError(t, err)
 		kind := *got
@@ -412,7 +412,7 @@ func TestBudgetService_UpdateKeepsTheKeysTheCallerWasNotShown(t *testing.T) {
 	assert.Empty(t, answerExemptions)
 
 	kind = read()
-	kind.Spec.Filters = slices.DeleteFunc(kind.Spec.Filters, func(f apiv1.BudgetFilter) bool { return f.GetId() == otherKeys })
+	kind.Spec.Filters = slices.DeleteFunc(kind.Spec.Filters, func(f apiv2.BudgetFilter) bool { return f.GetId() == otherKeys })
 	_, err = env.svc.Update(ctx, budgetTestOrg, "by-key", kind)
 	var be *BudgetError
 	require.ErrorAs(t, err, &be, "the filters are fixed after creation, with or without the names")
@@ -441,7 +441,7 @@ func TestBudgetService_OtherKeysIsNotAKeyToName(t *testing.T) {
 		require.NoError(t, err)
 		kind := *got
 		kind.Status = nil
-		kind.Spec.Exemptions = []apiv1.BudgetExemption{{Type: "apiKey", Id: strPtr(otherKeys)}}
+		kind.Spec.Exemptions = []apiv2.BudgetExemption{{Type: "apiKey", Id: strPtr(otherKeys)}}
 		_, err = env.svc.Update(ctx, budgetTestOrg, "plain", kind)
 		var be *BudgetError
 		require.ErrorAs(t, err, &be)
@@ -473,7 +473,7 @@ func TestKeyVisibility_AStoredKeyNamedLikeTheAggregateIsPartOfIt(t *testing.T) {
 	}
 	page, err := env.svc.(*budgetService).Usage(ctx, budgetTestOrg, "by-key", 20, 0)
 	require.NoError(t, err)
-	assert.Equal(t, []apiv1.BudgetUsageEntry{
+	assert.Equal(t, []apiv2.BudgetUsageEntry{
 		{Usage: map[string]string{"apiKey": otherKeys}, Spent: "11.00", UnpricedRequests: 3},
 		{Usage: map[string]string{"apiKey": "team-a"}, Spent: "4.00", UnpricedRequests: 0},
 	}, page.Usages, "the key and the keys not shown are one entry")

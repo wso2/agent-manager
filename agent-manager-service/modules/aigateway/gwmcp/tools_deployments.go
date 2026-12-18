@@ -24,7 +24,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // input structs
@@ -37,7 +37,7 @@ type listDeploymentsInput struct {
 type listDeploymentsOutput struct {
 	ProjectName string                                     `json:"project_name"`
 	AgentName   string                                     `json:"agent_name"`
-	Deployments map[string]apiv1.DeploymentDetailsResponse `json:"deployments"`
+	Deployments map[string]apiv2.DeploymentDetailsResponse `json:"deployments"`
 }
 
 func (t *Tools) registerDeploymentTools(reg Registrar) {

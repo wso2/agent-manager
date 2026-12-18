@@ -27,7 +27,7 @@ import (
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -113,7 +113,7 @@ func (c *agentController) SaveAgentDraft(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	var req apiv1.AgentPublicationDraftRequest
+	var req apiv2.AgentPublicationDraftRequest
 	if !decodeBounded(w, r, &req, maxDraftRequestBytes) {
 		return
 	}
@@ -294,11 +294,11 @@ func (c *agentController) ListAgentPublications(w http.ResponseWriter, r *http.R
 		writeAPIPortalError(w, r, err, "Failed to list the agent's listings")
 		return
 	}
-	items := make([]apiv1.AgentPublicationSummary, 0, len(list))
+	items := make([]apiv2.AgentPublicationSummary, 0, len(list))
 	for i := range list {
 		items = append(items, toAgentPublicationSummary(&list[i]))
 	}
-	resp := apiv1.AgentPublicationListResponse{
+	resp := apiv2.AgentPublicationListResponse{
 		Count: int32(len(items)), //nolint:gosec // at most one per portal
 		List:  items, CardStatus: source.Status, Direct: &source.Direct,
 	}
@@ -479,12 +479,12 @@ func writeStoredContent(w http.ResponseWriter, kind string, content *Content) {
 	_, _ = w.Write(content.Content)
 }
 
-func toAgentCardSummary(c AgentCardInfo) apiv1.AgentCardSummary {
-	skills := make([]apiv1.AgentCardSkill, 0, len(c.Skills))
+func toAgentCardSummary(c AgentCardInfo) apiv2.AgentCardSummary {
+	skills := make([]apiv2.AgentCardSkill, 0, len(c.Skills))
 	for _, s := range c.Skills {
-		skills = append(skills, apiv1.AgentCardSkill{Id: s.ID, Name: s.Name, Description: s.Description})
+		skills = append(skills, apiv2.AgentCardSkill{Id: s.ID, Name: s.Name, Description: s.Description})
 	}
-	return apiv1.AgentCardSummary{Name: c.Name, Version: c.Version, Description: c.Description, Skills: skills}
+	return apiv2.AgentCardSummary{Name: c.Name, Version: c.Version, Description: c.Description, Skills: skills}
 }
 
 // knownAgentFlag is a content flag of an agent listing, nil when its content couldn't be read.
@@ -495,9 +495,9 @@ func knownAgentFlag(pub *AgentListing, v bool) *bool {
 	return &v
 }
 
-func toAgentDraftResponse(pub *AgentListing) apiv1.AgentPublicationDraftResponse {
+func toAgentDraftResponse(pub *AgentListing) apiv2.AgentPublicationDraftResponse {
 	p := pub.Publication
-	return apiv1.AgentPublicationDraftResponse{
+	return apiv2.AgentPublicationDraftResponse{
 		PortalHandle:    pub.Portal.Handle,
 		AgentName:       pub.Agent.Name,
 		ProjectName:     pub.Agent.Project,
@@ -519,9 +519,9 @@ func toAgentDraftResponse(pub *AgentListing) apiv1.AgentPublicationDraftResponse
 	}
 }
 
-func toAgentPublicationResponse(pub *AgentListing) apiv1.AgentPublicationResponse {
+func toAgentPublicationResponse(pub *AgentListing) apiv2.AgentPublicationResponse {
 	p := pub.Publication
-	return apiv1.AgentPublicationResponse{
+	return apiv2.AgentPublicationResponse{
 		PortalHandle:    pub.Portal.Handle,
 		PortalName:      pub.Portal.DisplayName,
 		AgentName:       pub.Agent.Name,
@@ -546,8 +546,8 @@ func toAgentPublicationResponse(pub *AgentListing) apiv1.AgentPublicationRespons
 	}
 }
 
-func toAgentPublicationSummary(s *ListingSummary) apiv1.AgentPublicationSummary {
-	return apiv1.AgentPublicationSummary(toPublicationSummary(s))
+func toAgentPublicationSummary(s *ListingSummary) apiv2.AgentPublicationSummary {
+	return apiv2.AgentPublicationSummary(toPublicationSummary(s))
 }
 
 // jsonUnmarshalNumbers decodes JSON keeping numbers as written: as float64, a large one in a card

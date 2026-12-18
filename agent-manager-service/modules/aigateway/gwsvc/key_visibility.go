@@ -28,7 +28,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // otherKeys stands in for the name of an API key the caller is not shown. Gateways take no
@@ -175,27 +175,27 @@ func hideKeys(c gwmodels.BudgetConfig, shown shownKeys) gwmodels.BudgetConfig {
 // An entry with nothing stored behind it, or a second one, stays and is refused as a key that
 // does not exist. Without the entry, the references are taken out as any other would be.
 func restoreKeys(
-	filters []apiv1.BudgetFilter, exemptions []apiv1.BudgetExemption, stored gwmodels.BudgetConfig, shown shownKeys,
-) ([]apiv1.BudgetFilter, []apiv1.BudgetExemption) {
+	filters []apiv2.BudgetFilter, exemptions []apiv2.BudgetExemption, stored gwmodels.BudgetConfig, shown shownKeys,
+) ([]apiv2.BudgetFilter, []apiv2.BudgetExemption) {
 	hidden := func(typ string, id *string) bool {
 		return typ == budgetTypeAPIKey && id != nil && shown.hides(*id)
 	}
 	aggregate := func(typ string, id *string) bool {
 		return typ == budgetTypeAPIKey && id != nil && *id == otherKeys
 	}
-	var storedFilters []apiv1.BudgetFilter
+	var storedFilters []apiv2.BudgetFilter
 	for _, f := range stored.Filters {
 		if hidden(f.Type, f.ID) {
-			storedFilters = append(storedFilters, apiv1.BudgetFilter{Type: f.Type, Id: f.ID})
+			storedFilters = append(storedFilters, apiv2.BudgetFilter{Type: f.Type, Id: f.ID})
 		}
 	}
-	var storedExemptions []apiv1.BudgetExemption
+	var storedExemptions []apiv2.BudgetExemption
 	for _, x := range stored.Exemptions {
 		if hidden(x.Type, x.ID) {
-			storedExemptions = append(storedExemptions, apiv1.BudgetExemption{Type: x.Type, Id: x.ID})
+			storedExemptions = append(storedExemptions, apiv2.BudgetExemption{Type: x.Type, Id: x.ID})
 		}
 	}
-	outFilters, done := make([]apiv1.BudgetFilter, 0, len(filters)+len(storedFilters)), false
+	outFilters, done := make([]apiv2.BudgetFilter, 0, len(filters)+len(storedFilters)), false
 	for _, f := range filters {
 		if !done && len(storedFilters) > 0 && aggregate(f.Type, f.Id) {
 			outFilters, done = append(outFilters, storedFilters...), true
@@ -203,7 +203,7 @@ func restoreKeys(
 		}
 		outFilters = append(outFilters, f)
 	}
-	outExemptions, done := make([]apiv1.BudgetExemption, 0, len(exemptions)+len(storedExemptions)), false
+	outExemptions, done := make([]apiv2.BudgetExemption, 0, len(exemptions)+len(storedExemptions)), false
 	for _, x := range exemptions {
 		if !done && len(storedExemptions) > 0 && aggregate(x.Type, x.Id) {
 			outExemptions, done = append(outExemptions, storedExemptions...), true
@@ -215,7 +215,7 @@ func restoreKeys(
 }
 
 // hasOtherKeys reports whether a budget sent for an update has the "Other keys" entry.
-func hasOtherKeys(filters []apiv1.BudgetFilter, exemptions []apiv1.BudgetExemption) bool {
+func hasOtherKeys(filters []apiv2.BudgetFilter, exemptions []apiv2.BudgetExemption) bool {
 	for _, f := range filters {
 		if f.Type == budgetTypeAPIKey && f.Id != nil && *f.Id == otherKeys {
 			return true

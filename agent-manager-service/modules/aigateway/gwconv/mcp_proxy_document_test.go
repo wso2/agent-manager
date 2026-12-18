@@ -31,7 +31,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 func ptr(s string) *string { return &s }
@@ -131,7 +131,7 @@ func TestMCPProxyDocumentCarriesEverySpecKey(t *testing.T) {
 	require.NoError(t, err)
 	var got map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(raw, &got))
-	for _, key := range specKeysOf(apiv1.McpProxySpec{}) {
+	for _, key := range specKeysOf(apiv2.McpProxySpec{}) {
 		assert.Contains(t, got, key, "the bridge dropped spec.%s", key)
 	}
 	require.Len(t, doc.Spec.Policies, 1)
@@ -430,7 +430,7 @@ func TestMCPProxyDocumentReportsManaged(t *testing.T) {
 	doc, err := gwconv.MCPProxyDocument(dto)
 	require.NoError(t, err)
 	require.NotNil(t, doc.Status)
-	assert.Equal(t, &apiv1.ManagedStatus{
+	assert.Equal(t, &apiv2.ManagedStatus{
 		Manager: "ai-gateway", ManagerDisplayName: "AI Gateway", ManagerActive: true, SourceLabel: "edge-gw",
 		EditableFields: []string{"description"},
 	}, doc.Status.Managed)

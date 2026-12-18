@@ -5,8 +5,8 @@
 set -e
 
 INPUT="${1:-docs/api_v2_openapi.yaml}"
-OUT="${2:-pkg/apiv1}"
-PKG="${3:-apiv1}"
+OUT="${2:-pkg/apiv2}"
+PKG="${3:-apiv2}"
 
 # OUT is wiped first: it must be a directory of this module, never empty,
 # absolute or reaching out of it.

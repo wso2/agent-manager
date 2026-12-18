@@ -27,7 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 func mcpScope() gwmodels.MCPProxyScope {
@@ -43,14 +43,14 @@ func mcpScope() gwmodels.MCPProxyScope {
 }
 
 // scopeDocOf decodes a scope document from its JSON, as the handler does.
-func scopeDocOf(t *testing.T, apiVersion, kind, name string, spec map[string]any) apiv1.McpProxyScopeDocument {
+func scopeDocOf(t *testing.T, apiVersion, kind, name string, spec map[string]any) apiv2.McpProxyScopeDocument {
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{
 		"apiVersion": apiVersion, "kind": kind,
 		"metadata": map[string]any{"name": name}, "spec": spec,
 	})
 	require.NoError(t, err)
-	var doc apiv1.McpProxyScopeDocument
+	var doc apiv2.McpProxyScopeDocument
 	require.NoError(t, json.Unmarshal(raw, &doc))
 	return doc
 }

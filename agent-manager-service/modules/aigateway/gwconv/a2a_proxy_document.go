@@ -23,7 +23,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // KindA2aProxy is the kind of an A2A proxy document.
@@ -33,17 +33,17 @@ const KindA2aProxy = "A2aProxy"
 const ProtocolA2A = "a2a"
 
 // A2AProxyDocument renders a proxy of the project as its document; the upstream secret is never part of it.
-func A2AProxyDocument(project string, p gwmodels.A2AProxyStatus) apiv1.A2aProxyDocument {
+func A2AProxyDocument(project string, p gwmodels.A2AProxyStatus) apiv2.A2aProxyDocument {
 	protocol, displayName, state := ProtocolA2A, p.AgentDisplayName, string(p.Status)
 	created, updated := p.CreatedAt, p.UpdatedAt
-	spec := apiv1.A2aProxySpec{Agent: p.AgentName, Protocol: &protocol}
+	spec := apiv2.A2aProxySpec{Agent: p.AgentName, Protocol: &protocol}
 	if displayName != "" {
 		spec.DisplayName = &displayName
 	}
 	if p.UpstreamAuthHeader != "" {
-		spec.Upstream = &apiv1.A2aProxyUpstream{Auth: &apiv1.A2AProxyUpstreamAuth{Header: p.UpstreamAuthHeader}}
+		spec.Upstream = &apiv2.A2aProxyUpstream{Auth: &apiv2.A2AProxyUpstreamAuth{Header: p.UpstreamAuthHeader}}
 	}
-	status := &apiv1.A2aProxyStatus{State: &state}
+	status := &apiv2.A2aProxyStatus{State: &state}
 	if p.StatusReason != "" {
 		reason := p.StatusReason
 		status.Reason = &reason
@@ -55,29 +55,29 @@ func A2AProxyDocument(project string, p gwmodels.A2AProxyStatus) apiv1.A2aProxyD
 	if !updated.IsZero() {
 		status.UpdateTimestamp = &updated
 	}
-	metadata := apiv1.GatewayDocumentMetadata{Name: p.AgentName, Annotations: modkit.ProjectAnnotations(project)}
+	metadata := apiv2.GatewayDocumentMetadata{Name: p.AgentName, Annotations: modkit.ProjectAnnotations(project)}
 	if !created.IsZero() {
 		metadata.CreationTimestamp = &created
 	}
-	return apiv1.A2aProxyDocument{ApiVersion: GroupVersion, Kind: KindA2aProxy, Metadata: metadata, Spec: spec, Status: status}
+	return apiv2.A2aProxyDocument{ApiVersion: GroupVersion, Kind: KindA2aProxy, Metadata: metadata, Spec: spec, Status: status}
 }
 
 // SavedA2AProxyDocument is a written document as it was saved, when its status cannot be read back: no status,
 // and never the upstream secret.
-func SavedA2AProxyDocument(project string, doc apiv1.A2aProxyDocument) apiv1.A2aProxyDocument {
+func SavedA2AProxyDocument(project string, doc apiv2.A2aProxyDocument) apiv2.A2aProxyDocument {
 	protocol := ProtocolA2A
-	spec := apiv1.A2aProxySpec{Agent: doc.Spec.Agent, Protocol: &protocol}
+	spec := apiv2.A2aProxySpec{Agent: doc.Spec.Agent, Protocol: &protocol}
 	if doc.Spec.Upstream != nil && doc.Spec.Upstream.Auth != nil {
-		spec.Upstream = &apiv1.A2aProxyUpstream{Auth: &apiv1.A2AProxyUpstreamAuth{Header: doc.Spec.Upstream.Auth.Header}}
+		spec.Upstream = &apiv2.A2aProxyUpstream{Auth: &apiv2.A2AProxyUpstreamAuth{Header: doc.Spec.Upstream.Auth.Header}}
 	}
-	metadata := apiv1.GatewayDocumentMetadata{Name: doc.Metadata.Name, Annotations: modkit.ProjectAnnotations(project)}
-	return apiv1.A2aProxyDocument{ApiVersion: GroupVersion, Kind: KindA2aProxy, Metadata: metadata, Spec: spec}
+	metadata := apiv2.GatewayDocumentMetadata{Name: doc.Metadata.Name, Annotations: modkit.ProjectAnnotations(project)}
+	return apiv2.A2aProxyDocument{ApiVersion: GroupVersion, Kind: KindA2aProxy, Metadata: metadata, Spec: spec}
 }
 
 // A2AProxyFromDocument decodes a posted or put document and checks what a Go type cannot. The upstream auth keeps
 // its three cases apart: absent (clear the credential), a header alone (keep the stored secret), a header and value.
-func A2AProxyFromDocument(body []byte) (apiv1.A2aProxyDocument, *gwmodels.A2AProxyAuthUpdate, error) {
-	var doc apiv1.A2aProxyDocument
+func A2AProxyFromDocument(body []byte) (apiv2.A2aProxyDocument, *gwmodels.A2AProxyAuthUpdate, error) {
+	var doc apiv2.A2aProxyDocument
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return doc, nil, fmt.Errorf("%w: %w", ErrDocument, err)
 	}

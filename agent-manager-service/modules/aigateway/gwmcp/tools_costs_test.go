@@ -25,36 +25,36 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
 const testBudgetName = "team-budget"
 
-func testBudget(name string) apiv1.Budget {
-	return apiv1.Budget{
+func testBudget(name string) apiv2.Budget {
+	return apiv2.Budget{
 		ApiVersion: "ai-control-plane.choreolabs.com/v1", Kind: "Budget",
-		Metadata: apiv1.BudgetMetadata{Name: name},
-		Spec:     apiv1.BudgetSpec{Limit: apiv1.BudgetLimit{Amount: "100.00", Period: "monthly", Action: "block"}},
+		Metadata: apiv2.BudgetMetadata{Name: name},
+		Spec:     apiv2.BudgetSpec{Limit: apiv2.BudgetLimit{Amount: "100.00", Period: "monthly", Action: "block"}},
 	}
 }
 
 const testBudgetJSON = `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Budget","metadata":{"name":"team-budget"},` +
 	`"spec":{"limit":{"amount":"100.00","period":"monthly","action":"block"}},"status":{"createdBy":"someone"}}`
 
-func (m *MockToolsetHandler) Costs(_ context.Context, ouID, groupBy string, filters []string) (*apiv1.CostReport, error) {
+func (m *MockToolsetHandler) Costs(_ context.Context, ouID, groupBy string, filters []string) (*apiv2.CostReport, error) {
 	m.recordCall("Costs", ouID, groupBy, filters)
-	return &apiv1.CostReport{CostByGroup: []apiv1.CostByGroup{{Cost: "12.50"}}}, nil
+	return &apiv2.CostReport{CostByGroup: []apiv2.CostByGroup{{Cost: "12.50"}}}, nil
 }
 
 func (m *MockToolsetHandler) ListBudgets(
 	_ context.Context, ouID string, filters, labels []string, search, status string, limit, offset int32,
-) (*apiv1.BudgetListResponse, error) {
+) (*apiv2.BudgetListResponse, error) {
 	m.recordCall("ListBudgets", ouID, filters, labels, search, status, limit, offset)
-	return &apiv1.BudgetListResponse{Budgets: []apiv1.Budget{testBudget(testBudgetName)}, Total: 1, Limit: 20}, nil
+	return &apiv2.BudgetListResponse{Budgets: []apiv2.Budget{testBudget(testBudgetName)}, Total: 1, Limit: 20}, nil
 }
 
-func (m *MockToolsetHandler) GetBudget(_ context.Context, ouID, name string) (*apiv1.Budget, error) {
+func (m *MockToolsetHandler) GetBudget(_ context.Context, ouID, name string) (*apiv2.Budget, error) {
 	m.recordCall("GetBudget", ouID, name)
 	if name != testBudgetName {
 		return nil, &gwsvc.BudgetError{Code: gwerr.ErrCodeBudgetNotFound, Message: "Budget not found"}
@@ -63,12 +63,12 @@ func (m *MockToolsetHandler) GetBudget(_ context.Context, ouID, name string) (*a
 	return &b, nil
 }
 
-func (m *MockToolsetHandler) BudgetUsage(_ context.Context, ouID, name string, limit, offset int32) (*apiv1.BudgetUsageListResponse, error) {
+func (m *MockToolsetHandler) BudgetUsage(_ context.Context, ouID, name string, limit, offset int32) (*apiv2.BudgetUsageListResponse, error) {
 	m.recordCall("BudgetUsage", ouID, name, limit, offset)
-	return &apiv1.BudgetUsageListResponse{Usages: []apiv1.BudgetUsageEntry{{Spent: "3.00"}}, Total: 1}, nil
+	return &apiv2.BudgetUsageListResponse{Usages: []apiv2.BudgetUsageEntry{{Spent: "3.00"}}, Total: 1}, nil
 }
 
-func (m *MockToolsetHandler) CreateBudget(_ context.Context, ouID string, budget apiv1.Budget) (*apiv1.Budget, error) {
+func (m *MockToolsetHandler) CreateBudget(_ context.Context, ouID string, budget apiv2.Budget) (*apiv2.Budget, error) {
 	m.recordCall("CreateBudget", ouID, budget)
 	if budget.Spec.Limit.Amount == "0" {
 		return nil, &gwsvc.BudgetError{Code: "VALIDATION", Message: "Amount must be above zero", Field: "spec.limit.amount"}
@@ -76,7 +76,7 @@ func (m *MockToolsetHandler) CreateBudget(_ context.Context, ouID string, budget
 	return &budget, nil
 }
 
-func (m *MockToolsetHandler) UpdateBudget(_ context.Context, ouID, name string, budget apiv1.Budget) (*apiv1.Budget, error) {
+func (m *MockToolsetHandler) UpdateBudget(_ context.Context, ouID, name string, budget apiv2.Budget) (*apiv2.Budget, error) {
 	m.recordCall("UpdateBudget", ouID, name, budget)
 	return &budget, nil
 }
@@ -86,9 +86,9 @@ func (m *MockToolsetHandler) DeleteBudget(_ context.Context, ouID, name string) 
 	return nil
 }
 
-func (m *MockToolsetHandler) ModelPrices(_ context.Context, ouID string, q gwsvc.PricingQuery) (*apiv1.ModelPriceList, error) {
+func (m *MockToolsetHandler) ModelPrices(_ context.Context, ouID string, q gwsvc.PricingQuery) (*apiv2.ModelPriceList, error) {
 	m.recordCall("ModelPrices", ouID, q)
-	return &apiv1.ModelPriceList{Models: []apiv1.ModelPrice{{Model: "gpt-4o"}}, Total: 1}, nil
+	return &apiv2.ModelPriceList{Models: []apiv2.ModelPrice{{Model: "gpt-4o"}}, Total: 1}, nil
 }
 
 // Returns the test specs for tools registered by registerCostTools.
@@ -144,7 +144,7 @@ func costToolSpecs() []toolTestSpec {
 			testArgs:       map[string]any{"budget": rawJSON(testBudgetJSON)},
 			expectedMethod: "CreateBudget",
 			validateCall: func(t *testing.T, args []interface{}) {
-				b := args[1].(apiv1.Budget)
+				b := args[1].(apiv2.Budget)
 				// The server-set status is dropped, as the REST create drops it.
 				if b.Metadata.Name != testBudgetName || b.Spec.Limit.Amount != "100.00" || b.Status != nil {
 					t.Errorf("budget: got %+v", b)
@@ -157,7 +157,7 @@ func costToolSpecs() []toolTestSpec {
 			testArgs:       map[string]any{"name": testBudgetName, "budget": rawJSON(testBudgetJSON)},
 			expectedMethod: "UpdateBudget",
 			validateCall: func(t *testing.T, args []interface{}) {
-				if args[1] != testBudgetName || args[2].(apiv1.Budget).Status != nil {
+				if args[1] != testBudgetName || args[2].(apiv2.Budget).Status != nil {
 					t.Errorf("args: got %v", args)
 				}
 			},

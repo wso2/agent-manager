@@ -33,7 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
@@ -231,7 +231,7 @@ func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
 	const idps, keys = "/api/v1/identity-providers", "/api/v1/oauth2-keys"
 
 	t.Run("discovery fills the endpoints, and says why when it cannot", func(t *testing.T) {
-		found := decodeAs[apiv1.IdentityProviderDiscoveryResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodPost, idps+"/discover", map[string]any{"url": idp.URL}))
+		found := decodeAs[apiv2.IdentityProviderDiscoveryResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodPost, idps+"/discover", map[string]any{"url": idp.URL}))
 		assert.Equal(t, idp.URL+"/token", *found.TokenEndpoint)
 		assert.Equal(t, idp.URL+"/register", *found.RegistrationEndpoint)
 		assert.Equal(t, idp.URL+"/authorize", *found.AuthorizationEndpoint)
@@ -253,7 +253,7 @@ func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
 	t.Run("register identity providers", func(t *testing.T) {
 		created := mustCall(t, w.admin, http.StatusCreated, http.MethodPost, idps, identityProviderDoc("corp", custom))
 		assert.NotContains(t, string(created), "platform-key", "the credential is never returned")
-		doc := decodeAs[apiv1.IdentityProviderDocument](t, created)
+		doc := decodeAs[apiv2.IdentityProviderDocument](t, created)
 		assert.True(t, doc.Status.CredentialStored)
 		assert.Equal(t, "custom", doc.Spec.Type)
 		assert.Equal(t, idp.URL+"/authorize", doc.Spec.GetAuthorizationEndpoint())
@@ -263,10 +263,10 @@ func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
 		mustCall(t, w.admin, http.StatusCreated, http.MethodPost, idps, identityProviderDoc("partner", map[string]any{
 			"displayName": "Partner", "type": "provision", "tokenEndpoint": idp.URL + "/token",
 		}))
-		settings := decodeAs[apiv1.Settings](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, "/api/v1/settings", nil))
+		settings := decodeAs[apiv2.Settings](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, "/api/v1/settings", nil))
 		assert.Len(t, settings.IdentityProviderConfiguration, 4)
 
-		page := decodeAs[apiv1.IdentityProviderListResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, idps+"?limit=1&offset=1", nil))
+		page := decodeAs[apiv2.IdentityProviderListResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, idps+"?limit=1&offset=1", nil))
 		require.Len(t, page.List, 1)
 		assert.Equal(t, int32(2), *page.Pagination.Total)
 		mustCall(t, w.developer, http.StatusBadRequest, http.MethodGet, idps+"?limit=0", nil)
@@ -282,7 +282,7 @@ func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
 			"displayName": "Corporate", "type": "custom", "tokenEndpoint": idp.URL + "/token",
 			"provisioning": provisioning,
 		})
-		doc := decodeAs[apiv1.IdentityProviderDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodPut, idps+"/corp", renamed))
+		doc := decodeAs[apiv2.IdentityProviderDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodPut, idps+"/corp", renamed))
 		assert.Equal(t, "Corporate", doc.Spec.DisplayName)
 		assert.True(t, doc.Status.CredentialStored, "a secret left out is kept")
 		assert.Nil(t, doc.Spec.AuthorizationEndpoint, "a replace that leaves it out clears it")
@@ -296,16 +296,16 @@ func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
 		}
 	})
 
-	var key apiv1.OAuth2KeyDocument
+	var key apiv2.OAuth2KeyDocument
 	t.Run("a key is registered, its secret shown once", func(t *testing.T) {
-		key = decodeAs[apiv1.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost, keys,
+		key = decodeAs[apiv2.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost, keys,
 			oauth2KeyDoc("orders", "corp", map[string]any{"client_name": "Orders", "scope": []any{"read"}, "grant_types": []any{"client_credentials"}})))
 		require.NotNil(t, key.Status.ConsumerSecret)
 		assert.Equal(t, "secret-"+key.Status.ConsumerKey, *key.Status.ConsumerSecret)
 		assert.Equal(t, idp.URL+"/token", *key.Status.TokenEndpoint)
 		assert.True(t, idp.has(key.Status.ConsumerKey))
 
-		list := decodeAs[apiv1.OAuth2KeyListResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, keys, nil))
+		list := decodeAs[apiv2.OAuth2KeyListResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, keys, nil))
 		require.Len(t, list.List, 1)
 		assert.Nil(t, list.List[0].Status.ConsumerSecret)
 		mustCall(t, w.developer, http.StatusForbidden, http.MethodPost, keys, oauth2KeyDoc("dev", "corp", map[string]any{"client_name": "x"}))
@@ -344,7 +344,7 @@ func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
 	t.Run("a key is read back live, with only the declared properties", func(t *testing.T) {
 		idp.takeClientAuth()
 		for range 2 { // the registration access token rotates on each read
-			got := decodeAs[apiv1.OAuth2KeyDocument](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, keys+"/orders", nil))
+			got := decodeAs[apiv2.OAuth2KeyDocument](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, keys+"/orders", nil))
 			assert.Equal(t, "Orders", got.Spec.Properties["client_name"])
 			assert.Equal(t, []any{"read"}, got.Spec.Properties["scope"])
 			assert.Equal(t, []any{"client_credentials"}, got.Spec.Properties["grant_types"])
@@ -367,7 +367,7 @@ func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
 			t.Skip(`needs the key "a key is registered, its secret shown once" creates: run the whole test`)
 		}
 		secret := *key.Status.ConsumerSecret
-		token := decodeAs[apiv1.OAuth2KeyTokenResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodPost, keys+"/orders/token",
+		token := decodeAs[apiv2.OAuth2KeyTokenResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodPost, keys+"/orders/token",
 			map[string]any{"consumerSecret": secret, "scopes": []string{"read"}, "resources": []string{"https://api.example.com/orders"}}))
 		assert.Equal(t, dcrJWT, token.AccessToken)
 		assert.Equal(t, []string{"read"}, token.Scopes)
@@ -384,10 +384,10 @@ func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
 	t.Run("a key is updated at the identity provider", func(t *testing.T) {
 		update := oauth2KeyDoc("orders", "corp", map[string]any{"client_name": "Orders v2", "scope": []any{"read", "write"}, "grant_types": []any{"client_credentials"}})
 		mustCall(t, w.developer, http.StatusForbidden, http.MethodPut, keys+"/orders", update)
-		got := decodeAs[apiv1.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodPut, keys+"/orders", update))
+		got := decodeAs[apiv2.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodPut, keys+"/orders", update))
 		assert.Equal(t, "Orders v2", got.Status.DisplayName)
 		assert.Equal(t, []any{"read", "write"}, got.Spec.Properties["scope"])
-		read := decodeAs[apiv1.OAuth2KeyDocument](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, keys+"/orders", nil))
+		read := decodeAs[apiv2.OAuth2KeyDocument](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, keys+"/orders", nil))
 		assert.Equal(t, "Orders v2", read.Spec.Properties["client_name"], "the identity server holds the new properties")
 
 		body := mustCall(t, w.admin, http.StatusConflict, http.MethodPut, keys+"/orders",
@@ -403,19 +403,19 @@ func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
 		mustCall(t, w.admin, http.StatusCreated, http.MethodPost, keys, oauth2KeyDoc("partner-sync", "partner", map[string]any{"client_name": "Sync", "consumerKey": "p-1"}))
 		mustCall(t, w.admin, http.StatusConflict, http.MethodPost, keys, oauth2KeyDoc("partner-again", "partner", map[string]any{"client_name": "Again", "consumerKey": "p-1"}))
 
-		filtered := decodeAs[apiv1.OAuth2KeyListResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, keys+"?identityProvider=partner", nil))
+		filtered := decodeAs[apiv2.OAuth2KeyListResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, keys+"?identityProvider=partner", nil))
 		require.Len(t, filtered.List, 1)
 		assert.Equal(t, "partner-sync", filtered.List[0].Metadata.Name)
 		assert.Equal(t, int32(1), *filtered.Pagination.Total)
 
-		renamed := decodeAs[apiv1.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodPut, keys+"/partner-sync",
+		renamed := decodeAs[apiv2.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodPut, keys+"/partner-sync",
 			oauth2KeyDoc("partner-sync", "partner", map[string]any{"client_name": "Sync (EU)", "consumerKey": "p-1"})))
 		assert.Equal(t, "Sync (EU)", renamed.Status.DisplayName)
 		mustCall(t, w.admin, http.StatusNoContent, http.MethodDelete, keys+"/partner-sync", nil)
 	})
 
 	t.Run("a client deleted at the identity server", func(t *testing.T) {
-		gone := decodeAs[apiv1.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost, keys,
+		gone := decodeAs[apiv2.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost, keys,
 			oauth2KeyDoc("gone", "corp", map[string]any{"client_name": "Gone", "grant_types": []any{"client_credentials"}})))
 		idp.forget(gone.Status.ConsumerKey)
 

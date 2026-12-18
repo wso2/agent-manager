@@ -26,7 +26,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
@@ -182,7 +182,7 @@ func updateProject(handler ProjectToolsetHandler) func(context.Context, *gomcp.C
 		if stored == nil {
 			return nil, nil, fmt.Errorf("update_project: project service returned an empty response")
 		}
-		req := apiv1.UpdateProjectRequest{DisplayName: stored.DisplayName}
+		req := apiv2.UpdateProjectRequest{DisplayName: stored.DisplayName}
 		if input.DisplayName != nil {
 			req.DisplayName = strings.TrimSpace(*input.DisplayName)
 		}
@@ -261,7 +261,7 @@ func createProject(handler ProjectToolsetHandler) func(context.Context, *gomcp.C
 		if displayName == "" {
 			return nil, nil, fmt.Errorf("display_name is required")
 		}
-		req := apiv1.CreateProjectRequest{
+		req := apiv2.CreateProjectRequest{
 			Name:        projectName,
 			DisplayName: displayName,
 			Description: normalizeOptionalString(input.Description),

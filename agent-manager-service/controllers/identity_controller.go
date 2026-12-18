@@ -30,7 +30,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/constants"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -163,7 +163,7 @@ func (c *identityController) CreateUser(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	var body apiv1.CreateUserRequest
+	var body apiv2.CreateUserRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -182,7 +182,7 @@ func (c *identityController) CreateUser(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Convert apiv1.CreateUserRequest to thundersvc.CreateUserRequest. The OU comes
+	// Convert apiv2.CreateUserRequest to thundersvc.CreateUserRequest. The OU comes
 	// from the token-resolved org only; a body-supplied one would let a caller
 	// create users in another tenant's OU.
 	req := thundersvc.CreateUserRequest{
@@ -247,7 +247,7 @@ func (c *identityController) UpdateUser(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	var body apiv1.UpdateUserRequest
+	var body apiv2.UpdateUserRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -257,7 +257,7 @@ func (c *identityController) UpdateUser(w http.ResponseWriter, r *http.Request) 
 	if body.Attributes != nil {
 		attrs = *body.Attributes
 	}
-	// This endpoint only updates attributes (apiv1.UpdateUserRequest has no type/ouId field), so
+	// This endpoint only updates attributes (apiv2.UpdateUserRequest has no type/ouId field), so
 	// Type and OuID are carried over from the existing user record fetched above. Thunder's PUT
 	// /users/{id} is a full-replace operation that requires a valid type on every call; leaving
 	// it empty here fails with "user type not found" rather than preserving the existing type.
@@ -543,7 +543,7 @@ func (c *identityController) CreateGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var body apiv1.CreateGroupRequest
+	var body apiv2.CreateGroupRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -608,7 +608,7 @@ func (c *identityController) UpdateGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var body apiv1.UpdateGroupRequest
+	var body apiv2.UpdateGroupRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -968,7 +968,7 @@ func (c *identityController) CreateRole(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	var body apiv1.CreateRoleRequest
+	var body apiv2.CreateRoleRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -1034,7 +1034,7 @@ func (c *identityController) UpdateRole(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	var body apiv1.UpdateRoleRequest
+	var body apiv2.UpdateRoleRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -1472,7 +1472,7 @@ func (c *identityController) UpdateCurrentUserProfile(w http.ResponseWriter, r *
 		return
 	}
 
-	var body apiv1.UpdateUserRequest
+	var body apiv2.UpdateUserRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return

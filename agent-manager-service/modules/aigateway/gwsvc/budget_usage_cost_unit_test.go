@@ -50,7 +50,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -761,7 +761,7 @@ var costTestRows = []gwmodels.CostUsage{
 }
 
 // costs returns an entry's monthly costs, oldest first.
-func costs(e apiv1.CostByGroup) []string {
+func costs(e apiv2.CostByGroup) []string {
 	out := make([]string, len(e.Monthly))
 	for i, m := range e.Monthly {
 		out[i] = m.Cost
@@ -1133,9 +1133,9 @@ func TestBudgetCountsAgent_ProjectFiltersAndExemptions(t *testing.T) {
 // The org id is the one annotation a Budget carries: another one would be dropped unseen.
 func TestBudgetFromKind_RefusesAnUnknownAnnotation(t *testing.T) {
 	annotations := map[string]string{AnnotationOrgID: "acme", "example.com/owner": "finance"}
-	kind := apiv1.Budget{
+	kind := apiv2.Budget{
 		ApiVersion: budgetAPIVersion, Kind: gwmodels.KindBudget,
-		Metadata: apiv1.BudgetMetadata{Name: "team-cap", Annotations: &annotations},
+		Metadata: apiv2.BudgetMetadata{Name: "team-cap", Annotations: &annotations},
 	}
 
 	_, err := budgetFromKind(kind)
@@ -1295,16 +1295,16 @@ func budgetTestRequest() budgetRequest {
 		Name:        "api-platform-per-agent-openai",
 		DisplayName: strPtr("API Platform, per agent on OpenAI"),
 		Description: strPtr("Every agent in API Platform gets $100 a month on OpenAI."),
-		Limit: apiv1.BudgetLimit{
+		Limit: apiv2.BudgetLimit{
 			Amount: "100.00", Period: "month", Action: "block",
-			SplitBy: &apiv1.BudgetSplit{Type: "attribute", Expression: strPtr(budgetEmailExpr)},
+			SplitBy: &apiv2.BudgetSplit{Type: "attribute", Expression: strPtr(budgetEmailExpr)},
 		},
-		Filters: []apiv1.BudgetFilter{
+		Filters: []apiv2.BudgetFilter{
 			{Type: "llmProvider", Id: strPtr("openai")},
 			{Type: "attribute", Expression: strPtr(budgetGroupExpr)},
 		},
-		Exemptions: []apiv1.BudgetExemption{{Type: "attribute", Expression: strPtr(budgetAdminExpr)}},
-		Warnings:   &apiv1.BudgetWarnings{Thresholds: []int32{80, 100}, Channels: []string{"finance-email"}},
+		Exemptions: []apiv2.BudgetExemption{{Type: "attribute", Expression: strPtr(budgetAdminExpr)}},
+		Warnings:   &apiv2.BudgetWarnings{Thresholds: []int32{80, 100}, Channels: []string{"finance-email"}},
 	}
 }
 
@@ -1347,10 +1347,10 @@ func (testChannels) Unusable(_ context.Context, _, project string, names []strin
 // agent hotel-booking, an org-wide channel and a channel for
 // project api-platform only.
 // asKind is a request as the Budget kind the API takes.
-func asKind(req budgetRequest) apiv1.Budget {
-	kind := apiv1.Budget{
-		ApiVersion: budgetAPIVersion, Kind: gwmodels.KindBudget, Metadata: apiv1.BudgetMetadata{Name: req.Name},
-		Spec: apiv1.BudgetSpec{
+func asKind(req budgetRequest) apiv2.Budget {
+	kind := apiv2.Budget{
+		ApiVersion: budgetAPIVersion, Kind: gwmodels.KindBudget, Metadata: apiv2.BudgetMetadata{Name: req.Name},
+		Spec: apiv2.BudgetSpec{
 			DisplayName: req.DisplayName, Description: req.Description, Status: req.Status, Limit: req.Limit,
 			Filters: req.Filters, Exemptions: req.Exemptions, Warnings: req.Warnings, BudgetKey: req.Key,
 		},
@@ -1366,13 +1366,13 @@ func asKind(req budgetRequest) apiv1.Budget {
 	return kind
 }
 
-func (e *budgetTestEnv) create(ctx context.Context, ouID, createdBy string, req budgetRequest) (*apiv1.Budget, error) {
+func (e *budgetTestEnv) create(ctx context.Context, ouID, createdBy string, req budgetRequest) (*apiv2.Budget, error) {
 	return e.svc.Create(ctx, ouID, createdBy, asKind(req))
 }
 
 // update sends the stored budget as a kind with the update's editable fields, as a client
 // that GETs the budget and PUTs it back would.
-func (e *budgetTestEnv) update(ctx context.Context, ouID, name string, u budgetUpdateRequest) (*apiv1.Budget, error) {
+func (e *budgetTestEnv) update(ctx context.Context, ouID, name string, u budgetUpdateRequest) (*apiv2.Budget, error) {
 	current, err := e.svc.Get(ctx, ouID, name)
 	if err != nil {
 		return nil, err
@@ -1558,7 +1558,7 @@ func TestBudgetService_CreateAllowsAMinimalBudget(t *testing.T) {
 	env := newBudgetTestEnv(t)
 	resp, err := env.create(context.Background(), budgetTestOrg, "", budgetRequest{
 		Name: "org-monthly", DisplayName: strPtr("Org monthly"),
-		Limit: apiv1.BudgetLimit{Amount: "5000", Period: "month", Action: "allow"},
+		Limit: apiv2.BudgetLimit{Amount: "5000", Period: "month", Action: "allow"},
 	})
 	require.NoError(t, err)
 	assert.Nil(t, resp.Spec.Limit.BlockAt, "blockAt is for block only")
@@ -1611,7 +1611,7 @@ func TestBudgetService_CreateRefusesInvalidPayloads(t *testing.T) {
 			r.Limit.Action, r.Limit.BlockAt = "allow", budgetI32(90)
 		}, httpx.ErrCodeValidation, "spec.limit.blockAt"},
 		{"unknown splitBy type", func(r *budgetRequest) {
-			r.Limit.SplitBy = &apiv1.BudgetSplit{Type: "team"}
+			r.Limit.SplitBy = &apiv2.BudgetSplit{Type: "team"}
 		}, httpx.ErrCodeValidation, "spec.limit.splitBy.type"},
 		{"attribute splitBy without expression", func(r *budgetRequest) {
 			r.Limit.SplitBy.Expression = nil
@@ -1620,52 +1620,52 @@ func TestBudgetService_CreateRefusesInvalidPayloads(t *testing.T) {
 			r.Limit.SplitBy.Type = "agent"
 		}, httpx.ErrCodeValidation, "spec.limit.splitBy.expression"},
 		{"splitBy also a filter", func(r *budgetRequest) {
-			r.Limit.SplitBy = &apiv1.BudgetSplit{Type: "llmProvider"}
+			r.Limit.SplitBy = &apiv2.BudgetSplit{Type: "llmProvider"}
 		}, httpx.ErrCodeValidation, "spec.limit.splitBy.type"},
 		{"unknown project", func(r *budgetRequest) {
-			r.Filters = append(r.Filters, apiv1.BudgetFilter{Type: "project", Id: strPtr("other")})
+			r.Filters = append(r.Filters, apiv2.BudgetFilter{Type: "project", Id: strPtr("other")})
 		}, gwerr.ErrCodeReferenceNotFound, "spec.filters[2].id"},
 		{"agent without its project", func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "agent", Id: strPtr("hotel-booking")}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "agent", Id: strPtr("hotel-booking")}}
 		}, httpx.ErrCodeValidation, "spec.filters[0].project"},
 		{"project on a project filter", func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "project", Id: strPtr("api-platform"), Project: strPtr("api-platform")}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "project", Id: strPtr("api-platform"), Project: strPtr("api-platform")}}
 		}, httpx.ErrCodeValidation, "spec.filters[0].project"},
 		{"unknown agent", func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "agent", Project: strPtr("api-platform"), Id: strPtr("nope")}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "agent", Project: strPtr("api-platform"), Id: strPtr("nope")}}
 		}, gwerr.ErrCodeReferenceNotFound, "spec.filters[0].id"},
 		{"agent with only its project", func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "agent", Project: strPtr("api-platform")}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "agent", Project: strPtr("api-platform")}}
 		}, httpx.ErrCodeValidation, "spec.filters[0].project"},
 		{"llmProvider without id", func(r *budgetRequest) { r.Filters[0].Id = nil }, httpx.ErrCodeValidation, "spec.filters[0].id"},
 		{"api key with an empty id", func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "apiKey", Id: strPtr(" ")}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "apiKey", Id: strPtr(" ")}}
 		}, httpx.ErrCodeValidation, "spec.filters[0].id"},
 		{"id-less project listed with a named one", func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "project"}, {Type: "project", Id: strPtr("api-platform")}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "project"}, {Type: "project", Id: strPtr("api-platform")}}
 		}, httpx.ErrCodeValidation, "spec.filters[0].id"},
 		{"a named project listed with an id-less one", func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}, {Type: "project"}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}, {Type: "project"}}
 		}, httpx.ErrCodeValidation, "spec.filters[1].id"},
 		{"the same project listed twice", func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}, {Type: "project", Id: strPtr("api-platform")}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}, {Type: "project", Id: strPtr("api-platform")}}
 		}, httpx.ErrCodeValidation, "spec.filters[1]"},
 		{"the same agent listed twice", func(r *budgetRequest) {
-			agent := apiv1.BudgetFilter{Type: "agent", Project: strPtr("api-platform"), Id: strPtr("hotel-booking")}
-			r.Filters = []apiv1.BudgetFilter{agent, agent}
+			agent := apiv2.BudgetFilter{Type: "agent", Project: strPtr("api-platform"), Id: strPtr("hotel-booking")}
+			r.Filters = []apiv2.BudgetFilter{agent, agent}
 		}, httpx.ErrCodeValidation, "spec.filters[1]"},
 		{"splitBy a type that has several named filters", func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{
+			r.Filters = []apiv2.BudgetFilter{
 				{Type: "agent", Project: strPtr("api-platform"), Id: strPtr("hotel-booking")},
 				{Type: "agent", Project: strPtr("billing"), Id: strPtr("invoice-bot")},
 			}
-			r.Limit.SplitBy = &apiv1.BudgetSplit{Type: "agent"}
+			r.Limit.SplitBy = &apiv2.BudgetSplit{Type: "agent"}
 		}, httpx.ErrCodeValidation, "spec.limit.splitBy.type"},
 		{"unknown filter type", func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "team"}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "team"}}
 		}, httpx.ErrCodeValidation, "spec.filters[0].type"},
 		{"attribute without expression", func(r *budgetRequest) {
-			r.Filters = append(r.Filters, apiv1.BudgetFilter{Type: "attribute"})
+			r.Filters = append(r.Filters, apiv2.BudgetFilter{Type: "attribute"})
 		}, httpx.ErrCodeValidation, "spec.filters[2].expression"},
 		{"attribute with id", func(r *budgetRequest) {
 			r.Filters[1].Id = strPtr("x")
@@ -1675,20 +1675,20 @@ func TestBudgetService_CreateRefusesInvalidPayloads(t *testing.T) {
 		}, httpx.ErrCodeValidation, "spec.filters[0].expression"},
 		{"too many filters", func(r *budgetRequest) {
 			for len(r.Filters) <= maxBudgetFilters {
-				r.Filters = append(r.Filters, apiv1.BudgetFilter{Type: "attribute", Expression: strPtr(budgetGroupExpr)})
+				r.Filters = append(r.Filters, apiv2.BudgetFilter{Type: "attribute", Expression: strPtr(budgetGroupExpr)})
 			}
 		}, httpx.ErrCodeValidation, "spec.filters"},
 		{"unknown api key filter", func(r *budgetRequest) {
-			r.Filters = append(r.Filters, apiv1.BudgetFilter{Type: "apiKey", Id: strPtr("nope")})
+			r.Filters = append(r.Filters, apiv2.BudgetFilter{Type: "apiKey", Id: strPtr("nope")})
 		}, gwerr.ErrCodeReferenceNotFound, "spec.filters[2].id"},
 		{"unknown exempt api key", func(r *budgetRequest) {
-			r.Exemptions = []apiv1.BudgetExemption{{Type: "attribute", Expression: strPtr(budgetAdminExpr)}, {Type: "apiKey", Id: strPtr("nope")}}
+			r.Exemptions = []apiv2.BudgetExemption{{Type: "attribute", Expression: strPtr(budgetAdminExpr)}, {Type: "apiKey", Id: strPtr("nope")}}
 		}, gwerr.ErrCodeReferenceNotFound, "spec.exemptions[1].id"},
 		{"unknown exempt agent", func(r *budgetRequest) {
-			r.Exemptions = []apiv1.BudgetExemption{{Type: "agent", Project: strPtr("api-platform"), Id: strPtr("nope")}}
+			r.Exemptions = []apiv2.BudgetExemption{{Type: "agent", Project: strPtr("api-platform"), Id: strPtr("nope")}}
 		}, gwerr.ErrCodeReferenceNotFound, "spec.exemptions[0].id"},
 		{"attribute exemption without expression", func(r *budgetRequest) {
-			r.Exemptions = []apiv1.BudgetExemption{{Type: "attribute"}}
+			r.Exemptions = []apiv2.BudgetExemption{{Type: "attribute"}}
 		}, httpx.ErrCodeValidation, "spec.exemptions[0]"},
 		{"threshold out of range", func(r *budgetRequest) {
 			r.Warnings.Thresholds = []int32{1001}
@@ -1700,7 +1700,7 @@ func TestBudgetService_CreateRefusesInvalidPayloads(t *testing.T) {
 			r.Warnings.Channels = []string{"pagerduty"}
 		}, gwerr.ErrCodeChannelNotAvailable, "spec.warnings.channels[0]"},
 		{"project channel without that project", func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "llmProvider", Id: strPtr("openai")}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "llmProvider", Id: strPtr("openai")}}
 			r.Warnings.Channels = []string{"finance-email", "platform-slack"}
 		}, gwerr.ErrCodeChannelNotAvailable, "spec.warnings.channels[1]"},
 		{"unknown provider", func(r *budgetRequest) { r.Filters[0].Id = strPtr("anthropic") }, gwerr.ErrCodeReferenceNotFound, "spec.filters[0].id"},
@@ -1838,7 +1838,7 @@ func TestBudgetService_UpdateReplacesTheEditableFields(t *testing.T) {
 		DisplayName: strPtr("Team A"),
 		Status:      &inactive,
 		Limit:       budgetUpdateLimit{Amount: "150.00", Action: "block", BlockAt: budgetI32(90)},
-		Warnings:    &apiv1.BudgetWarnings{Thresholds: []int32{100}, Channels: []string{"finance-email"}},
+		Warnings:    &apiv2.BudgetWarnings{Thresholds: []int32{100}, Channels: []string{"finance-email"}},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "Team A", *resp.Spec.DisplayName)
@@ -1866,12 +1866,12 @@ func TestFixedFieldsUnchanged_FiltersAndSplitBy(t *testing.T) {
 		Limit:   gwmodels.BudgetLimit{Period: "month"},
 		Filters: []gwmodels.BudgetFilter{},
 	}}
-	request := budgetRequest{Limit: apiv1.BudgetLimit{Period: "month"}}
+	request := budgetRequest{Limit: apiv2.BudgetLimit{Period: "month"}}
 	require.NoError(t, fixedFieldsUnchanged(stored, request), "no filters: omitted and empty are the same")
-	request.Filters = []apiv1.BudgetFilter{}
+	request.Filters = []apiv2.BudgetFilter{}
 	require.NoError(t, fixedFieldsUnchanged(stored, request))
 
-	request.Filters = []apiv1.BudgetFilter{{Type: "llmProvider", Id: strPtr("openai")}}
+	request.Filters = []apiv2.BudgetFilter{{Type: "llmProvider", Id: strPtr("openai")}}
 	err := fixedFieldsUnchanged(stored, request)
 	require.Error(t, err)
 	var be *BudgetError
@@ -1879,7 +1879,7 @@ func TestFixedFieldsUnchanged_FiltersAndSplitBy(t *testing.T) {
 	assert.Equal(t, "spec.filters", be.Field, "filters cannot change")
 
 	request.Filters = nil
-	request.Limit.SplitBy = &apiv1.BudgetSplit{Type: "agent"}
+	request.Limit.SplitBy = &apiv2.BudgetSplit{Type: "agent"}
 	require.ErrorAs(t, fixedFieldsUnchanged(stored, request), &be)
 	assert.Equal(t, "spec.limit.splitBy", be.Field, "splitBy cannot change")
 
@@ -1907,13 +1907,13 @@ func TestBudgetService_UpdateRefusals(t *testing.T) {
 			r.Limit.Action, r.Limit.BlockAt = "allow", budgetI32(50)
 		}, httpx.ErrCodeValidation},
 		{"unknown exempt agent", "team-a", func(r *budgetUpdateRequest) {
-			r.Exemptions = []apiv1.BudgetExemption{{Type: "agent", Project: strPtr("api-platform"), Id: strPtr("nope")}}
+			r.Exemptions = []apiv2.BudgetExemption{{Type: "agent", Project: strPtr("api-platform"), Id: strPtr("nope")}}
 		}, gwerr.ErrCodeReferenceNotFound},
 		{"unknown exempt api key", "team-a", func(r *budgetUpdateRequest) {
-			r.Exemptions = []apiv1.BudgetExemption{{Type: "apiKey", Id: strPtr("nope")}}
+			r.Exemptions = []apiv2.BudgetExemption{{Type: "apiKey", Id: strPtr("nope")}}
 		}, gwerr.ErrCodeReferenceNotFound},
 		{"unknown channel", "team-a", func(r *budgetUpdateRequest) {
-			r.Warnings = &apiv1.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{"pagerduty"}}
+			r.Warnings = &apiv2.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{"pagerduty"}}
 		}, gwerr.ErrCodeChannelNotAvailable},
 	}
 	for _, tt := range tests {
@@ -1981,11 +1981,11 @@ func TestBuildGatewayBudget_KeepsTheShape(t *testing.T) {
 func TestBudgetService_ProjectAgentAndAPIKeyBudgets(t *testing.T) {
 	env := newBudgetTestEnv(t)
 	req := budgetTestRequest()
-	req.Limit.SplitBy = &apiv1.BudgetSplit{Type: "apiKey"}
-	req.Filters = []apiv1.BudgetFilter{
+	req.Limit.SplitBy = &apiv2.BudgetSplit{Type: "apiKey"}
+	req.Filters = []apiv2.BudgetFilter{
 		{Type: "agent", Project: strPtr("api-platform"), Id: strPtr("hotel-booking")},
 	}
-	req.Exemptions = []apiv1.BudgetExemption{{Type: "attribute", Expression: strPtr(budgetAdminExpr)}}
+	req.Exemptions = []apiv2.BudgetExemption{{Type: "attribute", Expression: strPtr(budgetAdminExpr)}}
 	resp, err := env.create(context.Background(), budgetTestOrg, "alice", req)
 	require.NoError(t, err)
 	require.Len(t, resp.Spec.Filters, 1, "an agent filter carries its project: no project filter is added")
@@ -2011,7 +2011,7 @@ func TestBudgetService_ProjectAgentAndAPIKeyBudgets(t *testing.T) {
 	req = budgetTestRequest()
 	req.Name = "api-platform-project"
 	req.Limit.SplitBy = nil
-	req.Filters = []apiv1.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}, {Type: "apiKey", Id: strPtr("ci-pipeline")}}
+	req.Filters = []apiv2.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}, {Type: "apiKey", Id: strPtr("ci-pipeline")}}
 	_, err = env.create(context.Background(), budgetTestOrg, "alice", req)
 	require.NoError(t, err)
 	page, err := env.svc.List(context.Background(), budgetTestOrg, []string{"project:api-platform"}, nil, "", "", 20, 0)
@@ -2056,7 +2056,7 @@ func TestBudgetService_CurrentPeriodSumsThisPeriodsSpend(t *testing.T) {
 	got, err := env.svc.Get(context.Background(), budgetTestOrg, "team-a")
 	require.NoError(t, err)
 	require.NotNil(t, got.Status.CurrentPeriod)
-	assert.Equal(t, apiv1.BudgetCurrentPeriod{PeriodStart: "2026-11-01", Spent: "100.15", UnpricedRequests: int64(math.MaxInt32) + 1}, *got.Status.CurrentPeriod,
+	assert.Equal(t, apiv2.BudgetCurrentPeriod{PeriodStart: "2026-11-01", Spent: "100.15", UnpricedRequests: int64(math.MaxInt32) + 1}, *got.Status.CurrentPeriod,
 		"October's row counts as $0")
 
 	list, err := env.svc.List(context.Background(), budgetTestOrg, nil, nil, "", "", 20, 0)
@@ -2085,14 +2085,14 @@ func TestBudgetService_UsageListsUsagesByHighestSpend(t *testing.T) {
 	assert.Equal(t, "2026-11-01", page.PeriodStart)
 	assert.Equal(t, int32(4), page.Total)
 	require.Len(t, page.Usages, 3)
-	assert.Equal(t, apiv1.BudgetUsageEntry{Usage: map[string]string{"user": "alice"}, Spent: "80.14", UnpricedRequests: 2}, page.Usages[0])
+	assert.Equal(t, apiv2.BudgetUsageEntry{Usage: map[string]string{"user": "alice"}, Spent: "80.14", UnpricedRequests: 2}, page.Usages[0])
 	assert.Equal(t, "bob", page.Usages[1].Usage["user"], "equal spend: ordered by usage")
 	assert.Equal(t, "erin", page.Usages[2].Usage["user"])
 
 	last, err := env.svc.Usage(context.Background(), budgetTestOrg, "team-a", 3, 3)
 	require.NoError(t, err)
 	require.Len(t, last.Usages, 1)
-	assert.Equal(t, apiv1.BudgetUsageEntry{Usage: map[string]string{"user": "carol"}, Spent: "0", UnpricedRequests: 0}, last.Usages[0],
+	assert.Equal(t, apiv2.BudgetUsageEntry{Usage: map[string]string{"user": "carol"}, Spent: "0", UnpricedRequests: 0}, last.Usages[0],
 		"a row from an earlier period has spent nothing this period")
 
 	_, err = env.svc.Usage(context.Background(), budgetTestOrg, "nope", 20, 0)
@@ -2144,8 +2144,8 @@ func TestBudgetService_ListSearchesStatusAndAgent(t *testing.T) {
 func TestBudgetService_IdLessFiltersMatchAnyValue(t *testing.T) {
 	env := newBudgetTestEnv(t)
 	req := budgetTestRequest()
-	req.Limit.SplitBy = &apiv1.BudgetSplit{Type: "llmProvider"}
-	req.Filters = []apiv1.BudgetFilter{{Type: "project"}, {Type: "agent"}, {Type: "apiKey"}}
+	req.Limit.SplitBy = &apiv2.BudgetSplit{Type: "llmProvider"}
+	req.Filters = []apiv2.BudgetFilter{{Type: "project"}, {Type: "agent"}, {Type: "apiKey"}}
 	resp, err := env.create(context.Background(), budgetTestOrg, "alice", req)
 	require.NoError(t, err, "no id is any project, agent or API key; no reference is checked")
 	stored := env.created[0].Configuration.Filters
@@ -2270,31 +2270,31 @@ func TestBudgetService_RefusesAnExpressionTooCostlyForGateways(t *testing.T) {
 	list := "[" + strings.Repeat("1,", 99) + "1]"
 	costly := list + ".all(a, " + list + ".all(b, " + list + ".all(c, a == b)))"
 	req := budgetTestRequest()
-	req.Filters = append(req.Filters, apiv1.BudgetFilter{Type: "attribute", Expression: &costly})
+	req.Filters = append(req.Filters, apiv2.BudgetFilter{Type: "attribute", Expression: &costly})
 	_, err := env.create(context.Background(), budgetTestOrg, "alice", req)
 	assert.Equal(t, gwerr.ErrCodeInvalidExpression, budgetErrorCode(t, err))
 
 	cheap := `'R&D' in request.Auth.Claims["groups"]`
 	req = budgetTestRequest()
-	req.Filters = append(req.Filters, apiv1.BudgetFilter{Type: "attribute", Expression: &cheap})
+	req.Filters = append(req.Filters, apiv2.BudgetFilter{Type: "attribute", Expression: &cheap})
 	_, err = env.create(context.Background(), budgetTestOrg, "alice", req)
 	require.NoError(t, err, "a claim check on an empty request errors, but is not too costly")
 }
 
 func TestExemptionsCanNameAnLLMProviderOrAnAPIKey(t *testing.T) {
-	ok, err := normalizeBudgetExemptions([]apiv1.BudgetExemption{
+	ok, err := normalizeBudgetExemptions([]apiv2.BudgetExemption{
 		{Type: budgetTypeLLMProvider, Id: strPtr("openai")},
 		{Type: budgetTypeAPIKey, Id: strPtr("team-alpha-key")},
 	})
 	require.NoError(t, err)
 	assert.Len(t, ok, 2)
 
-	for _, bad := range []apiv1.BudgetExemption{
+	for _, bad := range []apiv2.BudgetExemption{
 		{Type: budgetTypeLLMProvider},
 		{Type: budgetTypeAPIKey, Id: strPtr("k"), Project: strPtr("p")},
 		{Type: "team", Id: strPtr("x")},
 	} {
-		_, err := normalizeBudgetExemptions([]apiv1.BudgetExemption{bad})
+		_, err := normalizeBudgetExemptions([]apiv2.BudgetExemption{bad})
 		assert.Error(t, err, "%v", bad)
 	}
 }
@@ -2302,13 +2302,13 @@ func TestExemptionsCanNameAnLLMProviderOrAnAPIKey(t *testing.T) {
 func TestBudgetService_APIKeyReferences(t *testing.T) {
 	env := newBudgetTestEnv(t)
 	req := budgetTestRequest()
-	req.Filters = append(req.Filters, apiv1.BudgetFilter{Type: "apiKey", Id: strPtr("ci-pipeline")})
-	req.Exemptions = []apiv1.BudgetExemption{{Type: "apiKey", Id: strPtr("team-alpha-key")}}
+	req.Filters = append(req.Filters, apiv2.BudgetFilter{Type: "apiKey", Id: strPtr("ci-pipeline")})
+	req.Exemptions = []apiv2.BudgetExemption{{Type: "apiKey", Id: strPtr("team-alpha-key")}}
 	_, err := env.create(context.Background(), budgetTestOrg, "alice", req)
 	require.NoError(t, err, "keys named on a provider, proxy or agent exist")
 
 	req.Name = "second"
-	req.Exemptions = []apiv1.BudgetExemption{{Type: "apiKey", Id: strPtr("gone")}}
+	req.Exemptions = []apiv2.BudgetExemption{{Type: "apiKey", Id: strPtr("gone")}}
 	_, err = env.create(context.Background(), budgetTestOrg, "alice", req)
 	var be *BudgetError
 	require.ErrorAs(t, err, &be)
@@ -2461,8 +2461,8 @@ func TestBudgetKey_CSVUpdateKeepsTheKeyAndACreatedRowAsksForNone(t *testing.T) {
 	env, sent := budgetKeyEnv(t)
 	_, err := env.create(context.Background(), budgetTestOrg, "alice", budgetRequest{
 		Name:    "team-a",
-		Limit:   apiv1.BudgetLimit{Amount: "100", Period: "month", Action: "block"},
-		Filters: []apiv1.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}},
+		Limit:   apiv2.BudgetLimit{Amount: "100", Period: "month", Action: "block"},
+		Filters: []apiv2.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}},
 	})
 	require.NoError(t, err)
 	*sent, env.created, env.sender.sent = nil, nil, nil
@@ -2590,7 +2590,7 @@ func TestBudgetErrors_NameTheFieldFromTheDocumentRoot(t *testing.T) {
 		req := guardRequest("guard-budget")
 		mutate(&req)
 		if name == "split against a filter" {
-			req.Filters = []apiv1.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}}
+			req.Filters = []apiv2.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}}
 		}
 		_, err := env.create(context.Background(), budgetTestOrg, "alice", req)
 		be := assertGenericError(t, err, name)
@@ -2609,28 +2609,28 @@ func TestBudgetErrors_NameTheFieldFromTheDocumentRootOnUpdate(t *testing.T) {
 	require.NoError(t, err)
 
 	for name, tc := range map[string]struct {
-		edit  func(*apiv1.Budget)
+		edit  func(*apiv2.Budget)
 		field string
 	}{
-		"display name": {func(k *apiv1.Budget) { k.Spec.DisplayName = strPtr(strings.Repeat("x", 5000)) }, "spec.displayName"},
-		"description":  {func(k *apiv1.Budget) { k.Spec.Description = strPtr(strings.Repeat("x", 5000)) }, "spec.description"},
-		"status":       {func(k *apiv1.Budget) { k.Spec.Status = strPtr("paused") }, "spec.status"},
-		"amount":       {func(k *apiv1.Budget) { k.Spec.Limit.Amount = "0" }, "spec.limit.amount"},
-		"action":       {func(k *apiv1.Budget) { k.Spec.Limit.Action = "pause" }, "spec.limit.action"},
-		"block point":  {func(k *apiv1.Budget) { k.Spec.Limit.BlockAt = budgetI32(0) }, "spec.limit.blockAt"},
-		"exemption":    {func(k *apiv1.Budget) { k.Spec.Exemptions = []apiv1.BudgetExemption{{Type: "project"}} }, "spec.exemptions[0]"},
-		"threshold": {func(k *apiv1.Budget) {
-			k.Spec.Warnings = &apiv1.BudgetWarnings{Thresholds: []int32{80, 80}, Channels: []string{"finance-email"}}
+		"display name": {func(k *apiv2.Budget) { k.Spec.DisplayName = strPtr(strings.Repeat("x", 5000)) }, "spec.displayName"},
+		"description":  {func(k *apiv2.Budget) { k.Spec.Description = strPtr(strings.Repeat("x", 5000)) }, "spec.description"},
+		"status":       {func(k *apiv2.Budget) { k.Spec.Status = strPtr("paused") }, "spec.status"},
+		"amount":       {func(k *apiv2.Budget) { k.Spec.Limit.Amount = "0" }, "spec.limit.amount"},
+		"action":       {func(k *apiv2.Budget) { k.Spec.Limit.Action = "pause" }, "spec.limit.action"},
+		"block point":  {func(k *apiv2.Budget) { k.Spec.Limit.BlockAt = budgetI32(0) }, "spec.limit.blockAt"},
+		"exemption":    {func(k *apiv2.Budget) { k.Spec.Exemptions = []apiv2.BudgetExemption{{Type: "project"}} }, "spec.exemptions[0]"},
+		"threshold": {func(k *apiv2.Budget) {
+			k.Spec.Warnings = &apiv2.BudgetWarnings{Thresholds: []int32{80, 80}, Channels: []string{"finance-email"}}
 		}, "spec.warnings.thresholds[1]"},
-		"channel": {func(k *apiv1.Budget) {
-			k.Spec.Warnings = &apiv1.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{"nowhere"}}
+		"channel": {func(k *apiv2.Budget) {
+			k.Spec.Warnings = &apiv2.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{"nowhere"}}
 		}, "spec.warnings.channels[0]"},
-		"label":        {func(k *apiv1.Budget) { k.Metadata.Labels = []string{"-bad-"} }, "metadata.labels"},
-		"organization": {func(k *apiv1.Budget) { k.Metadata.Annotations = &map[string]string{AnnotationOrgID: "acme"} }, orgAnnotationField},
-		"key":          {func(k *apiv1.Budget) { k.Spec.BudgetKey = strPtr("other") }, keyAnnotationField},
-		"name":         {func(k *apiv1.Budget) { k.Metadata.Name = "renamed" }, "metadata.name"},
-		"period":       {func(k *apiv1.Budget) { k.Spec.Limit.Period = "week" }, "spec.limit.period"},
-		"filters":      {func(k *apiv1.Budget) { k.Spec.Filters = nil }, "spec.filters"},
+		"label":        {func(k *apiv2.Budget) { k.Metadata.Labels = []string{"-bad-"} }, "metadata.labels"},
+		"organization": {func(k *apiv2.Budget) { k.Metadata.Annotations = &map[string]string{AnnotationOrgID: "acme"} }, orgAnnotationField},
+		"key":          {func(k *apiv2.Budget) { k.Spec.BudgetKey = strPtr("other") }, keyAnnotationField},
+		"name":         {func(k *apiv2.Budget) { k.Metadata.Name = "renamed" }, "metadata.name"},
+		"period":       {func(k *apiv2.Budget) { k.Spec.Limit.Period = "week" }, "spec.limit.period"},
+		"filters":      {func(k *apiv2.Budget) { k.Spec.Filters = nil }, "spec.filters"},
 	} {
 		kind := *current
 		kind.Status = nil
@@ -2702,7 +2702,7 @@ func TestBudgetErrors_ParametersKeepTheirNames(t *testing.T) {
 
 // A CSV row error names the column of the field it is about, as before.
 func TestBudgetImport_ColumnOfEachDocumentField(t *testing.T) {
-	req := budgetRequest{Filters: []apiv1.BudgetFilter{
+	req := budgetRequest{Filters: []apiv2.BudgetFilter{
 		{Type: "llmProvider"}, {Type: "project"}, {Type: "agent"}, {Type: "apiKey"}, {Type: "attribute"},
 	}}
 	for field, column := range map[string]string{
@@ -2745,7 +2745,7 @@ ci-key-daily,,20,day,block,,,,,,,ci-pipeline,,,,
 hotel-booking-daily,,5,day,allow,,,,,,api-platform/hotel-booking,,,,,
 `
 
-func importBudgets(t *testing.T, env *budgetTestEnv, file string, dryRun bool) *apiv1.BudgetImportResult {
+func importBudgets(t *testing.T, env *budgetTestEnv, file string, dryRun bool) *apiv2.BudgetImportResult {
 	t.Helper()
 	result, err := env.svc.Import(context.Background(), budgetTestOrg, "alice", strings.NewReader(file), dryRun, "")
 	require.NoError(t, err)
@@ -2758,7 +2758,7 @@ func TestBudgetImport_CreatesEveryRow(t *testing.T) {
 
 	assert.True(t, result.Applied)
 	assert.False(t, result.DryRun)
-	assert.Equal(t, apiv1.BudgetImportSummary{Valid: 6, Created: 6}, result.Summary)
+	assert.Equal(t, apiv2.BudgetImportSummary{Valid: 6, Created: 6}, result.Summary)
 	require.Len(t, result.Results, 6)
 	assert.Equal(t, int32(2), result.Results[0].Row, "the header is row 1")
 	assert.Equal(t, "choreo-monthly", *result.Results[0].Name)
@@ -2838,7 +2838,7 @@ bad-agent,100,month,block,,,ghost,,,
 
 	result := importBudgets(t, env, file, false)
 	assert.False(t, result.Applied)
-	assert.Equal(t, apiv1.BudgetImportSummary{Valid: 1, Error: 8, Created: 1}, result.Summary)
+	assert.Equal(t, apiv2.BudgetImportSummary{Valid: 1, Error: 8, Created: 1}, result.Summary)
 	assert.Empty(t, env.budgets.CreateManyForControlPlaneCalls(), "one bad row and nothing is saved")
 	assert.Empty(t, env.sender.sent)
 
@@ -2907,7 +2907,7 @@ func TestBudgetImport_ANameTakenWhileSavingSavesNothing(t *testing.T) {
 	}
 	result := importBudgets(t, env, "name,amount,period,action\nfirst,1,day,allow\nsecond,1,day,allow\n", false)
 	assert.False(t, result.Applied)
-	assert.Equal(t, apiv1.BudgetImportSummary{Valid: 1, Error: 1, Created: 1}, result.Summary)
+	assert.Equal(t, apiv2.BudgetImportSummary{Valid: 1, Error: 1, Created: 1}, result.Summary)
 	assert.Equal(t, "name", *result.Results[1].Errors[0].Column)
 	assert.Equal(t, gwerr.ErrCodeBudgetAlreadyExists, result.Results[1].Errors[0].Code)
 	assert.Empty(t, env.sender.sent)
@@ -2935,8 +2935,8 @@ func existingBudgetEnv(t *testing.T) *budgetTestEnv {
 	env := newBudgetTestEnv(t)
 	_, err := env.create(context.Background(), budgetTestOrg, "alice", budgetRequest{
 		Name: "team-a", DisplayName: strPtr("Team A"),
-		Limit:   apiv1.BudgetLimit{Amount: "100", Period: "month", Action: "block"},
-		Filters: []apiv1.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}},
+		Limit:   apiv2.BudgetLimit{Amount: "100", Period: "month", Action: "block"},
+		Filters: []apiv2.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}},
 	})
 	require.NoError(t, err)
 	env.created, env.sender.sent = nil, nil
@@ -2964,7 +2964,7 @@ func TestBudgetImport_SkipLeavesAnExistingBudgetAsItIs(t *testing.T) {
 	result, err := env.svc.Import(context.Background(), budgetTestOrg, "alice", strings.NewReader(existingCSV), false, OnExistingSkip)
 	require.NoError(t, err)
 	assert.True(t, result.Applied)
-	assert.Equal(t, apiv1.BudgetImportSummary{Valid: 2, Created: 1, Skipped: 1}, result.Summary)
+	assert.Equal(t, apiv2.BudgetImportSummary{Valid: 2, Created: 1, Skipped: 1}, result.Summary)
 	assert.Equal(t, "skip", *result.Results[0].Action)
 	assert.Equal(t, "create", *result.Results[1].Action)
 	assert.Equal(t, "100", env.store["team-a"].Configuration.Limit.Amount, "left as it is")
@@ -2976,7 +2976,7 @@ func TestBudgetImport_UpdateReplacesTheEditableFields(t *testing.T) {
 	result, err := env.svc.Import(context.Background(), budgetTestOrg, "alice", strings.NewReader(existingCSV), false, OnExistingUpdate)
 	require.NoError(t, err)
 	require.True(t, result.Applied, "%+v", result.Results)
-	assert.Equal(t, apiv1.BudgetImportSummary{Valid: 2, Created: 1, Updated: 1}, result.Summary)
+	assert.Equal(t, apiv2.BudgetImportSummary{Valid: 2, Created: 1, Updated: 1}, result.Summary)
 	assert.Equal(t, "update", *result.Results[0].Action)
 	updated := env.store["team-a"].Configuration
 	assert.Equal(t, "250", updated.Limit.Amount)
@@ -3652,10 +3652,10 @@ func TestPricingCatalogReadsTheCallersOrganization(t *testing.T) {
 func projectBudgetRequest(name string) budgetRequest {
 	return budgetRequest{
 		Name: name, DisplayName: strPtr(name),
-		Limit: apiv1.BudgetLimit{
-			Amount: "100", Period: "month", Action: "block", SplitBy: &apiv1.BudgetSplit{Type: "agent"},
+		Limit: apiv2.BudgetLimit{
+			Amount: "100", Period: "month", Action: "block", SplitBy: &apiv2.BudgetSplit{Type: "agent"},
 		},
-		Filters: []apiv1.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}},
+		Filters: []apiv2.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}},
 	}
 }
 
@@ -3670,8 +3670,8 @@ func assertGenericError(t *testing.T, err error, label string) *BudgetError {
 // invalidBudgetRequests is a table of budgets that each break one rule, reaching the branches of
 // the validators that have a message.
 func invalidBudgetRequests() map[string]func(*budgetRequest) {
-	attribute := func(expression string) apiv1.BudgetFilter {
-		return apiv1.BudgetFilter{Type: "attribute", Expression: strPtr(expression)}
+	attribute := func(expression string) apiv2.BudgetFilter {
+		return apiv2.BudgetFilter{Type: "attribute", Expression: strPtr(expression)}
 	}
 	long := strings.Repeat("a", 5000)
 	return map[string]func(*budgetRequest){
@@ -3693,84 +3693,84 @@ func invalidBudgetRequests() map[string]func(*budgetRequest) {
 		"block point low":     func(r *budgetRequest) { r.Limit.BlockAt = int32Ptr(0) },
 		"block point high":    func(r *budgetRequest) { r.Limit.BlockAt = int32Ptr(101) },
 		"block point, allow":  func(r *budgetRequest) { r.Limit.Action, r.Limit.BlockAt = "allow", int32Ptr(90) },
-		"bad split type":      func(r *budgetRequest) { r.Limit.SplitBy = &apiv1.BudgetSplit{Type: "colour"} },
-		"split expression on": func(r *budgetRequest) { r.Limit.SplitBy = &apiv1.BudgetSplit{Type: "agent", Expression: strPtr("x")} },
+		"bad split type":      func(r *budgetRequest) { r.Limit.SplitBy = &apiv2.BudgetSplit{Type: "colour"} },
+		"split expression on": func(r *budgetRequest) { r.Limit.SplitBy = &apiv2.BudgetSplit{Type: "agent", Expression: strPtr("x")} },
 		"split without expression": func(r *budgetRequest) {
-			r.Limit.SplitBy = &apiv1.BudgetSplit{Type: "attribute"}
+			r.Limit.SplitBy = &apiv2.BudgetSplit{Type: "attribute"}
 		},
 		"split bad expression": func(r *budgetRequest) {
-			r.Limit.SplitBy = &apiv1.BudgetSplit{Type: "attribute", Expression: strPtr("((")}
+			r.Limit.SplitBy = &apiv2.BudgetSplit{Type: "attribute", Expression: strPtr("((")}
 		},
 		"split wrong result": func(r *budgetRequest) {
-			r.Limit.SplitBy = &apiv1.BudgetSplit{Type: "attribute", Expression: strPtr("1 + 1")}
+			r.Limit.SplitBy = &apiv2.BudgetSplit{Type: "attribute", Expression: strPtr("1 + 1")}
 		},
 		"split long expression": func(r *budgetRequest) {
-			r.Limit.SplitBy = &apiv1.BudgetSplit{Type: "attribute", Expression: strPtr(strings.Repeat("a", 2000))}
+			r.Limit.SplitBy = &apiv2.BudgetSplit{Type: "attribute", Expression: strPtr(strings.Repeat("a", 2000))}
 		},
 		"split against a filter": func(r *budgetRequest) {
-			r.Limit.SplitBy = &apiv1.BudgetSplit{Type: "project"}
+			r.Limit.SplitBy = &apiv2.BudgetSplit{Type: "project"}
 		},
 		"too many filters": func(r *budgetRequest) {
-			r.Filters = make([]apiv1.BudgetFilter, maxBudgetFilters+1)
+			r.Filters = make([]apiv2.BudgetFilter, maxBudgetFilters+1)
 			for i := range r.Filters {
 				r.Filters[i] = attribute("true")
 			}
 		},
-		"bad filter type": func(r *budgetRequest) { r.Filters = []apiv1.BudgetFilter{{Type: "colour"}} },
+		"bad filter type": func(r *budgetRequest) { r.Filters = []apiv2.BudgetFilter{{Type: "colour"}} },
 		"attribute filter with id": func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "attribute", Id: strPtr("a"), Expression: strPtr("true")}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "attribute", Id: strPtr("a"), Expression: strPtr("true")}}
 		},
-		"attribute without expression": func(r *budgetRequest) { r.Filters = []apiv1.BudgetFilter{{Type: "attribute"}} },
-		"filter bad expression":        func(r *budgetRequest) { r.Filters = []apiv1.BudgetFilter{attribute("((")} },
-		"filter wrong result":          func(r *budgetRequest) { r.Filters = []apiv1.BudgetFilter{attribute("1 + 1")} },
-		"filter long expression":       func(r *budgetRequest) { r.Filters = []apiv1.BudgetFilter{attribute(strings.Repeat("a", 2000))} },
+		"attribute without expression": func(r *budgetRequest) { r.Filters = []apiv2.BudgetFilter{{Type: "attribute"}} },
+		"filter bad expression":        func(r *budgetRequest) { r.Filters = []apiv2.BudgetFilter{attribute("((")} },
+		"filter wrong result":          func(r *budgetRequest) { r.Filters = []apiv2.BudgetFilter{attribute("1 + 1")} },
+		"filter long expression":       func(r *budgetRequest) { r.Filters = []apiv2.BudgetFilter{attribute(strings.Repeat("a", 2000))} },
 		"expression on a project": func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "project", Id: strPtr("p"), Expression: strPtr("x")}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "project", Id: strPtr("p"), Expression: strPtr("x")}}
 		},
-		"empty id":                  func(r *budgetRequest) { r.Filters = []apiv1.BudgetFilter{{Type: "project", Id: strPtr(" ")}} },
-		"provider without id":       func(r *budgetRequest) { r.Filters = []apiv1.BudgetFilter{{Type: "llmProvider"}} },
-		"agent with only a project": func(r *budgetRequest) { r.Filters = []apiv1.BudgetFilter{{Type: "agent", Project: strPtr("p")}} },
+		"empty id":                  func(r *budgetRequest) { r.Filters = []apiv2.BudgetFilter{{Type: "project", Id: strPtr(" ")}} },
+		"provider without id":       func(r *budgetRequest) { r.Filters = []apiv2.BudgetFilter{{Type: "llmProvider"}} },
+		"agent with only a project": func(r *budgetRequest) { r.Filters = []apiv2.BudgetFilter{{Type: "agent", Project: strPtr("p")}} },
 		"project on a project": func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "project", Id: strPtr("p"), Project: strPtr("q")}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "project", Id: strPtr("p"), Project: strPtr("q")}}
 		},
 		"repeated filter": func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}, {Type: "project", Id: strPtr("api-platform")}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "project", Id: strPtr("api-platform")}, {Type: "project", Id: strPtr("api-platform")}}
 		},
 		"any with others": func(r *budgetRequest) {
-			r.Filters = []apiv1.BudgetFilter{{Type: "project"}, {Type: "project", Id: strPtr("api-platform")}}
+			r.Filters = []apiv2.BudgetFilter{{Type: "project"}, {Type: "project", Id: strPtr("api-platform")}}
 		},
 		"too many exemptions": func(r *budgetRequest) {
-			r.Exemptions = make([]apiv1.BudgetExemption, maxBudgetExemptions+1)
+			r.Exemptions = make([]apiv2.BudgetExemption, maxBudgetExemptions+1)
 			for i := range r.Exemptions {
-				r.Exemptions[i] = apiv1.BudgetExemption{Type: "project", Id: strPtr("p")}
+				r.Exemptions[i] = apiv2.BudgetExemption{Type: "project", Id: strPtr("p")}
 			}
 		},
-		"project exemption without id": func(r *budgetRequest) { r.Exemptions = []apiv1.BudgetExemption{{Type: "project"}} },
-		"agent exemption no project":   func(r *budgetRequest) { r.Exemptions = []apiv1.BudgetExemption{{Type: "agent", Id: strPtr("a")}} },
-		"attribute exemption no expr":  func(r *budgetRequest) { r.Exemptions = []apiv1.BudgetExemption{{Type: "attribute"}} },
+		"project exemption without id": func(r *budgetRequest) { r.Exemptions = []apiv2.BudgetExemption{{Type: "project"}} },
+		"agent exemption no project":   func(r *budgetRequest) { r.Exemptions = []apiv2.BudgetExemption{{Type: "agent", Id: strPtr("a")}} },
+		"attribute exemption no expr":  func(r *budgetRequest) { r.Exemptions = []apiv2.BudgetExemption{{Type: "attribute"}} },
 		"exemption bad expression": func(r *budgetRequest) {
-			r.Exemptions = []apiv1.BudgetExemption{{Type: "attribute", Expression: strPtr("((")}}
+			r.Exemptions = []apiv2.BudgetExemption{{Type: "attribute", Expression: strPtr("((")}}
 		},
 		"exemption long expression": func(r *budgetRequest) {
-			r.Exemptions = []apiv1.BudgetExemption{{Type: "attribute", Expression: strPtr(strings.Repeat("a", 2000))}}
+			r.Exemptions = []apiv2.BudgetExemption{{Type: "attribute", Expression: strPtr(strings.Repeat("a", 2000))}}
 		},
-		"bad exemption type": func(r *budgetRequest) { r.Exemptions = []apiv1.BudgetExemption{{Type: "colour"}} },
-		"no thresholds":      func(r *budgetRequest) { r.Warnings = &apiv1.BudgetWarnings{Channels: []string{"finance-email"}} },
+		"bad exemption type": func(r *budgetRequest) { r.Exemptions = []apiv2.BudgetExemption{{Type: "colour"}} },
+		"no thresholds":      func(r *budgetRequest) { r.Warnings = &apiv2.BudgetWarnings{Channels: []string{"finance-email"}} },
 		"repeated threshold": func(r *budgetRequest) {
-			r.Warnings = &apiv1.BudgetWarnings{Thresholds: []int32{80, 80}, Channels: []string{"finance-email"}}
+			r.Warnings = &apiv2.BudgetWarnings{Thresholds: []int32{80, 80}, Channels: []string{"finance-email"}}
 		},
 		"threshold out of range": func(r *budgetRequest) {
-			r.Warnings = &apiv1.BudgetWarnings{Thresholds: []int32{0}, Channels: []string{"finance-email"}}
+			r.Warnings = &apiv2.BudgetWarnings{Thresholds: []int32{0}, Channels: []string{"finance-email"}}
 		},
-		"no channels": func(r *budgetRequest) { r.Warnings = &apiv1.BudgetWarnings{Thresholds: []int32{80}} },
+		"no channels": func(r *budgetRequest) { r.Warnings = &apiv2.BudgetWarnings{Thresholds: []int32{80}} },
 		"repeated channel": func(r *budgetRequest) {
-			r.Warnings = &apiv1.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{"finance-email", "finance-email"}}
+			r.Warnings = &apiv2.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{"finance-email", "finance-email"}}
 		},
 		"blank channel": func(r *budgetRequest) {
-			r.Warnings = &apiv1.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{" "}}
+			r.Warnings = &apiv2.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{" "}}
 		},
 		"unknown channel": func(r *budgetRequest) {
-			r.Warnings = &apiv1.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{"nowhere"}}
+			r.Warnings = &apiv2.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{"nowhere"}}
 		},
 	}
 }
@@ -3854,7 +3854,7 @@ func TestBudgetService_RefusesTextThatCannotBeStored(t *testing.T) {
 		assert.Equal(t, httpx.ErrCodeValidation, budgetErrorCode(t, err), "update, %s in the description", name)
 
 		result := importBudgets(t, env, "name,amount,period,action,description\nteam,100,month,block,"+text+"\n", true)
-		assert.Equal(t, apiv1.BudgetImportSummary{Error: 1}, result.Summary, "CSV, %s", name)
+		assert.Equal(t, apiv2.BudgetImportSummary{Error: 1}, result.Summary, "CSV, %s", name)
 	}
 }
 
@@ -3883,7 +3883,7 @@ func TestBudgetImport_AuditRecordNamesTheBudgets(t *testing.T) {
 	env := newBudgetTestEnv(t)
 	_, err := env.create(context.Background(), budgetTestOrg, "alice", budgetRequest{
 		Name:  "team-a",
-		Limit: apiv1.BudgetLimit{Amount: "100", Period: "month", Action: "block"},
+		Limit: apiv2.BudgetLimit{Amount: "100", Period: "month", Action: "block"},
 	})
 	require.NoError(t, err)
 

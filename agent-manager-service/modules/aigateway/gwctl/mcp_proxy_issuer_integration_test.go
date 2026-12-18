@@ -30,7 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 const (
@@ -93,12 +93,12 @@ func TestAGRoutesMCPProxyIssuerLifecycle(t *testing.T) {
 	agCreateToolProxy(t, a, "ledger", true, "get_balance", "transfer")
 	agTrustIssuer(t, a, "corp", issuerOne)
 
-	empty := expectInto[apiv1.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
+	empty := expectInto[apiv2.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
 	assert.Empty(t, empty.List)
 	require.NotNil(t, empty.ExternalAuthConfigured)
 	assert.False(t, *empty.ExternalAuthConfigured)
 
-	created := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("ignored", map[string]any{
+	created := expectInto[apiv2.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("ignored", map[string]any{
 		"issuer": issuerOne, "tools": []any{agRule("transfer", "roles", "Pay", "Admin")},
 	})), http.StatusCreated)
 	assert.Equal(t, issuerKind, created.Kind)
@@ -112,23 +112,23 @@ func TestAGRoutesMCPProxyIssuerLifecycle(t *testing.T) {
 	require.NotNil(t, created.Status)
 	require.NotNil(t, created.Status.Revision)
 	assert.True(t, *created.Status.Trusted)
-	assert.Equal(t, []apiv1.McpProxyIssuerToolAccess{{Name: "get_balance", Access: "open"}, {Name: "transfer", Access: "restricted"}}, created.Status.Tools)
+	assert.Equal(t, []apiv2.McpProxyIssuerToolAccess{{Name: "get_balance", Access: "open"}, {Name: "transfer", Access: "restricted"}}, created.Status.Tools)
 	assert.Empty(t, created.Status.ConnectedAgents)
 
-	got := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodGet, issuersBase+"/"+id, nil), http.StatusOK)
+	got := expectInto[apiv2.McpProxyIssuerDocument](t, a.do(http.MethodGet, issuersBase+"/"+id, nil), http.StatusOK)
 	assert.Equal(t, id, got.Metadata.Name)
-	list := expectInto[apiv1.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
+	list := expectInto[apiv2.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
 	require.Len(t, list.List, 1)
 	require.NotNil(t, list.ExternalAuthConfigured)
 	assert.True(t, *list.ExternalAuthConfigured)
 	// An upgraded proxy can have issuer rows without the newer mode marker.
 	require.NoError(t, a.db.Exec("DELETE FROM mod_ai_gateway_mcp_proxy_external_auth WHERE org_id = ?", a.org).Error)
-	legacyList := expectInto[apiv1.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
+	legacyList := expectInto[apiv2.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
 	require.NotNil(t, legacyList.ExternalAuthConfigured)
 	assert.True(t, *legacyList.ExternalAuthConfigured)
 
 	// PUT replaces the audience and all rules.
-	updated := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPut, issuersBase+"/"+id, agIssuerDoc(id, map[string]any{
+	updated := expectInto[apiv2.McpProxyIssuerDocument](t, a.do(http.MethodPut, issuersBase+"/"+id, agIssuerDoc(id, map[string]any{
 		"audience": "api://ledger", "tools": []any{agRule("get_balance", "tid", "t-1")},
 	}), withHeader("If-Match", `"`+*created.Status.Revision+`"`)), http.StatusOK)
 	require.NotNil(t, updated.Status.Revision)
@@ -144,7 +144,7 @@ func TestAGRoutesMCPProxyIssuerLifecycle(t *testing.T) {
 	assert.EqualValues(t, 1, countRows(t, a, "mod_ai_gateway_mcp_proxy_tool_rules"))
 
 	// An empty tool list makes every tool open and removes the rows.
-	cleared := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPut, issuersBase+"/"+id, agIssuerDoc(id, map[string]any{})), http.StatusOK)
+	cleared := expectInto[apiv2.McpProxyIssuerDocument](t, a.do(http.MethodPut, issuersBase+"/"+id, agIssuerDoc(id, map[string]any{})), http.StatusOK)
 	assert.Empty(t, cleared.Spec.Tools)
 	assert.Nil(t, cleared.Spec.Audience.Get())
 	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_tool_rules"))
@@ -152,7 +152,7 @@ func TestAGRoutesMCPProxyIssuerLifecycle(t *testing.T) {
 	rec := a.do(http.MethodDelete, issuersBase+"/"+id, nil)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_issuers"))
-	afterDelete := expectInto[apiv1.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
+	afterDelete := expectInto[apiv2.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
 	assert.Empty(t, afterDelete.List)
 	require.NotNil(t, afterDelete.ExternalAuthConfigured)
 	assert.True(t, *afterDelete.ExternalAuthConfigured)
@@ -167,7 +167,7 @@ func TestAGRoutesMCPProxyIssuerRejections(t *testing.T) {
 	agCreateToolProxy(t, a, "ledger", true, "get_balance")
 	agTrustIssuer(t, a, "corp", issuerOne)
 	agTrustIssuer(t, a, "thunder", issuerTwo)
-	created := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
+	created := expectInto[apiv2.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
 	id := created.Metadata.Name
 
 	tests := []struct {
@@ -223,14 +223,14 @@ func TestAGRoutesMCPProxyIssuerOrgIsolation(t *testing.T) {
 	// The other organization does not trust the issuer, whatever the first registered.
 	rec := other.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne}))
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-	assert.Empty(t, expectInto[apiv1.MCPProxyIssuerListResponse](t, other.do(http.MethodGet, issuersBase, nil), http.StatusOK).List)
+	assert.Empty(t, expectInto[apiv2.MCPProxyIssuerListResponse](t, other.do(http.MethodGet, issuersBase, nil), http.StatusOK).List)
 
 	agTrustIssuer(t, other, "corp", issuerOne)
-	otherDoc := expectInto[apiv1.McpProxyIssuerDocument](t, other.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
+	otherDoc := expectInto[apiv2.McpProxyIssuerDocument](t, other.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
 	// The first organization cannot read or change the other's issuer by its id.
 	expect(t, a.do(http.MethodGet, issuersBase+"/"+otherDoc.Metadata.Name, nil), http.StatusNotFound)
 	expect(t, a.do(http.MethodDelete, issuersBase+"/"+otherDoc.Metadata.Name, nil), http.StatusNotFound)
-	assert.Len(t, expectInto[apiv1.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK).List, 1)
+	assert.Len(t, expectInto[apiv2.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK).List, 1)
 }
 
 // TestAGRoutesMCPProxyDeleteRemovesIssuers shows the proxy's issuers and rules go with it.
@@ -265,7 +265,7 @@ func TestAGRoutesMCPConfigIdentityChecks(t *testing.T) {
 	assert.Contains(t, errorMessage(t, rec), "ask its owner to add it")
 	assert.NotContains(t, rec.Body.String(), issuerOne)
 
-	issuer := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
+	issuer := expectInto[apiv2.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
 	id := issuer.Metadata.Name
 
 	// An endpoint without OAuth cannot take the identity, even with the issuer configured on it.
@@ -276,7 +276,7 @@ func TestAGRoutesMCPConfigIdentityChecks(t *testing.T) {
 	assert.Contains(t, errorMessage(t, rec), "does not use OAuth")
 
 	cfg := expect(t, a.do(http.MethodPost, agAgentPath("/mcp-configs"), agMCPConfigBody("c1", "ledger")), http.StatusCreated)
-	connected := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodGet, issuersBase+"/"+id, nil), http.StatusOK)
+	connected := expectInto[apiv2.McpProxyIssuerDocument](t, a.do(http.MethodGet, issuersBase+"/"+id, nil), http.StatusOK)
 	require.Len(t, connected.Status.ConnectedAgents, 1)
 	assert.Equal(t, agAgent, connected.Status.ConnectedAgents[0].Name)
 	assert.Equal(t, agProject, *connected.Status.ConnectedAgents[0].Project)
@@ -305,11 +305,11 @@ func TestAGRoutesMCPProxyIssuerTrustIsTheOrgIdentityProviders(t *testing.T) {
 		"another organization's identity provider is not trusted")
 
 	agTrustIssuer(t, a, "corp", issuerOne)
-	created := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
+	created := expectInto[apiv2.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
 	assert.True(t, created.Status.GetTrusted())
 
 	require.NoError(t, a.db.Exec("DELETE FROM identity_providers WHERE org_id = ?", a.org).Error)
-	got := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodGet, issuersBase+"/"+created.Metadata.Name, nil), http.StatusOK)
+	got := expectInto[apiv2.McpProxyIssuerDocument](t, a.do(http.MethodGet, issuersBase+"/"+created.Metadata.Name, nil), http.StatusOK)
 	assert.False(t, got.Status.GetTrusted(), "an issuer whose identity provider is deleted is no longer trusted")
 }
 
@@ -328,7 +328,7 @@ func TestAGRoutesMCPProxyIssuerToolCap(t *testing.T) {
 	rec := a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne, "tools": tools(501)}))
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	assert.Contains(t, errorMessage(t, rec), "at most 500")
-	doc := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne, "tools": tools(500)})), http.StatusCreated)
+	doc := expectInto[apiv2.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne, "tools": tools(500)})), http.StatusCreated)
 	assert.Len(t, doc.Spec.Tools, 500)
 	assert.EqualValues(t, 500, countRows(t, a, "mod_ai_gateway_mcp_proxy_tool_rules"))
 }
@@ -358,7 +358,7 @@ func TestAGRoutesServerUpdatePrunesRulesOfRemovedTools(t *testing.T) {
 	a, _ := agSetup(t)
 	agCreateToolProxy(t, a, "ledger", true, "get_balance", "transfer")
 	agTrustIssuer(t, a, "corp", issuerOne)
-	created := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{
+	created := expectInto[apiv2.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{
 		"issuer": issuerOne, "tools": []any{agRule("get_balance", "roles", "r"), agRule("transfer", "roles", "r")},
 	})), http.StatusCreated)
 	require.EqualValues(t, 2, countRows(t, a, "mod_ai_gateway_mcp_proxy_tool_rules"))
@@ -384,7 +384,7 @@ func TestAGRoutesServerUpdatePrunesRulesOfRemovedTools(t *testing.T) {
 	// rolled back as the server stops, and go-mssqldb races that rollback with the next test's use of the connection.
 	require.Eventually(t, func() bool { return countRows(t, a, "mod_ai_gateway_artifact_deployments") > deployments },
 		15*time.Second, 100*time.Millisecond, "the proxy is redeployed for the new tool list")
-	got := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodGet, issuersBase+"/"+created.Metadata.Name, nil), http.StatusOK)
+	got := expectInto[apiv2.McpProxyIssuerDocument](t, a.do(http.MethodGet, issuersBase+"/"+created.Metadata.Name, nil), http.StatusOK)
 	require.Len(t, got.Spec.Tools, 1)
 	assert.Equal(t, "get_balance", got.Spec.Tools[0].Name)
 }
@@ -415,7 +415,7 @@ func TestAGRoutesMCPProxyIssuerConcurrentAudienceCreates(t *testing.T) {
 		wg.Wait()
 		assert.ElementsMatch(t, []int{http.StatusCreated, http.StatusBadRequest}, codes, "round %d: exactly one create succeeds", round)
 
-		list := expectInto[apiv1.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
+		list := expectInto[apiv2.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
 		require.Len(t, list.List, 1)
 		expect(t, a.do(http.MethodDelete, issuersBase+"/"+list.List[0].Metadata.Name, nil), http.StatusNoContent)
 	}
@@ -450,7 +450,7 @@ func TestAGRoutesPendingMCPConnectionGuardsIssuers(t *testing.T) {
 	assert.Contains(t, errorMessage(t, rec), "platform identity")
 
 	// An agent with an external identity, connected to "ledger" only through its pending connection.
-	created := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
+	created := expectInto[apiv2.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
 	agSetAgentIdentity(t, a, agProject, agAgent, issuerOne)
 	require.NoError(t, a.db.Exec("DELETE FROM mod_ai_gateway_agent_model_configs WHERE org_id = ?", a.org).Error)
 	agPendingMCPConnection(t, a, agProject, agAgent, "ledger")

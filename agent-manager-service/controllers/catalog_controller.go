@@ -21,7 +21,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -64,14 +64,14 @@ func (c *catalogController) ListCatalogItems(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	list := make([]apiv1.CatalogItem, 0, len(items))
+	list := make([]apiv2.CatalogItem, 0, len(items))
 	for _, it := range items {
 		list = append(list, catalogItem(it))
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.CatalogItemListResponse{
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv2.CatalogItemListResponse{
 		Count:      int32(len(list)),
 		List:       list,
-		Pagination: apiv1.Pagination{Limit: &limit, Offset: &offset, Total: &total},
+		Pagination: apiv2.Pagination{Limit: &limit, Offset: &offset, Total: &total},
 	})
 }
 
@@ -93,7 +93,7 @@ func (c *catalogController) GetCatalogAgent(w http.ResponseWriter, r *http.Reque
 	}
 
 	item := catalogItem(it)
-	out := apiv1.CatalogAgent{
+	out := apiv2.CatalogAgent{
 		Kind:        item.Kind,
 		Name:        item.Name,
 		DisplayName: item.DisplayName,
@@ -105,19 +105,19 @@ func (c *catalogController) GetCatalogAgent(w http.ResponseWriter, r *http.Reque
 		UpdatedAt:   item.UpdatedAt,
 	}
 	if id := identityDocument(it.Agent.Identity); id != nil {
-		out.Identity = *apiv1.NewNullableAgentIdentity(id)
+		out.Identity = *apiv2.NewNullableAgentIdentity(id)
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
 // catalogItem renders an agent as a catalog item.
-func catalogItem(it *models.CatalogAgent) apiv1.CatalogItem {
+func catalogItem(it *models.CatalogAgent) apiv2.CatalogItem {
 	a := it.Agent
-	item := apiv1.CatalogItem{
+	item := apiv2.CatalogItem{
 		Kind:        catalogKindAgent,
 		Name:        a.Name,
 		DisplayName: a.DisplayName,
-		Project:     apiv1.CatalogProjectRef{Name: a.ProjectName, DisplayName: it.ProjectDisplayName},
+		Project:     apiv2.CatalogProjectRef{Name: a.ProjectName, DisplayName: it.ProjectDisplayName},
 		CreatedAt:   a.CreatedAt,
 		UpdatedAt:   a.UpdatedAt,
 	}
@@ -129,7 +129,7 @@ func catalogItem(it *models.CatalogAgent) apiv1.CatalogItem {
 		item.Labels = &labels
 	}
 	if it.CreatedBy != nil {
-		createdBy := apiv1.CatalogCreatedBy{Id: it.CreatedBy.ID}
+		createdBy := apiv2.CatalogCreatedBy{Id: it.CreatedBy.ID}
 		if it.CreatedBy.Display != "" {
 			createdBy.DisplayName = &it.CreatedBy.Display
 		}

@@ -33,7 +33,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // The platform's provisioning credentials the fake identity server accepts, one per method.
@@ -252,14 +252,14 @@ func TestCoreIdentityProviderTypesAndProvisioningMethods(t *testing.T) {
 	}
 	// createKey creates a key; where the platform registers it, it is a client credentials client
 	// unless properties choose its grants.
-	createKey := func(t *testing.T, name, identityProvider string, properties map[string]any) apiv1.OAuth2KeyDocument {
+	createKey := func(t *testing.T, name, identityProvider string, properties map[string]any) apiv2.OAuth2KeyDocument {
 		t.Helper()
 		if _, ok := properties["consumerKey"]; !ok {
 			if _, ok := properties["grant_types"]; !ok {
 				properties["grant_types"] = []any{"client_credentials"}
 			}
 		}
-		return decodeAs[apiv1.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost, keys,
+		return decodeAs[apiv2.OAuth2KeyDocument](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost, keys,
 			oauth2KeyDoc(name, identityProvider, properties)))
 	}
 	getToken := func(t *testing.T, want int, key, secret string) []byte {
@@ -287,7 +287,7 @@ func TestCoreIdentityProviderTypesAndProvisioningMethods(t *testing.T) {
 					assert.Equal(t, idp.URL+"/mcp", form.Get("resource"), "RFC 8707 resource")
 				}
 
-				token := decodeAs[apiv1.OAuth2KeyTokenResponse](t, getToken(t, http.StatusOK, name, *key.Status.ConsumerSecret))
+				token := decodeAs[apiv2.OAuth2KeyTokenResponse](t, getToken(t, http.StatusOK, name, *key.Status.ConsumerSecret))
 				assert.Equal(t, dcrJWT, token.AccessToken)
 
 				mustCall(t, w.admin, http.StatusNoContent, http.MethodDelete, keys+"/"+name, nil)
@@ -320,14 +320,14 @@ func TestCoreIdentityProviderTypesAndProvisioningMethods(t *testing.T) {
 
 	t.Run("an opaque access token is issued as the server issued it", func(t *testing.T) {
 		key := createKey(t, "opaque", "corp", map[string]any{"client_name": "opaque"})
-		token := decodeAs[apiv1.OAuth2KeyTokenResponse](t, getToken(t, http.StatusOK, "opaque", *key.Status.ConsumerSecret))
+		token := decodeAs[apiv2.OAuth2KeyTokenResponse](t, getToken(t, http.StatusOK, "opaque", *key.Status.ConsumerSecret))
 		assert.Equal(t, "an-opaque-reference", token.AccessToken)
 	})
 
 	t.Run("on WSO2's servers a key chooses JWT or opaque access tokens, JWT by default", func(t *testing.T) {
 		for _, typ := range []string{"wso2is", "asgardeo"} {
 			registering(t, typ+"-tokens", typ, "basic")
-			doc := decodeAs[apiv1.IdentityProviderDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, idps+"/"+typ+"-tokens", nil))
+			doc := decodeAs[apiv2.IdentityProviderDocument](t, mustCall(t, w.admin, http.StatusOK, http.MethodGet, idps+"/"+typ+"-tokens", nil))
 			for _, p := range doc.Status.KeyProperties {
 				if p.Name == "token_type_extension" {
 					assert.Equal(t, "JWT", p.Default, typ)
@@ -335,12 +335,12 @@ func TestCoreIdentityProviderTypesAndProvisioningMethods(t *testing.T) {
 			}
 			opaque := createKey(t, typ+"-opaque", typ+"-tokens", map[string]any{"client_name": "App", "token_type_extension": "Default"})
 			assert.Equal(t, "Default", idp.lastRegistration().body["token_type_extension"])
-			token := decodeAs[apiv1.OAuth2KeyTokenResponse](t, getToken(t, http.StatusOK, typ+"-opaque", *opaque.Status.ConsumerSecret))
+			token := decodeAs[apiv2.OAuth2KeyTokenResponse](t, getToken(t, http.StatusOK, typ+"-opaque", *opaque.Status.ConsumerSecret))
 			assert.Equal(t, "an-opaque-reference", token.AccessToken)
 
 			jwt := createKey(t, typ+"-jwt", typ+"-tokens", map[string]any{"client_name": "App", "token_type_extension": "JWT"})
 			assert.Equal(t, "JWT", idp.lastRegistration().body["token_type_extension"])
-			token = decodeAs[apiv1.OAuth2KeyTokenResponse](t, getToken(t, http.StatusOK, typ+"-jwt", *jwt.Status.ConsumerSecret))
+			token = decodeAs[apiv2.OAuth2KeyTokenResponse](t, getToken(t, http.StatusOK, typ+"-jwt", *jwt.Status.ConsumerSecret))
 			assert.Equal(t, dcrJWT, token.AccessToken)
 
 			body := mustCall(t, w.admin, http.StatusBadRequest, http.MethodPost, keys,

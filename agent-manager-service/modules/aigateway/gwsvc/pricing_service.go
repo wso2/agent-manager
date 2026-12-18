@@ -21,7 +21,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 const (
@@ -52,7 +52,7 @@ type PricingService interface {
 	Save(ctx context.Context, orgID string, body []byte) (PricingSaved, error)
 	// Catalog returns a page of the organization's catalog by model name, with every provider
 	// and when a price was last added or changed.
-	Catalog(ctx context.Context, orgID string, q PricingQuery) (*apiv1.ModelPriceList, error)
+	Catalog(ctx context.Context, orgID string, q PricingQuery) (*apiv2.ModelPriceList, error)
 }
 
 type pricingService struct {
@@ -76,7 +76,7 @@ func (s *pricingService) Save(ctx context.Context, orgID string, body []byte) (P
 	return PricingSaved{Sent: clean.Sent, Skipped: clean.Skipped, Added: changes.Added, Updated: changes.Updated}, nil
 }
 
-func (s *pricingService) Catalog(ctx context.Context, orgID string, q PricingQuery) (*apiv1.ModelPriceList, error) {
+func (s *pricingService) Catalog(ctx context.Context, orgID string, q PricingQuery) (*apiv2.ModelPriceList, error) {
 	limit := q.Limit
 	if limit <= 0 {
 		limit = pricingDefaultLimit
@@ -95,21 +95,21 @@ func (s *pricingService) Catalog(ctx context.Context, orgID string, q PricingQue
 	if err != nil {
 		return nil, err
 	}
-	models := make([]apiv1.ModelPrice, 0, len(rows))
+	models := make([]apiv2.ModelPrice, 0, len(rows))
 	for _, r := range rows {
 		models = append(models, modelPriceResponse(r))
 	}
-	out := apiv1.NewModelPriceList(append([]string{}, providers...), int32(total), int32(limit), int32(offset), models) //nolint:gosec // paging bounds
-	out.UpdatedAt = *apiv1.NewNullableTime(newest)
+	out := apiv2.NewModelPriceList(append([]string{}, providers...), int32(total), int32(limit), int32(offset), models) //nolint:gosec // paging bounds
+	out.UpdatedAt = *apiv2.NewNullableTime(newest)
 	return out, nil
 }
 
 // modelPriceResponse is a stored model in the API's shape: a price the file lacked is null.
-func modelPriceResponse(r gwmodels.ModelPrice) apiv1.ModelPrice {
-	m := apiv1.NewModelPrice(r.Model)
-	m.Provider = *apiv1.NewNullableString(r.Provider)
-	m.InputPer1M = *apiv1.NewNullableString(r.InputPerMillion)
-	m.OutputPer1M = *apiv1.NewNullableString(r.OutputPerMillion)
-	m.CachedInputPer1M = *apiv1.NewNullableString(r.CachedInputPerMillion)
+func modelPriceResponse(r gwmodels.ModelPrice) apiv2.ModelPrice {
+	m := apiv2.NewModelPrice(r.Model)
+	m.Provider = *apiv2.NewNullableString(r.Provider)
+	m.InputPer1M = *apiv2.NewNullableString(r.InputPerMillion)
+	m.OutputPer1M = *apiv2.NewNullableString(r.OutputPerMillion)
+	m.CachedInputPer1M = *apiv2.NewNullableString(r.CachedInputPerMillion)
 	return *m
 }

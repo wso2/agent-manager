@@ -31,7 +31,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/orgctx"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -156,21 +156,21 @@ func TestEnvironmentController(t *testing.T) {
 // --- Signing keys ---
 
 type stubTokens struct {
-	jwks func() (*apiv1.JWKS, error)
+	jwks func() (*apiv2.JWKS, error)
 }
 
-func (s *stubTokens) GetJWKS(context.Context) (*apiv1.JWKS, error) { return s.jwks() }
+func (s *stubTokens) GetJWKS(context.Context) (*apiv2.JWKS, error) { return s.jwks() }
 
 func TestAgentTokenController_GetJWKS(t *testing.T) {
 	w := httptest.NewRecorder()
-	NewAgentTokenController(&stubTokens{jwks: func() (*apiv1.JWKS, error) {
-		return &apiv1.JWKS{Keys: []apiv1.JWK{{Kid: "k1"}}}, nil
+	NewAgentTokenController(&stubTokens{jwks: func() (*apiv2.JWKS, error) {
+		return &apiv2.JWKS{Keys: []apiv2.JWK{{Kid: "k1"}}}, nil
 	}}).GetJWKS(w, httptest.NewRequest(http.MethodGet, "/auth/external/jwks.json", nil))
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `"kid":"k1"`)
 
 	w = httptest.NewRecorder()
-	NewAgentTokenController(&stubTokens{jwks: func() (*apiv1.JWKS, error) { return nil, errThunder }}).
+	NewAgentTokenController(&stubTokens{jwks: func() (*apiv2.JWKS, error) { return nil, errThunder }}).
 		GetJWKS(w, httptest.NewRequest(http.MethodGet, "/auth/external/jwks.json", nil))
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.Equal(t, "Failed to retrieve JWKS", decodeError(t, w).Message)
@@ -199,11 +199,11 @@ func (s *stubProjects) GetProject(context.Context, string, string) (*models.Proj
 	return nil, s.err
 }
 
-func (s *stubProjects) CreateProject(context.Context, string, apiv1.CreateProjectRequest) (*models.ProjectResponse, error) {
+func (s *stubProjects) CreateProject(context.Context, string, apiv2.CreateProjectRequest) (*models.ProjectResponse, error) {
 	return nil, s.err
 }
 
-func (s *stubProjects) UpdateProject(context.Context, string, string, apiv1.UpdateProjectRequest) (*models.ProjectResponse, error) {
+func (s *stubProjects) UpdateProject(context.Context, string, string, apiv2.UpdateProjectRequest) (*models.ProjectResponse, error) {
 	return nil, s.err
 }
 

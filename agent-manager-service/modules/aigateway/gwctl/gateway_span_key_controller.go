@@ -28,7 +28,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -73,7 +73,7 @@ func (c *gatewaySpanKeyController) MakeGatewaySpanKey(w http.ResponseWriter, r *
 		return
 	}
 	modkit.AuditDetail(ctx, "keyId", made.ID)
-	httpx.WriteSuccessResponse(w, http.StatusCreated, apiv1.GatewaySpanKeyResponse{
+	httpx.WriteSuccessResponse(w, http.StatusCreated, apiv2.GatewaySpanKeyResponse{
 		Id: made.ID, Key: made.Key, CreatedAt: made.CreatedAt,
 	})
 }
@@ -90,11 +90,11 @@ func (c *gatewaySpanKeyController) ListGatewaySpanKeys(w http.ResponseWriter, r 
 		writeSpanKeyError(w, err, "Failed to list gateway keys")
 		return
 	}
-	list := make([]apiv1.GatewaySpanKeyInfo, 0, len(keys))
+	list := make([]apiv2.GatewaySpanKeyInfo, 0, len(keys))
 	for _, k := range keys {
-		list = append(list, apiv1.GatewaySpanKeyInfo{Id: k.ID, CreatedAt: k.CreatedAt, SentOverConnection: k.Sent})
+		list = append(list, apiv2.GatewaySpanKeyInfo{Id: k.ID, CreatedAt: k.CreatedAt, SentOverConnection: k.Sent})
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.GatewaySpanKeyListResponse{Count: int32(len(list)), List: list})
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv2.GatewaySpanKeyListResponse{Count: int32(len(list)), List: list})
 }
 
 // CancelGatewaySpanKey cancels a gateway key: once the observability data plane takes the cancel, the collector

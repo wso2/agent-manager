@@ -27,7 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // The REST agent settings and agent card writes record these actions.
@@ -147,7 +147,7 @@ func getAgentConfigurations(t *Tools) func(context.Context, agentRefInput) (any,
 
 // redactedSettings renders the settings with the value of any credential-named field replaced. The settings hold no
 // credential today; this keeps one added later out of the output.
-func redactedSettings(resp *apiv1.AgentConfigurationResponse) (any, error) {
+func redactedSettings(resp *apiv2.AgentConfigurationResponse) (any, error) {
 	if resp == nil {
 		return nil, errors.New("agent service returned empty settings")
 	}
@@ -212,7 +212,7 @@ func setAgentDeploySettings(t *Tools) func(context.Context, setAgentDeploySettin
 		if len(bytes.TrimSpace(in.Settings)) == 0 {
 			return nil, errors.New("settings is required: pass the fields to change as an object")
 		}
-		var req apiv1.UpdateAgentDeploySettingsRequest
+		var req apiv2.UpdateAgentDeploySettingsRequest
 		dec := json.NewDecoder(bytes.NewReader(in.Settings))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil {

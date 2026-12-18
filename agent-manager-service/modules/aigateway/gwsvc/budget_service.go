@@ -44,7 +44,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -201,22 +201,22 @@ func budgetReferenceNotFound(field, what string) error {
 // BudgetService manages the organization's budgets.
 type BudgetService interface {
 	// Create stores a new, active budget for the organization. createdBy is the caller.
-	Create(ctx context.Context, ouID, createdBy string, kind apiv1.Budget) (*apiv1.Budget, error)
+	Create(ctx context.Context, ouID, createdBy string, kind apiv2.Budget) (*apiv2.Budget, error)
 	// Import creates the budgets of a CSV file, one per row, all or none.
 	// onExisting says what a row naming an existing budget does: fail (default), skip or
 	// update.
 	// The result lists each row's errors; applied says whether they were saved. A file that
 	// cannot be read is a *BudgetError with code INVALID_CSV.
-	Import(ctx context.Context, ouID, createdBy string, file io.Reader, dryRun bool, onExisting string) (*apiv1.BudgetImportResult, error)
+	Import(ctx context.Context, ouID, createdBy string, file io.Reader, dryRun bool, onExisting string) (*apiv2.BudgetImportResult, error)
 	// Get returns the organization's budget named name.
-	Get(ctx context.Context, ouID, name string) (*apiv1.Budget, error)
+	Get(ctx context.Context, ouID, name string) (*apiv2.Budget, error)
 	// List returns a page of the organization's budgets matching every filter (type:id).
-	List(ctx context.Context, ouID string, filters []string, labels []string, search, status string, limit, offset int32) (*apiv1.BudgetListResponse, error)
+	List(ctx context.Context, ouID string, filters []string, labels []string, search, status string, limit, offset int32) (*apiv2.BudgetListResponse, error)
 	// Update replaces a budget's editable fields.
-	Update(ctx context.Context, ouID, name string, kind apiv1.Budget) (*apiv1.Budget, error)
+	Update(ctx context.Context, ouID, name string, kind apiv2.Budget) (*apiv2.Budget, error)
 	// Usage returns a page of the budget's usages with their spend this period,
 	// highest first (GET /budgets/{budgetName}/budget-usage).
-	Usage(ctx context.Context, ouID, name string, limit, offset int32) (*apiv1.BudgetUsageListResponse, error)
+	Usage(ctx context.Context, ouID, name string, limit, offset int32) (*apiv2.BudgetUsageListResponse, error)
 	// Delete deletes a budget.
 	Delete(ctx context.Context, ouID, name string) error
 }
@@ -278,10 +278,10 @@ type budgetRequest struct {
 	DisplayName *string
 	Description *string
 	Status      *string
-	Limit       apiv1.BudgetLimit
-	Filters     []apiv1.BudgetFilter
-	Exemptions  []apiv1.BudgetExemption
-	Warnings    *apiv1.BudgetWarnings
+	Limit       apiv2.BudgetLimit
+	Filters     []apiv2.BudgetFilter
+	Exemptions  []apiv2.BudgetExemption
+	Warnings    *apiv2.BudgetWarnings
 	Labels      []string
 }
 
@@ -291,8 +291,8 @@ type budgetUpdateRequest struct {
 	Description *string
 	Status      *string
 	Limit       budgetUpdateLimit
-	Exemptions  []apiv1.BudgetExemption
-	Warnings    *apiv1.BudgetWarnings
+	Exemptions  []apiv2.BudgetExemption
+	Warnings    *apiv2.BudgetWarnings
 	// Labels replace the budget's labels; they can change on any budget.
 	Labels []string
 }
@@ -307,7 +307,7 @@ type budgetUpdateLimit struct {
 // budgetFromKind reads a Budget kind sent to the API; its org-id annotation, if given, must
 // name the caller's organization, and its spec.budgetKey, if given, must be a valid key;
 // other annotations are ignored.
-func budgetFromKind(kind apiv1.Budget) (budgetRequest, error) {
+func budgetFromKind(kind apiv2.Budget) (budgetRequest, error) {
 	if kind.ApiVersion != budgetAPIVersion {
 		return budgetRequest{}, invalidBudget("apiVersion", msgBudget)
 	}
@@ -343,7 +343,7 @@ func budgetFromKind(kind apiv1.Budget) (budgetRequest, error) {
 	return req, nil
 }
 
-func (s *budgetService) Create(ctx context.Context, ouID, createdBy string, kind apiv1.Budget) (*apiv1.Budget, error) {
+func (s *budgetService) Create(ctx context.Context, ouID, createdBy string, kind apiv2.Budget) (*apiv2.Budget, error) {
 	req, err := budgetFromKind(kind)
 	if err != nil {
 		return nil, err
@@ -351,7 +351,7 @@ func (s *budgetService) Create(ctx context.Context, ouID, createdBy string, kind
 	return s.create(ctx, ouID, createdBy, req)
 }
 
-func (s *budgetService) create(ctx context.Context, ouID, createdBy string, req budgetRequest) (*apiv1.Budget, error) {
+func (s *budgetService) create(ctx context.Context, ouID, createdBy string, req budgetRequest) (*apiv2.Budget, error) {
 	if ouID == "" {
 		return nil, gwerr.ErrOrganizationNotFound
 	}
@@ -464,7 +464,7 @@ func (s *budgetService) getBudget(ctx context.Context, ouID, name string) (*gwmo
 	return b, err
 }
 
-func (s *budgetService) Get(ctx context.Context, ouID, name string) (*apiv1.Budget, error) {
+func (s *budgetService) Get(ctx context.Context, ouID, name string) (*apiv2.Budget, error) {
 	b, err := s.getBudget(ctx, ouID, name)
 	if err != nil {
 		return nil, err
@@ -477,7 +477,7 @@ func (s *budgetService) Get(ctx context.Context, ouID, name string) (*apiv1.Budg
 	return s.response(ctx, ouID, b)
 }
 
-func (s *budgetService) List(ctx context.Context, ouID string, filters []string, labels []string, search, status string, limit, offset int32) (*apiv1.BudgetListResponse, error) {
+func (s *budgetService) List(ctx context.Context, ouID string, filters []string, labels []string, search, status string, limit, offset int32) (*apiv2.BudgetListResponse, error) {
 	if ouID == "" {
 		return nil, gwerr.ErrOrganizationNotFound
 	}
@@ -540,7 +540,7 @@ func (s *budgetService) List(ctx context.Context, ouID string, filters []string,
 		if err != nil {
 			return nil, err
 		}
-		reached := make([]apiv1.Budget, 0, len(resps))
+		reached := make([]apiv2.Budget, 0, len(resps))
 		for i, r := range resps {
 			if budgetLimitReached(&r, spends[i]) {
 				reached = append(reached, r)
@@ -548,7 +548,7 @@ func (s *budgetService) List(ctx context.Context, ouID string, filters []string,
 		}
 		total := int32(len(reached))
 		start, end := pageBounds(offset, limit, total)
-		return apiv1.NewBudgetListResponse(reached[start:end], total, limit, offset), nil
+		return apiv2.NewBudgetListResponse(reached[start:end], total, limit, offset), nil
 	}
 	total := int32(len(matched))
 	start, end := pageBounds(offset, limit, total)
@@ -556,11 +556,11 @@ func (s *budgetService) List(ctx context.Context, ouID string, filters []string,
 	if err != nil {
 		return nil, err
 	}
-	return apiv1.NewBudgetListResponse(page, total, limit, offset), nil
+	return apiv2.NewBudgetListResponse(page, total, limit, offset), nil
 }
 
 // response is a budget as the API returns it, with its spend this period.
-func (s *budgetService) response(ctx context.Context, ouID string, b *gwmodels.Budget) (*apiv1.Budget, error) {
+func (s *budgetService) response(ctx context.Context, ouID string, b *gwmodels.Budget) (*apiv2.Budget, error) {
 	resps, _, err := s.responses(ctx, ouID, []*gwmodels.Budget{b})
 	if err != nil {
 		return nil, err
@@ -570,7 +570,7 @@ func (s *budgetService) response(ctx context.Context, ouID string, b *gwmodels.B
 
 // committed is the answer to a write that is already stored. When the spend cannot be read, the
 // budget is returned without it: an error would tell the caller the write did not happen.
-func (s *budgetService) committed(ctx context.Context, ouID string, b *gwmodels.Budget) *apiv1.Budget {
+func (s *budgetService) committed(ctx context.Context, ouID string, b *gwmodels.Budget) *apiv2.Budget {
 	resp, err := s.response(ctx, ouID, b)
 	if err != nil {
 		slog.Error("Failed to read the spend of a saved budget", "budgetId", b.ID, "orgId", ouID, "error", err)
@@ -581,8 +581,8 @@ func (s *budgetService) committed(ctx context.Context, ouID string, b *gwmodels.
 
 // responses are budgets as the API returns them, each with its spend this period
 // (currentPeriod), read in one query.
-func (s *budgetService) responses(ctx context.Context, ouID string, budgets []*gwmodels.Budget) ([]apiv1.Budget, []*big.Rat, error) {
-	out := make([]apiv1.Budget, len(budgets))
+func (s *budgetService) responses(ctx context.Context, ouID string, budgets []*gwmodels.Budget) ([]apiv2.Budget, []*big.Rat, error) {
+	out := make([]apiv2.Budget, len(budgets))
 	spends := make([]*big.Rat, len(budgets))
 	ids := make([]uuid.UUID, len(budgets))
 	orgName := ""
@@ -619,7 +619,7 @@ func (s *budgetService) responses(ctx context.Context, ouID string, budgets []*g
 			spent.Add(spent, rowSpent)
 			unpriced += rowUnpriced
 		}
-		current := apiv1.NewBudgetCurrentPeriod(start.Format(time.DateOnly), usdString(spent), unpriced)
+		current := apiv2.NewBudgetCurrentPeriod(start.Format(time.DateOnly), usdString(spent), unpriced)
 		out[i].Status.CurrentPeriod = current
 		spends[i] = spent
 	}
@@ -662,7 +662,7 @@ func pageBounds(offset, limit, total int32) (start, end int32) {
 	return start, start + min(limit, total-start)
 }
 
-func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, offset int32) (*apiv1.BudgetUsageListResponse, error) {
+func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, offset int32) (*apiv2.BudgetUsageListResponse, error) {
 	if limit == 0 {
 		limit = budgetDefaultPageSize
 	}
@@ -715,18 +715,18 @@ func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, off
 	})
 	total := int32(len(all))
 	from, to := pageBounds(offset, limit, total)
-	page := make([]apiv1.BudgetUsageEntry, 0, to-from)
+	page := make([]apiv2.BudgetUsageEntry, 0, to-from)
 	for _, u := range all[from:to] {
 		usage := u.row.Usage
 		if usage == nil {
 			usage = map[string]string{}
 		}
-		page = append(page, *apiv1.NewBudgetUsageEntry(usage, usdString(u.spent), u.row.UnpricedRequests))
+		page = append(page, *apiv2.NewBudgetUsageEntry(usage, usdString(u.spent), u.row.UnpricedRequests))
 	}
-	return apiv1.NewBudgetUsageListResponse(start.Format(time.DateOnly), page, total, limit, offset), nil
+	return apiv2.NewBudgetUsageListResponse(start.Format(time.DateOnly), page, total, limit, offset), nil
 }
 
-func (s *budgetService) Update(ctx context.Context, ouID, name string, kind apiv1.Budget) (*apiv1.Budget, error) {
+func (s *budgetService) Update(ctx context.Context, ouID, name string, kind apiv2.Budget) (*apiv2.Budget, error) {
 	req, err := budgetFromKind(kind)
 	if err != nil {
 		return nil, err
@@ -817,7 +817,7 @@ func fixedFieldsUnchanged(b *gwmodels.Budget, req budgetRequest) error {
 // update changes a budget's editable fields; Update and Import share it.
 func (s *budgetService) update(
 	ctx context.Context, ouID string, b *gwmodels.Budget, req budgetUpdateRequest, shown shownKeys,
-) (*apiv1.Budget, error) {
+) (*apiv2.Budget, error) {
 	name := b.Name
 	cfg := b.Configuration
 	displayName, err := budgetDisplayName(req.DisplayName, name)
@@ -832,7 +832,7 @@ func (s *budgetService) update(
 		return nil, err
 	}
 	// Period and splitBy are fixed: the new amount and action keep them.
-	limit, err := normalizeBudgetLimit(apiv1.BudgetLimit{
+	limit, err := normalizeBudgetLimit(apiv2.BudgetLimit{
 		Amount: req.Limit.Amount, Period: cfg.Limit.Period, Action: req.Limit.Action, BlockAt: req.Limit.BlockAt,
 	})
 	if err != nil {
@@ -960,7 +960,7 @@ func budgetLabels(labels []string) ([]string, error) {
 // budgetLimitReached reports whether a budget with one shared limit has spent up to the
 // point it acts at this period. A split budget has a limit per value, so it never does.
 // spent is the exact amount: the response's is rounded.
-func budgetLimitReached(b *apiv1.Budget, spent *big.Rat) bool {
+func budgetLimitReached(b *apiv2.Budget, spent *big.Rat) bool {
 	if b.Spec.Limit.SplitBy != nil || b.Status == nil || b.Status.CurrentPeriod == nil {
 		return false
 	}
@@ -1168,7 +1168,7 @@ func normalizeBudget(req budgetRequest) (*gwmodels.BudgetConfig, error) {
 	}, nil
 }
 
-func normalizeBudgetLimit(in apiv1.BudgetLimit) (gwmodels.BudgetLimit, error) {
+func normalizeBudgetLimit(in apiv2.BudgetLimit) (gwmodels.BudgetLimit, error) {
 	out := gwmodels.BudgetLimit{Amount: in.Amount, Period: in.Period, Action: in.Action}
 	// The pattern goes first: it refuses exponents and long strings before they are parsed.
 	valid := budgetAmountPattern.MatchString(in.Amount)
@@ -1203,7 +1203,7 @@ func normalizeBudgetLimit(in apiv1.BudgetLimit) (gwmodels.BudgetLimit, error) {
 }
 
 // normalizeBudgetSplit checks limit.splitBy; nil is one shared limit.
-func normalizeBudgetSplit(in *apiv1.BudgetSplit) (*gwmodels.BudgetSplit, error) {
+func normalizeBudgetSplit(in *apiv2.BudgetSplit) (*gwmodels.BudgetSplit, error) {
 	if in == nil {
 		return nil, nil //nolint:nilnil // no split: one shared limit
 	}
@@ -1239,7 +1239,7 @@ func normalizeBudgetSplit(in *apiv1.BudgetSplit) (*gwmodels.BudgetSplit, error) 
 // project, agent or apiKey filter without an id matches any value ("is set"): usage that
 // carries one; it is then the type's only filter, never listed with filters that name
 // values, and no entry is listed twice.
-func normalizeBudgetFilters(in []apiv1.BudgetFilter) ([]gwmodels.BudgetFilter, error) {
+func normalizeBudgetFilters(in []apiv2.BudgetFilter) ([]gwmodels.BudgetFilter, error) {
 	if len(in) > maxBudgetFilters {
 		return nil, invalidBudget("spec.filters", msgFilters)
 	}
@@ -1334,7 +1334,7 @@ func deref(p *string) string {
 	return *p
 }
 
-func normalizeBudgetExemptions(in []apiv1.BudgetExemption) ([]gwmodels.BudgetExemption, error) {
+func normalizeBudgetExemptions(in []apiv2.BudgetExemption) ([]gwmodels.BudgetExemption, error) {
 	if len(in) > maxBudgetExemptions {
 		return nil, invalidBudget("spec.exemptions", msgExemptions)
 	}
@@ -1373,7 +1373,7 @@ func normalizeBudgetExemptions(in []apiv1.BudgetExemption) ([]gwmodels.BudgetExe
 	return out, nil
 }
 
-func normalizeBudgetWarnings(in *apiv1.BudgetWarnings) (*gwmodels.BudgetWarnings, error) {
+func normalizeBudgetWarnings(in *apiv2.BudgetWarnings) (*gwmodels.BudgetWarnings, error) {
 	if in == nil {
 		return nil, nil //nolint:nilnil // warnings are optional
 	}
@@ -1504,7 +1504,7 @@ func warningProjects(b *gwmodels.BudgetConfig) []string {
 // unless the caller holds events:read, the permission that lists channels. It is checked before
 // the channels are looked up. Keeping or removing channels needs nothing more than the write.
 // Names are compared as they are stored, trimmed.
-func (s *budgetService) requireChannelAccess(ctx context.Context, current *gwmodels.BudgetWarnings, next *apiv1.BudgetWarnings) error {
+func (s *budgetService) requireChannelAccess(ctx context.Context, current *gwmodels.BudgetWarnings, next *apiv2.BudgetWarnings) error {
 	if next == nil || len(next.Channels) == 0 || s.canNameChannels(ctx) {
 		return nil
 	}
@@ -1620,29 +1620,29 @@ func (s *budgetService) checkAgent(ctx context.Context, ouID, project, name, fie
 
 // BudgetAsKind is a stored budget as the API returns it: the Budget kind, with the org-id
 // annotation, spec.budgetKey and the server's fields in status.
-func BudgetAsKind(b *gwmodels.Budget) *apiv1.Budget {
+func BudgetAsKind(b *gwmodels.Budget) *apiv2.Budget {
 	c := b.Configuration
-	filters := make([]apiv1.BudgetFilter, 0, len(c.Filters))
+	filters := make([]apiv2.BudgetFilter, 0, len(c.Filters))
 	for _, x := range c.Filters {
-		filters = append(filters, apiv1.BudgetFilter{Type: x.Type, Id: x.ID, Project: x.Project, Expression: x.Expression})
+		filters = append(filters, apiv2.BudgetFilter{Type: x.Type, Id: x.ID, Project: x.Project, Expression: x.Expression})
 	}
-	exemptions := make([]apiv1.BudgetExemption, 0, len(c.Exemptions))
+	exemptions := make([]apiv2.BudgetExemption, 0, len(c.Exemptions))
 	for _, x := range c.Exemptions {
-		exemptions = append(exemptions, apiv1.BudgetExemption{Type: x.Type, Id: x.ID, Project: x.Project, Expression: x.Expression})
+		exemptions = append(exemptions, apiv2.BudgetExemption{Type: x.Type, Id: x.ID, Project: x.Project, Expression: x.Expression})
 	}
 	displayName, status := c.DisplayName, c.Status
-	budgetSpec := apiv1.BudgetSpec{
+	budgetSpec := apiv2.BudgetSpec{
 		DisplayName: &displayName, Description: c.Description, Status: &status,
-		Limit:   apiv1.BudgetLimit{Amount: c.Limit.Amount, Period: c.Limit.Period, Action: c.Limit.Action, BlockAt: c.Limit.BlockAt},
+		Limit:   apiv2.BudgetLimit{Amount: c.Limit.Amount, Period: c.Limit.Period, Action: c.Limit.Action, BlockAt: c.Limit.BlockAt},
 		Filters: filters, Exemptions: exemptions,
 	}
 	if c.Limit.SplitBy != nil {
-		budgetSpec.Limit.SplitBy = &apiv1.BudgetSplit{Type: c.Limit.SplitBy.Type, Expression: c.Limit.SplitBy.Expression}
+		budgetSpec.Limit.SplitBy = &apiv2.BudgetSplit{Type: c.Limit.SplitBy.Type, Expression: c.Limit.SplitBy.Expression}
 	}
 	if c.Warnings != nil {
-		budgetSpec.Warnings = &apiv1.BudgetWarnings{Thresholds: c.Warnings.Thresholds, Channels: c.Warnings.Channels}
+		budgetSpec.Warnings = &apiv2.BudgetWarnings{Thresholds: c.Warnings.Thresholds, Channels: c.Warnings.Channels}
 	}
-	metadata := apiv1.BudgetMetadata{Name: b.Name}
+	metadata := apiv2.BudgetMetadata{Name: b.Name}
 	metadata.Labels = c.Labels
 	annotations := map[string]string{}
 	if b.OrgName != "" {
@@ -1654,11 +1654,11 @@ func BudgetAsKind(b *gwmodels.Budget) *apiv1.Budget {
 	if len(annotations) > 0 {
 		metadata.Annotations = &annotations
 	}
-	serverStatus := apiv1.NewBudgetServerStatus(b.CreatedAt, b.UpdatedAt)
+	serverStatus := apiv2.NewBudgetServerStatus(b.CreatedAt, b.UpdatedAt)
 	if b.CreatedBy != "" {
 		serverStatus.CreatedBy = &b.CreatedBy
 	}
-	kind := apiv1.NewBudget(budgetAPIVersion, gwmodels.KindBudget, metadata, budgetSpec)
+	kind := apiv2.NewBudget(budgetAPIVersion, gwmodels.KindBudget, metadata, budgetSpec)
 	kind.Status = serverStatus
 	return kind
 }

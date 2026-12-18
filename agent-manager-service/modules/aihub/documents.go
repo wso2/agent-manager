@@ -23,7 +23,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -42,13 +42,13 @@ const (
 
 // toAPIPortalDocument renders a registration as its document. The shared key is
 // never part of it.
-func toAPIPortalDocument(p *Portal) apiv1.ApiPortalDocument {
-	meta := apiv1.AIHubDocumentMetadata{Name: p.Handle}
+func toAPIPortalDocument(p *Portal) apiv2.ApiPortalDocument {
+	meta := apiv2.AIHubDocumentMetadata{Name: p.Handle}
 	if p.ID != uuid.Nil {
 		uid := p.ID.String()
 		meta.Uid = &uid
 	}
-	status := apiv1.ApiPortalStatus{State: p.Status}
+	status := apiv2.ApiPortalStatus{State: p.Status}
 	if p.CreatedBy != nil && *p.CreatedBy != "" {
 		status.CreatedBy = p.CreatedBy
 	}
@@ -62,11 +62,11 @@ func toAPIPortalDocument(p *Portal) apiv1.ApiPortalDocument {
 	}
 	displayName, url := p.DisplayName, p.URL
 	description := valueOrEmpty(p.Description)
-	return apiv1.ApiPortalDocument{
+	return apiv2.ApiPortalDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindAPIPortal,
 		Metadata:   meta,
-		Spec: apiv1.ApiPortalSpec{
+		Spec: apiv2.ApiPortalSpec{
 			DisplayName: &displayName,
 			Description: &description,
 			Url:         &url,
@@ -78,23 +78,23 @@ func toAPIPortalDocument(p *Portal) apiv1.ApiPortalDocument {
 
 // toAPIPortalList renders one page of the organization's portals, of total matching;
 // limit and offset are already bounded.
-func toAPIPortalList(page []Portal, total, limit, offset int) apiv1.ApiPortalListResponse {
-	docs := make([]apiv1.ApiPortalDocument, 0, len(page))
+func toAPIPortalList(page []Portal, total, limit, offset int) apiv2.ApiPortalListResponse {
+	docs := make([]apiv2.ApiPortalDocument, 0, len(page))
 	for i := range page {
 		docs = append(docs, toAPIPortalDocument(&page[i]))
 	}
 	//nolint:gosec // limit and offset are bounded by the handler; total is a row count
 	count, l, o, t := int32(len(docs)), int32(limit), int32(offset), int32(min(total, math.MaxInt32))
-	return apiv1.ApiPortalListResponse{
+	return apiv2.ApiPortalListResponse{
 		Count:      count,
 		List:       docs,
-		Pagination: apiv1.Pagination{Limit: &l, Offset: &o, Total: &t},
+		Pagination: apiv2.Pagination{Limit: &l, Offset: &o, Total: &t},
 	}
 }
 
 // portalInputFromDocument turns a posted document into the registration to create.
 // Fields the service checks (lengths, URLs, the key) are left to it.
-func portalInputFromDocument(doc apiv1.ApiPortalDocument) (PortalInput, error) {
+func portalInputFromDocument(doc apiv2.ApiPortalDocument) (PortalInput, error) {
 	if err := checkAPIPortalDocument(doc); err != nil {
 		return PortalInput{}, err
 	}
@@ -116,7 +116,7 @@ func portalInputFromDocument(doc apiv1.ApiPortalDocument) (PortalInput, error) {
 
 // portalUpdateFromDocument turns a PUT body into the update. metadata.name must be the
 // portal in the path; spec fields left out keep their stored values.
-func portalUpdateFromDocument(doc apiv1.ApiPortalDocument, handle string) (PortalUpdate, error) {
+func portalUpdateFromDocument(doc apiv2.ApiPortalDocument, handle string) (PortalUpdate, error) {
 	if err := checkAPIPortalDocument(doc); err != nil {
 		return PortalUpdate{}, err
 	}
@@ -134,7 +134,7 @@ func portalUpdateFromDocument(doc apiv1.ApiPortalDocument, handle string) (Porta
 }
 
 // checkAPIPortalDocument verifies the parts a Go type cannot.
-func checkAPIPortalDocument(doc apiv1.ApiPortalDocument) error {
+func checkAPIPortalDocument(doc apiv2.ApiPortalDocument) error {
 	if doc.ApiVersion != GroupVersion {
 		return fmt.Errorf("%w: apiVersion must be %q, got %q", httpx.ErrInvalidInput, GroupVersion, doc.ApiVersion)
 	}

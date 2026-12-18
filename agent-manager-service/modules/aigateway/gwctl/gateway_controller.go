@@ -34,7 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -172,7 +172,7 @@ func (c *gatewayController) RegisterGateway(w http.ResponseWriter, r *http.Reque
 	log := logger.GetLogger(ctx)
 	ouID := modkit.OrgID(ctx)
 
-	var doc apiv1.GatewayDocument
+	var doc apiv2.GatewayDocument
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&doc); err != nil {
 		log.Error("RegisterGateway: failed to decode the document", "ouID", ouID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -236,14 +236,14 @@ func (c *gatewayController) ListGateways(w http.ResponseWriter, r *http.Request)
 		filters.FunctionalityType = &typeParam
 	}
 	if statusParam := query.Get("status"); statusParam != "" {
-		isActive := statusParam == string(apiv1.GATEWAYSTATUS_ACTIVE)
+		isActive := statusParam == string(apiv2.GATEWAYSTATUS_ACTIVE)
 		filters.Status = &isActive
 	}
 	switch hosting := query.Get("hosting"); hosting {
 	case "":
-	case string(apiv1.GATEWAYHOSTING_MANAGED):
+	case string(apiv2.GATEWAYHOSTING_MANAGED):
 		filters.Hosting = gwmodels.GatewayHostingManaged
-	case string(apiv1.GATEWAYHOSTING_SELF_HOSTED):
+	case string(apiv2.GATEWAYHOSTING_SELF_HOSTED):
 		filters.Hosting = gwmodels.GatewayHostingSelfHosted
 	default:
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "hosting must be MANAGED or SELF_HOSTED")
@@ -266,7 +266,7 @@ func (c *gatewayController) UpdateGateway(w http.ResponseWriter, r *http.Request
 	ouID := modkit.OrgID(ctx)
 	gatewayID := strings.TrimSpace(r.PathValue("gatewayID"))
 
-	var doc apiv1.GatewayDocument
+	var doc apiv2.GatewayDocument
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&doc); err != nil {
 		log.Error("UpdateGateway: failed to decode the document", "ouID", ouID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -381,9 +381,9 @@ func (c *gatewayController) ListGatewayTokens(w http.ResponseWriter, r *http.Req
 	}
 
 	// Map service DTOs to spec types
-	tokenInfos := make([]apiv1.GatewayTokenInfo, 0, len(svcResp.List))
+	tokenInfos := make([]apiv2.GatewayTokenInfo, 0, len(svcResp.List))
 	for _, t := range svcResp.List {
-		info := apiv1.NewGatewayTokenInfo(t.ID, t.Prefix, t.Status, t.CreatedAt)
+		info := apiv2.NewGatewayTokenInfo(t.ID, t.Prefix, t.Status, t.CreatedAt)
 		if t.RevokedAt != nil {
 			info.SetRevokedAt(*t.RevokedAt)
 		} else {
@@ -392,7 +392,7 @@ func (c *gatewayController) ListGatewayTokens(w http.ResponseWriter, r *http.Req
 		tokenInfos = append(tokenInfos, *info)
 	}
 
-	response := apiv1.NewGatewayTokenListResponse(int32(svcResp.Count), tokenInfos)
+	response := apiv2.NewGatewayTokenListResponse(int32(svcResp.Count), tokenInfos)
 	httpx.WriteSuccessResponse(w, http.StatusOK, response)
 }
 
@@ -406,7 +406,7 @@ func (c *gatewayController) RotateGatewayToken(w http.ResponseWriter, r *http.Re
 	// The request body is optional; its only field, orgId, may name only the
 	// caller's own org.
 	if r.Body != nil && r.ContentLength != 0 {
-		var req apiv1.RotateGatewayTokenRequest
+		var req apiv2.RotateGatewayTokenRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			log.Error("RotateGatewayToken: failed to decode request", "error", err)
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -432,7 +432,7 @@ func (c *gatewayController) RotateGatewayToken(w http.ResponseWriter, r *http.Re
 	modkit.AuditDetail(ctx, "tokenId", tokenResp.ID)
 
 	// Convert to spec response
-	response := apiv1.GatewayTokenResponse{
+	response := apiv2.GatewayTokenResponse{
 		GatewayId: tokenResp.GatewayID,
 		Token:     tokenResp.Token,
 		TokenId:   tokenResp.ID,
@@ -490,8 +490,8 @@ func (c *gatewayController) GetGatewayStatus(w http.ResponseWriter, r *http.Requ
 // Helper conversion functions
 
 // canonicalGatewayType uppercases the stored lowercase role for the wire enum.
-func canonicalGatewayType(role string) apiv1.GatewayType {
-	return apiv1.GatewayType(strings.ToUpper(role))
+func canonicalGatewayType(role string) apiv2.GatewayType {
+	return apiv2.GatewayType(strings.ToUpper(role))
 }
 
 // gatewayResponseID returns a registered gateway's identifier for an audit

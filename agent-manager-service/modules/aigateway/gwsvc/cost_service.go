@@ -40,7 +40,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 )
 
@@ -119,7 +119,7 @@ type CostService interface {
 	// Costs returns the organization's costs over the kept months, one entry per value of
 	// groupBy, limited by every filter (type:value[,value...]). orgName is the organization's
 	// handle, the id of its one entry when grouped by organization.
-	Costs(ctx context.Context, ouID, orgName, groupBy string, filters []string) (*apiv1.CostReport, error)
+	Costs(ctx context.Context, ouID, orgName, groupBy string, filters []string) (*apiv2.CostReport, error)
 }
 
 type costService struct {
@@ -442,7 +442,7 @@ type costTotals struct {
 	unavailable int64
 }
 
-func (s *costService) Costs(ctx context.Context, ouID, orgName, groupBy string, filters []string) (*apiv1.CostReport, error) {
+func (s *costService) Costs(ctx context.Context, ouID, orgName, groupBy string, filters []string) (*apiv2.CostReport, error) {
 	if ouID == "" {
 		return nil, gwerr.ErrOrganizationNotFound
 	}
@@ -513,22 +513,22 @@ func (s *costService) Costs(ctx context.Context, ouID, orgName, groupBy string, 
 		}
 		return costGroupName(ordered[i]) < costGroupName(ordered[j])
 	})
-	out := make([]apiv1.CostByGroup, 0, len(ordered))
+	out := make([]apiv2.CostByGroup, 0, len(ordered))
 	for _, g := range ordered {
-		monthly := make([]apiv1.MonthlyCost, costMonths)
+		monthly := make([]apiv2.MonthlyCost, costMonths)
 		for m, c := range g.byMonth {
-			monthly[m] = *apiv1.NewMonthlyCost(months[m], usdString(c))
+			monthly[m] = *apiv2.NewMonthlyCost(months[m], usdString(c))
 		}
-		entry := apiv1.NewCostByGroup(
-			*apiv1.NewNullableString(g.id),
+		entry := apiv2.NewCostByGroup(
+			*apiv2.NewNullableString(g.id),
 			usdString(g.total),
-			*apiv1.NewUnpricedRequests(g.missing, g.unavailable),
+			*apiv2.NewUnpricedRequests(g.missing, g.unavailable),
 			monthly,
 		)
 		entry.Project = g.project
 		out = append(out, *entry)
 	}
-	return apiv1.NewCostReport(out), nil
+	return apiv2.NewCostReport(out), nil
 }
 
 // hideKey returns r with the name of its API key replaced when the caller is not shown it.

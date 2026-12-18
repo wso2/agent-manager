@@ -29,7 +29,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -159,7 +159,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, into any) bool {
 	return true
 }
 
-func toGatewayPolicies(in []apiv1.GatewayPolicy) []gwmodels.GatewayPolicy {
+func toGatewayPolicies(in []apiv2.GatewayPolicy) []gwmodels.GatewayPolicy {
 	if len(in) == 0 {
 		return nil
 	}
@@ -170,18 +170,18 @@ func toGatewayPolicies(in []apiv1.GatewayPolicy) []gwmodels.GatewayPolicy {
 	return out
 }
 
-func fromGatewayPolicies(in []gwmodels.GatewayPolicy) []apiv1.GatewayPolicy {
-	out := make([]apiv1.GatewayPolicy, 0, len(in))
+func fromGatewayPolicies(in []gwmodels.GatewayPolicy) []apiv2.GatewayPolicy {
+	out := make([]apiv2.GatewayPolicy, 0, len(in))
 	for _, p := range in {
-		out = append(out, apiv1.GatewayPolicy{Name: p.Name, Version: p.Version, Params: p.Params, ExecutionCondition: p.ExecutionCondition})
+		out = append(out, apiv2.GatewayPolicy{Name: p.Name, Version: p.Version, Params: p.Params, ExecutionCondition: p.ExecutionCondition})
 	}
 	return out
 }
 
-func deploymentSummaries(in []gwmodels.DeploymentSummary) []apiv1.DeploymentSummary {
-	out := make([]apiv1.DeploymentSummary, 0, len(in))
+func deploymentSummaries(in []gwmodels.DeploymentSummary) []apiv2.DeploymentSummary {
+	out := make([]apiv2.DeploymentSummary, 0, len(in))
 	for _, d := range in {
-		s := apiv1.DeploymentSummary{GatewayId: d.GatewayID.String(), GatewayName: d.GatewayName, Status: string(d.Status), DeployedAt: d.DeployedAt}
+		s := apiv2.DeploymentSummary{GatewayId: d.GatewayID.String(), GatewayName: d.GatewayName, Status: string(d.Status), DeployedAt: d.DeployedAt}
 		if d.VHost != "" {
 			v := d.VHost
 			s.Vhost = &v
@@ -218,8 +218,8 @@ func placementWarnings(c *modelController, outcome *gwsvc.PlacementOutcome) []st
 	return out
 }
 
-func modelGatewayConfig(v *gwsvc.ModelGatewayView, warnings []string) apiv1.ModelGatewayConfig {
-	out := apiv1.ModelGatewayConfig{Gateways: v.Gateways, Deployments: deploymentSummaries(v.Deployments), Warnings: warnings}
+func modelGatewayConfig(v *gwsvc.ModelGatewayView, warnings []string) apiv2.ModelGatewayConfig {
+	out := apiv2.ModelGatewayConfig{Gateways: v.Gateways, Deployments: deploymentSummaries(v.Deployments), Warnings: warnings}
 	if g := v.Model.Gateway; g != nil {
 		out.Policies, out.FaultPolicies = fromGatewayPolicies(g.Policies), fromGatewayPolicies(g.FaultPolicies)
 	}
@@ -244,7 +244,7 @@ func (c *modelController) UpdateModelGatewayConfig(w http.ResponseWriter, r *htt
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
 	handle := r.PathValue(pathParamModelID)
-	var body apiv1.ModelGatewayConfig
+	var body apiv2.ModelGatewayConfig
 	if !decodeBody(w, r, &body) {
 		return
 	}
@@ -268,23 +268,23 @@ func (c *modelController) UpdateModelGatewayConfig(w http.ResponseWriter, r *htt
 	httpx.WriteSuccessResponse(w, http.StatusOK, modelGatewayConfig(v, placementWarnings(c, outcome)))
 }
 
-func modelEndpointGatewayConfig(v *gwsvc.ModelEndpointGatewayView, warnings []string) apiv1.ModelEndpointGatewayConfig {
-	out := apiv1.ModelEndpointGatewayConfig{
+func modelEndpointGatewayConfig(v *gwsvc.ModelEndpointGatewayView, warnings []string) apiv2.ModelEndpointGatewayConfig {
+	out := apiv2.ModelEndpointGatewayConfig{
 		Gateways: v.Gateways, Deployments: deploymentSummaries(v.Deployments), Warnings: warnings,
-		BaseUrls: make([]apiv1.ModelEndpointBaseUrl, 0, len(v.BaseURLs)),
+		BaseUrls: make([]apiv2.ModelEndpointBaseUrl, 0, len(v.BaseURLs)),
 	}
 	for _, b := range v.BaseURLs {
 		name := b.GatewayName
-		out.BaseUrls = append(out.BaseUrls, apiv1.ModelEndpointBaseUrl{GatewayId: b.GatewayID, GatewayName: &name, Url: b.URL + b.Context})
+		out.BaseUrls = append(out.BaseUrls, apiv2.ModelEndpointBaseUrl{GatewayId: b.GatewayID, GatewayName: &name, Url: b.URL + b.Context})
 	}
 	g := v.Endpoint.Gateway
 	if g == nil {
 		return out
 	}
 	enabled := g.Security.Enabled
-	out.Security = &apiv1.ModelEndpointSecurity{Enabled: &enabled}
+	out.Security = &apiv2.ModelEndpointSecurity{Enabled: &enabled}
 	out.Policies = fromGatewayPolicies(g.Policies)
-	out.Transformers = make([]apiv1.ModelEndpointTransformer, 0, len(g.Transformers))
+	out.Transformers = make([]apiv2.ModelEndpointTransformer, 0, len(g.Transformers))
 	for _, t := range g.Transformers {
 		provider := t.ProviderID
 		if provider != nil {
@@ -292,7 +292,7 @@ func modelEndpointGatewayConfig(v *gwsvc.ModelEndpointGatewayView, warnings []st
 				provider = &handle
 			}
 		}
-		out.Transformers = append(out.Transformers, apiv1.ModelEndpointTransformer{
+		out.Transformers = append(out.Transformers, apiv2.ModelEndpointTransformer{
 			Provider: provider, Template: t.Template, Type: t.Type, Version: t.Version, Params: t.Params,
 		})
 	}
@@ -322,7 +322,7 @@ func (c *modelController) UpdateModelEndpointGatewayConfig(w http.ResponseWriter
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	var body apiv1.ModelEndpointGatewayConfig
+	var body apiv2.ModelEndpointGatewayConfig
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &body) != nil || json.Unmarshal(raw, &fields) != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -406,7 +406,7 @@ func (c *modelController) ListModelEndpointAPIKeys(w http.ResponseWriter, r *htt
 // CreateModelEndpointAPIKey handles POST /api/v1/model-endpoints/{endpointId}/api-keys.
 func (c *modelController) CreateModelEndpointAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var req apiv1.CreateLLMAPIKeyRequest
+	var req apiv2.CreateLLMAPIKeyRequest
 	if !decodeBody(w, r, &req) {
 		return
 	}
@@ -427,7 +427,7 @@ func (c *modelController) CreateModelEndpointAPIKey(w http.ResponseWriter, r *ht
 // RotateModelEndpointAPIKey handles PUT /api/v1/model-endpoints/{endpointId}/api-keys/{keyName}.
 func (c *modelController) RotateModelEndpointAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var req apiv1.RotateLLMAPIKeyRequest
+	var req apiv2.RotateLLMAPIKeyRequest
 	if r.ContentLength != 0 && !decodeBody(w, r, &req) {
 		return
 	}
@@ -459,9 +459,9 @@ func (c *modelController) RevokeModelEndpointAPIKey(w http.ResponseWriter, r *ht
 // 		writeModelGatewayError(w, ctx, "ListModelConsumers", err)
 // 		return
 // 	}
-// 	items := make([]apiv1.ModelConsumerItem, 0, len(consumers))
+// 	items := make([]apiv2.ModelConsumerItem, 0, len(consumers))
 // 	for _, m := range consumers {
-// 		item := apiv1.ModelConsumerItem{
+// 		item := apiv2.ModelConsumerItem{
 // 			ConsumerType: "agent", ConsumerName: m.AgentName, ProjectName: m.ProjectName,
 // 			ConfigurationName: m.ConfigurationName, EndpointName: m.Endpoint,
 // 		}
@@ -471,5 +471,5 @@ func (c *modelController) RevokeModelEndpointAPIKey(w http.ResponseWriter, r *ht
 // 		}
 // 		items = append(items, item)
 // 	}
-// 	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.ModelConsumerListResponse{Consumers: items, Total: int32(len(items))})
+// 	httpx.WriteSuccessResponse(w, http.StatusOK, apiv2.ModelConsumerListResponse{Consumers: items, Total: int32(len(items))})
 // }

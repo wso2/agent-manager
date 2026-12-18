@@ -26,7 +26,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/mcp/tools"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/webconsole"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
@@ -205,7 +205,7 @@ func MakeHTTPHandlerWithModules(params *wiring.AppParams, extraAPIRoutes func(*h
 		}
 		on = modules.On
 	}
-	registerModuleDisabled(apiMux, apiv1.Operations, on)
+	registerModuleDisabled(apiMux, apiv2.Operations, on)
 
 	mux.Handle("/api/v1/", http.StripPrefix("/api/v1", signedIn(params, apiMux, apiMiddleware)))
 

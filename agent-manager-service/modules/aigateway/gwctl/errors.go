@@ -26,7 +26,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -122,7 +122,7 @@ func handleBudgetErrors(w http.ResponseWriter, r *http.Request, err error, fallb
 		httpx.WriteErrorResponseWithReason(w, status, be.Message, "", be.Code)
 		return
 	}
-	body := apiv1.NewErrorResponse(be.Message, be.Code)
+	body := apiv2.NewErrorResponse(be.Message, be.Code)
 	body.AdditionalData = map[string]interface{}{"field": be.Field}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

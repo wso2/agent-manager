@@ -26,7 +26,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -69,18 +69,18 @@ func writeDocumentError(w http.ResponseWriter, err error) {
 }
 
 // agentDocument renders a stored agent as a document.
-func agentDocument(a *models.AgentResponse) apiv1.AgentDocument {
-	doc := apiv1.AgentDocument{
+func agentDocument(a *models.AgentResponse) apiv2.AgentDocument {
+	doc := apiv2.AgentDocument{
 		ApiVersion: documentGroupVersion,
 		Kind:       kindAgent,
-		Metadata: apiv1.DocumentMetadata{
+		Metadata: apiv2.DocumentMetadata{
 			Name:        a.Name,
 			Annotations: modkit.ProjectAnnotations(a.ProjectName),
 		},
-		Spec: apiv1.AgentSpec{
+		Spec: apiv2.AgentSpec{
 			DisplayName:  a.DisplayName,
-			Provisioning: apiv1.AgentProvisioning{Type: a.Provisioning.Type},
-			AgentType:    apiv1.AgentType{Type: a.Type.Type},
+			Provisioning: apiv2.AgentProvisioning{Type: a.Provisioning.Type},
+			AgentType:    apiv2.AgentType{Type: a.Type.Type},
 		},
 	}
 	if a.UUID != "" {
@@ -90,7 +90,7 @@ func agentDocument(a *models.AgentResponse) apiv1.AgentDocument {
 		created := a.CreatedAt
 		doc.Metadata.CreationTimestamp = &created
 	}
-	status := &apiv1.AgentStatus{}
+	status := &apiv2.AgentStatus{}
 	if a.CreatedBy != nil && a.CreatedBy.ID != "" {
 		status.CreatedBy = &a.CreatedBy.ID
 	}
@@ -117,27 +117,27 @@ func agentDocument(a *models.AgentResponse) apiv1.AgentDocument {
 }
 
 // identityDocument renders a stored identity; nil when the agent has none.
-func identityDocument(identity *models.AgentIdentity) *apiv1.AgentIdentity {
+func identityDocument(identity *models.AgentIdentity) *apiv2.AgentIdentity {
 	if identity == nil {
 		return nil
 	}
-	claims := make([]apiv1.AgentIdentityClaim, 0, len(identity.Claims))
+	claims := make([]apiv2.AgentIdentityClaim, 0, len(identity.Claims))
 	for _, c := range identity.Claims {
-		claims = append(claims, apiv1.AgentIdentityClaim{Claim: c.Claim, Value: c.Value})
+		claims = append(claims, apiv2.AgentIdentityClaim{Claim: c.Claim, Value: c.Value})
 	}
-	return &apiv1.AgentIdentity{Source: string(identity.Source), Issuer: identity.Issuer, Claims: claims}
+	return &apiv2.AgentIdentity{Source: string(identity.Source), Issuer: identity.Issuer, Claims: claims}
 }
 
 // agentList renders one page of agents in the list envelope.
-func agentList(agents []*models.AgentResponse, limit, offset, total int32) apiv1.AgentListResponse {
-	list := make([]apiv1.AgentDocument, 0, len(agents))
+func agentList(agents []*models.AgentResponse, limit, offset, total int32) apiv2.AgentListResponse {
+	list := make([]apiv2.AgentDocument, 0, len(agents))
 	for _, a := range agents {
 		list = append(list, agentDocument(a))
 	}
-	return apiv1.AgentListResponse{
+	return apiv2.AgentListResponse{
 		Count: int32(len(list)),
 		List:  list,
-		Pagination: apiv1.Pagination{
+		Pagination: apiv2.Pagination{
 			Limit:  &limit,
 			Offset: &offset,
 			Total:  &total,
@@ -146,8 +146,8 @@ func agentList(agents []*models.AgentResponse, limit, offset, total int32) apiv1
 }
 
 // decodeAgentDocument decodes a posted Agent document and checks its envelope; it also returns the raw spec.
-func decodeAgentDocument(body []byte) (apiv1.AgentDocument, map[string]json.RawMessage, error) {
-	var doc apiv1.AgentDocument
+func decodeAgentDocument(body []byte) (apiv2.AgentDocument, map[string]json.RawMessage, error) {
+	var doc apiv2.AgentDocument
 	if err := json.Unmarshal(body, &doc); err != nil {
 		var syntax *json.SyntaxError
 		if errors.As(err, &syntax) || !json.Valid(body) {
@@ -184,17 +184,17 @@ func decodeAgentDocument(body []byte) (apiv1.AgentDocument, map[string]json.RawM
 }
 
 // agentCreateFromDocument turns a POST body into the create request and the project it names.
-func agentCreateFromDocument(body []byte) (apiv1.AgentDocument, apiv1.CreateAgentRequest, error) {
+func agentCreateFromDocument(body []byte) (apiv2.AgentDocument, apiv2.CreateAgentRequest, error) {
 	doc, _, err := decodeAgentDocument(body)
 	if err != nil {
-		return doc, apiv1.CreateAgentRequest{}, err
+		return doc, apiv2.CreateAgentRequest{}, err
 	}
 	agentType := doc.Spec.AgentType
-	req := apiv1.CreateAgentRequest{
+	req := apiv2.CreateAgentRequest{
 		Name:         doc.Metadata.Name,
 		DisplayName:  doc.Spec.DisplayName,
 		Description:  doc.Spec.Description,
-		Provisioning: apiv1.Provisioning{Type: doc.Spec.Provisioning.Type},
+		Provisioning: apiv2.Provisioning{Type: doc.Spec.Provisioning.Type},
 		Labels:       doc.Spec.Labels,
 		Identity:     doc.Spec.Identity,
 	}
@@ -205,26 +205,26 @@ func agentCreateFromDocument(body []byte) (apiv1.AgentDocument, apiv1.CreateAgen
 }
 
 // agentUpdateFromDocument turns a PUT body into the update request, keeping what it omits and refusing a change to a field fixed at creation.
-func agentUpdateFromDocument(body []byte, stored *models.AgentResponse) (apiv1.UpdateAgentBasicInfoRequest, services.AgentIdentityUpdate, error) {
+func agentUpdateFromDocument(body []byte, stored *models.AgentResponse) (apiv2.UpdateAgentBasicInfoRequest, services.AgentIdentityUpdate, error) {
 	doc, rawSpec, err := decodeAgentDocument(body)
 	if err != nil {
-		return apiv1.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, err
+		return apiv2.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, err
 	}
 	if doc.Metadata.Name != stored.Name {
-		return apiv1.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, fmt.Errorf("%w: metadata.name does not match the agent in the path", errDocument)
+		return apiv2.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, fmt.Errorf("%w: metadata.name does not match the agent in the path", errDocument)
 	}
 	if modkit.ProjectOf(doc.Metadata.Annotations) != stored.ProjectName {
-		return apiv1.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, fmt.Errorf("%w: the project annotation does not match the project of the agent", errDocument)
+		return apiv2.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, fmt.Errorf("%w: the project annotation does not match the project of the agent", errDocument)
 	}
 	if _, ok := rawSpec["provisioning"]; ok && doc.Spec.Provisioning.Type != stored.Provisioning.Type {
-		return apiv1.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, fmt.Errorf("%w: apiv1.provisioning cannot be changed", errDocument)
+		return apiv2.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, fmt.Errorf("%w: apiv2.provisioning cannot be changed", errDocument)
 	}
 	// Only the type is compared: it is derived from provisioning, and no subtype is stored.
 	if _, ok := rawSpec["agentType"]; ok && doc.Spec.AgentType.Type != stored.Type.Type {
-		return apiv1.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, fmt.Errorf("%w: apiv1.agentType cannot be changed", errDocument)
+		return apiv2.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, fmt.Errorf("%w: apiv2.agentType cannot be changed", errDocument)
 	}
 
-	req := apiv1.UpdateAgentBasicInfoRequest{
+	req := apiv2.UpdateAgentBasicInfoRequest{
 		DisplayName: doc.Spec.DisplayName,
 		Description: stored.Description,
 		Labels:      doc.Spec.Labels,
@@ -237,7 +237,7 @@ func agentUpdateFromDocument(body []byte, stored *models.AgentResponse) (apiv1.U
 	if doc.Spec.Identity.IsSet() {
 		requested := doc.Spec.Identity.Get()
 		if requested != nil && stored.Identity != nil && requested.Source != string(stored.Identity.Source) {
-			return apiv1.UpdateAgentBasicInfoRequest{}, identity, fmt.Errorf("%w: spec.identity.source cannot be changed", errDocument)
+			return apiv2.UpdateAgentBasicInfoRequest{}, identity, fmt.Errorf("%w: spec.identity.source cannot be changed", errDocument)
 		}
 		identity = services.AgentIdentityUpdate{Set: true, Identity: requested}
 	}

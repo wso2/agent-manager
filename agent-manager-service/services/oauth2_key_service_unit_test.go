@@ -37,7 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/keymanager"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
@@ -297,9 +297,9 @@ func newOAuth2KeyTestServiceWithRepo(t *testing.T, srv *fakeIdentityServer) (OAu
 	return svc, idp, repo, keys
 }
 
-func createTestKey(t *testing.T, svc OAuth2KeyService) *apiv1.OAuth2KeyDocument {
+func createTestKey(t *testing.T, svc OAuth2KeyService) *apiv2.OAuth2KeyDocument {
 	t.Helper()
-	key, err := svc.Create(auditableCtx(t), identityProviderTestOU, "orders", &apiv1.OAuth2KeySpec{
+	key, err := svc.Create(auditableCtx(t), identityProviderTestOU, "orders", &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{
 			"client_name": "Orders", "token_endpoint_auth_method": "client_secret_post", "grant_types": []any{"client_credentials"},
 		},
@@ -345,7 +345,7 @@ func TestOAuth2KeyCreateRegistersClientAndReturnsSecretOnce(t *testing.T) {
 	require.Len(t, list.List, 1)
 	assert.Nil(t, list.List[0].Status.ConsumerSecret, "the secret is never returned again")
 
-	_, err = svc.Create(auditableCtx(t), identityProviderTestOU, "orders", &apiv1.OAuth2KeySpec{
+	_, err = svc.Create(auditableCtx(t), identityProviderTestOU, "orders", &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{"client_name": "Again", "grant_types": []any{"client_credentials"}},
 	})
 	assert.ErrorIs(t, err, utils.ErrOAuth2KeyHandleTaken)
@@ -380,7 +380,7 @@ func TestOAuth2KeyCreateRefusesBeforeRegistering(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			srv := newFakeIdentityServer(t)
 			svc, _, repo, _ := newOAuth2KeyTestServiceWithRepo(t, srv)
-			_, err := svc.Create(auditableCtx(t), identityProviderTestOU, tc.handle, &apiv1.OAuth2KeySpec{IdentityProvider: "thunder", Properties: tc.properties})
+			_, err := svc.Create(auditableCtx(t), identityProviderTestOU, tc.handle, &apiv2.OAuth2KeySpec{IdentityProvider: "thunder", Properties: tc.properties})
 			validation := httpx.IsValidationError(err)
 			require.NotNil(t, validation, "got %v", err)
 			assert.Contains(t, validation.Message, tc.message)
@@ -393,7 +393,7 @@ func TestOAuth2KeyCreateRefusesBeforeRegistering(t *testing.T) {
 func TestOAuth2KeyCreateWithoutAuditRecorderRegistersNothing(t *testing.T) {
 	srv := newFakeIdentityServer(t)
 	svc, _, _ := newOAuth2KeyTestService(t, srv)
-	_, err := svc.Create(context.Background(), identityProviderTestOU, "orders", &apiv1.OAuth2KeySpec{
+	_, err := svc.Create(context.Background(), identityProviderTestOU, "orders", &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{"client_name": "Orders", "grant_types": []any{"client_credentials"}},
 	})
 	require.ErrorIs(t, err, audit.ErrRecorderUnavailable)
@@ -405,7 +405,7 @@ func TestOAuth2KeyCreateRollsBackClientWhenItCannotBeRecorded(t *testing.T) {
 	svc, _, repo, _ := newOAuth2KeyTestServiceWithRepo(t, srv)
 	repo.CreateFunc = func(context.Context, *models.OAuth2Key) error { return errors.New("database down") }
 
-	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "orders", &apiv1.OAuth2KeySpec{
+	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "orders", &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{"client_name": "Orders", "grant_types": []any{"client_credentials"}},
 	})
 	require.Error(t, err)
@@ -418,7 +418,7 @@ func TestOAuth2KeyGenerateTokenPresentsSecretTheWayTheClientDeclares(t *testing.
 	key := createTestKey(t, svc)
 	srv.authMethod = "client_secret_post"
 
-	resp, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{
+	resp, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{
 		ConsumerSecret: "client-secret", Scopes: []string{"orders:read", " orders:read "},
 	})
 	require.NoError(t, err)
@@ -430,7 +430,7 @@ func TestOAuth2KeyGenerateTokenPresentsSecretTheWayTheClientDeclares(t *testing.
 	assert.False(t, basic, "client_secret_post sends the secret in the body")
 	assert.Equal(t, []string{"Bearer registration-token"}, srv.reads, "the client is read with its own registration token")
 
-	_, err = svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "wrong"})
+	_, err = svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "wrong"})
 	assert.True(t, hasReason(err, "token_request_rejected"), "got %v", err)
 }
 
@@ -440,7 +440,7 @@ func TestOAuth2KeyGenerateTokenRefusesClientWithoutClientCredentialsGrant(t *tes
 	key := createTestKey(t, svc)
 	srv.grants = []string{"authorization_code"}
 
-	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
+	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
 	assert.ErrorIs(t, err, utils.ErrOAuth2KeyCannotGetToken)
 	assert.Empty(t, srv.tokenRequests)
 }
@@ -451,7 +451,7 @@ func TestOAuth2KeyGenerateTokenIssuesAnOpaqueToken(t *testing.T) {
 	key := createTestKey(t, svc)
 	srv.opaqueTokens = true
 
-	resp, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
+	resp, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
 	require.NoError(t, err)
 	assert.Equal(t, "opaque-access-1", resp.AccessToken, "an opaque token is handed out as the identity provider issued it")
 }
@@ -474,7 +474,7 @@ func TestOAuth2KeyGenerateTokenForAClientThatIsGoneIsNotFound(t *testing.T) {
 	key := createTestKey(t, svc)
 	srv.clientGone = true
 
-	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
+	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
 	assert.True(t, hasReason(err, keymanager.ReasonClientNotFound), "%v", err)
 	assert.Empty(t, srv.tokenRequests, "not asked for a token, whose invalid_client would read as a wrong secret")
 }
@@ -486,7 +486,7 @@ func TestOAuth2KeyGenerateTokenRefusesAValidityPeriodBelowOneSecond(t *testing.T
 
 	for _, period := range []int32{0, -5} {
 		_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name,
-			&apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret", ValidityPeriod: &period})
+			&apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret", ValidityPeriod: &period})
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput, "validityPeriod %d", period)
 	}
 	assert.Empty(t, srv.tokenRequests)
@@ -497,18 +497,18 @@ func TestOAuth2KeyGenerateTokenTriesTheBodyForAClientItCannotRead(t *testing.T) 
 	srv.postOnly = true
 	svc, idp, _ := newOAuth2KeyTestService(t, nil)
 	idp.Config.TokenEndpoint = srv.URL + "/token"
-	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "direct", &apiv1.OAuth2KeySpec{
+	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "direct", &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{"client_name": "Direct", "consumerKey": "client-1"},
 	})
 	require.NoError(t, err)
 
-	resp, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, "direct", &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
+	resp, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, "direct", &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
 	require.NoError(t, err)
 	assert.Equal(t, testAccessJWT, resp.AccessToken)
 	require.Len(t, srv.tokenRequests, 2, "Basic first, as a server assumes, then the body")
 	assert.Empty(t, srv.tokenRequests[1].Header.Get("Authorization"))
 
-	_, err = svc.GenerateToken(auditableCtx(t), identityProviderTestOU, "direct", &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "wrong"})
+	_, err = svc.GenerateToken(auditableCtx(t), identityProviderTestOU, "direct", &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "wrong"})
 	assert.True(t, hasReason(err, keymanager.ReasonTokenRequestRejected), "%v", err)
 	var callErr *keymanager.CallError
 	require.ErrorAs(t, err, &callErr)
@@ -521,7 +521,7 @@ func TestOAuth2KeyGenerateTokenKeepsTheMethodAClientDeclares(t *testing.T) {
 	key := createTestKey(t, svc)
 	srv.authMethod, srv.postOnly = "client_secret_basic", true
 
-	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
+	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
 	assert.True(t, hasReason(err, keymanager.ReasonTokenRequestRejected), "%v", err)
 	assert.Len(t, srv.tokenRequests, 1, "a client that says Basic is not retried another way")
 }
@@ -640,7 +640,7 @@ func TestOAuth2KeyCreateKeepsToTheGrantsTheIdentityProviderAllows(t *testing.T) 
 	svc, idp, _ := newOAuth2KeyTestService(t, srv)
 	idp.Config.SupportedGrantTypes = []string{"client_credentials"}
 
-	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "web", &apiv1.OAuth2KeySpec{
+	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "web", &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{
 			"client_name": "Web", "grant_types": []any{"authorization_code"}, "redirect_uris": []any{"https://app.example.com/cb"},
 		},
@@ -656,12 +656,12 @@ func TestOAuth2KeyCreateNeedsCallbackURLsForTheAuthorizationCodeGrant(t *testing
 	svc, _, _ := newOAuth2KeyTestService(t, srv)
 	props := map[string]any{"client_name": "Web", "grant_types": []any{"authorization_code", "refresh_token"}}
 
-	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "web", &apiv1.OAuth2KeySpec{IdentityProvider: "thunder", Properties: props})
+	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "web", &apiv2.OAuth2KeySpec{IdentityProvider: "thunder", Properties: props})
 	require.NotNil(t, httpx.IsValidationError(err), "%v", err)
 
 	props["redirect_uris"] = []any{"https://app.example.com/cb"}
 	props["response_types"] = []any{"code"}
-	_, err = svc.Create(auditableCtx(t), identityProviderTestOU, "web", &apiv1.OAuth2KeySpec{IdentityProvider: "thunder", Properties: props})
+	_, err = svc.Create(auditableCtx(t), identityProviderTestOU, "web", &apiv2.OAuth2KeySpec{IdentityProvider: "thunder", Properties: props})
 	require.NoError(t, err)
 	assert.Equal(t, []any{"https://app.example.com/cb"}, srv.registered["redirect_uris"], "sent to the identity provider as given")
 	assert.Equal(t, []any{"code"}, srv.registered["response_types"])
@@ -676,7 +676,7 @@ func TestOAuth2KeyUpdateRecordsItsIntentBeforeReadingTheClient(t *testing.T) {
 	key := createTestKey(t, svc)
 	srv.reads = nil
 
-	_, err := svc.Update(context.Background(), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeySpec{
+	_, err := svc.Update(context.Background(), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{
 			"client_name": "Orders", "grant_types": []any{"client_credentials"}, "token_endpoint_auth_method": "client_secret_basic",
 		},
@@ -690,7 +690,7 @@ func TestOAuth2KeyUpdate(t *testing.T) {
 	srv := newFakeIdentityServer(t)
 	svc, _, keys := newOAuth2KeyTestService(t, srv)
 	key := createTestKey(t, svc)
-	update := &apiv1.OAuth2KeySpec{IdentityProvider: "thunder", Properties: map[string]any{
+	update := &apiv2.OAuth2KeySpec{IdentityProvider: "thunder", Properties: map[string]any{
 		"client_name": "Orders v2", "grant_types": []any{"client_credentials", "refresh_token"},
 	}}
 
@@ -711,13 +711,13 @@ func TestOAuth2KeyUpdate(t *testing.T) {
 
 	t.Run("refuses moving the key to another identity provider", func(t *testing.T) {
 		_, err := svc.Update(auditableCtx(t), identityProviderTestOU, key.Metadata.Name,
-			&apiv1.OAuth2KeySpec{IdentityProvider: "other", Properties: update.Properties})
+			&apiv2.OAuth2KeySpec{IdentityProvider: "other", Properties: update.Properties})
 		assert.ErrorIs(t, err, utils.ErrOAuth2KeyImmutable)
 	})
 	t.Run("checks the properties as create does", func(t *testing.T) {
 		srv.updated = nil
 		_, err := svc.Update(auditableCtx(t), identityProviderTestOU, key.Metadata.Name,
-			&apiv1.OAuth2KeySpec{IdentityProvider: "thunder", Properties: map[string]any{"client_name": "x"}})
+			&apiv2.OAuth2KeySpec{IdentityProvider: "thunder", Properties: map[string]any{"client_name": "x"}})
 		assert.NotNil(t, httpx.IsValidationError(err), "grant_types is required: %v", err)
 		assert.Nil(t, srv.updated, "nothing reached the identity provider")
 	})
@@ -735,19 +735,19 @@ func TestOAuth2KeyUpdate(t *testing.T) {
 
 func TestOAuth2KeyUpdateOnProvisionIdentityProviderRenamesOnly(t *testing.T) {
 	svc, _, keys := newOAuth2KeyTestService(t, nil)
-	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "billing", &apiv1.OAuth2KeySpec{
+	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "billing", &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{"client_name": "Billing", "consumerKey": "billing-client"},
 	})
 	require.NoError(t, err)
 
-	got, err := svc.Update(auditableCtx(t), identityProviderTestOU, "billing", &apiv1.OAuth2KeySpec{
+	got, err := svc.Update(auditableCtx(t), identityProviderTestOU, "billing", &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{"client_name": "Billing (EU)", "consumerKey": "billing-client"},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "Billing (EU)", got.Status.DisplayName)
 	assert.Equal(t, "Billing (EU)", keys["billing"].DisplayName)
 
-	_, err = svc.Update(auditableCtx(t), identityProviderTestOU, "billing", &apiv1.OAuth2KeySpec{
+	_, err = svc.Update(auditableCtx(t), identityProviderTestOU, "billing", &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{"client_name": "Billing", "consumerKey": "another-client"},
 	})
 	assert.ErrorIs(t, err, utils.ErrOAuth2KeyImmutable)
@@ -759,12 +759,12 @@ func TestOAuth2KeyGenerateTokenRefusesAPublicClient(t *testing.T) {
 	key := createTestKey(t, svc)
 	srv.authMethod = "none"
 
-	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
+	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
 	assert.True(t, hasReason(err, keymanager.ReasonPublicClientNoCredentials), "%v", err)
 	assert.Empty(t, srv.tokenRequests, "a public client has no secret to send")
 
 	srv.grants = []string{"authorization_code"}
-	_, err = svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
+	_, err = svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
 	assert.True(t, hasReason(err, keymanager.ReasonPublicClientNoCredentials), "being public is said before a missing grant: %v", err)
 }
 
@@ -773,7 +773,7 @@ func TestOAuth2KeyGenerateTokenSendsResourceIndicators(t *testing.T) {
 	svc, _, _ := newOAuth2KeyTestService(t, srv)
 	key := createTestKey(t, svc)
 
-	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{
+	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{
 		ConsumerSecret: "client-secret", Resources: []string{
 			"https://api.example.com/orders", " https://api.example.com/orders ", "urn:example:billing", "https://api.example.com/a%20b",
 		},
@@ -785,7 +785,7 @@ func TestOAuth2KeyGenerateTokenSendsResourceIndicators(t *testing.T) {
 
 	for _, bad := range []string{"/relative", "https://api.example.com/orders#frag", "https://api.example.com/a b"} {
 		_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name,
-			&apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret", Resources: []string{bad}})
+			&apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret", Resources: []string{bad}})
 		assert.NotNil(t, httpx.IsValidationError(err), "%q: %v", bad, err)
 	}
 	assert.Len(t, srv.tokenRequests, 1, "an invalid resource is refused before the identity provider is asked")
@@ -807,7 +807,7 @@ func TestOAuth2KeyListFiltersAndPages(t *testing.T) {
 
 func TestOAuth2KeyOnProvisionIdentityProviderRecordsTheClient(t *testing.T) {
 	svc, _, keys := newOAuth2KeyTestService(t, nil)
-	key, err := svc.Create(auditableCtx(t), identityProviderTestOU, "billing", &apiv1.OAuth2KeySpec{
+	key, err := svc.Create(auditableCtx(t), identityProviderTestOU, "billing", &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{"client_name": "Billing", "consumerKey": " billing-client "},
 	})
 	require.NoError(t, err)
@@ -821,8 +821,8 @@ func TestOAuth2KeyOnProvisionIdentityProviderRecordsTheClient(t *testing.T) {
 
 func TestOAuth2KeyServicePassesOnWhatItCannotDo(t *testing.T) {
 	dbDown := errors.New("database is down")
-	orders := func(properties map[string]any) *apiv1.OAuth2KeySpec {
-		return &apiv1.OAuth2KeySpec{IdentityProvider: "thunder", Properties: properties}
+	orders := func(properties map[string]any) *apiv2.OAuth2KeySpec {
+		return &apiv2.OAuth2KeySpec{IdentityProvider: "thunder", Properties: properties}
 	}
 	ccProperties := func() map[string]any {
 		return map[string]any{"client_name": "Orders", "grant_types": []any{"client_credentials"}}
@@ -934,7 +934,7 @@ func TestOAuth2KeyGenerateTokenRefusesWhatItCannotSend(t *testing.T) {
 	key := createTestKey(t, svc)
 	name := key.Metadata.Name
 
-	for label, req := range map[string]*apiv1.OAuth2KeyTokenRequest{
+	for label, req := range map[string]*apiv2.OAuth2KeyTokenRequest{
 		"no request":        nil,
 		"no secret":         {},
 		"a secret too long": {ConsumerSecret: strings.Repeat("s", 4097)},
@@ -947,10 +947,10 @@ func TestOAuth2KeyGenerateTokenRefusesWhatItCannotSend(t *testing.T) {
 	for i := range resources {
 		resources[i] = fmt.Sprintf("https://api.example.com/r%d", i)
 	}
-	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret", Resources: resources})
+	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret", Resources: resources})
 	assert.Equal(t, "At most 20 resources may be requested.", httpx.IsValidationError(err).Message)
 
-	_, err = svc.GenerateToken(context.Background(), identityProviderTestOU, name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
+	_, err = svc.GenerateToken(context.Background(), identityProviderTestOU, name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
 	require.ErrorIs(t, err, audit.ErrRecorderUnavailable)
 	assert.Empty(t, srv.tokenRequests, "no token requested unrecorded")
 }
@@ -961,7 +961,7 @@ func TestOAuth2KeyGenerateTokenSendsTheValidityPeriod(t *testing.T) {
 	key := createTestKey(t, svc)
 	validity := int32(900)
 	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name,
-		&apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret", ValidityPeriod: &validity})
+		&apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret", ValidityPeriod: &validity})
 	require.NoError(t, err)
 	require.Len(t, srv.tokenRequests, 1)
 	assert.Equal(t, "900", srv.tokenRequests[0].PostForm.Get("expiry_time"))
@@ -973,7 +973,7 @@ func TestOAuth2KeyGenerateTokenWhenTheClientCannotBeReadBack(t *testing.T) {
 	key := createTestKey(t, svc)
 	// The identity provider fails the read: that is reported, rather than guessed past with a default.
 	srv.readFails = true
-	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
+	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
 	assert.True(t, hasReason(err, keymanager.ReasonUpstreamError), "%v", err)
 	assert.Empty(t, srv.tokenRequests, "no token is asked for behind a failing identity provider")
 }
@@ -985,14 +985,14 @@ func TestOAuth2KeyGenerateTokenFallsBackOnlyWhenTheReadIsRefused(t *testing.T) {
 
 	// The identity provider refuses the read: the secret goes the default way, which this client accepts.
 	srv.readStatus = http.StatusBadRequest
-	got, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
+	got, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
 	require.NoError(t, err)
 	assert.NotEmpty(t, got.AccessToken)
 
 	// An answer that is not a refusal is reported, not guessed past.
 	srv.readStatus = http.StatusConflict
 	srv.tokenRequests = nil
-	_, err = svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
+	_, err = svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
 	assert.True(t, hasReason(err, keymanager.ReasonConflict), "%v", err)
 	assert.Empty(t, srv.tokenRequests)
 }
@@ -1004,13 +1004,13 @@ func TestOAuth2KeyGenerateTokenRetryThatGetsNoAnswerSaysSo(t *testing.T) {
 	// The client's method is unknown, the first attempt is refused, and the retry finds the server down.
 	srv.authMethod = ""
 	srv.retryFails = true
-	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "wrong"})
+	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "wrong"})
 	require.Len(t, srv.tokenRequests, 2)
 	assert.True(t, hasReason(err, keymanager.ReasonUpstreamError), "the outage, not the refusal: %v", err)
 
 	srv.retryFails = false
 	srv.tokenRequests = nil
-	_, err = svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "wrong"})
+	_, err = svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "wrong"})
 	require.Len(t, srv.tokenRequests, 2)
 	assert.True(t, hasReason(err, keymanager.ReasonTokenRequestRejected), "refused both ways keeps the first answer: %v", err)
 }
@@ -1020,7 +1020,7 @@ func TestOAuth2KeyGenerateTokenIsRecordedBeforeTheClientIsRead(t *testing.T) {
 	svc, _, _ := newOAuth2KeyTestService(t, srv)
 	key := createTestKey(t, svc)
 	srv.reads = nil
-	_, err := svc.GenerateToken(context.Background(), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
+	_, err := svc.GenerateToken(context.Background(), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
 	require.ErrorIs(t, err, audit.ErrRecorderUnavailable)
 	assert.Empty(t, srv.reads, "a read can rotate the registration token, so nothing is read unrecorded")
 }
@@ -1056,7 +1056,7 @@ func TestOAuth2KeyCreateRollbackOutlivesTheCaller(t *testing.T) {
 		cancel()
 		return errors.New("database is down")
 	}
-	_, err := svc.Create(ctx, identityProviderTestOU, "orders", &apiv1.OAuth2KeySpec{
+	_, err := svc.Create(ctx, identityProviderTestOU, "orders", &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{"client_name": "Orders", "grant_types": []any{"client_credentials"}},
 	})
 	require.Error(t, err)
@@ -1066,7 +1066,7 @@ func TestOAuth2KeyCreateRollbackOutlivesTheCaller(t *testing.T) {
 func TestOAuth2KeyEmptyOptionalPropertiesAreNotSent(t *testing.T) {
 	srv := newFakeIdentityServer(t)
 	svc, _, _ := newOAuth2KeyTestService(t, srv)
-	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "orders", &apiv1.OAuth2KeySpec{
+	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "orders", &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{
 			"client_name": "Orders", "grant_types": []any{"client_credentials"}, "redirect_uris": []any{}, "token_endpoint_auth_method": "",
 		},
@@ -1082,7 +1082,7 @@ func TestOAuth2KeyOnAnIdentityProviderThatIsGone(t *testing.T) {
 	svc, idp, _ := newOAuth2KeyTestService(t, srv)
 	key := createTestKey(t, svc)
 	idp.Handle = "renamed-away"
-	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
+	_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret"})
 	require.ErrorIs(t, err, utils.ErrIdentityProviderNotFound)
 }
 
@@ -1139,7 +1139,7 @@ func TestOAuth2KeyStaleRegistrationTokenThatCannotBeClearedStillAnswers(t *testi
 func TestOAuth2KeyImportedReadsBackItsNameAndConsumerKey(t *testing.T) {
 	// No identity server: a provision identity provider's client is made there, and only recorded here.
 	svc, _, _ := newOAuth2KeyTestService(t, nil)
-	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "imported", &apiv1.OAuth2KeySpec{
+	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "imported", &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{"client_name": "Imported", "consumerKey": "abc"},
 	})
 	require.NoError(t, err)
@@ -1182,7 +1182,7 @@ func TestOAuth2KeyTokenScopesAreBounded(t *testing.T) {
 	key := createTestKey(t, svc)
 	request := func(scopes []string) error {
 		_, err := svc.GenerateToken(auditableCtx(t), identityProviderTestOU, key.Metadata.Name,
-			&apiv1.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret", Scopes: scopes})
+			&apiv2.OAuth2KeyTokenRequest{ConsumerSecret: "client-secret", Scopes: scopes})
 		return err
 	}
 	many := make([]string, 51)
@@ -1201,7 +1201,7 @@ func TestOAuth2KeyPublicClientIsNotMadeConfidential(t *testing.T) {
 	svc, _, _ := newOAuth2KeyTestService(t, srv)
 	key := createTestKey(t, svc)
 
-	_, err := svc.Update(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeySpec{
+	_, err := svc.Update(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{
 			"client_name": "Orders", "token_endpoint_auth_method": "client_secret_basic", "grant_types": []any{"client_credentials"},
 		},
@@ -1211,7 +1211,7 @@ func TestOAuth2KeyPublicClientIsNotMadeConfidential(t *testing.T) {
 	assert.Nil(t, srv.updated, "nothing reached the identity provider")
 
 	// A public client staying public is updated as usual.
-	_, err = svc.Update(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv1.OAuth2KeySpec{
+	_, err = svc.Update(auditableCtx(t), identityProviderTestOU, key.Metadata.Name, &apiv2.OAuth2KeySpec{
 		IdentityProvider: "thunder", Properties: map[string]any{
 			"client_name": "Orders v2", "token_endpoint_auth_method": "none", "grant_types": []any{"client_credentials"},
 		},
@@ -1222,7 +1222,7 @@ func TestOAuth2KeyPublicClientIsNotMadeConfidential(t *testing.T) {
 func TestOAuth2KeyNamesAndConsumerKeysAreBoundedInCharacters(t *testing.T) {
 	svc, _, _ := newOAuth2KeyTestService(t, nil)
 	create := func(handle string, properties map[string]any) error {
-		_, err := svc.Create(auditableCtx(t), identityProviderTestOU, handle, &apiv1.OAuth2KeySpec{IdentityProvider: "thunder", Properties: properties})
+		_, err := svc.Create(auditableCtx(t), identityProviderTestOU, handle, &apiv2.OAuth2KeySpec{IdentityProvider: "thunder", Properties: properties})
 		return err
 	}
 	require.NoError(t, create("cjk", map[string]any{"client_name": strings.Repeat("名", 255), "consumerKey": "abc"}),

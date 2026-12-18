@@ -34,7 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/keymanager"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -65,21 +65,21 @@ const (
 type OAuth2KeyService interface {
 	// List returns a page of the organization's OAuth2 keys as documents, without their properties. A
 	// non-empty identityProvider keeps only the keys on that identity provider.
-	List(ctx context.Context, ouID, identityProvider string, page repositories.Page) (*apiv1.OAuth2KeyListResponse, error)
+	List(ctx context.Context, ouID, identityProvider string, page repositories.Page) (*apiv2.OAuth2KeyListResponse, error)
 	// Get returns the key with the given handle, its properties read back from the identity provider.
-	Get(ctx context.Context, ouID, handle string) (*apiv1.OAuth2KeyDocument, error)
+	Get(ctx context.Context, ouID, handle string) (*apiv2.OAuth2KeyDocument, error)
 	// Create registers or records a client on an identity provider under handle. The response carries the
 	// consumer secret.
-	Create(ctx context.Context, ouID, handle string, req *apiv1.OAuth2KeySpec) (*apiv1.OAuth2KeyDocument, error)
+	Create(ctx context.Context, ouID, handle string, req *apiv2.OAuth2KeySpec) (*apiv2.OAuth2KeyDocument, error)
 	// Update replaces the client's properties at the identity provider and writes back its name. The
 	// response never carries a consumer secret.
-	Update(ctx context.Context, ouID, handle string, req *apiv1.OAuth2KeySpec) (*apiv1.OAuth2KeyDocument, error)
+	Update(ctx context.Context, ouID, handle string, req *apiv2.OAuth2KeySpec) (*apiv2.OAuth2KeyDocument, error)
 	// Delete deletes the client at the identity provider, then the key. keepClient deletes only the key,
 	// leaving the client at the identity provider: the way out when the identity provider cannot confirm
 	// a delete, or can no longer be reached.
 	Delete(ctx context.Context, ouID, handle string, keepClient bool) error
 	// GenerateToken requests an access token with the key's consumer key and the supplied consumer secret.
-	GenerateToken(ctx context.Context, ouID, handle string, req *apiv1.OAuth2KeyTokenRequest) (*apiv1.OAuth2KeyTokenResponse, error)
+	GenerateToken(ctx context.Context, ouID, handle string, req *apiv2.OAuth2KeyTokenRequest) (*apiv2.OAuth2KeyTokenResponse, error)
 }
 
 type oauth2KeyService struct {
@@ -93,21 +93,21 @@ func NewOAuth2KeyService(repo repositories.OAuth2KeyRepository, identityProvider
 	return &oauth2KeyService{repo: repo, identityProviders: identityProviders, logger: logger}
 }
 
-func (s *oauth2KeyService) List(ctx context.Context, ouID, identityProvider string, page repositories.Page) (*apiv1.OAuth2KeyListResponse, error) {
+func (s *oauth2KeyService) List(ctx context.Context, ouID, identityProvider string, page repositories.Page) (*apiv2.OAuth2KeyListResponse, error) {
 	keys, total, err := s.repo.List(ctx, ouID, strings.TrimSpace(identityProvider), page)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list OAuth2 keys: %w", err)
 	}
-	list := make([]apiv1.OAuth2KeyDocument, 0, len(keys))
+	list := make([]apiv2.OAuth2KeyDocument, 0, len(keys))
 	for i := range keys {
 		list = append(list, oauth2KeyDocument(&keys[i], nil))
 	}
-	return &apiv1.OAuth2KeyListResponse{
+	return &apiv2.OAuth2KeyListResponse{
 		Count: int32(len(list)), List: list, Pagination: pagination(page, total), //nolint:gosec // bounded by the org's rows
 	}, nil
 }
 
-func (s *oauth2KeyService) Get(ctx context.Context, ouID, handle string) (*apiv1.OAuth2KeyDocument, error) {
+func (s *oauth2KeyService) Get(ctx context.Context, ouID, handle string) (*apiv2.OAuth2KeyDocument, error) {
 	key, idp, km, err := s.load(ctx, ouID, handle)
 	if err != nil {
 		return nil, err
@@ -140,7 +140,7 @@ func (s *oauth2KeyService) Get(ctx context.Context, ouID, handle string) (*apiv1
 	return &doc, nil
 }
 
-func (s *oauth2KeyService) Create(ctx context.Context, ouID, handle string, req *apiv1.OAuth2KeySpec) (*apiv1.OAuth2KeyDocument, error) {
+func (s *oauth2KeyService) Create(ctx context.Context, ouID, handle string, req *apiv2.OAuth2KeySpec) (*apiv2.OAuth2KeyDocument, error) {
 	if req == nil || strings.TrimSpace(req.IdentityProvider) == "" {
 		return nil, httpx.NewInvalidInputError("The spec.identityProvider field is required.", "")
 	}
@@ -226,7 +226,7 @@ func (s *oauth2KeyService) register(ctx context.Context, km keymanager.KeyManage
 	return issued, nil
 }
 
-func (s *oauth2KeyService) Update(ctx context.Context, ouID, handle string, req *apiv1.OAuth2KeySpec) (*apiv1.OAuth2KeyDocument, error) {
+func (s *oauth2KeyService) Update(ctx context.Context, ouID, handle string, req *apiv2.OAuth2KeySpec) (*apiv2.OAuth2KeyDocument, error) {
 	if req == nil {
 		return nil, httpx.NewInvalidInputError("The spec is required.", "")
 	}
@@ -346,7 +346,7 @@ func (s *oauth2KeyService) Delete(ctx context.Context, ouID, handle string, keep
 	return nil
 }
 
-func (s *oauth2KeyService) GenerateToken(ctx context.Context, ouID, handle string, req *apiv1.OAuth2KeyTokenRequest) (*apiv1.OAuth2KeyTokenResponse, error) {
+func (s *oauth2KeyService) GenerateToken(ctx context.Context, ouID, handle string, req *apiv2.OAuth2KeyTokenRequest) (*apiv2.OAuth2KeyTokenResponse, error) {
 	if req == nil || req.ConsumerSecret == "" || utf8.RuneCountInString(req.ConsumerSecret) > oauth2KeyMaxSecret {
 		return nil, httpx.NewInvalidInputError("The consumerSecret field is required, and at most 4096 characters.", "")
 	}
@@ -385,7 +385,7 @@ func (s *oauth2KeyService) GenerateToken(ctx context.Context, ouID, handle strin
 		return nil, err
 	}
 	withCorrelation(ctx, s.logger).Info("OAuth2 key token issued", "ouID", ouID, "key", key.Handle, "identityProvider", key.IdentityProviderHandle)
-	return &apiv1.OAuth2KeyTokenResponse{
+	return &apiv2.OAuth2KeyTokenResponse{
 		AccessToken: token.AccessToken, TokenType: token.TokenType,
 		ExpiresIn: int32(min(token.ExpiresIn, 1<<31-1)), //nolint:gosec // clamped to int32
 		Scopes:    strings.Fields(token.Scope),
@@ -814,16 +814,16 @@ func (s *oauth2KeyService) refusePublicMadeConfidential(ctx context.Context, key
 
 // oauth2KeyDocument renders an OAuth2 key as its document, with properties when they were read
 // from the identity provider. The consumer secret and token endpoint are the caller's to add.
-func oauth2KeyDocument(key *models.OAuth2Key, properties map[string]any) apiv1.OAuth2KeyDocument {
+func oauth2KeyDocument(key *models.OAuth2Key, properties map[string]any) apiv2.OAuth2KeyDocument {
 	uid, created, updated := key.ID.String(), key.CreatedAt, key.UpdatedAt
-	return apiv1.OAuth2KeyDocument{
+	return apiv2.OAuth2KeyDocument{
 		ApiVersion: utils.DocumentGroupVersion,
 		Kind:       utils.KindOAuth2Key,
-		Metadata: apiv1.DocumentMetadata{
+		Metadata: apiv2.DocumentMetadata{
 			Name: key.Handle, Uid: &uid, CreationTimestamp: &created,
 		},
-		Spec: apiv1.OAuth2KeySpec{IdentityProvider: key.IdentityProviderHandle, Properties: properties},
-		Status: &apiv1.OAuth2KeyStatus{
+		Spec: apiv2.OAuth2KeySpec{IdentityProvider: key.IdentityProviderHandle, Properties: properties},
+		Status: &apiv2.OAuth2KeyStatus{
 			CreatedBy: key.CreatedBy, UpdateTimestamp: &updated,
 			DisplayName: key.DisplayName, IdentityProviderDisplayName: key.IdentityProviderName, ConsumerKey: key.ConsumerKey,
 		},

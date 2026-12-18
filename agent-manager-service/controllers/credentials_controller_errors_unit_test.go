@@ -30,7 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -41,41 +41,41 @@ import (
 // did not set panics, which asserts the controller never reached it.
 type identityProviderServiceStub struct {
 	services.IdentityProviderService
-	ListFunc     func(ctx context.Context, ouID string, page repositories.Page) (*apiv1.IdentityProviderListResponse, error)
-	DiscoverFunc func(ctx context.Context, rawURL string) (*apiv1.IdentityProviderDiscoveryResponse, error)
+	ListFunc     func(ctx context.Context, ouID string, page repositories.Page) (*apiv2.IdentityProviderListResponse, error)
+	DiscoverFunc func(ctx context.Context, rawURL string) (*apiv2.IdentityProviderDiscoveryResponse, error)
 }
 
-func (s *identityProviderServiceStub) List(ctx context.Context, ouID string, page repositories.Page) (*apiv1.IdentityProviderListResponse, error) {
+func (s *identityProviderServiceStub) List(ctx context.Context, ouID string, page repositories.Page) (*apiv2.IdentityProviderListResponse, error) {
 	return s.ListFunc(ctx, ouID, page)
 }
 
-func (s *identityProviderServiceStub) Discover(ctx context.Context, rawURL string) (*apiv1.IdentityProviderDiscoveryResponse, error) {
+func (s *identityProviderServiceStub) Discover(ctx context.Context, rawURL string) (*apiv2.IdentityProviderDiscoveryResponse, error) {
 	return s.DiscoverFunc(ctx, rawURL)
 }
 
 // oauth2KeyServiceStub is the same for services.OAuth2KeyService.
 type oauth2KeyServiceStub struct {
 	services.OAuth2KeyService
-	ListFunc          func(ctx context.Context, ouID, identityProvider string, page repositories.Page) (*apiv1.OAuth2KeyListResponse, error)
+	ListFunc          func(ctx context.Context, ouID, identityProvider string, page repositories.Page) (*apiv2.OAuth2KeyListResponse, error)
 	DeleteFunc        func(ctx context.Context, ouID, handle string, keepClient bool) error
-	GenerateTokenFunc func(ctx context.Context, ouID, handle string, req *apiv1.OAuth2KeyTokenRequest) (*apiv1.OAuth2KeyTokenResponse, error)
+	GenerateTokenFunc func(ctx context.Context, ouID, handle string, req *apiv2.OAuth2KeyTokenRequest) (*apiv2.OAuth2KeyTokenResponse, error)
 }
 
 func (s *oauth2KeyServiceStub) Delete(ctx context.Context, ouID, handle string, keepClient bool) error {
 	return s.DeleteFunc(ctx, ouID, handle, keepClient)
 }
 
-func (s *oauth2KeyServiceStub) GenerateToken(ctx context.Context, ouID, handle string, req *apiv1.OAuth2KeyTokenRequest) (*apiv1.OAuth2KeyTokenResponse, error) {
+func (s *oauth2KeyServiceStub) GenerateToken(ctx context.Context, ouID, handle string, req *apiv2.OAuth2KeyTokenRequest) (*apiv2.OAuth2KeyTokenResponse, error) {
 	return s.GenerateTokenFunc(ctx, ouID, handle, req)
 }
 
-func (s *oauth2KeyServiceStub) List(ctx context.Context, ouID, identityProvider string, page repositories.Page) (*apiv1.OAuth2KeyListResponse, error) {
+func (s *oauth2KeyServiceStub) List(ctx context.Context, ouID, identityProvider string, page repositories.Page) (*apiv2.OAuth2KeyListResponse, error) {
 	return s.ListFunc(ctx, ouID, identityProvider, page)
 }
 
 func errorMessage(t *testing.T, w *httptest.ResponseRecorder) string {
 	t.Helper()
-	var body apiv1.ErrorResponse
+	var body apiv2.ErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	return body.Message
 }
@@ -83,9 +83,9 @@ func errorMessage(t *testing.T, w *httptest.ResponseRecorder) string {
 func TestIdentityProviderController_ListAnswersWhatTheServiceReports(t *testing.T) {
 	var got repositories.Page
 	ctrl := NewIdentityProviderController(&identityProviderServiceStub{
-		ListFunc: func(_ context.Context, _ string, page repositories.Page) (*apiv1.IdentityProviderListResponse, error) {
+		ListFunc: func(_ context.Context, _ string, page repositories.Page) (*apiv2.IdentityProviderListResponse, error) {
 			got = page
-			return &apiv1.IdentityProviderListResponse{List: []apiv1.IdentityProviderDocument{}}, nil
+			return &apiv2.IdentityProviderListResponse{List: []apiv2.IdentityProviderDocument{}}, nil
 		},
 	})
 	w := httptest.NewRecorder()
@@ -99,7 +99,7 @@ func TestIdentityProviderController_ListAnswersWhatTheServiceReports(t *testing.
 	assert.Contains(t, errorMessage(t, w), "Invalid limit parameter")
 
 	failing := NewIdentityProviderController(&identityProviderServiceStub{
-		ListFunc: func(context.Context, string, repositories.Page) (*apiv1.IdentityProviderListResponse, error) {
+		ListFunc: func(context.Context, string, repositories.Page) (*apiv2.IdentityProviderListResponse, error) {
 			return nil, errors.New("database is down")
 		},
 	})
@@ -112,11 +112,11 @@ func TestIdentityProviderController_ListAnswersWhatTheServiceReports(t *testing.
 func TestIdentityProviderController_Discover(t *testing.T) {
 	token := "https://idp.example.com/token"
 	ctrl := NewIdentityProviderController(&identityProviderServiceStub{
-		DiscoverFunc: func(_ context.Context, rawURL string) (*apiv1.IdentityProviderDiscoveryResponse, error) {
+		DiscoverFunc: func(_ context.Context, rawURL string) (*apiv2.IdentityProviderDiscoveryResponse, error) {
 			if rawURL == "https://unreachable.example.com" {
 				return nil, httpx.NewValidationError("The discovery document could not be read.", "unreachable")
 			}
-			return &apiv1.IdentityProviderDiscoveryResponse{TokenEndpoint: &token}, nil
+			return &apiv2.IdentityProviderDiscoveryResponse{TokenEndpoint: &token}, nil
 		},
 	})
 
@@ -221,8 +221,8 @@ func TestOAuth2KeyController_DeleteCanKeepTheClient(t *testing.T) {
 }
 
 func TestOAuth2KeyController_TokenResponsesAreNotCached(t *testing.T) {
-	ctrl := NewOAuth2KeyController(&oauth2KeyServiceStub{GenerateTokenFunc: func(context.Context, string, string, *apiv1.OAuth2KeyTokenRequest) (*apiv1.OAuth2KeyTokenResponse, error) {
-		return &apiv1.OAuth2KeyTokenResponse{AccessToken: "t", TokenType: "Bearer"}, nil
+	ctrl := NewOAuth2KeyController(&oauth2KeyServiceStub{GenerateTokenFunc: func(context.Context, string, string, *apiv2.OAuth2KeyTokenRequest) (*apiv2.OAuth2KeyTokenResponse, error) {
+		return &apiv2.OAuth2KeyTokenResponse{AccessToken: "t", TokenType: "Bearer"}, nil
 	}})
 	w := httptest.NewRecorder()
 	ctrl.GenerateOAuth2KeyToken(w, httptest.NewRequest(http.MethodPost, "/oauth2-keys/k/token", strings.NewReader(`{"consumerSecret":"s"}`)))
@@ -234,7 +234,7 @@ func TestOAuth2KeyController_TokenResponsesAreNotCached(t *testing.T) {
 func TestOAuth2KeyController_ListAnswersWhatTheServiceReports(t *testing.T) {
 	var gotIdentityProvider string
 	ctrl := NewOAuth2KeyController(&oauth2KeyServiceStub{
-		ListFunc: func(_ context.Context, _, identityProvider string, _ repositories.Page) (*apiv1.OAuth2KeyListResponse, error) {
+		ListFunc: func(_ context.Context, _, identityProvider string, _ repositories.Page) (*apiv2.OAuth2KeyListResponse, error) {
 			gotIdentityProvider = identityProvider
 			if identityProvider == "gone" {
 				return nil, fmt.Errorf("list: %w", utils.ErrIdentityProviderNotFound)

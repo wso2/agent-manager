@@ -16,7 +16,7 @@
 
 // Package controllers serves Shadow AI Discovery's routes, under /api/v1/shadow-ai-discovery. It is main's
 // controllers/shadow_agent_controller.go, ported to the module: the organization is the caller's (modkit.OrgID), and
-// the types are the API spec's (pkg/apiv1).
+// the types are the API spec's (pkg/apiv2).
 package controllers
 
 // These are main's controller tests (controllers/shadow_agent_controller_unit_test.go) for the routes the module
@@ -44,7 +44,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/services"
 	sa "github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/shadowagents"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // cancelScanService answers CancelScan only.
@@ -137,7 +137,7 @@ func TestShadowCancelScan(t *testing.T) {
 	w := cancel(svc, id)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, "ou-acme", svc.orgID)
-	var resp apiv1.ShadowScanResponse
+	var resp apiv2.ShadowScanResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, id, resp.Id)
 	assert.Equal(t, models.ShadowScanFailed, resp.Status)
@@ -198,7 +198,7 @@ func TestShadowScanShowsProgress(t *testing.T) {
 	w := httptest.NewRecorder()
 	newTestController(svc).GetScan(w, r)
 	require.Equal(t, http.StatusOK, w.Code)
-	resp := decodeJSON[apiv1.ShadowScanResponse](t, w.Body.Bytes())
+	resp := decodeJSON[apiv2.ShadowScanResponse](t, w.Body.Bytes())
 	require.Len(t, resp.Results, 3)
 	assert.Equal(t, started, resp.Results[0].GetStartedAt())
 	assert.Equal(t, finished, resp.Results[0].GetFinishedAt())
@@ -227,10 +227,10 @@ func TestShadowScanRepositoriesOnlyInTheDetail(t *testing.T) {
 	w := httptest.NewRecorder()
 	ctrl.GetScan(w, r)
 	require.Equal(t, http.StatusOK, w.Code)
-	detail := decodeJSON[apiv1.ShadowScanResponse](t, w.Body.Bytes())
+	detail := decodeJSON[apiv2.ShadowScanResponse](t, w.Body.Bytes())
 	require.Len(t, detail.Results, 1)
 	assert.Equal(t, []string{"a"}, detail.Results[0].ScannedRepositories)
-	assert.Equal(t, []apiv1.ShadowScanFailedRepository{{Name: "b", Message: "clone failed"}}, detail.Results[0].FailedRepositories)
+	assert.Equal(t, []apiv2.ShadowScanFailedRepository{{Name: "b", Message: "clone failed"}}, detail.Results[0].FailedRepositories)
 
 	w = httptest.NewRecorder()
 	ctrl.ListScans(w, httptest.NewRequest(http.MethodGet, "/shadow-ai-discovery/scans", nil))
@@ -253,7 +253,7 @@ func TestShadowListScansPages(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, 5, svc.limit)
 	assert.Equal(t, 10, svc.offset)
-	resp := decodeJSON[apiv1.ShadowScanListResponse](t, w.Body.Bytes())
+	resp := decodeJSON[apiv2.ShadowScanListResponse](t, w.Body.Bytes())
 	assert.Len(t, resp.Scans, 1)
 	assert.EqualValues(t, 42, resp.Total)
 	assert.EqualValues(t, 5, resp.Limit)
@@ -344,7 +344,7 @@ func TestShadowListFindings_ReviewedBy(t *testing.T) {
 	newTestController(svc).ListFindings(w,
 		httptest.NewRequest(http.MethodGet, "/shadow-ai-discovery/findings", nil))
 	require.Equal(t, http.StatusOK, w.Code)
-	list := decodeJSON[apiv1.ShadowFindingListResponse](t, w.Body.Bytes())
+	list := decodeJSON[apiv2.ShadowFindingListResponse](t, w.Body.Bytes())
 	require.Len(t, list.Findings, 5)
 	got := make([]*string, 0, len(list.Findings))
 	for _, f := range list.Findings {
@@ -520,7 +520,7 @@ func TestShadowConnectionHandlers(t *testing.T) {
 		svc := &handlerService{conn: view}
 		w := serve(newTestController(svc).ListConnections, http.MethodGet, "/shadow-ai-discovery/connections", "", "", "")
 		require.Equal(t, http.StatusOK, w.Code)
-		list := decodeJSON[apiv1.ShadowConnectionListResponse](t, w.Body.Bytes())
+		list := decodeJSON[apiv2.ShadowConnectionListResponse](t, w.Body.Bytes())
 		require.Len(t, list.Connections, 1)
 		got := list.Connections[0]
 		assert.Equal(t, id, got.Id)
@@ -543,7 +543,7 @@ func TestShadowConnectionHandlers(t *testing.T) {
 		w := serve(ctl.CreateConnection, http.MethodPost, "/shadow-ai-discovery/connections",
 			`{"name":"Bedrock prod","provider":"bedrock","endpoints":{"api":"https://bedrock.example.com"},"removeSecrets":["sessionToken"]}`, "", "")
 		require.Equal(t, http.StatusCreated, w.Code)
-		assert.Equal(t, id, decodeJSON[apiv1.ShadowConnectionResponse](t, w.Body.Bytes()).Id)
+		assert.Equal(t, id, decodeJSON[apiv2.ShadowConnectionResponse](t, w.Body.Bytes()).Id)
 		assert.Equal(t, "ou-acme", ensured, "the org is created in the core before its first connection")
 		assert.Equal(t, services.ShadowConnectionInput{
 			Name: "Bedrock prod", Provider: "bedrock", Endpoints: map[string]string{"api": "https://bedrock.example.com"},
@@ -572,7 +572,7 @@ func TestShadowConnectionHandlers(t *testing.T) {
 		w := serve(newTestController(svc).GetConnection, http.MethodGet, "/shadow-ai-discovery/connections/"+id, "",
 			PathParamShadowConnectionID, id)
 		require.Equal(t, http.StatusOK, w.Code)
-		assert.Equal(t, "Bedrock prod", decodeJSON[apiv1.ShadowConnectionResponse](t, w.Body.Bytes()).Name)
+		assert.Equal(t, "Bedrock prod", decodeJSON[apiv2.ShadowConnectionResponse](t, w.Body.Bytes()).Name)
 		assert.Equal(t, view.Connection.ID, svc.id)
 	})
 
@@ -611,7 +611,7 @@ func TestShadowConnectionHandlers(t *testing.T) {
 		w := serve(newTestController(svc).TestConnection, http.MethodPost, "/shadow-ai-discovery/connections/"+id+"/test", "",
 			PathParamShadowConnectionID, id)
 		require.Equal(t, http.StatusOK, w.Code)
-		got := decodeJSON[apiv1.ShadowConnectionTest](t, w.Body.Bytes())
+		got := decodeJSON[apiv2.ShadowConnectionTest](t, w.Body.Bytes())
 		assert.False(t, got.Ok)
 		require.Len(t, got.Checks, 2)
 		require.NotNil(t, got.Checks[0].Message)
@@ -682,7 +682,7 @@ func TestShadowSummary(t *testing.T) {
 	svc := &handlerService{summary: sum, scan: &models.ShadowScan{ID: uuid.New(), Status: models.ShadowScanSucceeded}}
 	w := serve(newTestController(svc).GetSummary, http.MethodGet, "/shadow-ai-discovery/summary", "", "", "")
 	require.Equal(t, http.StatusOK, w.Code)
-	got := decodeJSON[apiv1.ShadowAgentSummary](t, w.Body.Bytes())
+	got := decodeJSON[apiv2.ShadowAgentSummary](t, w.Body.Bytes())
 	assert.Equal(t, int32(7), got.TotalFindings)
 	assert.Equal(t, map[string]int32{"bedrock": 5, "github": 2}, got.ByProvider)
 	assert.Equal(t, int32(3), got.Onboarded)
@@ -693,7 +693,7 @@ func TestShadowSummary(t *testing.T) {
 
 	w = serve(newTestController(&handlerService{summary: sum}).GetSummary, http.MethodGet, "/shadow-ai-discovery/summary", "", "", "")
 	require.Equal(t, http.StatusOK, w.Code)
-	assert.Nil(t, decodeJSON[apiv1.ShadowAgentSummary](t, w.Body.Bytes()).LatestScan)
+	assert.Nil(t, decodeJSON[apiv2.ShadowAgentSummary](t, w.Body.Bytes()).LatestScan)
 
 	w = serve(newTestController(&handlerService{err: errors.New("db down")}).GetSummary, http.MethodGet,
 		"/shadow-ai-discovery/summary", "", "", "")
@@ -710,7 +710,7 @@ func TestShadowCreateScan(t *testing.T) {
 	all := &handlerService{scan: scan}
 	w := post(all, "")
 	require.Equal(t, http.StatusAccepted, w.Code)
-	got := decodeJSON[apiv1.ShadowScanResponse](t, w.Body.Bytes())
+	got := decodeJSON[apiv2.ShadowScanResponse](t, w.Body.Bytes())
 	assert.Equal(t, scan.ID.String(), got.Id)
 	assert.Equal(t, models.ShadowScanQueued, got.Status)
 	assert.Equal(t, []string{}, got.ConnectionIds)
@@ -751,11 +751,11 @@ func TestShadowGetScan_NotFound(t *testing.T) {
 func TestShadowClearCounts(t *testing.T) {
 	w := serve(newTestController(&handlerService{count: 4}).ClearScans, http.MethodDelete, "/shadow-ai-discovery/scans", "", "", "")
 	require.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, int32(4), decodeJSON[apiv1.ShadowScanClearResponse](t, w.Body.Bytes()).Deleted)
+	assert.Equal(t, int32(4), decodeJSON[apiv2.ShadowScanClearResponse](t, w.Body.Bytes()).Deleted)
 
 	w = serve(newTestController(&handlerService{count: 9}).DeleteFindings, http.MethodDelete, "/shadow-ai-discovery/findings", "", "", "")
 	require.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, int32(9), decodeJSON[apiv1.ShadowFindingClearResponse](t, w.Body.Bytes()).Deleted)
+	assert.Equal(t, int32(9), decodeJSON[apiv2.ShadowFindingClearResponse](t, w.Body.Bytes()).Deleted)
 
 	for name, h := range map[string]func(ShadowAgentController) http.HandlerFunc{
 		"clear scans":   func(c ShadowAgentController) http.HandlerFunc { return c.ClearScans },
@@ -782,10 +782,10 @@ func TestShadowListFindings_Filters(t *testing.T) {
 		Provider: "bedrock", Search: "support", Onboarded: &notOnboarded, ConnectionID: &conn, ScanID: &scan,
 		Limit: 10, Offset: 20,
 	}, svc.filter)
-	got := decodeJSON[apiv1.ShadowFindingListResponse](t, w.Body.Bytes())
+	got := decodeJSON[apiv2.ShadowFindingListResponse](t, w.Body.Bytes())
 	assert.Equal(t, int32(10), got.Limit)
 	assert.Equal(t, int32(20), got.Offset)
-	assert.Equal(t, []apiv1.ShadowFindingSummary{}, got.Findings)
+	assert.Equal(t, []apiv2.ShadowFindingSummary{}, got.Findings)
 
 	onboarded := &handlerService{}
 	serve(newTestController(onboarded).ListFindings, http.MethodGet, "/shadow-ai-discovery/findings?onboarded=true", "", "", "")
@@ -843,7 +843,7 @@ func TestShadowGetFinding(t *testing.T) {
 	svc := &handlerService{finding: view}
 	w := serve(newTestController(svc).GetFinding, http.MethodGet, "/shadow-ai-discovery/findings/"+id, "", PathParamShadowFindingID, id)
 	require.Equal(t, http.StatusOK, w.Code)
-	got := decodeJSON[apiv1.ShadowFindingDetail](t, w.Body.Bytes())
+	got := decodeJSON[apiv2.ShadowFindingDetail](t, w.Body.Bytes())
 	assert.Equal(t, id, got.Id)
 	assert.Equal(t, "Support bot", got.DisplayName)
 	assert.Equal(t, "Bedrock prod", got.ConnectionName)
@@ -911,7 +911,7 @@ func TestShadowOnboardFinding(t *testing.T) {
 	svc := &handlerService{finding: view}
 	w := onboard(svc, id, `{"projectName":"it-support","agentName":"support-bot"}`)
 	require.Equal(t, http.StatusOK, w.Code)
-	assert.True(t, decodeJSON[apiv1.ShadowFindingDetail](t, w.Body.Bytes()).Onboarded)
+	assert.True(t, decodeJSON[apiv2.ShadowFindingDetail](t, w.Body.Bytes()).Onboarded)
 	assert.Equal(t, "it-support", svc.project)
 	assert.Equal(t, "support-bot", svc.agent)
 	assert.Equal(t, view.Row.ID, svc.id)

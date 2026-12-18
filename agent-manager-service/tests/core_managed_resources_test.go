@@ -31,7 +31,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
@@ -47,9 +47,9 @@ func manage(t *testing.T, org, kind, id string) {
 	}).Error)
 }
 
-func managedProvider(t *testing.T, app http.Handler, org, handle string) apiv1.LlmProviderDocument {
+func managedProvider(t *testing.T, app http.Handler, org, handle string) apiv2.LlmProviderDocument {
 	t.Helper()
-	doc := decodeAs[apiv1.LlmProviderDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, providersPath(""),
+	doc := decodeAs[apiv2.LlmProviderDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, providersPath(""),
 		providerDocument(handle, "Imported", "openai", apiKeyEndpoint("https://api.openai.com/v1", "Bearer sk-1"), nil)))
 	manage(t, org, models.ManagedKindLLMProvider, *doc.Metadata.Uid)
 	return doc
@@ -61,19 +61,19 @@ func TestManagedProviderReportsStatus(t *testing.T) {
 	mustCall(t, app, http.StatusCreated, http.MethodPost, providersPath(""),
 		providerDocument("users", "Users", "openai", apiKeyEndpoint("https://api.openai.com/v1", "Bearer sk-2"), nil))
 
-	got := decodeAs[apiv1.LlmProviderDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, providersPath("/imported"), nil))
+	got := decodeAs[apiv2.LlmProviderDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, providersPath("/imported"), nil))
 	require.NotNil(t, got.Status)
 	require.NotNil(t, got.Status.Managed)
-	assert.Equal(t, apiv1.ManagedStatus{
+	assert.Equal(t, apiv2.ManagedStatus{
 		Manager: aigateway.Name, ManagerDisplayName: "AI Gateway", ManagerActive: false, SourceLabel: "prod-eu",
 		EditableFields: []string{"description"},
 	}, *got.Status.Managed, "the gateway is compiled in and off: still locked, reported inactive")
 
-	users := decodeAs[apiv1.LlmProviderDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, providersPath("/users"), nil))
+	users := decodeAs[apiv2.LlmProviderDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, providersPath("/users"), nil))
 	assert.Nil(t, users.Status.Managed, "a user's provider is not managed")
 
-	list := decodeAs[apiv1.LLMProviderListResponse](t, mustCall(t, app, http.StatusOK, http.MethodGet, providersPath(""), nil))
-	byName := map[string]*apiv1.ManagedStatus{}
+	list := decodeAs[apiv2.LLMProviderListResponse](t, mustCall(t, app, http.StatusOK, http.MethodGet, providersPath(""), nil))
+	byName := map[string]*apiv2.ManagedStatus{}
 	for _, d := range list.List {
 		byName[d.Metadata.Name] = d.Status.Managed
 	}
@@ -97,7 +97,7 @@ func TestManagedProviderAllowsOnlyDescriptionEdits(t *testing.T) {
 
 	edit := providerDocument("locked", "Imported", "openai", apiKeyEndpoint("https://api.openai.com/v1", "***REDACTED***"), nil)
 	edit["spec"].(map[string]any)["description"] = "a user's note"
-	got := decodeAs[apiv1.LlmProviderDocument](t, mustCall(t, app, http.StatusOK, http.MethodPut, providersPath("/locked"), edit))
+	got := decodeAs[apiv2.LlmProviderDocument](t, mustCall(t, app, http.StatusOK, http.MethodPut, providersPath("/locked"), edit))
 	assert.Equal(t, "a user's note", *got.Spec.Description)
 	assert.NotNil(t, got.Status.Managed)
 }
@@ -109,7 +109,7 @@ func TestManagedProviderDeleteIsRefusedUntilDetached(t *testing.T) {
 	e := decodeAs[apiError](t, mustCall(t, app, http.StatusConflict, http.MethodDelete, providersPath("/held"), nil))
 	assert.Equal(t, "MANAGED_BY_MODULE", e.Code)
 
-	got := decodeAs[apiv1.LlmProviderDocument](t, mustCall(t, app, http.StatusOK, http.MethodPost, providersPath("/held/detach"), nil))
+	got := decodeAs[apiv2.LlmProviderDocument](t, mustCall(t, app, http.StatusOK, http.MethodPost, providersPath("/held/detach"), nil))
 	assert.Nil(t, got.Status.Managed, "detached: a user's provider now")
 	mustCall(t, app, http.StatusNotFound, http.MethodPost, providersPath("/held/detach"), nil)
 	mustCall(t, app, http.StatusNoContent, http.MethodDelete, providersPath("/held"), nil)
@@ -132,36 +132,36 @@ func TestDetachNeedsTheDeletePermission(t *testing.T) {
 // those out. Saving that document with only a new description must not count them as changed.
 func TestManagedRowsTakeADescriptionEditOfTheirOwnDocument(t *testing.T) {
 	app, org := mcpServersApp(t, "")
-	srv := decodeAs[apiv1.McpServerDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, mcpServersPath(""),
+	srv := decodeAs[apiv2.McpServerDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, mcpServersPath(""),
 		mcpServerDocument("synced", "Synced", "https://mcp.example.com/mcp", nil)))
 	manage(t, org, models.ManagedKindMCPServer, *srv.Metadata.Uid)
 	require.NoError(t, db.GetDB().Table("mcp_servers").Where("id = ?", *srv.Metadata.Uid).
 		Updates(map[string]any{
 			"tools": "[]", "prompts": "[]", "resources": "[]", "server_info": "{}",
 		}).Error)
-	doc := decodeAs[apiv1.McpServerDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, mcpServersPath("/synced"), nil))
+	doc := decodeAs[apiv2.McpServerDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, mcpServersPath("/synced"), nil))
 	note := "a user's note"
 	doc.Spec.Description = &note
-	got := decodeAs[apiv1.McpServerDocument](t, mustCall(t, app, http.StatusOK, http.MethodPut, mcpServersPath("/synced"), doc))
+	got := decodeAs[apiv2.McpServerDocument](t, mustCall(t, app, http.StatusOK, http.MethodPut, mcpServersPath("/synced"), doc))
 	assert.Equal(t, note, *got.Spec.Description)
 
 	papp, porg := providersApp(t)
 	p := managedProvider(t, papp, porg, "synced")
 	require.NoError(t, db.GetDB().Table("llm_providers").Where("id = ?", *p.Metadata.Uid).
 		Update("model_providers", `[{"id":"openai","name":"OpenAI","models":[]}]`).Error)
-	pdoc := decodeAs[apiv1.LlmProviderDocument](t, mustCall(t, papp, http.StatusOK, http.MethodGet, providersPath("/synced"), nil))
+	pdoc := decodeAs[apiv2.LlmProviderDocument](t, mustCall(t, papp, http.StatusOK, http.MethodGet, providersPath("/synced"), nil))
 	pdoc.Spec.Description = &note
-	gotP := decodeAs[apiv1.LlmProviderDocument](t, mustCall(t, papp, http.StatusOK, http.MethodPut, providersPath("/synced"), pdoc))
+	gotP := decodeAs[apiv2.LlmProviderDocument](t, mustCall(t, papp, http.StatusOK, http.MethodPut, providersPath("/synced"), pdoc))
 	assert.Equal(t, note, *gotP.Spec.Description)
 }
 
 // serverInfo is locked: the module writes it, so a user's PUT may not change it.
 func TestManagedMCPServerInfoIsLocked(t *testing.T) {
 	app, org := mcpServersApp(t, "")
-	srv := decodeAs[apiv1.McpServerDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, mcpServersPath(""),
+	srv := decodeAs[apiv2.McpServerDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, mcpServersPath(""),
 		mcpServerDocument("info", "Info", "https://mcp.example.com/mcp", nil)))
 	manage(t, org, models.ManagedKindMCPServer, *srv.Metadata.Uid)
-	doc := decodeAs[apiv1.McpServerDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, mcpServersPath("/info"), nil))
+	doc := decodeAs[apiv2.McpServerDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, mcpServersPath("/info"), nil))
 	doc.Spec.ServerInfo = map[string]any{"name": "spoofed"}
 	e := decodeAs[apiError](t, mustCall(t, app, http.StatusConflict, http.MethodPut, mcpServersPath("/info"), doc))
 	assert.Equal(t, "MANAGED_FIELD_LOCKED", e.Code)
@@ -170,10 +170,10 @@ func TestManagedMCPServerInfoIsLocked(t *testing.T) {
 
 func TestManagedMCPServerAndTemplateAreLockedAndDetached(t *testing.T) {
 	app, org := mcpServersApp(t, "")
-	srv := decodeAs[apiv1.McpServerDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, mcpServersPath(""),
+	srv := decodeAs[apiv2.McpServerDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, mcpServersPath(""),
 		mcpServerDocument("imported", "Imported", "https://mcp.example.com/mcp", nil)))
 	manage(t, org, models.ManagedKindMCPServer, *srv.Metadata.Uid)
-	got := decodeAs[apiv1.McpServerDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, mcpServersPath("/imported"), nil))
+	got := decodeAs[apiv2.McpServerDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, mcpServersPath("/imported"), nil))
 	require.NotNil(t, got.Status.Managed)
 	assert.Equal(t, "MANAGED_FIELD_LOCKED", decodeAs[apiError](t, mustCall(t, app, http.StatusConflict, http.MethodPut,
 		mcpServersPath("/imported"), mcpServerDocument("imported", "Imported", "https://other.example.com/mcp", nil))).Code)
@@ -182,10 +182,10 @@ func TestManagedMCPServerAndTemplateAreLockedAndDetached(t *testing.T) {
 	mustCall(t, app, http.StatusOK, http.MethodPost, mcpServersPath("/imported/detach"), nil)
 	mustCall(t, app, http.StatusNoContent, http.MethodDelete, mcpServersPath("/imported"), nil)
 
-	tmpl := decodeAs[apiv1.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, templatesPath(""),
+	tmpl := decodeAs[apiv2.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, templatesPath(""),
 		templateDocument("imported", "Imported", map[string]any{"endpointUrl": "https://llm.example.com"})))
 	manage(t, org, models.ManagedKindLLMProviderTemplate, *tmpl.Metadata.Uid)
-	gotT := decodeAs[apiv1.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath("/imported"), nil))
+	gotT := decodeAs[apiv2.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath("/imported"), nil))
 	require.NotNil(t, gotT.Status.Managed)
 	assert.Equal(t, "MANAGED_FIELD_LOCKED", decodeAs[apiError](t, mustCall(t, app, http.StatusConflict, http.MethodPut,
 		templatesPath("/imported"), templateDocument("imported", "Renamed", map[string]any{"endpointUrl": "https://llm.example.com"}))).Code)

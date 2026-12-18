@@ -28,7 +28,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -67,7 +67,7 @@ func invalidIdentity(field, message, reason string) error {
 
 // validateAgentIdentity checks an identity from the API and returns it
 // canonical: values trimmed, claims sorted.
-func validateAgentIdentity(in *apiv1.AgentIdentity) (*models.AgentIdentity, error) {
+func validateAgentIdentity(in *apiv2.AgentIdentity) (*models.AgentIdentity, error) {
 	source := models.AgentIdentitySource(in.Source)
 	switch source {
 	case models.AgentIdentitySourceTrustedIdP:

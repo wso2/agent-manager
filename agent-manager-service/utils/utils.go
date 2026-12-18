@@ -22,7 +22,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -37,11 +37,11 @@ func capitalize(s string) string {
 type agentPayload struct {
 	name         string
 	displayName  string
-	provisioning apiv1.Provisioning
-	agentType    *apiv1.AgentType
+	provisioning apiv2.Provisioning
+	agentType    *apiv2.AgentType
 }
 
-func ValidateAgentBasicInfoUpdatePayload(payload apiv1.UpdateAgentBasicInfoRequest) error {
+func ValidateAgentBasicInfoUpdatePayload(payload apiv2.UpdateAgentBasicInfoRequest) error {
 	if err := ValidateResourceDisplayName(payload.DisplayName, "agent"); err != nil {
 		return err
 	}
@@ -53,11 +53,11 @@ func ValidateAgentBasicInfoUpdatePayload(payload apiv1.UpdateAgentBasicInfoReque
 	return nil
 }
 
-func ValidateProjectUpdatePayload(payload apiv1.UpdateProjectRequest) error {
+func ValidateProjectUpdatePayload(payload apiv2.UpdateProjectRequest) error {
 	return ValidateResourceDisplayName(payload.DisplayName, "project")
 }
 
-func ValidateAgentCreatePayload(payload apiv1.CreateAgentRequest) error {
+func ValidateAgentCreatePayload(payload apiv2.CreateAgentRequest) error {
 	if payload.Labels != nil {
 		if err := ValidateLabels(*payload.Labels); err != nil {
 			return err
@@ -104,7 +104,7 @@ func validateAgentPayload(payload agentPayload) error {
 
 // validateAgentType accepts only the agent type that matches the provisioning
 // type: the type is not stored, and reads report the one derived from provisioning.
-func validateAgentType(agentType apiv1.AgentType, provisioningType string) error {
+func validateAgentType(agentType apiv2.AgentType, provisioningType string) error {
 	if agentType.Type != string(AgentTypeAPI) && agentType.Type != string(AgentTypeExternalAPI) {
 		return fmt.Errorf("unsupported agent type: %s", agentType.Type)
 	}
@@ -154,7 +154,7 @@ func ValidateResourceName(name string, resourceType string) error {
 	return nil
 }
 
-func ValidateResourceNameRequest(payload apiv1.ResourceNameRequest) error {
+func ValidateResourceNameRequest(payload apiv2.ResourceNameRequest) error {
 	if err := ValidateResourceDisplayName(payload.DisplayName, "resource"); err != nil {
 		return fmt.Errorf("invalid resource display name: %w", err)
 	}

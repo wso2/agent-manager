@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 )
 
@@ -34,7 +34,7 @@ type agentSvcStub struct {
 	services.AgentManagerService
 	listFn   func(ouID, proj string, labels map[string]string, limit, offset int32) ([]*models.AgentResponse, int32, error)
 	getFn    func(ouID, proj, agent string) (*models.AgentResponse, error)
-	createFn func(ouID, proj string, req *apiv1.CreateAgentRequest) error
+	createFn func(ouID, proj string, req *apiv2.CreateAgentRequest) error
 }
 
 func (s *agentSvcStub) ListAgents(_ context.Context, ouID, proj string, labels map[string]string, limit, offset int32) ([]*models.AgentResponse, int32, error) {
@@ -45,7 +45,7 @@ func (s *agentSvcStub) GetAgent(_ context.Context, ouID, proj, agent string) (*m
 	return s.getFn(ouID, proj, agent)
 }
 
-func (s *agentSvcStub) CreateAgent(_ context.Context, ouID, proj string, req *apiv1.CreateAgentRequest) error {
+func (s *agentSvcStub) CreateAgent(_ context.Context, ouID, proj string, req *apiv2.CreateAgentRequest) error {
 	return s.createFn(ouID, proj, req)
 }
 
@@ -66,7 +66,7 @@ func TestAgentHandlerForwardsToService(t *testing.T) {
 			}
 			return &models.AgentResponse{Name: agent}, nil
 		},
-		createFn: func(ouID, proj string, req *apiv1.CreateAgentRequest) error {
+		createFn: func(ouID, proj string, req *apiv2.CreateAgentRequest) error {
 			assert.Equal(t, "new", req.Name)
 			return errBoom
 		},
@@ -87,7 +87,7 @@ func TestAgentHandlerForwardsToService(t *testing.T) {
 	_, err = h.GetAgent(ctx, "org", "proj", "missing")
 	require.ErrorIs(t, err, errBoom)
 
-	require.ErrorIs(t, h.CreateAgent(ctx, "org", "proj", &apiv1.CreateAgentRequest{Name: "new"}), errBoom)
+	require.ErrorIs(t, h.CreateAgent(ctx, "org", "proj", &apiv2.CreateAgentRequest{Name: "new"}), errBoom)
 }
 
 type envSvcStub struct {
@@ -134,7 +134,7 @@ func TestEnvironmentHandler(t *testing.T) {
 type infraSvcStub struct {
 	services.InfraResourceManager
 	gotLimit, gotOffset int
-	gotPayload          apiv1.CreateProjectRequest
+	gotPayload          apiv2.CreateProjectRequest
 	err                 error
 }
 
@@ -143,7 +143,7 @@ func (s *infraSvcStub) ListProjects(_ context.Context, ouID string, limit, offse
 	return []*models.ProjectResponse{{Name: "p1", OrgName: ouID}}, 1, s.err
 }
 
-func (s *infraSvcStub) CreateProject(_ context.Context, ouID string, payload apiv1.CreateProjectRequest) (*models.ProjectResponse, error) {
+func (s *infraSvcStub) CreateProject(_ context.Context, ouID string, payload apiv2.CreateProjectRequest) (*models.ProjectResponse, error) {
 	s.gotPayload = payload
 	if s.err != nil {
 		return nil, s.err
@@ -162,12 +162,12 @@ func TestProjectHandler(t *testing.T) {
 	assert.Equal(t, 3, svc.gotLimit)
 	assert.Equal(t, 6, svc.gotOffset)
 
-	p, err := h.CreateProject(context.Background(), "org", apiv1.CreateProjectRequest{Name: "new"})
+	p, err := h.CreateProject(context.Background(), "org", apiv2.CreateProjectRequest{Name: "new"})
 	require.NoError(t, err)
 	assert.Equal(t, "new", p.Name)
 	assert.Equal(t, "new", svc.gotPayload.Name)
 
 	svc.err = errors.New("conflict")
-	_, err = h.CreateProject(context.Background(), "org", apiv1.CreateProjectRequest{Name: "dup"})
+	_, err = h.CreateProject(context.Background(), "org", apiv2.CreateProjectRequest{Name: "dup"})
 	require.ErrorIs(t, err, svc.err)
 }

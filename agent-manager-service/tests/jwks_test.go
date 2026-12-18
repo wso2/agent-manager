@@ -28,7 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
@@ -54,7 +54,7 @@ func TestGetJWKSAgentManagerService(t *testing.T) {
 		require.NoError(t, err)
 		t.Logf("jwks response body: %s", string(b))
 
-		var jwksResponse apiv1.JWKS
+		var jwksResponse apiv2.JWKS
 		require.NoError(t, json.Unmarshal(b, &jwksResponse))
 
 		// Validate JWKS structure
@@ -97,7 +97,7 @@ func TestGetJWKSAgentManagerService(t *testing.T) {
 		// Should still return 200 - JWKS is public
 		require.Equal(t, http.StatusOK, rr.Code)
 
-		var jwksResponse apiv1.JWKS
+		var jwksResponse apiv2.JWKS
 		require.NoError(t, json.NewDecoder(rr.Body).Decode(&jwksResponse))
 		require.NotEmpty(t, jwksResponse.Keys)
 	})

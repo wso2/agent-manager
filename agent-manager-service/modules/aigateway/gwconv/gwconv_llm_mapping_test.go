@@ -24,50 +24,50 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 func mapPtr[T any](v T) *T { return &v }
 
-func mapLimit(n int32) apiv1.RateLimitingLimitConfig {
-	return apiv1.RateLimitingLimitConfig{
-		Request: &apiv1.RequestRateLimit{Enabled: true, Count: n, Reset: apiv1.RateLimitResetWindow{Duration: 1, Unit: "minute"}},
-		Token:   &apiv1.TokenRateLimit{Enabled: true, Count: n * 10, Reset: apiv1.RateLimitResetWindow{Duration: 2, Unit: "hour"}},
-		Cost:    &apiv1.CostRateLimit{Enabled: false, Amount: 1.5, Reset: apiv1.RateLimitResetWindow{Duration: 3, Unit: "day"}},
+func mapLimit(n int32) apiv2.RateLimitingLimitConfig {
+	return apiv2.RateLimitingLimitConfig{
+		Request: &apiv2.RequestRateLimit{Enabled: true, Count: n, Reset: apiv2.RateLimitResetWindow{Duration: 1, Unit: "minute"}},
+		Token:   &apiv2.TokenRateLimit{Enabled: true, Count: n * 10, Reset: apiv2.RateLimitResetWindow{Duration: 2, Unit: "hour"}},
+		Cost:    &apiv2.CostRateLimit{Enabled: false, Amount: 1.5, Reset: apiv2.RateLimitResetWindow{Duration: 3, Unit: "day"}},
 	}
 }
 
-func mapRateLimiting() *apiv1.LLMRateLimitingConfig {
-	return &apiv1.LLMRateLimitingConfig{
-		ProviderLevel: &apiv1.RateLimitingScopeConfig{Global: mapPtr(mapLimit(5))},
-		ConsumerLevel: &apiv1.RateLimitingScopeConfig{ResourceWise: &apiv1.ResourceWiseRateLimitingConfig{
+func mapRateLimiting() *apiv2.LLMRateLimitingConfig {
+	return &apiv2.LLMRateLimitingConfig{
+		ProviderLevel: &apiv2.RateLimitingScopeConfig{Global: mapPtr(mapLimit(5))},
+		ConsumerLevel: &apiv2.RateLimitingScopeConfig{ResourceWise: &apiv2.ResourceWiseRateLimitingConfig{
 			Default:   mapLimit(7),
-			Resources: []apiv1.RateLimitingResourceLimit{{Resource: "/chat", Limit: mapLimit(9)}},
+			Resources: []apiv2.RateLimitingResourceLimit{{Resource: "/chat", Limit: mapLimit(9)}},
 		}},
 	}
 }
 
-func mapPolicies() []apiv1.LLMPolicy {
-	return []apiv1.LLMPolicy{{
+func mapPolicies() []apiv2.LLMPolicy {
+	return []apiv2.LLMPolicy{{
 		Name: "pii-masking", Version: "v1",
-		Paths: []apiv1.LLMPolicyPath{{Path: "/chat", Methods: []string{"POST"}, Params: map[string]interface{}{"mask": true}}},
+		Paths: []apiv2.LLMPolicyPath{{Path: "/chat", Methods: []string{"POST"}, Params: map[string]interface{}{"mask": true}}},
 	}}
 }
 
-func mapSecurity() *apiv1.SecurityConfig {
-	return &apiv1.SecurityConfig{
+func mapSecurity() *apiv2.SecurityConfig {
+	return &apiv2.SecurityConfig{
 		Enabled: mapPtr(true),
-		ApiKey:  &apiv1.APIKeySecurity{Enabled: mapPtr(true), Key: mapPtr("x-api-key"), In: mapPtr("header")},
+		ApiKey:  &apiv2.APIKeySecurity{Enabled: mapPtr(true), Key: mapPtr("x-api-key"), In: mapPtr("header")},
 	}
 }
 
 // Every setting a gateway-config PUT names is applied to the provider and read back unchanged.
 func TestLLMProviderGatewayConfigRoundTrips(t *testing.T) {
-	req := apiv1.LlmProviderGatewayConfig{
+	req := apiv2.LlmProviderGatewayConfig{
 		Context:       mapPtr("/openai"),
 		Vhost:         mapPtr("llm.example.com"),
-		Resilience:    &apiv1.Resilience{Timeout: mapPtr("30s"), IdleTimeout: mapPtr("60s")},
-		AccessControl: &apiv1.LLMAccessControl{Mode: "deny_all", Exceptions: []apiv1.RouteException{{Path: "/chat", Methods: []string{"POST"}}}},
+		Resilience:    &apiv2.Resilience{Timeout: mapPtr("30s"), IdleTimeout: mapPtr("60s")},
+		AccessControl: &apiv2.LLMAccessControl{Mode: "deny_all", Exceptions: []apiv2.RouteException{{Path: "/chat", Methods: []string{"POST"}}}},
 		Policies:      mapPolicies(),
 		RateLimiting:  mapRateLimiting(),
 		Security:      mapSecurity(),
@@ -102,11 +102,11 @@ func TestLLMProviderGatewayConfigClearsOmittedSettings(t *testing.T) {
 	assert.Empty(t, resp.Gateways)
 	assert.Nil(t, resp.Security)
 
-	ApplyLLMProviderGatewayConfig(model, apiv1.LlmProviderGatewayConfig{
+	ApplyLLMProviderGatewayConfig(model, apiv2.LlmProviderGatewayConfig{
 		Security: mapSecurity(), RateLimiting: mapRateLimiting(), Policies: mapPolicies(), Vhost: mapPtr("h"),
 	})
 	require.NotNil(t, model.Configuration.Security)
-	ApplyLLMProviderGatewayConfig(model, apiv1.LlmProviderGatewayConfig{Context: mapPtr("/x")})
+	ApplyLLMProviderGatewayConfig(model, apiv2.LlmProviderGatewayConfig{Context: mapPtr("/x")})
 	assert.Equal(t, "/x", *model.Configuration.Context)
 	assert.Nil(t, model.Configuration.Security, "an omitted setting is cleared")
 	assert.Nil(t, model.Configuration.RateLimiting)
@@ -125,10 +125,10 @@ func TestConvertSpecToModelUpstreamConfigIgnoresRedactedCredential(t *testing.T)
 		"new credential":  {mapPtr("sk-new"), mapPtr("sk-new")},
 	} {
 		t.Run(name, func(t *testing.T) {
-			auth := &apiv1.UpstreamAuth{Type: "api-key", Header: mapPtr("Authorization"), Value: tc.value}
-			got := ConvertSpecToModelUpstreamConfig(apiv1.UpstreamConfig{
-				Main:    &apiv1.UpstreamEndpoint{Url: mapPtr("https://m"), Auth: auth},
-				Sandbox: &apiv1.UpstreamEndpoint{Url: mapPtr("https://s"), Ref: mapPtr("r"), Auth: auth},
+			auth := &apiv2.UpstreamAuth{Type: "api-key", Header: mapPtr("Authorization"), Value: tc.value}
+			got := ConvertSpecToModelUpstreamConfig(apiv2.UpstreamConfig{
+				Main:    &apiv2.UpstreamEndpoint{Url: mapPtr("https://m"), Auth: auth},
+				Sandbox: &apiv2.UpstreamEndpoint{Url: mapPtr("https://s"), Ref: mapPtr("r"), Auth: auth},
 			})
 
 			for _, ep := range []*gwmodels.UpstreamEndpoint{got.Main, got.Sandbox} {
@@ -146,12 +146,12 @@ func TestConvertSpecToModelUpstreamConfigIgnoresRedactedCredential(t *testing.T)
 // A proxy request maps to the model (UUIDs parsed) and its config comes back unchanged in the response.
 func TestLLMProxyRequestRoundTripsToResponse(t *testing.T) {
 	projectID, providerID := uuid.New(), uuid.New()
-	req := &apiv1.CreateLLMProxyRequest{
+	req := &apiv2.CreateLLMProxyRequest{
 		Description: mapPtr("proxy"), ProviderUuid: providerID.String(), Openapi: mapPtr("spec"),
-		Configuration: apiv1.LLMProxyConfig{
+		Configuration: apiv2.LLMProxyConfig{
 			Name: mapPtr("px"), Version: mapPtr("v1"), Context: mapPtr("/px"), Vhost: mapPtr("px.local"),
 			Provider:   mapPtr("openai"),
-			Resilience: &apiv1.Resilience{Timeout: mapPtr("5s")},
+			Resilience: &apiv2.Resilience{Timeout: mapPtr("5s")},
 			Policies:   mapPolicies(),
 			Security:   mapSecurity(),
 		},
@@ -188,7 +188,7 @@ func TestConvertModelToSpecLLMProxyConfigOmitsUpstreamAuth(t *testing.T) {
 		UpstreamAuth: &gwmodels.UpstreamAuth{Value: &secret},
 	})
 
-	assert.Equal(t, apiv1.LLMProxyConfig{Name: mapPtr("px")}, got)
+	assert.Equal(t, apiv2.LLMProxyConfig{Name: mapPtr("px")}, got)
 }
 
 // A proxy with a malformed project or provider id is rejected with a message naming which one.
@@ -200,7 +200,7 @@ func TestConvertSpecToModelLLMProxyRejectsInvalidUUIDs(t *testing.T) {
 		"bad provider": {uuid.NewString(), "nope", "invalid provider UUID"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			proxy, err := ConvertSpecToModelLLMProxy(&apiv1.CreateLLMProxyRequest{ProviderUuid: tc.provider}, tc.project)
+			proxy, err := ConvertSpecToModelLLMProxy(&apiv2.CreateLLMProxyRequest{ProviderUuid: tc.provider}, tc.project)
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.wantErr)
@@ -212,14 +212,14 @@ func TestConvertSpecToModelLLMProxyRejectsInvalidUUIDs(t *testing.T) {
 // Nil nested blocks stay nil rather than becoming empty values.
 func TestNestedConvertersKeepNilBlocksNil(t *testing.T) {
 	assert.Nil(t, ConvertSpecToModelResilience(nil))
-	assert.Equal(t, gwmodels.LLMRateLimitingConfig{}, ConvertSpecToModelLLMRateLimitingConfig(apiv1.LLMRateLimitingConfig{}))
-	assert.Equal(t, apiv1.LLMRateLimitingConfig{}, ConvertModelToSpecLLMRateLimitingConfig(gwmodels.LLMRateLimitingConfig{}))
-	assert.Equal(t, gwmodels.RateLimitingLimitConfig{}, ConvertSpecToModelRateLimitingLimitConfig(apiv1.RateLimitingLimitConfig{}))
-	assert.Nil(t, ConvertSpecToModelLLMAccessControl(apiv1.LLMAccessControl{Mode: "allow_all"}).Exceptions)
-	assert.Nil(t, ConvertSpecToModelLLMPolicy(apiv1.LLMPolicy{Name: "p"}).Paths)
-	assert.Nil(t, ConvertSpecToModelLLMModelProvider(apiv1.LLMModelProvider{Id: "m"}).Models)
+	assert.Equal(t, gwmodels.LLMRateLimitingConfig{}, ConvertSpecToModelLLMRateLimitingConfig(apiv2.LLMRateLimitingConfig{}))
+	assert.Equal(t, apiv2.LLMRateLimitingConfig{}, ConvertModelToSpecLLMRateLimitingConfig(gwmodels.LLMRateLimitingConfig{}))
+	assert.Equal(t, gwmodels.RateLimitingLimitConfig{}, ConvertSpecToModelRateLimitingLimitConfig(apiv2.RateLimitingLimitConfig{}))
+	assert.Nil(t, ConvertSpecToModelLLMAccessControl(apiv2.LLMAccessControl{Mode: "allow_all"}).Exceptions)
+	assert.Nil(t, ConvertSpecToModelLLMPolicy(apiv2.LLMPolicy{Name: "p"}).Paths)
+	assert.Nil(t, ConvertSpecToModelLLMModelProvider(apiv2.LLMModelProvider{Id: "m"}).Models)
 	assert.Nil(t, ConvertModelToSpecLLMModelProvider(gwmodels.LLMModelProvider{ID: "m"}).Name)
-	assert.Equal(t, gwmodels.SecurityConfig{}, ConvertSpecToModelSecurityConfig(apiv1.SecurityConfig{}))
+	assert.Equal(t, gwmodels.SecurityConfig{}, ConvertSpecToModelSecurityConfig(apiv2.SecurityConfig{}))
 	assert.Equal(t, "", ptrToString(nil))
 }
 
@@ -229,14 +229,14 @@ func TestGetOrDefaultHelpers(t *testing.T) {
 	assert.Equal(t, "", GetOrDefault(mapPtr(""), "fallback"))
 	assert.Equal(t, "set", GetOrDefault(mapPtr("set"), "fallback"))
 
-	assert.Equal(t, apiv1.LLMProxyConfig{}, GetOrDefaultProxyConfig(nil))
-	cfg := apiv1.LLMProxyConfig{Name: mapPtr("px")}
+	assert.Equal(t, apiv2.LLMProxyConfig{}, GetOrDefaultProxyConfig(nil))
+	cfg := apiv2.LLMProxyConfig{Name: mapPtr("px")}
 	assert.Equal(t, cfg, GetOrDefaultProxyConfig(&cfg))
 }
 
 // A deployments list converts each entry in order; an empty list is an empty (not nil) slice.
 func TestConvertModelToSpecLLMDeploymentResponses(t *testing.T) {
-	assert.Equal(t, []apiv1.LLMDeploymentResponse{}, ConvertModelToSpecLLMDeploymentResponses(nil))
+	assert.Equal(t, []apiv2.LLMDeploymentResponse{}, ConvertModelToSpecLLMDeploymentResponses(nil))
 
 	base := uuid.New()
 	rows := make([]*gwmodels.Deployment, 2)
@@ -275,7 +275,7 @@ func TestConvertToDeploymentDetailsResponse(t *testing.T) {
 	dev := got["dev"]
 	assert.Equal(t, "ACTIVE", dev.Status)
 	assert.Equal(t, "Development", *dev.EnvironmentDisplayName)
-	assert.Equal(t, []apiv1.DeploymentEndpoint{{Name: "chat", Url: "https://dev/chat", Visibility: "Public"}}, dev.Endpoints)
+	assert.Equal(t, []apiv2.DeploymentEndpoint{{Name: "chat", Url: "https://dev/chat", Visibility: "Public"}}, dev.Endpoints)
 	assert.Equal(t, "DEPLOYED", *dev.GatewayStatus)
 	assert.Equal(t, "ok", *dev.GatewayStatusReason)
 	prod := got["prod"]

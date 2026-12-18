@@ -27,7 +27,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -85,15 +85,15 @@ func (c *a2aProxyController) ListA2AProxies(w http.ResponseWriter, r *http.Reque
 		writeA2AProxyError(w, r, err, "Failed to list the A2A proxies")
 		return
 	}
-	list := make([]apiv1.A2aProxyDocument, 0, len(proxies))
+	list := make([]apiv2.A2aProxyDocument, 0, len(proxies))
 	for _, p := range proxies {
 		list = append(list, gwconv.A2AProxyDocument(project, p))
 	}
 	limit32, offset32, total32 := int32(limit), int32(offset), int32(total) //nolint:gosec // bounded by listBounds and the page
-	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.A2AProxyListResponse{
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv2.A2AProxyListResponse{
 		Count:      int32(len(list)), //nolint:gosec // at most maxListLimit
 		List:       list,
-		Pagination: apiv1.Pagination{Limit: &limit32, Offset: &offset32, Total: &total32},
+		Pagination: apiv2.Pagination{Limit: &limit32, Offset: &offset32, Total: &total32},
 	})
 }
 
@@ -155,7 +155,7 @@ func (c *a2aProxyController) writeProxy(w http.ResponseWriter, r *http.Request, 
 // writeSavedProxy answers a write with the proxy as it now stands. The write is saved, so a failed re-read
 // answers with the saved document, without status, rather than an error a retry would turn into a 409.
 func (c *a2aProxyController) writeSavedProxy(w http.ResponseWriter, r *http.Request, ouID, project string,
-	doc apiv1.A2aProxyDocument, code int,
+	doc apiv2.A2aProxyDocument, code int,
 ) {
 	status, err := c.proxyService.GetA2AProxy(r.Context(), ouID, project, doc.Spec.Agent, gwmodels.DefaultEnvironmentName)
 	if err == nil {
@@ -167,12 +167,12 @@ func (c *a2aProxyController) writeSavedProxy(w http.ResponseWriter, r *http.Requ
 }
 
 // readA2AProxyDocument reads and checks the body of a create or update; false means the response is written.
-func readA2AProxyDocument(w http.ResponseWriter, r *http.Request, op string) (apiv1.A2aProxyDocument, *gwmodels.A2AProxyAuthUpdate, bool) {
+func readA2AProxyDocument(w http.ResponseWriter, r *http.Request, op string) (apiv2.A2aProxyDocument, *gwmodels.A2AProxyAuthUpdate, bool) {
 	ctx := r.Context()
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
-		return apiv1.A2aProxyDocument{}, nil, false
+		return apiv2.A2aProxyDocument{}, nil, false
 	}
 	doc, auth, err := gwconv.A2AProxyFromDocument(body)
 	if err != nil {

@@ -30,7 +30,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // coreModelDoc is a core Model document with one target on provider, served on endpoints (the built-in one when
@@ -73,9 +73,9 @@ func TestModelGatewayRoutes(t *testing.T) {
 
 	// The endpoint: read before any settings, then secured and placed.
 	epPath := "/model-endpoints/" + endpoint + "/gateway-config"
-	got := expectInto[apiv1.ModelEndpointGatewayConfig](t, a.do(http.MethodGet, epPath, nil), http.StatusOK)
+	got := expectInto[apiv2.ModelEndpointGatewayConfig](t, a.do(http.MethodGet, epPath, nil), http.StatusOK)
 	assert.Empty(t, got.Gateways)
-	saved := expectInto[apiv1.ModelEndpointGatewayConfig](t, a.do(http.MethodPut, epPath,
+	saved := expectInto[apiv2.ModelEndpointGatewayConfig](t, a.do(http.MethodPut, epPath,
 		map[string]any{"security": map[string]any{"enabled": true}, "gateways": []string{gw.Name}}), http.StatusOK)
 	assert.Equal(t, []string{gw.Name}, saved.Gateways)
 	require.NotNil(t, saved.Security)
@@ -83,7 +83,7 @@ func TestModelGatewayRoutes(t *testing.T) {
 	require.Len(t, saved.BaseUrls, 1)
 	assert.Contains(t, saved.BaseUrls[0].Url, "/"+endpoint)
 	// The API key check turned off is recorded, and the placement is kept when gateways is left out.
-	off := expectInto[apiv1.ModelEndpointGatewayConfig](t, a.do(http.MethodPut, epPath,
+	off := expectInto[apiv2.ModelEndpointGatewayConfig](t, a.do(http.MethodPut, epPath,
 		map[string]any{"security": map[string]any{"enabled": false}}), http.StatusOK)
 	assert.False(t, *off.Security.Enabled)
 	assert.Equal(t, []string{gw.Name}, off.Gateways)
@@ -91,16 +91,16 @@ func TestModelGatewayRoutes(t *testing.T) {
 
 	// The Model, on the gateway that serves its endpoint and provider.
 	mPath := "/models/" + model + "/gateway-config"
-	mGot := expectInto[apiv1.ModelGatewayConfig](t, a.do(http.MethodGet, mPath, nil), http.StatusOK)
+	mGot := expectInto[apiv2.ModelGatewayConfig](t, a.do(http.MethodGet, mPath, nil), http.StatusOK)
 	assert.Empty(t, mGot.Gateways)
-	mSaved := expectInto[apiv1.ModelGatewayConfig](t, a.do(http.MethodPut, mPath,
+	mSaved := expectInto[apiv2.ModelGatewayConfig](t, a.do(http.MethodPut, mPath,
 		map[string]any{"gateways": []string{gw.Name}}), http.StatusOK)
 	assert.Equal(t, []string{gw.Name}, mSaved.Gateways)
-	mGot = expectInto[apiv1.ModelGatewayConfig](t, a.do(http.MethodGet, mPath, nil), http.StatusOK)
+	mGot = expectInto[apiv2.ModelGatewayConfig](t, a.do(http.MethodGet, mPath, nil), http.StatusOK)
 	assert.Equal(t, []string{gw.Name}, mGot.Gateways)
 	// Redeployed in place when gateways is left out, with its policies.
 	policy := map[string]any{"name": "token-limit", "version": "v1", "params": map[string]any{"max": 10}}
-	withPolicies := expectInto[apiv1.ModelGatewayConfig](t, a.do(http.MethodPut, mPath,
+	withPolicies := expectInto[apiv2.ModelGatewayConfig](t, a.do(http.MethodPut, mPath,
 		map[string]any{"policies": []any{policy}, "faultPolicies": []any{policy}}), http.StatusOK)
 	require.Len(t, withPolicies.Policies, 1)
 	assert.Equal(t, "token-limit", withPolicies.Policies[0].Name)
@@ -110,7 +110,7 @@ func TestModelGatewayRoutes(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 
 	// The endpoint's transformers name a provider by handle and read back the same way; its policies are kept.
-	withTransformers := expectInto[apiv1.ModelEndpointGatewayConfig](t, a.do(http.MethodPut, epPath, map[string]any{
+	withTransformers := expectInto[apiv2.ModelEndpointGatewayConfig](t, a.do(http.MethodPut, epPath, map[string]any{
 		"security": map[string]any{"enabled": true}, "policies": []any{policy},
 		"transformers": []any{
 			map[string]any{"template": "mistralai", "type": "none"},
@@ -168,7 +168,7 @@ func TestModelGatewayRoutes(t *testing.T) {
 
 	// Taken off: the Model first, then its endpoint.
 	expect(t, a.do(http.MethodPut, mPath, map[string]any{"gateways": []string{}}), http.StatusOK)
-	off = expectInto[apiv1.ModelEndpointGatewayConfig](t, a.do(http.MethodPut, epPath,
+	off = expectInto[apiv2.ModelEndpointGatewayConfig](t, a.do(http.MethodPut, epPath,
 		map[string]any{"security": map[string]any{"enabled": true}, "gateways": []string{}}), http.StatusOK)
 	assert.Empty(t, off.Gateways)
 }
@@ -217,7 +217,7 @@ func TestModelLifecycleReachesTheGateway(t *testing.T) {
 	spec["targets"] = append(spec["targets"].([]any), map[string]any{"provider": direct, "name": "gpt-4o-mini"})
 	spec["routing"] = map[string]any{"policy": map[string]any{"name": "model-round-robin", "version": "v1"}}
 	expect(t, a.do(http.MethodPost, "/models", modelDoc), http.StatusCreated)
-	placed := expectInto[apiv1.ModelGatewayConfig](t, a.do(http.MethodPut, "/models/"+model+"/gateway-config",
+	placed := expectInto[apiv2.ModelGatewayConfig](t, a.do(http.MethodPut, "/models/"+model+"/gateway-config",
 		map[string]any{"gateways": []string{gw.Name}}), http.StatusOK)
 	assert.Equal(t, []string{gw.Name}, placed.Gateways)
 	assert.Empty(t, placed.Warnings)

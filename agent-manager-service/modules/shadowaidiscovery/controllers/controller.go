@@ -16,7 +16,7 @@
 
 // Package controllers serves Shadow AI Discovery's routes, under /api/v1/shadow-ai-discovery. It is main's
 // controllers/shadow_agent_controller.go, ported to the module: the organization is the caller's (modkit.OrgID), and
-// the types are the API spec's (pkg/apiv1).
+// the types are the API spec's (pkg/apiv2).
 package controllers
 
 import (
@@ -40,7 +40,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/services"
 	sa "github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/shadowagents"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -96,16 +96,16 @@ func NewShadowAgentController(
 
 func (c *shadowAgentController) ListProviders(w http.ResponseWriter, _ *http.Request) {
 	providers := sa.Providers()
-	resp := apiv1.ShadowProviderListResponse{
-		Providers: make([]apiv1.ShadowProviderSpec, 0, len(providers)),
-		Signals:   []apiv1.ShadowSignalDefinition{},
+	resp := apiv2.ShadowProviderListResponse{
+		Providers: make([]apiv2.ShadowProviderSpec, 0, len(providers)),
+		Signals:   []apiv2.ShadowSignalDefinition{},
 	}
 	for _, p := range providers {
-		ps := apiv1.ShadowProviderSpec{
+		ps := apiv2.ShadowProviderSpec{
 			Provider: p.Provider, DisplayName: p.DisplayName, Description: p.Description,
-			Endpoints: []apiv1.ShadowEndpointSpec{}, Fields: []apiv1.ShadowFieldSpec{},
-			Permissions: []apiv1.ShadowPermissionSpec{}, Docs: append([]string{}, p.Docs...),
-			Capabilities: []apiv1.ShadowCapabilitySpec{},
+			Endpoints: []apiv2.ShadowEndpointSpec{}, Fields: []apiv2.ShadowFieldSpec{},
+			Permissions: []apiv2.ShadowPermissionSpec{}, Docs: append([]string{}, p.Docs...),
+			Capabilities: []apiv2.ShadowCapabilitySpec{},
 		}
 		if len(p.NotListed) > 0 {
 			ps.NotListed = append([]string{}, p.NotListed...)
@@ -118,7 +118,7 @@ func (c *shadowAgentController) ListProviders(w http.ResponseWriter, _ *http.Req
 			ps.FileUpload = &upload
 		}
 		for _, f := range p.InventoryFields {
-			ps.InventoryFields = append(ps.InventoryFields, apiv1.ShadowInventoryField{
+			ps.InventoryFields = append(ps.InventoryFields, apiv2.ShadowInventoryField{
 				Name: f.Name, Required: f.Required, Description: f.Description, Example: f.Example,
 			})
 		}
@@ -127,16 +127,16 @@ func (c *shadowAgentController) ListProviders(w http.ResponseWriter, _ *http.Req
 			ps.SourceHost = &src
 		}
 		if choice, ok := sa.CredentialChoiceOf(p.Provider); ok {
-			ps.CredentialChoice = &apiv1.ShadowCredentialChoice{Fields: append([]string{}, choice.Fields...), Message: choice.Message}
+			ps.CredentialChoice = &apiv2.ShadowCredentialChoice{Fields: append([]string{}, choice.Fields...), Message: choice.Message}
 		}
 		for _, c := range sa.Capabilities(p.Provider) {
-			ps.Capabilities = append(ps.Capabilities, apiv1.ShadowCapabilitySpec{
+			ps.Capabilities = append(ps.Capabilities, apiv2.ShadowCapabilitySpec{
 				Key: c.Key, Title: c.Title, Description: c.Description,
 				Signals: append([]string{}, c.Signals...), Needs: append([]string{}, c.Needs...),
 			})
 		}
 		for _, e := range p.Endpoints {
-			es := apiv1.ShadowEndpointSpec{
+			es := apiv2.ShadowEndpointSpec{
 				Key: e.Key, Label: e.Label, Default: e.Default,
 				Placeholders: append([]string{}, e.Placeholders...), Option: optionalString(e.Option),
 				FillFrom: optionalString(e.FillFrom), Help: optionalString(e.Help),
@@ -154,7 +154,7 @@ func (c *shadowAgentController) ListProviders(w http.ResponseWriter, _ *http.Req
 			ps.Endpoints = append(ps.Endpoints, es)
 		}
 		for _, f := range p.Fields {
-			fs := apiv1.ShadowFieldSpec{
+			fs := apiv2.ShadowFieldSpec{
 				Key: f.Key, Label: f.Label, Kind: f.Kind, Required: f.Required,
 				Placeholder: optionalString(f.Placeholder), Help: optionalString(f.Help), Option: optionalString(f.Option),
 			}
@@ -174,7 +174,7 @@ func (c *shadowAgentController) ListProviders(w http.ResponseWriter, _ *http.Req
 			ps.Fields = append(ps.Fields, fs)
 		}
 		for _, perm := range p.Permissions {
-			pp := apiv1.ShadowPermissionSpec{
+			pp := apiv2.ShadowPermissionSpec{
 				Title: perm.Title, Items: append([]string{}, perm.Items...),
 				Policy: optionalString(perm.Policy), Note: optionalString(perm.Note),
 				Summary: optionalString(perm.Summary),
@@ -187,7 +187,7 @@ func (c *shadowAgentController) ListProviders(w http.ResponseWriter, _ *http.Req
 		resp.Providers = append(resp.Providers, ps)
 	}
 	for _, d := range sa.Defs() {
-		resp.Signals = append(resp.Signals, apiv1.ShadowSignalDefinition{
+		resp.Signals = append(resp.Signals, apiv2.ShadowSignalDefinition{
 			Code: d.Code, Provider: d.Provider, Name: d.Name, Condition: d.Condition,
 		})
 	}
@@ -200,7 +200,7 @@ func (c *shadowAgentController) GetSummary(w http.ResponseWriter, r *http.Reques
 		c.writeShadowError(w, r, err, "Failed to summarize shadow agents")
 		return
 	}
-	resp := apiv1.ShadowAgentSummary{
+	resp := apiv2.ShadowAgentSummary{
 		TotalFindings: int32(sum.Total), //nolint:gosec // bounded by row counts
 		ByProvider:    toInt32Map(sum.ByProvider),
 		Onboarded:     int32(sum.Onboarded),   //nolint:gosec // bounded by row counts
@@ -230,7 +230,7 @@ func (c *shadowAgentController) ListConnections(w http.ResponseWriter, r *http.R
 		c.writeShadowError(w, r, err, "Failed to list connections")
 		return
 	}
-	resp := apiv1.ShadowConnectionListResponse{Connections: make([]apiv1.ShadowConnectionResponse, 0, len(list))}
+	resp := apiv2.ShadowConnectionListResponse{Connections: make([]apiv2.ShadowConnectionResponse, 0, len(list))}
 	for i := range list {
 		resp.Connections = append(resp.Connections, toShadowConnectionResponse(&list[i]))
 	}
@@ -238,7 +238,7 @@ func (c *shadowAgentController) ListConnections(w http.ResponseWriter, r *http.R
 }
 
 func decodeShadowConnectionRequest(w http.ResponseWriter, r *http.Request) (services.ShadowConnectionInput, bool) {
-	var req apiv1.ShadowConnectionRequest
+	var req apiv2.ShadowConnectionRequest
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(&req); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -355,8 +355,8 @@ func (c *shadowAgentController) ListScans(w http.ResponseWriter, r *http.Request
 		c.writeShadowError(w, r, err, "Failed to list scans")
 		return
 	}
-	resp := apiv1.ShadowScanListResponse{
-		Scans:  make([]apiv1.ShadowScanResponse, 0, len(list)),
+	resp := apiv2.ShadowScanListResponse{
+		Scans:  make([]apiv2.ShadowScanResponse, 0, len(list)),
 		Total:  int32(total),  //nolint:gosec // bounded by row counts
 		Limit:  int32(limit),  //nolint:gosec // validated above
 		Offset: int32(offset), //nolint:gosec // validated above
@@ -368,7 +368,7 @@ func (c *shadowAgentController) ListScans(w http.ResponseWriter, r *http.Request
 }
 
 func (c *shadowAgentController) CreateScan(w http.ResponseWriter, r *http.Request) {
-	var req apiv1.ShadowScanRequest
+	var req apiv2.ShadowScanRequest
 	if r.ContentLength != 0 {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -429,7 +429,7 @@ func (c *shadowAgentController) ClearScans(w http.ResponseWriter, r *http.Reques
 		c.writeShadowError(w, r, err, "Failed to clear the scans")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.ShadowScanClearResponse{Deleted: int32(n)}) //nolint:gosec // bounded by row counts
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv2.ShadowScanClearResponse{Deleted: int32(n)}) //nolint:gosec // bounded by row counts
 }
 
 // DeleteScan deletes one finished scan. A pending, queued or running scan
@@ -503,8 +503,8 @@ func (c *shadowAgentController) ListFindings(w http.ResponseWriter, r *http.Requ
 		c.writeShadowError(w, r, err, "Failed to list the agents")
 		return
 	}
-	resp := apiv1.ShadowFindingListResponse{
-		Findings: make([]apiv1.ShadowFindingSummary, 0, len(rows)),
+	resp := apiv2.ShadowFindingListResponse{
+		Findings: make([]apiv2.ShadowFindingSummary, 0, len(rows)),
 		Total:    int32(total),    //nolint:gosec // bounded by row counts
 		Limit:    int32(f.Limit),  //nolint:gosec // validated above
 		Offset:   int32(f.Offset), //nolint:gosec // validated above
@@ -548,7 +548,7 @@ func (c *shadowAgentController) DeleteFindings(w http.ResponseWriter, r *http.Re
 		c.writeShadowError(w, r, err, "Failed to delete the agents")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.ShadowFindingClearResponse{Deleted: int32(n)}) //nolint:gosec // bounded by row counts
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv2.ShadowFindingClearResponse{Deleted: int32(n)}) //nolint:gosec // bounded by row counts
 }
 
 // ---- errors ----
@@ -591,7 +591,7 @@ func (c *shadowAgentController) CreateRunnerScan(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
-	var req apiv1.ShadowRunnerScanRequest
+	var req apiv2.ShadowRunnerScanRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -602,7 +602,7 @@ func (c *shadowAgentController) CreateRunnerScan(w http.ResponseWriter, r *http.
 		c.writeShadowError(w, r, err, "Failed to create the scan command")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusCreated, apiv1.ShadowRunnerScanResponse{
+	httpx.WriteSuccessResponse(w, http.StatusCreated, apiv2.ShadowRunnerScanResponse{
 		ScanId: res.ScanID.String(),
 		Image:  res.Image,
 	})
@@ -720,17 +720,17 @@ func (c *shadowAgentController) UploadInventory(w http.ResponseWriter, r *http.R
 		c.writeShadowError(w, r, err, "Failed to save the inventory file")
 		return
 	}
-	resp := apiv1.ShadowInventoryUploadResponse{
+	resp := apiv2.ShadowInventoryUploadResponse{
 		Scan:           toShadowScanResponse(res.Scan, false),
 		AgentsRead:     int32(res.AgentsRead),  //nolint:gosec // bounded by sa.MaxInventoryAgents
 		AgentsSaved:    int32(res.AgentsSaved), //nolint:gosec // bounded by sa.MaxInventoryAgents
 		LeftOut:        int32(res.LeftOut),     //nolint:gosec // bounded by sa.MaxInventoryAgents
-		Problems:       make([]apiv1.ShadowInventoryProblem, 0, len(res.Problems)),
+		Problems:       make([]apiv2.ShadowInventoryProblem, 0, len(res.Problems)),
 		ProblemCount:   int32(res.ProblemCount), //nolint:gosec // bounded by the rows of a 5 MB file
 		IgnoredColumns: append([]string{}, res.IgnoredColumns...),
 	}
 	for _, p := range res.Problems {
-		resp.Problems = append(resp.Problems, apiv1.ShadowInventoryProblem{
+		resp.Problems = append(resp.Problems, apiv2.ShadowInventoryProblem{
 			Row: int32(p.Row), Message: p.Message, LeftOut: p.LeftOut, //nolint:gosec // a row number of a 5 MB file
 		})
 	}
@@ -834,7 +834,7 @@ func (c *shadowAgentController) OnboardFinding(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	var req apiv1.ShadowOnboardingRequest
+	var req apiv2.ShadowOnboardingRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -857,9 +857,9 @@ func toInt32Map(m map[string]int) map[string]int32 {
 	return out
 }
 
-func toShadowConnectionResponse(v *services.ShadowConnectionView) apiv1.ShadowConnectionResponse {
+func toShadowConnectionResponse(v *services.ShadowConnectionView) apiv2.ShadowConnectionResponse {
 	c := v.Connection
-	resp := apiv1.ShadowConnectionResponse{
+	resp := apiv2.ShadowConnectionResponse{
 		Id: c.ID.String(), Name: c.Name, Provider: c.Provider,
 		Endpoints: c.Config.Endpoints, Settings: v.Settings, SecretHints: c.SecretHints,
 		EndpointWarnings: v.EndpointWarnings, LastTestedAt: c.LastTestedAt, LastUploadAt: c.LastUploadAt,
@@ -878,10 +878,10 @@ func toShadowConnectionResponse(v *services.ShadowConnectionView) apiv1.ShadowCo
 	return resp
 }
 
-func toShadowConnectionTest(t models.ShadowConnectionTestInfo) apiv1.ShadowConnectionTest {
-	out := apiv1.ShadowConnectionTest{Ok: t.OK, Checks: make([]apiv1.ShadowConnectionCheck, 0, len(t.Checks))}
+func toShadowConnectionTest(t models.ShadowConnectionTestInfo) apiv2.ShadowConnectionTest {
+	out := apiv2.ShadowConnectionTest{Ok: t.OK, Checks: make([]apiv2.ShadowConnectionCheck, 0, len(t.Checks))}
 	for _, ch := range t.Checks {
-		out.Checks = append(out.Checks, apiv1.ShadowConnectionCheck{
+		out.Checks = append(out.Checks, apiv2.ShadowConnectionCheck{
 			Name: ch.Name, Outcome: ch.Outcome, Message: optionalString(ch.Message), Unlocks: ch.Unlocks,
 		})
 	}
@@ -891,14 +891,14 @@ func toShadowConnectionTest(t models.ShadowConnectionTestInfo) apiv1.ShadowConne
 // toShadowScanResponse maps a scan. withRepositories adds the repositories a
 // source code scan scanned and could not scan, which can run to thousands of
 // names: only the scan detail includes them, never a list.
-func toShadowScanResponse(s *models.ShadowScan, withRepositories bool) apiv1.ShadowScanResponse {
-	resp := apiv1.ShadowScanResponse{
+func toShadowScanResponse(s *models.ShadowScan, withRepositories bool) apiv2.ShadowScanResponse {
+	resp := apiv2.ShadowScanResponse{
 		Id: s.ID.String(), Status: s.Status,
-		ConnectionIds: s.ConnectionIDs, Results: make([]apiv1.ShadowScanConnectionResult, 0, len(s.Results)),
+		ConnectionIds: s.ConnectionIDs, Results: make([]apiv2.ShadowScanConnectionResult, 0, len(s.Results)),
 		FindingsCount: int32(s.FindingsCount), //nolint:gosec // bounded by row counts
 		RequestedBy:   deref(s.RequestedBy), StartedAt: s.StartedAt, FinishedAt: s.FinishedAt, CreatedAt: s.CreatedAt,
 		InventoryUpload: s.Options.InventoryUpload,
-		Options: &apiv1.ShadowScanOptions{
+		Options: &apiv2.ShadowScanOptions{
 			AiReview: &s.Options.AIReview,
 		},
 	}
@@ -906,11 +906,11 @@ func toShadowScanResponse(s *models.ShadowScan, withRepositories bool) apiv1.Sha
 		resp.ConnectionIds = []string{}
 	}
 	for _, r := range s.Results {
-		cr := apiv1.ShadowScanConnectionResult{
+		cr := apiv2.ShadowScanConnectionResult{
 			ConnectionId: r.ConnectionID, ConnectionName: r.ConnectionName, Provider: r.Provider,
 			Outcome: r.Outcome, Message: optionalString(r.Message),
 			FindingsCount: int32(r.FindingsCount), //nolint:gosec // bounded by row counts
-			Calls:         make([]apiv1.ShadowScanCallResult, 0, len(r.Calls)),
+			Calls:         make([]apiv2.ShadowScanCallResult, 0, len(r.Calls)),
 			StartedAt:     r.StartedAt, FinishedAt: r.FinishedAt,
 		}
 		if withRepositories {
@@ -918,11 +918,11 @@ func toShadowScanResponse(s *models.ShadowScan, withRepositories bool) apiv1.Sha
 				cr.ScannedRepositories = append([]string{}, r.ScannedRepositories...)
 			}
 			for _, f := range r.FailedRepositories {
-				cr.FailedRepositories = append(cr.FailedRepositories, apiv1.ShadowScanFailedRepository{Name: f.Name, Message: f.Message})
+				cr.FailedRepositories = append(cr.FailedRepositories, apiv2.ShadowScanFailedRepository{Name: f.Name, Message: f.Message})
 			}
 		}
 		for _, call := range r.Calls {
-			cr.Calls = append(cr.Calls, apiv1.ShadowScanCallResult{
+			cr.Calls = append(cr.Calls, apiv2.ShadowScanCallResult{
 				Call: call.Call, Outcome: call.Outcome, Message: optionalString(call.Message),
 				Items: int32(call.Items), //nolint:gosec // bounded by provider page counts
 			})
@@ -932,22 +932,22 @@ func toShadowScanResponse(s *models.ShadowScan, withRepositories bool) apiv1.Sha
 	return resp
 }
 
-func toShadowOwnerHint(h models.ShadowOwnerHint) apiv1.ShadowOwnerHint {
-	return apiv1.ShadowOwnerHint{
+func toShadowOwnerHint(h models.ShadowOwnerHint) apiv2.ShadowOwnerHint {
+	return apiv2.ShadowOwnerHint{
 		Name: optionalString(h.Name), Email: optionalString(h.Email), Username: optionalString(h.Username),
 		Type: optionalString(h.Type), Source: optionalString(h.Source), CreatedAt: h.CreatedAt,
 	}
 }
 
-func toShadowFindingSummary(row *repositories.ShadowFindingRow) apiv1.ShadowFindingSummary {
+func toShadowFindingSummary(row *repositories.ShadowFindingRow) apiv2.ShadowFindingSummary {
 	f := row.ShadowFinding
-	foundBy := make([]apiv1.ShadowFindingSource, 0, len(row.FoundBy))
+	foundBy := make([]apiv2.ShadowFindingSource, 0, len(row.FoundBy))
 	for _, src := range row.FoundBy {
-		foundBy = append(foundBy, apiv1.ShadowFindingSource{
+		foundBy = append(foundBy, apiv2.ShadowFindingSource{
 			FindingId: src.FindingID, ConnectionId: src.ConnectionID, ConnectionName: src.ConnectionName, Present: src.Present,
 		})
 	}
-	return apiv1.ShadowFindingSummary{
+	return apiv2.ShadowFindingSummary{
 		Id: f.ID.String(), ConnectionId: f.ConnectionID.String(), ConnectionName: row.ConnectionName,
 		Provider: f.Provider, Kind: f.Kind, ExternalId: f.ExternalID, DisplayName: deref(f.DisplayName),
 		Scope: deref(f.Scope), State: deref(f.State),
@@ -968,10 +968,10 @@ func shadowReviewedBy(f *models.ShadowFinding) *string {
 	return optionalString(v)
 }
 
-func toShadowFindingDetail(v *services.ShadowFindingView) apiv1.ShadowFindingDetail {
+func toShadowFindingDetail(v *services.ShadowFindingView) apiv2.ShadowFindingDetail {
 	sum := toShadowFindingSummary(&v.Row)
 	f := v.Row.ShadowFinding
-	out := apiv1.ShadowFindingDetail{
+	out := apiv2.ShadowFindingDetail{
 		Id: sum.Id, ConnectionId: sum.ConnectionId, ConnectionName: sum.ConnectionName, Provider: sum.Provider,
 		Kind: sum.Kind, ExternalId: sum.ExternalId, DisplayName: sum.DisplayName, Scope: sum.Scope, State: sum.State,
 		OwnerHint: sum.OwnerHint, ProviderCreatedAt: sum.ProviderCreatedAt,
@@ -979,11 +979,11 @@ func toShadowFindingDetail(v *services.ShadowFindingView) apiv1.ShadowFindingDet
 		Onboarded: sum.Onboarded, LinkedAgentId: sum.LinkedAgentId,
 		LinkedProject: optionalString(v.LinkedProject), LinkedAgent: optionalString(v.LinkedAgent),
 		OnboardedAt: sum.OnboardedAt, OnboardedBy: f.OnboardedBy, ReviewedBy: sum.ReviewedBy,
-		Attributes: sa.AllowedFindingAttributes(f.Kind, f.Attributes), Related: make([]apiv1.ShadowFindingRelation, 0, len(v.Related)),
-		Signals: make([]apiv1.ShadowFindingSignal, 0, len(v.Signals)),
+		Attributes: sa.AllowedFindingAttributes(f.Kind, f.Attributes), Related: make([]apiv2.ShadowFindingRelation, 0, len(v.Related)),
+		Signals: make([]apiv2.ShadowFindingSignal, 0, len(v.Signals)),
 	}
 	for _, rel := range v.Related {
-		out.Related = append(out.Related, apiv1.ShadowFindingRelation{
+		out.Related = append(out.Related, apiv2.ShadowFindingRelation{
 			FindingId: rel.FindingID, Relation: rel.Relation, Reason: optionalString(rel.Reason),
 			DisplayName: optionalString(rel.DisplayName), Provider: optionalString(rel.Provider),
 		})
@@ -999,7 +999,7 @@ func toShadowFindingDetail(v *services.ShadowFindingView) apiv1.ShadowFindingDet
 		if observed == nil {
 			observed = map[string]any{}
 		}
-		out.Signals = append(out.Signals, apiv1.ShadowFindingSignal{
+		out.Signals = append(out.Signals, apiv2.ShadowFindingSignal{
 			Code: sig.Code, Name: d.Name, Source: sig.Source, Condition: d.Condition, Observed: observed, DetectedAt: sig.DetectedAt,
 		})
 	}

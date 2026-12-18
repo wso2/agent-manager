@@ -25,7 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 )
@@ -45,7 +45,7 @@ func (c *cleanerRecorder) RemoveForAgent(_ context.Context, ouID, projectName, a
 
 type projectLifecycleStub struct {
 	services.InfraResourceManager
-	gotPayload apiv1.UpdateProjectRequest
+	gotPayload apiv2.UpdateProjectRequest
 	deleteErr  error
 }
 
@@ -53,7 +53,7 @@ func (s *projectLifecycleStub) GetProject(_ context.Context, ouID, name string) 
 	return &models.ProjectResponse{Name: name, OrgName: ouID}, nil
 }
 
-func (s *projectLifecycleStub) UpdateProject(_ context.Context, _ string, name string, payload apiv1.UpdateProjectRequest) (*models.ProjectResponse, error) {
+func (s *projectLifecycleStub) UpdateProject(_ context.Context, _ string, name string, payload apiv2.UpdateProjectRequest) (*models.ProjectResponse, error) {
 	s.gotPayload = payload
 	return &models.ProjectResponse{Name: name, DisplayName: payload.DisplayName}, nil
 }
@@ -72,7 +72,7 @@ func TestProjectHandlerLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "org", p.OrgName)
 
-	p, err = h.UpdateProject(ctx, "org", "p1", apiv1.UpdateProjectRequest{DisplayName: "P1"})
+	p, err = h.UpdateProject(ctx, "org", "p1", apiv2.UpdateProjectRequest{DisplayName: "P1"})
 	require.NoError(t, err)
 	assert.Equal(t, "P1", p.DisplayName)
 	assert.Equal(t, "P1", svc.gotPayload.DisplayName)
@@ -96,7 +96,7 @@ type agentLifecycleStub struct {
 	deleteErr   error
 }
 
-func (s *agentLifecycleStub) UpdateAgentBasicInfo(_ context.Context, _, proj, agent string, req *apiv1.UpdateAgentBasicInfoRequest, identity services.AgentIdentityUpdate) (*models.AgentResponse, error) {
+func (s *agentLifecycleStub) UpdateAgentBasicInfo(_ context.Context, _, proj, agent string, req *apiv2.UpdateAgentBasicInfoRequest, identity services.AgentIdentityUpdate) (*models.AgentResponse, error) {
 	s.gotIdentity = identity
 	return &models.AgentResponse{Name: agent, ProjectName: proj, DisplayName: req.DisplayName}, nil
 }
@@ -111,7 +111,7 @@ func TestAgentHandlerLifecycle(t *testing.T) {
 	h := NewAgentHandler(svc, events)
 	ctx := context.Background()
 
-	a, err := h.UpdateAgentBasicInfo(ctx, "org", "p", "a1", &apiv1.UpdateAgentBasicInfoRequest{DisplayName: "A1"})
+	a, err := h.UpdateAgentBasicInfo(ctx, "org", "p", "a1", &apiv2.UpdateAgentBasicInfoRequest{DisplayName: "A1"})
 	require.NoError(t, err)
 	assert.Equal(t, "A1", a.DisplayName)
 	assert.Equal(t, services.AgentIdentityUpdate{}, svc.gotIdentity, "the agent's identity is kept")

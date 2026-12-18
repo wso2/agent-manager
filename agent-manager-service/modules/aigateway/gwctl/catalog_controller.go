@@ -29,7 +29,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -110,14 +110,14 @@ func (c *catalogController) ListCatalog(w http.ResponseWriter, r *http.Request) 
 	var gatewayHosting string
 	switch hosting := r.URL.Query().Get("gatewayHosting"); hosting {
 	case "":
-	case string(apiv1.GATEWAYHOSTING_MANAGED):
+	case string(apiv2.GATEWAYHOSTING_MANAGED):
 		gatewayHosting = gwmodels.GatewayHostingManaged
-	case string(apiv1.GATEWAYHOSTING_SELF_HOSTED):
+	case string(apiv2.GATEWAYHOSTING_SELF_HOSTED):
 		gatewayHosting = gwmodels.GatewayHostingSelfHosted
 	default:
 		log.Error("ListCatalog: invalid gatewayHosting parameter", "gatewayHosting", hosting)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, fmt.Sprintf("Invalid gatewayHosting parameter. Must be one of: %s, %s",
-			apiv1.GATEWAYHOSTING_MANAGED, apiv1.GATEWAYHOSTING_SELF_HOSTED))
+			apiv2.GATEWAYHOSTING_MANAGED, apiv2.GATEWAYHOSTING_SELF_HOSTED))
 		return
 	}
 
@@ -160,10 +160,10 @@ func (c *catalogController) ListCatalog(w http.ResponseWriter, r *http.Request) 
 	httpx.WriteSuccessResponse(w, http.StatusOK, response)
 }
 
-func convertToCatalogListResponse(entries []gwmodels.CatalogEntry, total, limit, offset int32) *apiv1.CatalogListResponse {
-	list := make([]apiv1.CatalogListResponseListInner, len(entries))
+func convertToCatalogListResponse(entries []gwmodels.CatalogEntry, total, limit, offset int32) *apiv2.CatalogListResponse {
+	list := make([]apiv2.CatalogListResponseListInner, len(entries))
 	for i, entry := range entries {
-		catalogEntry := apiv1.CatalogEntry{
+		catalogEntry := apiv2.CatalogEntry{
 			Uuid:      entry.UUID.String(),
 			Handle:    entry.Handle,
 			Name:      entry.Name,
@@ -172,22 +172,22 @@ func convertToCatalogListResponse(entries []gwmodels.CatalogEntry, total, limit,
 			InCatalog: entry.InCatalog,
 			CreatedAt: entry.CreatedAt,
 		}
-		list[i] = apiv1.CatalogEntryAsCatalogListResponseListInner(&catalogEntry)
+		list[i] = apiv2.CatalogEntryAsCatalogListResponseListInner(&catalogEntry)
 	}
 
 	count := int32(len(list))
-	return &apiv1.CatalogListResponse{
+	return &apiv2.CatalogListResponse{
 		Count:      &count,
 		List:       list,
-		Pagination: &apiv1.Pagination{Limit: &limit, Offset: &offset, Total: &total},
+		Pagination: &apiv2.Pagination{Limit: &limit, Offset: &offset, Total: &total},
 	}
 }
 
 func convertToLLMProviderCatalogResponse(entries []gwmodels.CatalogLLMProviderEntry, total, limit, offset int32) any {
 	// Convert to comprehensive LLM provider entries
-	specEntries := make([]apiv1.CatalogLLMProviderEntry, len(entries))
+	specEntries := make([]apiv2.CatalogLLMProviderEntry, len(entries))
 	for i, entry := range entries {
-		specEntry := apiv1.CatalogLLMProviderEntry{
+		specEntry := apiv2.CatalogLLMProviderEntry{
 			Uuid:      entry.UUID.String(),
 			Handle:    entry.Handle,
 			Name:      entry.Name,
@@ -241,21 +241,21 @@ func convertToLLMProviderCatalogResponse(entries []gwmodels.CatalogLLMProviderEn
 	return map[string]any{
 		"count":      len(specEntries),
 		"list":       specEntries,
-		"pagination": apiv1.Pagination{Limit: &limit, Offset: &offset, Total: &total},
+		"pagination": apiv2.Pagination{Limit: &limit, Offset: &offset, Total: &total},
 	}
 }
 
-func convertModelProviders(providers []gwmodels.LLMModelProvider) []apiv1.LLMModelProvider {
-	result := make([]apiv1.LLMModelProvider, len(providers))
+func convertModelProviders(providers []gwmodels.LLMModelProvider) []apiv2.LLMModelProvider {
+	result := make([]apiv2.LLMModelProvider, len(providers))
 	for i, p := range providers {
-		result[i] = apiv1.LLMModelProvider{
+		result[i] = apiv2.LLMModelProvider{
 			Id:   p.ID,
 			Name: &p.Name,
 		}
 		if len(p.Models) > 0 {
-			models := make([]apiv1.LLMModel, len(p.Models))
+			models := make([]apiv2.LLMModel, len(p.Models))
 			for j, m := range p.Models {
-				models[j] = apiv1.LLMModel{
+				models[j] = apiv2.LLMModel{
 					Id:   m.ID,
 					Name: &m.Name,
 				}
@@ -269,16 +269,16 @@ func convertModelProviders(providers []gwmodels.LLMModelProvider) []apiv1.LLMMod
 	return result
 }
 
-func convertSecuritySummary(security *gwmodels.SecuritySummary) *apiv1.SecuritySummary {
-	return &apiv1.SecuritySummary{
+func convertSecuritySummary(security *gwmodels.SecuritySummary) *apiv2.SecuritySummary {
+	return &apiv2.SecuritySummary{
 		Enabled:       security.Enabled,
 		ApiKeyEnabled: security.APIKeyEnabled,
 		ApiKeyIn:      security.APIKeyIn,
 	}
 }
 
-func convertRateLimitingSummary(rateLimiting *gwmodels.RateLimitingSummary) *apiv1.RateLimitingSummary {
-	result := &apiv1.RateLimitingSummary{}
+func convertRateLimitingSummary(rateLimiting *gwmodels.RateLimitingSummary) *apiv2.RateLimitingSummary {
+	result := &apiv2.RateLimitingSummary{}
 
 	if rateLimiting.ProviderLevel != nil {
 		result.ProviderLevel = convertRateLimitingScope(rateLimiting.ProviderLevel)
@@ -309,14 +309,14 @@ func interfaceToFloat32(v interface{}) float32 {
 	return 0
 }
 
-func convertRateLimitingScope(scope *gwmodels.RateLimitingScope) *apiv1.RateLimitingScope {
-	result := &apiv1.RateLimitingScope{
+func convertRateLimitingScope(scope *gwmodels.RateLimitingScope) *apiv2.RateLimitingScope {
+	result := &apiv2.RateLimitingScope{
 		GlobalEnabled:       &scope.GlobalEnabled,
 		ResourceWiseEnabled: &scope.ResourceWiseEnabled,
 	}
 
 	if scope.Request != nil {
-		entry := apiv1.RateLimitEntry{
+		entry := apiv2.RateLimitEntry{
 			Limit:         interfaceToFloat32(scope.Request.Limit),
 			ResetDuration: scope.Request.ResetDuration,
 			ResetUnit:     scope.Request.ResetUnit,
@@ -324,7 +324,7 @@ func convertRateLimitingScope(scope *gwmodels.RateLimitingScope) *apiv1.RateLimi
 		result.Request = &entry
 	}
 	if scope.Token != nil {
-		entry := apiv1.RateLimitEntry{
+		entry := apiv2.RateLimitEntry{
 			Limit:         interfaceToFloat32(scope.Token.Limit),
 			ResetDuration: scope.Token.ResetDuration,
 			ResetUnit:     scope.Token.ResetUnit,
@@ -332,7 +332,7 @@ func convertRateLimitingScope(scope *gwmodels.RateLimitingScope) *apiv1.RateLimi
 		result.Token = &entry
 	}
 	if scope.Cost != nil {
-		entry := apiv1.RateLimitEntry{
+		entry := apiv2.RateLimitEntry{
 			Limit:         interfaceToFloat32(scope.Cost.Limit),
 			ResetDuration: scope.Cost.ResetDuration,
 			ResetUnit:     scope.Cost.ResetUnit,
@@ -363,10 +363,10 @@ func validCatalogKinds() []string {
 	}
 }
 
-func convertDeploymentSummaries(deployments []gwmodels.DeploymentSummary) []apiv1.CatalogDeploymentSummary {
-	result := make([]apiv1.CatalogDeploymentSummary, len(deployments))
+func convertDeploymentSummaries(deployments []gwmodels.DeploymentSummary) []apiv2.CatalogDeploymentSummary {
+	result := make([]apiv2.CatalogDeploymentSummary, len(deployments))
 	for i, d := range deployments {
-		result[i] = apiv1.CatalogDeploymentSummary{
+		result[i] = apiv2.CatalogDeploymentSummary{
 			GatewayId:       d.GatewayID.String(),
 			GatewayName:     d.GatewayName,
 			EnvironmentName: d.EnvironmentName,

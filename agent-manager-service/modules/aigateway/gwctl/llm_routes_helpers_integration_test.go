@@ -29,7 +29,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // llmProviderDoc is a provider document on the built-in openai template.
@@ -99,12 +99,12 @@ func llmProviderGatewayConfigPath(handle string) string {
 }
 
 // seedProvider is seedProviderErr for a provider that must be stored; it returns its document's metadata.
-func seedProvider(t *testing.T, a *routeAPI, doc map[string]any) apiv1.LlmProviderDocument {
+func seedProvider(t *testing.T, a *routeAPI, doc map[string]any) apiv2.LlmProviderDocument {
 	t.Helper()
 	created, err := seedProviderErr(t, a, doc)
 	require.NoError(t, err)
 	uid := created.UUID.String()
-	return apiv1.LlmProviderDocument{Metadata: apiv1.DocumentMetadata{Name: created.Configuration.Handle, Uid: &uid}}
+	return apiv2.LlmProviderDocument{Metadata: apiv2.DocumentMetadata{Name: created.Configuration.Handle, Uid: &uid}}
 }
 
 // undeployProvider takes the provider off every gateway it is placed on.
@@ -114,7 +114,7 @@ func undeployProvider(t *testing.T, a *routeAPI, uid string) {
 }
 
 // llmCreateProvider stores a provider on the built-in openai template, placed on gateways (handles).
-func llmCreateProvider(t *testing.T, a *routeAPI, handle string, gateways ...string) apiv1.LlmProviderDocument {
+func llmCreateProvider(t *testing.T, a *routeAPI, handle string, gateways ...string) apiv2.LlmProviderDocument {
 	t.Helper()
 	return seedProvider(t, a, llmProviderDoc(handle, gateways...))
 }
@@ -143,14 +143,14 @@ func llmProxyURL(project, suffix, query string) string {
 }
 
 // llmCreateProxy creates a proxy in project through the API and returns its document.
-func llmCreateProxy(t *testing.T, a *routeAPI, project, providerUUID, name string, gateways ...string) apiv1.LlmProxyDocument {
+func llmCreateProxy(t *testing.T, a *routeAPI, project, providerUUID, name string, gateways ...string) apiv2.LlmProxyDocument {
 	t.Helper()
-	return expectInto[apiv1.LlmProxyDocument](t,
+	return expectInto[apiv2.LlmProxyDocument](t,
 		a.do(http.MethodPost, "/llm-proxies", llmProxyDoc(project, providerUUID, name, gateways)), http.StatusCreated)
 }
 
 // llmProxyUUID is the proxy's id as a UUID.
-func llmProxyUUID(t *testing.T, p apiv1.LlmProxyDocument) uuid.UUID {
+func llmProxyUUID(t *testing.T, p apiv2.LlmProxyDocument) uuid.UUID {
 	t.Helper()
 	id, err := uuid.Parse(*p.Metadata.Uid)
 	require.NoError(t, err)

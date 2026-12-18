@@ -27,7 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // GroupVersion is the document schema version.
@@ -39,8 +39,8 @@ const GroupVersion = "ai-control-plane.choreolabs.com/v1"
 //
 // It also carries who created the resource and when it last changed, which are server-written facts and so live in
 // status, not in metadata.
-func resourceStatus(placement []gwmodels.DeploymentSummary, createdBy string, updated time.Time) *apiv1.ResourceStatus {
-	status := &apiv1.ResourceStatus{}
+func resourceStatus(placement []gwmodels.DeploymentSummary, createdBy string, updated time.Time) *apiv2.ResourceStatus {
+	status := &apiv2.ResourceStatus{}
 	status.CreatedBy, status.UpdateTimestamp = auditFields(createdBy, updated)
 	if placement == nil {
 		if status.CreatedBy == nil && status.UpdateTimestamp == nil {
@@ -48,10 +48,10 @@ func resourceStatus(placement []gwmodels.DeploymentSummary, createdBy string, up
 		}
 		return status
 	}
-	gateways := make([]apiv1.DeploymentSummary, 0, len(placement))
+	gateways := make([]apiv2.DeploymentSummary, 0, len(placement))
 	for _, p := range placement {
 		id, name, status := p.GatewayID.String(), p.GatewayName, string(p.Status)
-		entry := apiv1.DeploymentSummary{GatewayId: id, GatewayName: name, Status: status}
+		entry := apiv2.DeploymentSummary{GatewayId: id, GatewayName: name, Status: status}
 		if p.DeployedAt != nil {
 			entry.DeployedAt = p.DeployedAt
 		}
@@ -105,12 +105,12 @@ func AllFailed(deployed []gwmodels.GatewayDeploymentResult) bool {
 }
 
 // WithWarnings returns status carrying warnings, creating it when the resource reported no placement.
-func WithWarnings(status *apiv1.ResourceStatus, warnings []string) *apiv1.ResourceStatus {
+func WithWarnings(status *apiv2.ResourceStatus, warnings []string) *apiv2.ResourceStatus {
 	if len(warnings) == 0 {
 		return status
 	}
 	if status == nil {
-		status = &apiv1.ResourceStatus{}
+		status = &apiv2.ResourceStatus{}
 	}
 	status.Warnings = warnings
 	return status
@@ -124,14 +124,14 @@ var importEditable = []string{"description"}
 
 // withManaged is status with status.managed set from the mark of an artifact a gateway created, or status as it is
 // when mark is nil. A managed artifact always has a status.
-func withManaged(status *apiv1.ResourceStatus, mark *gwmodels.ImportedArtifact, editable []string) *apiv1.ResourceStatus {
+func withManaged(status *apiv2.ResourceStatus, mark *gwmodels.ImportedArtifact, editable []string) *apiv2.ResourceStatus {
 	if mark == nil {
 		return status
 	}
 	if status == nil {
-		status = &apiv1.ResourceStatus{}
+		status = &apiv2.ResourceStatus{}
 	}
-	status.Managed = &apiv1.ManagedStatus{
+	status.Managed = &apiv2.ManagedStatus{
 		Manager: gwperm.Module, ManagerDisplayName: managedDisplayName, ManagerActive: true,
 		SourceLabel: mark.SourceLabel, EditableFields: slices.Clone(editable),
 	}

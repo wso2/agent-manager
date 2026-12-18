@@ -34,7 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
@@ -107,20 +107,20 @@ type GatewayToolsetHandler interface {
 
 // CostToolsetHandler reads costs and model prices and manages budgets.
 type CostToolsetHandler interface {
-	Costs(ctx context.Context, ouID, groupBy string, filters []string) (*apiv1.CostReport, error)
-	ListBudgets(ctx context.Context, ouID string, filters, labels []string, search, status string, limit, offset int32) (*apiv1.BudgetListResponse, error)
-	GetBudget(ctx context.Context, ouID, name string) (*apiv1.Budget, error)
-	BudgetUsage(ctx context.Context, ouID, name string, limit, offset int32) (*apiv1.BudgetUsageListResponse, error)
-	CreateBudget(ctx context.Context, ouID string, budget apiv1.Budget) (*apiv1.Budget, error)
-	UpdateBudget(ctx context.Context, ouID, name string, budget apiv1.Budget) (*apiv1.Budget, error)
+	Costs(ctx context.Context, ouID, groupBy string, filters []string) (*apiv2.CostReport, error)
+	ListBudgets(ctx context.Context, ouID string, filters, labels []string, search, status string, limit, offset int32) (*apiv2.BudgetListResponse, error)
+	GetBudget(ctx context.Context, ouID, name string) (*apiv2.Budget, error)
+	BudgetUsage(ctx context.Context, ouID, name string, limit, offset int32) (*apiv2.BudgetUsageListResponse, error)
+	CreateBudget(ctx context.Context, ouID string, budget apiv2.Budget) (*apiv2.Budget, error)
+	UpdateBudget(ctx context.Context, ouID, name string, budget apiv2.Budget) (*apiv2.Budget, error)
 	DeleteBudget(ctx context.Context, ouID, name string) error
-	ModelPrices(ctx context.Context, ouID string, q gwsvc.PricingQuery) (*apiv1.ModelPriceList, error)
+	ModelPrices(ctx context.Context, ouID string, q gwsvc.PricingQuery) (*apiv2.ModelPriceList, error)
 }
 
 // AgentSettingsToolsetHandler reads and changes an agent's gateway settings and A2A card in the default environment.
 type AgentSettingsToolsetHandler interface {
-	AgentConfigurations(ctx context.Context, ouID, projectName, agentName string) (*apiv1.AgentConfigurationResponse, error)
-	UpdateAgentDeploySettings(ctx context.Context, ouID, projectName, agentName string, req *apiv1.UpdateAgentDeploySettingsRequest) error
+	AgentConfigurations(ctx context.Context, ouID, projectName, agentName string) (*apiv2.AgentConfigurationResponse, error)
+	UpdateAgentDeploySettings(ctx context.Context, ouID, projectName, agentName string, req *apiv2.UpdateAgentDeploySettingsRequest) error
 	GetAgentCard(ctx context.Context, ouID, projectName, agentName string) (*gwmodels.A2AAgentCard, error)
 	RefreshAgentCard(ctx context.Context, ouID, projectName, agentName string) error
 }

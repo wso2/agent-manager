@@ -30,7 +30,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // llmProxyDeploymentsFixture is a proxy in a fresh project, placed on an egress gateway.
@@ -39,7 +39,7 @@ type llmProxyDeploymentsFixture struct {
 	project  string
 	name     string
 	gateway  string
-	proxy    apiv1.LlmProxyDocument
+	proxy    apiv2.LlmProxyDocument
 	provider string
 }
 
@@ -71,13 +71,13 @@ func TestLLMRoutesProxyDeploymentLifecycle(t *testing.T) {
 	f := llmNewProxyDeploymentsFixture(t)
 	a, gwID := f.a, f.gateway
 
-	list := expectInto[[]apiv1.LLMDeploymentResponse](t, a.do(http.MethodGet, f.deployments("", ""), nil), http.StatusOK)
+	list := expectInto[[]apiv2.LLMDeploymentResponse](t, a.do(http.MethodGet, f.deployments("", ""), nil), http.StatusOK)
 	require.Len(t, list, 1)
 	first := list[0]
 	require.Equal(t, gwID, first.GatewayId)
 	require.Equal(t, *f.proxy.Metadata.Uid, first.ArtifactId)
 
-	filtered := expectInto[[]apiv1.LLMDeploymentResponse](t,
+	filtered := expectInto[[]apiv2.LLMDeploymentResponse](t,
 		a.do(http.MethodGet, f.deployments("", "gatewayId="+gwID+"&status="+first.Status), nil), http.StatusOK)
 	require.Len(t, filtered, 1)
 
@@ -86,11 +86,11 @@ func TestLLMRoutesProxyDeploymentLifecycle(t *testing.T) {
 	require.Equal(t, "Cannot restore the deployment the gateway is already deploying or serving", errorMessage(t, rec))
 
 	f.place(t, []string{})
-	after := expectInto[[]apiv1.LLMDeploymentResponse](t, a.do(http.MethodGet, f.deployments("", ""), nil), http.StatusOK)
+	after := expectInto[[]apiv2.LLMDeploymentResponse](t, a.do(http.MethodGet, f.deployments("", ""), nil), http.StatusOK)
 	require.Len(t, after, 1)
 	require.NotEqual(t, first.Status, after[0].Status, "the undeploy is recorded")
 
-	restored := expectInto[apiv1.LLMDeploymentResponse](t,
+	restored := expectInto[apiv2.LLMDeploymentResponse](t,
 		a.do(http.MethodPost, f.deployments("/restore", "deploymentId="+first.DeploymentId+"&gatewayId="+gwID), nil), http.StatusOK)
 	require.Equal(t, first.DeploymentId, restored.DeploymentId)
 
@@ -103,7 +103,7 @@ func TestLLMRoutesProxyDeploymentLifecycle(t *testing.T) {
 func TestLLMRoutesProxyDeploymentErrors(t *testing.T) {
 	f := llmNewProxyDeploymentsFixture(t)
 	a := f.a
-	dep := expectInto[[]apiv1.LLMDeploymentResponse](t, a.do(http.MethodGet, f.deployments("", ""), nil), http.StatusOK)[0]
+	dep := expectInto[[]apiv2.LLMDeploymentResponse](t, a.do(http.MethodGet, f.deployments("", ""), nil), http.StatusOK)[0]
 	unknown := uuid.NewString()
 
 	tests := []struct {
@@ -137,7 +137,7 @@ func TestLLMRoutesProxyDeploymentErrors(t *testing.T) {
 		})
 	}
 
-	list := expectInto[[]apiv1.LLMDeploymentResponse](t, a.do(http.MethodGet, f.deployments("", ""), nil), http.StatusOK)
+	list := expectInto[[]apiv2.LLMDeploymentResponse](t, a.do(http.MethodGet, f.deployments("", ""), nil), http.StatusOK)
 	require.Len(t, list, 1, "no refused call changes the deployments")
 }
 
@@ -157,7 +157,7 @@ func TestLLMRoutesProxyDeploymentNeedsScope(t *testing.T) {
 func TestLLMRoutesProxyUsedByAnAgentIsReadOnly(t *testing.T) {
 	f := llmNewProxyDeploymentsFixture(t)
 	a := f.a
-	dep := expectInto[[]apiv1.LLMDeploymentResponse](t, a.do(http.MethodGet, f.deployments("", ""), nil), http.StatusOK)[0]
+	dep := expectInto[[]apiv2.LLMDeploymentResponse](t, a.do(http.MethodGet, f.deployments("", ""), nil), http.StatusOK)[0]
 	agentID := a.agent(unique("proj"), unique("agent"))
 	gwtest.LLMConfig(t, a.db, a.org, agentID, a.defaultEnv(), llmProxyUUID(t, f.proxy))
 
@@ -176,9 +176,9 @@ func TestLLMRoutesProxyUsedByAnAgentIsReadOnly(t *testing.T) {
 		require.Equal(t, gwerr.ErrLLMProxyManagedByAMS.Error(), errorMessage(t, rec))
 	}
 
-	got := expectInto[apiv1.LlmProxyDocument](t, a.do(http.MethodGet, llmProxyURL(f.project, "/"+f.name, ""), nil), http.StatusOK)
+	got := expectInto[apiv2.LlmProxyDocument](t, a.do(http.MethodGet, llmProxyURL(f.project, "/"+f.name, ""), nil), http.StatusOK)
 	require.Equal(t, *f.proxy.Spec.Description, *got.Spec.Description, "the proxy is unchanged")
-	list := expectInto[[]apiv1.LLMDeploymentResponse](t, a.do(http.MethodGet, f.deployments("", ""), nil), http.StatusOK)
+	list := expectInto[[]apiv2.LLMDeploymentResponse](t, a.do(http.MethodGet, f.deployments("", ""), nil), http.StatusOK)
 	require.Len(t, list, 1)
 	require.Equal(t, dep.Status, list[0].Status, "the deployment is unchanged")
 }

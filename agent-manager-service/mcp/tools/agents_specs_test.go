@@ -20,7 +20,7 @@ import (
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
@@ -95,9 +95,9 @@ func agentToolSpecs() []toolTestSpec {
 				if got, want := args[1], testProjectName; got != want {
 					t.Errorf("projectName: got %v, want %q", got, want)
 				}
-				req, ok := args[2].(*apiv1.CreateAgentRequest)
+				req, ok := args[2].(*apiv2.CreateAgentRequest)
 				if !ok {
-					t.Fatalf("args[2] is not *apiv1.CreateAgentRequest: %T", args[2])
+					t.Fatalf("args[2] is not *apiv2.CreateAgentRequest: %T", args[2])
 				}
 				if got, want := req.Name, testAgentName; got != want {
 					t.Errorf("CreateAgentRequest.Name: got %q, want %q", got, want)
@@ -141,7 +141,7 @@ func agentToolSpecs() []toolTestSpec {
 				if args[0] != testOrgName || args[1] != testProjectName || args[2] != testAgentName {
 					t.Errorf("got %v, want [%q %q %q ...]", args, testOrgName, testProjectName, testAgentName)
 				}
-				req, ok := args[3].(*apiv1.UpdateAgentBasicInfoRequest)
+				req, ok := args[3].(*apiv2.UpdateAgentBasicInfoRequest)
 				if !ok {
 					t.Fatalf("args[3] is %T", args[3])
 				}

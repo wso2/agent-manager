@@ -39,7 +39,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -212,7 +212,7 @@ func (c *llmController) GetLLMProviderTemplateGatewayConfig(w http.ResponseWrite
 // UpdateLLMProviderTemplateGatewayConfig handles PUT /api/v1/llm-provider-templates/{templateId}/gateway-config.
 func (c *llmController) UpdateLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var body apiv1.LlmProviderTemplateGatewayConfig
+	var body apiv2.LlmProviderTemplateGatewayConfig
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -289,7 +289,7 @@ func (c *llmController) UpdateLLMProviderGatewayConfig(w http.ResponseWriter, r 
 	ouID := modkit.OrgID(ctx)
 	providerID := r.PathValue(gwutil.PathParamProviderId)
 
-	var body apiv1.LlmProviderGatewayConfig
+	var body apiv2.LlmProviderGatewayConfig
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -441,7 +441,7 @@ func (c *llmController) ListModelsOnlyLLMProviders(w http.ResponseWriter, r *htt
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to list the Models-only LLM providers")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.LLMProviderModelsOnlyResponse{Handles: handles})
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv2.LLMProviderModelsOnlyResponse{Handles: handles})
 }
 
 const (
@@ -507,9 +507,9 @@ func (c *llmController) ListLLMProviderConsumers(w http.ResponseWriter, r *http.
 		}
 	}
 
-	items := make([]apiv1.LLMProviderConsumerItem, len(consumers))
+	items := make([]apiv2.LLMProviderConsumerItem, len(consumers))
 	for i, c := range consumers {
-		items[i] = apiv1.LLMProviderConsumerItem{
+		items[i] = apiv2.LLMProviderConsumerItem{
 			ProxyId:      c.ProxyID,
 			ProxyName:    c.ProxyName,
 			ProjectName:  c.ProjectName,
@@ -518,7 +518,7 @@ func (c *llmController) ListLLMProviderConsumers(w http.ResponseWriter, r *http.
 		}
 	}
 
-	resp := apiv1.LLMProviderConsumerListResponse{
+	resp := apiv2.LLMProviderConsumerListResponse{
 		Consumers: items,
 		Total:     int32(len(items)),
 	}

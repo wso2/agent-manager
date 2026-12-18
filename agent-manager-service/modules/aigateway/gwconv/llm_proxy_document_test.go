@@ -27,7 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 func proxyBody(t *testing.T, mutate func(map[string]any)) []byte {
@@ -189,7 +189,7 @@ func TestWithWarnings(t *testing.T) {
 	created := WithWarnings(nil, []string{"w"})
 	require.Equal(t, []string{"w"}, created.Warnings)
 
-	existing := &apiv1.ResourceStatus{}
+	existing := &apiv2.ResourceStatus{}
 	require.Same(t, existing, WithWarnings(existing, []string{"w"}))
 	require.Equal(t, []string{"w"}, existing.Warnings)
 }
@@ -218,7 +218,7 @@ func TestLLMProxyDocumentReportsManaged(t *testing.T) {
 	doc, err := LLMProxyDocument(model, "p", "openai", nil, mark)
 	require.NoError(t, err)
 	require.NotNil(t, doc.Status)
-	require.Equal(t, &apiv1.ManagedStatus{
+	require.Equal(t, &apiv2.ManagedStatus{
 		Manager: "ai-gateway", ManagerDisplayName: "AI Gateway", ManagerActive: true, SourceLabel: "edge-gw",
 		EditableFields: []string{"description"},
 	}, doc.Status.Managed)

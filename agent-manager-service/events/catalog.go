@@ -22,7 +22,7 @@ import (
 	"sort"
 	"sync/atomic"
 
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // Type describes one event type subscriptions can name.
@@ -77,7 +77,7 @@ var (
 )
 
 func init() {
-	for _, e := range apiv1.EventTypes {
+	for _, e := range apiv2.EventTypes {
 		t := Type{Name: e.Type, Scope: Scope(e.Scope), Category: e.Category, Description: e.Description, Module: e.Module}
 		types = append(types, t)
 		typesByName[t.Name] = t

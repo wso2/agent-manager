@@ -35,7 +35,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -157,18 +157,18 @@ type importRow struct {
 	req    budgetRequest
 	budget *gwmodels.Budget // the budget the row creates, or the stored budget it updates
 	action string
-	errs   []apiv1.BudgetImportRowError
+	errs   []apiv2.BudgetImportRowError
 }
 
 func (r *importRow) fail(column, code, message string) {
-	e := apiv1.BudgetImportRowError{Code: code, Message: message}
+	e := apiv2.BudgetImportRowError{Code: code, Message: message}
 	if column != "" {
 		e.Column = &column
 	}
 	r.errs = append(r.errs, e)
 }
 
-func (s *budgetService) Import(ctx context.Context, ouID, createdBy string, file io.Reader, dryRun bool, onExisting string) (*apiv1.BudgetImportResult, error) {
+func (s *budgetService) Import(ctx context.Context, ouID, createdBy string, file io.Reader, dryRun bool, onExisting string) (*apiv2.BudgetImportResult, error) {
 	if ouID == "" {
 		return nil, gwerr.ErrOrganizationNotFound
 	}
@@ -358,7 +358,7 @@ func budgetRequestFromCSV(cells map[string]string, row *importRow) budgetRequest
 	req := budgetRequest{
 		Name:        cells[csvName],
 		DisplayName: optional(csvDisplayName), Description: optional(csvDescription),
-		Limit: apiv1.BudgetLimit{Amount: cells[csvAmount], Period: cells[csvPeriod], Action: cells[csvAction]},
+		Limit: apiv2.BudgetLimit{Amount: cells[csvAmount], Period: cells[csvPeriod], Action: cells[csvAction]},
 	}
 	if v := cells[csvBlockAt]; v != "" {
 		n, err := strconv.ParseInt(v, 10, 32)
@@ -369,9 +369,9 @@ func budgetRequestFromCSV(cells map[string]string, row *importRow) budgetRequest
 		req.Limit.BlockAt = &blockAt
 	}
 	if cells[csvSplitBy] != "" || cells[csvSplitByExpression] != "" {
-		req.Limit.SplitBy = &apiv1.BudgetSplit{Type: cells[csvSplitBy], Expression: optional(csvSplitByExpression)}
+		req.Limit.SplitBy = &apiv2.BudgetSplit{Type: cells[csvSplitBy], Expression: optional(csvSplitByExpression)}
 	}
-	req.Filters = []apiv1.BudgetFilter{}
+	req.Filters = []apiv2.BudgetFilter{}
 	for _, c := range budgetFilterColumns {
 		v := cells[c.column]
 		if v == "" {
@@ -396,7 +396,7 @@ func budgetRequestFromCSV(cells map[string]string, row *importRow) budgetRequest
 			}
 			seen[value] = true
 			id := value
-			filter := apiv1.BudgetFilter{Type: c.typ, Id: &id}
+			filter := apiv2.BudgetFilter{Type: c.typ, Id: &id}
 			if value == csvAnyValue && c.typ != budgetTypeLLMProvider {
 				// '*' is the id-less filter: any project, agent or API key.
 				filter.Id = nil
@@ -420,17 +420,17 @@ func budgetRequestFromCSV(cells map[string]string, row *importRow) budgetRequest
 		}
 		for _, e := range expressions {
 			expression := e
-			req.Filters = append(req.Filters, apiv1.BudgetFilter{Type: budgetTypeAttribute, Expression: &expression})
+			req.Filters = append(req.Filters, apiv2.BudgetFilter{Type: budgetTypeAttribute, Expression: &expression})
 		}
 	}
-	req.Exemptions = []apiv1.BudgetExemption{}
+	req.Exemptions = []apiv2.BudgetExemption{}
 	if v := cells[csvExemptions]; v != "" {
 		if err := decodeCSVJSON(v, &req.Exemptions); err != nil {
 			row.fail(csvExemptions, httpx.ErrCodeValidation, msgExemption)
 		}
 	}
 	if cells[csvThresholds] != "" || cells[csvChannels] != "" {
-		warnings := &apiv1.BudgetWarnings{Thresholds: []int32{}, Channels: csvList(cells[csvChannels])}
+		warnings := &apiv2.BudgetWarnings{Thresholds: []int32{}, Channels: csvList(cells[csvChannels])}
 		for _, v := range csvList(cells[csvThresholds]) {
 			n, err := strconv.ParseInt(v, 10, 32)
 			if err != nil {
@@ -590,10 +590,10 @@ func updatedConfig(stored, incoming gwmodels.BudgetConfig) gwmodels.BudgetConfig
 }
 
 // importResult reports every row, in file order, with its errors or what it does.
-func importResult(rows []*importRow, dryRun bool) *apiv1.BudgetImportResult {
-	result := &apiv1.BudgetImportResult{DryRun: dryRun, Results: make([]apiv1.BudgetImportRowResult, 0, len(rows))}
+func importResult(rows []*importRow, dryRun bool) *apiv2.BudgetImportResult {
+	result := &apiv2.BudgetImportResult{DryRun: dryRun, Results: make([]apiv2.BudgetImportRowResult, 0, len(rows))}
 	for _, row := range rows {
-		r := apiv1.BudgetImportRowResult{Row: row.row}
+		r := apiv2.BudgetImportRowResult{Row: row.row}
 		if row.name != "" {
 			name := row.name
 			r.Name = &name

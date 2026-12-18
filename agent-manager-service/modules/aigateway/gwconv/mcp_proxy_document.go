@@ -25,24 +25,24 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
 // KindMcpProxy is the kind of an MCP proxy document.
 const KindMcpProxy = "McpProxy"
 
 // MCPProxyDocument renders an MCP proxy as its document.
-func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (apiv1.McpProxyDocument, error) {
+func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (apiv2.McpProxyDocument, error) {
 	if dto == nil {
-		return apiv1.McpProxyDocument{}, errors.New("no MCP proxy to render")
+		return apiv2.McpProxyDocument{}, errors.New("no MCP proxy to render")
 	}
 	if strings.TrimSpace(dto.ID) == "" {
-		return apiv1.McpProxyDocument{}, errors.New("MCP proxy has no handle: cannot name the document")
+		return apiv2.McpProxyDocument{}, errors.New("MCP proxy has no handle: cannot name the document")
 	}
 
 	spec, err := mcpProxySpecOf(dto)
 	if err != nil {
-		return apiv1.McpProxyDocument{}, err
+		return apiv2.McpProxyDocument{}, err
 	}
 	spec.DisplayName = dto.Name
 	// A read never returns the upstream credential.
@@ -54,10 +54,10 @@ func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (apiv1.McpProxyDocument, error)
 	if dto.ProjectName != nil {
 		project = *dto.ProjectName
 	}
-	meta := apiv1.GatewayDocumentMetadata{Name: dto.ID, Annotations: modkit.ProjectAnnotations(project)}
+	meta := apiv2.GatewayDocumentMetadata{Name: dto.ID, Annotations: modkit.ProjectAnnotations(project)}
 	meta.CreationTimestamp = dto.CreatedAt
 
-	return apiv1.McpProxyDocument{
+	return apiv2.McpProxyDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
@@ -69,7 +69,7 @@ func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (apiv1.McpProxyDocument, error)
 
 // mcpProxyStatus reports who created a proxy, when it last changed and, when placement was read, one
 // entry per gateway. Nothing is reported when none of it is known.
-func mcpProxyStatus(createdBy *string, updated *time.Time, placement []gwmodels.MCPGatewayPlacement) *apiv1.ResourceStatus {
+func mcpProxyStatus(createdBy *string, updated *time.Time, placement []gwmodels.MCPGatewayPlacement) *apiv2.ResourceStatus {
 	if createdBy == nil && updated == nil && placement == nil {
 		return nil
 	}
@@ -94,14 +94,14 @@ func mcpProxyStatus(createdBy *string, updated *time.Time, placement []gwmodels.
 // mcpProxySpecOf bridges the flat body into the document spec through JSON: both are generated
 // from the same schemas, so a hand-written mapping of the nested policy and security types would be
 // chances to drop a field silently. The renamed and relocated fields are set by the caller.
-func mcpProxySpecOf(v any) (apiv1.McpProxySpec, error) {
+func mcpProxySpecOf(v any) (apiv2.McpProxySpec, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
-		return apiv1.McpProxySpec{}, fmt.Errorf("marshal the MCP proxy: %w", err)
+		return apiv2.McpProxySpec{}, fmt.Errorf("marshal the MCP proxy: %w", err)
 	}
-	var spec apiv1.McpProxySpec
+	var spec apiv2.McpProxySpec
 	if err := json.Unmarshal(raw, &spec); err != nil {
-		return apiv1.McpProxySpec{}, fmt.Errorf("unmarshal the MCP proxy into its document spec: %w", err)
+		return apiv2.McpProxySpec{}, fmt.Errorf("unmarshal the MCP proxy into its document spec: %w", err)
 	}
 	return spec, nil
 }
@@ -109,16 +109,16 @@ func mcpProxySpecOf(v any) (apiv1.McpProxySpec, error) {
 // MCPProxyList renders a page of MCP proxies as the list envelope. Each row is a full document
 // rather than a summary type, sparse only in the blocks the list query does not read - the gateway
 // settings above all, which a list view never renders.
-func MCPProxyList(resp *gwmodels.MCPProxyListResponse) (apiv1.MCPProxyListResponse, error) {
+func MCPProxyList(resp *gwmodels.MCPProxyListResponse) (apiv2.MCPProxyListResponse, error) {
 	if resp == nil {
-		return apiv1.MCPProxyListResponse{}, errors.New("no MCP proxy page to render")
+		return apiv2.MCPProxyListResponse{}, errors.New("no MCP proxy page to render")
 	}
 
-	docs := make([]apiv1.McpProxyDocument, 0, len(resp.List))
+	docs := make([]apiv2.McpProxyDocument, 0, len(resp.List))
 	for i := range resp.List {
 		doc, err := mcpProxyListItemDocument(resp.List[i])
 		if err != nil {
-			return apiv1.MCPProxyListResponse{}, err
+			return apiv2.MCPProxyListResponse{}, err
 		}
 		docs = append(docs, doc)
 	}
@@ -126,22 +126,22 @@ func MCPProxyList(resp *gwmodels.MCPProxyListResponse) (apiv1.MCPProxyListRespon
 	count := int32(len(docs))
 	// v1's pagination.count is the collection total; limit and offset are the page itself.
 	limit, offset, total := int32(resp.Pagination.Limit), int32(resp.Pagination.Offset), int32(resp.Pagination.Count)
-	return apiv1.MCPProxyListResponse{
+	return apiv2.MCPProxyListResponse{
 		Count:      &count,
 		List:       docs,
-		Pagination: &apiv1.Pagination{Limit: &limit, Offset: &offset, Total: &total},
+		Pagination: &apiv2.Pagination{Limit: &limit, Offset: &offset, Total: &total},
 	}, nil
 }
 
 // mcpProxyListItemDocument renders one list row as a document.
-func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (apiv1.McpProxyDocument, error) {
+func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (apiv2.McpProxyDocument, error) {
 	if item.ID == nil || strings.TrimSpace(*item.ID) == "" {
-		return apiv1.McpProxyDocument{}, errors.New("MCP proxy has no handle: cannot name the document")
+		return apiv2.McpProxyDocument{}, errors.New("MCP proxy has no handle: cannot name the document")
 	}
 
 	spec, err := mcpProxySpecOf(item)
 	if err != nil {
-		return apiv1.McpProxyDocument{}, err
+		return apiv2.McpProxyDocument{}, err
 	}
 	if item.Name != nil {
 		spec.DisplayName = *item.Name
@@ -151,10 +151,10 @@ func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (apiv1.McpProxyDoc
 	if item.ProjectName != nil {
 		project = *item.ProjectName
 	}
-	meta := apiv1.GatewayDocumentMetadata{Name: *item.ID, Annotations: modkit.ProjectAnnotations(project)}
+	meta := apiv2.GatewayDocumentMetadata{Name: *item.ID, Annotations: modkit.ProjectAnnotations(project)}
 	meta.CreationTimestamp = item.CreatedAt
 
-	return apiv1.McpProxyDocument{
+	return apiv2.McpProxyDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
@@ -171,8 +171,8 @@ func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (apiv1.McpProxyDoc
 // key was sent: spec.gateways is `omitempty`, so re-marshalling a decoded spec renders an explicit
 // [] (undeploy) identically to an absent key (keep the placement). Decoding the raw spec straight
 // into the flat body keeps the two apart.
-func MCPProxyFromDocument(body []byte) (apiv1.McpProxyDocument, *gwmodels.MCPProxyDTO, error) {
-	var doc apiv1.McpProxyDocument
+func MCPProxyFromDocument(body []byte) (apiv2.McpProxyDocument, *gwmodels.MCPProxyDTO, error) {
+	var doc apiv2.McpProxyDocument
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return doc, nil, fmt.Errorf("%w: %w", ErrMalformedBody, err)
 	}
@@ -204,7 +204,7 @@ func MCPProxyFromDocument(body []byte) (apiv1.McpProxyDocument, *gwmodels.MCPPro
 
 // checkMCPProxyDocument verifies the parts a Go type cannot: a kind that does not match the route
 // would otherwise be built out of whatever fields happened to line up.
-func checkMCPProxyDocument(doc apiv1.McpProxyDocument) error {
+func checkMCPProxyDocument(doc apiv2.McpProxyDocument) error {
 	if doc.ApiVersion != GroupVersion {
 		return fmt.Errorf("%w: apiVersion must be %q, got %q", ErrDocument, GroupVersion, doc.ApiVersion)
 	}
