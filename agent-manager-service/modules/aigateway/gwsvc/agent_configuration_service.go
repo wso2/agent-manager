@@ -1656,9 +1656,10 @@ func (s *agentConfigurationService) processEnvProviderChange(
 		})
 	}
 
-	// Capture the old proxy's handle before the association gets repointed below.
-	if existingMapping.LLMProxy != nil {
-		oldProxyHandle = existingMapping.LLMProxy.Handle
+	// Capture the old proxy before the association gets repointed below.
+	oldProxy := existingMapping.LLMProxy
+	if oldProxy != nil {
+		oldProxyHandle = oldProxy.Handle
 	}
 
 	// Short per-env TX: DB writes only.
@@ -1681,6 +1682,13 @@ func (s *agentConfigurationService) processEnvProviderChange(
 		}
 		if err := s.envVariableRepo.CreateBatch(ctx, tx, variables); err != nil {
 			return fmt.Errorf("failed to create environment variables for %s: %w", envName, err)
+		}
+		// The old proxy is retired after the update succeeds; recorded with the switch, so it is retired even if
+		// that cleanup fails.
+		if oldProxy != nil {
+			if err := s.llmProxyService.RecordRetirement(ctx, tx, ouID, oldProxy.UUID, oldProxy.Handle); err != nil {
+				return err
+			}
 		}
 		return nil
 	}); err != nil {
@@ -1976,6 +1984,11 @@ func (s *agentConfigurationService) processEnvRemoval(
 		}
 		if err := s.envMappingRepo.Delete(ctx, tx, mapping.ConfigUUID, mapping.EnvironmentUUID); err != nil {
 			return fmt.Errorf("failed to delete environment mapping for %s: %w", envUUIDStr, err)
+		}
+		// The proxy no mapping uses now is retired after the update; recorded here, so it is retired even if that
+		// cleanup fails.
+		if mapping.LLMProxy != nil {
+			return s.llmProxyService.RecordRetirement(ctx, tx, ouID, mapping.LLMProxy.UUID, mapping.LLMProxy.Handle)
 		}
 		return nil
 	})
@@ -2694,8 +2707,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	// Track resources for rollback and old proxies to clean up post-success.
 	var rollbackResources []rollbackResource
 	var proxiesToDelete []string
-	// replacedAdditional is the additional providers of each proxy in proxiesToDelete, whose keys go with it.
-	replacedAdditional := map[string][]gwmodels.LLMProxyAdditionalProvider{}
+	// replacedUUID is the id of each proxy in proxiesToDelete, whose provider keys are retired with it.
 	replacedUUID := map[string]uuid.UUID{}
 
 	// AI application bindings are deferred until every environment below
@@ -2742,8 +2754,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 
 			if providerChanged {
 				// Scenario A: provider changed — create new proxy, update mapping, schedule old proxy for cleanup.
-				// The change repoints existingMapping at the new proxy, so read the old one's providers first.
-				oldAdditional := existingMapping.LLMProxy.Configuration.AdditionalProviders
+				// The change repoints existingMapping at the new proxy, so read the old one's id first.
 				oldUUID := existingMapping.LLMProxy.UUID
 				oldHandle, rbRes, pendingBind, err := s.processEnvProviderChange(
 					ctx, configUUID, existingConfig, env, envUUID, envName, envMapping, existingMapping, ouID, existingVarNames, policy, firstEnvName,
@@ -2759,7 +2770,6 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 				pendingAppBindings = append(pendingAppBindings, pendingBind)
 				if oldHandle != "" {
 					proxiesToDelete = append(proxiesToDelete, oldHandle)
-					replacedAdditional[oldHandle] = oldAdditional
 					replacedUUID[oldHandle] = oldUUID
 				}
 			} else {
@@ -2805,7 +2815,6 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	for _, mapping := range existingEnvMap {
 		if mapping.LLMProxy != nil {
 			proxiesToDelete = append(proxiesToDelete, mapping.LLMProxy.Handle)
-			replacedAdditional[mapping.LLMProxy.Handle] = mapping.LLMProxy.Configuration.AdditionalProviders
 			replacedUUID[mapping.LLMProxy.Handle] = mapping.LLMProxy.UUID
 		}
 		removedEnvName := uuidToEnvName[mapping.EnvironmentUUID.String()]
@@ -2828,29 +2837,8 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	cleanupErrors := 0
 	for _, proxyHandle := range proxiesToDelete {
 		s.logger.Info("Cleaning up replaced proxy", "proxyHandle", proxyHandle)
-		// Providers a failed release left recorded hold keys of the proxy as well.
-		cleanupErrors += len(s.releaseDroppedProviders(ctx, ouID, proxyHandle, replacedUUID[proxyHandle]))
-		cleanupErrors += len(s.revokeAdditionalProviderKeys(ctx, ouID, proxyHandle, replacedAdditional[proxyHandle]))
-
-		// The replaced proxy is still placed; undeploy it first, same as the whole-config
-		// deletion path (deleteLLMConfig) does.
-		if err := s.llmProxyDeploymentService.UndeployEverywhere(ctx, proxyHandle, ouID); err != nil {
-			s.logger.Error(
-				"Failed to undeploy proxy during cleanup",
-				"proxyHandle", proxyHandle,
-				"error", err,
-			)
-			cleanupErrors++
-		}
-
-		if err := s.llmProxyService.Delete(ctx, proxyHandle, ouID, s.llmProxyDeploymentService); err != nil {
-			s.logger.Error(
-				"Failed to delete proxy during cleanup",
-				"proxyHandle", proxyHandle,
-				"error", err,
-			)
-			cleanupErrors++
-		}
+		// Its retirement was recorded when the mapping let it go: what fails now, a later save retries.
+		cleanupErrors += len(s.retireProxy(ctx, ouID, proxyHandle, replacedUUID[proxyHandle]))
 	}
 
 	if cleanupErrors > 0 {
@@ -3015,8 +3003,15 @@ func (s *agentConfigurationService) deleteLLMConfig(ctx context.Context, existin
 			)
 		}
 
-		s.releaseDroppedProviders(ctx, ouID, providerKeyName, mapping.LLMProxy.UUID)
-		s.revokeAdditionalProviderKeys(ctx, ouID, providerKeyName, mapping.LLMProxy.Configuration.AdditionalProviders)
+		// A key on an additional provider is recorded only by this proxy: keep the proxy while one fails, so
+		// deleting the configuration again retries it.
+		additionalErrs := s.releaseDroppedProviders(ctx, ouID, providerKeyName, mapping.LLMProxy.UUID)
+		additionalErrs = append(additionalErrs,
+			s.revokeAdditionalProviderKeys(ctx, ouID, providerKeyName, mapping.LLMProxy.Configuration.AdditionalProviders)...)
+		if len(additionalErrs) > 0 {
+			return fmt.Errorf("failed to revoke the additional provider keys of proxy %q: %w",
+				proxyHandle, errors.Join(additionalErrs...))
+		}
 
 		// Revoke provider API key (only if provider auth was configured).
 		if mapping.LLMProxy.Configuration.UpstreamAuth != nil {

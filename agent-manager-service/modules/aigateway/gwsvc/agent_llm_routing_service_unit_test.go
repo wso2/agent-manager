@@ -21,6 +21,7 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -294,7 +295,15 @@ type revokeFixture struct {
 }
 
 func newRevokeFixture(failing ...uuid.UUID) *revokeFixture {
-	f := &revokeFixture{proxyRepo: &gwrepomocks.LLMProxyRepositoryMock{}}
+	f := &revokeFixture{proxyRepo: &gwrepomocks.LLMProxyRepositoryMock{
+		// No deleted proxy's key is pending unless a test says so.
+		PendingKeyRevocationsFunc: func(context.Context, string) ([]gwmodels.PendingKeyRevocation, error) {
+			return []gwmodels.PendingKeyRevocation{}, nil
+		},
+		RetirementsFunc: func(context.Context, string, time.Time) ([]gwmodels.LLMProxyRetirement, error) {
+			return []gwmodels.LLMProxyRetirement{}, nil
+		},
+	}}
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
 		GetByUUIDFunc: func(_ context.Context, id, _ string) (*gwmodels.LLMProvider, error) {
 			for _, bad := range failing {
@@ -364,7 +373,7 @@ func TestReleaseDroppedProvidersReportsAFailedStep(t *testing.T) {
 		f.proxyRepo.MarkDroppedProvidersFunc = func(context.Context, string, uuid.UUID) ([]gwmodels.LLMProxyProvider, error) {
 			return []gwmodels.LLMProxyProvider{{ProviderUUID: dropped, KeyName: "agent-proxy-aaaa1111", Releasing: true}}, nil
 		}
-		f.proxyRepo.ForgetProvidersFunc = func(context.Context, string, uuid.UUID, []uuid.UUID) error {
+		f.proxyRepo.ForgetProvidersFunc = func(context.Context, string, uuid.UUID, []gwmodels.LLMProxyProvider) error {
 			return errors.New("database went away")
 		}
 

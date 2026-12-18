@@ -137,6 +137,12 @@ describe("RoutingSection", { timeout: 30000 }, () => {
       .toBeInTheDocument();
   });
 
+  it("does not suggest a provider routing cannot use as a target", () => {
+    render(<Harness initial={null} primary={azure} onChange={vi.fn()} />);
+    expect(screen.getByText(/Routing does not support this provider/)).toBeInTheDocument();
+    expect(screen.queryByText(/add this provider as a target/)).not.toBeInTheDocument();
+  });
+
   it("lets such a primary turn an existing routing off", () => {
     const onChange = vi.fn();
     render(<Harness initial={twoTargets()} primary={anthropic} onChange={onChange} />);

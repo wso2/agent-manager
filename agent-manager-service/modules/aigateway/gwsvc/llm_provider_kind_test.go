@@ -131,8 +131,14 @@ func TestProviderTeardownDropsItFromItsGateways(t *testing.T) {
 		return RecordLLMProviderTeardown(context.Background(), tx, f.sync.ouID, provider.UUID.String())
 	}))
 	assert.Zero(t, f.artifactCount(t, provider.UUID), "the finalize hook removes the artifact")
+	pending := gwmodels.PendingKeyRevocation{OrgID: f.sync.ouID, ProviderUUID: provider.UUID, KeyName: "agent-proxy-aaaa1111"}
+	require.NoError(t, db.GetDB().Create(&pending).Error)
 
 	require.NoError(t, f.deployment.TeardownLLMProvider(context.Background(), provider.UUID.String()))
+	var pendingLeft int64
+	require.NoError(t, db.GetDB().Model(&gwmodels.PendingKeyRevocation{}).Where("provider_id = ?", provider.UUID).
+		Count(&pendingLeft).Error)
+	assert.Zero(t, pendingLeft, "keys pending revocation on the provider go with it")
 	last := f.hub.published[len(f.hub.published)-1]
 	assert.Equal(t, "llmprovider.deleted", string(last.EventType))
 	assert.Equal(t, f.sync.gateway.String(), last.GatewayID)

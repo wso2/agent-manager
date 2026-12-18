@@ -682,3 +682,21 @@ CREATE TABLE mod_ai_gateway_llm_proxy_providers (
     CONSTRAINT fk_mod_ai_gateway_llm_proxy_providers_org_id_proxy_id FOREIGN KEY (org_id, proxy_id) REFERENCES mod_ai_gateway_llm_proxies (org_id, id) ON DELETE CASCADE
 );
 CREATE INDEX idx_mod_ai_gateway_llm_proxy_providers_provider_id ON mod_ai_gateway_llm_proxy_providers (provider_id);
+
+CREATE TABLE mod_ai_gateway_llm_provider_key_revocations (
+    org_id UUID NOT NULL,
+    provider_id UUID NOT NULL,
+    key_name VARCHAR(255) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_provider_key_revocations PRIMARY KEY (provider_id, key_name)
+);
+CREATE INDEX idx_mod_ai_gateway_llm_provider_key_revocations_org_id ON mod_ai_gateway_llm_provider_key_revocations (org_id);
+
+CREATE TABLE mod_ai_gateway_llm_proxy_retirements (
+    proxy_id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    proxy_handle VARCHAR(255) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_proxy_retirements PRIMARY KEY (proxy_id)
+);
+CREATE INDEX idx_mod_ai_gateway_llm_proxy_retirements_org_id ON mod_ai_gateway_llm_proxy_retirements (org_id);

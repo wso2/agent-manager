@@ -131,3 +131,29 @@ type LLMProxyProvider struct {
 func (LLMProxyProvider) TableName() string {
 	return "mod_ai_gateway_llm_proxy_providers"
 }
+
+// PendingKeyRevocation is a key a deleted proxy held on an additional provider, still to be revoked.
+type PendingKeyRevocation struct {
+	OrgID        string    `gorm:"column:org_id"`
+	ProviderUUID uuid.UUID `gorm:"column:provider_id;primaryKey"`
+	KeyName      string    `gorm:"column:key_name;primaryKey"`
+	CreatedAt    time.Time `gorm:"column:created_at"`
+}
+
+// LLMProxyRetirement is a proxy an agent configuration stopped using, still to be undeployed and deleted.
+type LLMProxyRetirement struct {
+	ProxyUUID   uuid.UUID `gorm:"column:proxy_id;primaryKey"`
+	OrgID       string    `gorm:"column:org_id"`
+	ProxyHandle string    `gorm:"column:proxy_handle"`
+	CreatedAt   time.Time `gorm:"column:created_at"`
+}
+
+// TableName returns the table name for LLMProxyRetirement.
+func (LLMProxyRetirement) TableName() string {
+	return "mod_ai_gateway_llm_proxy_retirements"
+}
+
+// TableName returns the table name for PendingKeyRevocation.
+func (PendingKeyRevocation) TableName() string {
+	return "mod_ai_gateway_llm_provider_key_revocations"
+}
