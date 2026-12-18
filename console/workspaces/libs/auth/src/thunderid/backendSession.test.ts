@@ -148,7 +148,7 @@ describe("backendFetch", () => {
     const { backendFetch } = await load(bffAuthConfig());
     fetchMock.mockResolvedValueOnce(json({ ok: true }));
 
-    const response = await backendFetch(`${API}/api/v1/orgs`, {
+    const response = await backendFetch(`${API}/api/v2/orgs`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",
@@ -157,7 +157,7 @@ describe("backendFetch", () => {
     expect(response.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe(`${API}/api/v1/orgs`);
+    expect(url).toBe(`${API}/api/v2/orgs`);
     expect(init?.method).toBe("POST");
     expect(init?.body).toBe("{}");
     expect(requestedWith(fetchMock.mock.calls[0])).toBe("XMLHttpRequest");
@@ -193,13 +193,13 @@ describe("backendFetch", () => {
       .mockResolvedValueOnce(json({ isSignedIn: true }))
       .mockResolvedValueOnce(json({ orgs: [] }));
 
-    const response = await backendFetch(`${API}/api/v1/orgs`);
+    const response = await backendFetch(`${API}/api/v2/orgs`);
 
     expect(response.status).toBe(200);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      `${API}/api/v1/orgs`,
+      `${API}/api/v2/orgs`,
       `${CONTEXT}/checksession`,
-      `${API}/api/v1/orgs`,
+      `${API}/api/v2/orgs`,
     ]);
     expect(requestedWith(fetchMock.mock.calls[1])).toBe("XMLHttpRequest");
     expect(fetchMock.mock.calls[1][1]?.credentials).toBe("include");
@@ -214,7 +214,7 @@ describe("backendFetch", () => {
       .mockResolvedValueOnce(json({ isSignedIn: true }))
       .mockResolvedValueOnce(json({}, 401));
 
-    const response = await backendFetch(`${API}/api/v1/orgs`);
+    const response = await backendFetch(`${API}/api/v2/orgs`);
 
     expect(response.status).toBe(401);
     expect(fetchMock).toHaveBeenCalledTimes(3);
@@ -230,7 +230,7 @@ describe("backendFetch", () => {
       .mockResolvedValueOnce(json({}, 401))
       .mockResolvedValueOnce(json({ isSignedIn: false }));
 
-    const response = await backendFetch(`${API}/api/v1/orgs`);
+    const response = await backendFetch(`${API}/api/v2/orgs`);
 
     expect(response.status).toBe(401);
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -244,7 +244,7 @@ describe("backendFetch", () => {
       .mockResolvedValueOnce(json({}, 401))
       .mockResolvedValueOnce(json({ isSignedIn: true }));
 
-    const response = await backendFetch(`${API}/api/v1/orgs`, {
+    const response = await backendFetch(`${API}/api/v2/orgs`, {
       method: "POST",
       body: new ReadableStream(),
     });
@@ -264,7 +264,7 @@ describe("backendFetch", () => {
       .mockImplementationOnce(check)
       .mockResolvedValueOnce(json({}));
 
-    const response = await backendFetch(`${API}/api/v1/orgs`);
+    const response = await backendFetch(`${API}/api/v2/orgs`);
 
     expect(response.status).toBe(200);
     expect(isBackendSessionEnded()).toBe(false);
@@ -275,7 +275,7 @@ describe("backendFetch", () => {
     fetchMock.mockResolvedValueOnce(json({}, 401));
     const init = { headers: { Authorization: "Bearer t" } };
 
-    const response = await backendFetch("/api/v1/orgs", init);
+    const response = await backendFetch("/api/v2/orgs", init);
 
     expect(response.status).toBe(401);
     expect(fetchMock).toHaveBeenCalledTimes(1);

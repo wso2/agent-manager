@@ -19,22 +19,22 @@ export class AmpApi {
 
   /** Path of the identities API; the organization comes from the token. */
   get identities(): string {
-    return '/api/v1/identities';
+    return '/api/v2/identities';
   }
 
   /** Path of the projects collection, or of one project. */
   projectPath(name?: string): string {
-    return name ? `/api/v1/projects/${encodeURIComponent(name)}` : '/api/v1/projects';
+    return name ? `/api/v2/projects/${encodeURIComponent(name)}` : '/api/v2/projects';
   }
 
   /** Path of one agent, its project in the query. */
   agentPath(project: string, name: string): string {
-    return `/api/v1/agents/${encodeURIComponent(name)}?project=${encodeURIComponent(project)}`;
+    return `/api/v2/agents/${encodeURIComponent(name)}?project=${encodeURIComponent(project)}`;
   }
 
   /** Path of one AI Gateway gateway, by name or UUID. */
   gatewayPath(ref: string): string {
-    return `/api/v1/gateways/${encodeURIComponent(ref)}`;
+    return `/api/v2/gateways/${encodeURIComponent(ref)}`;
   }
 
   async createProject(name: string, displayName = name): Promise<void> {
@@ -56,7 +56,7 @@ export class AmpApi {
 
   async deleteProject(name: string): Promise<void> {
     // Agents first: a project with agents may refuse to go.
-    const agents = await this.ctx.get('/api/v1/agents', { params: { project: name, limit: 500 } });
+    const agents = await this.ctx.get('/api/v2/agents', { params: { project: name, limit: 500 } });
     if (agents.ok()) {
       const body = await agents.json();
       for (const a of body.list ?? []) {
@@ -85,7 +85,7 @@ export class AmpApi {
   }
 
   async createExternalAgent(project: string, name: string, displayName = name): Promise<void> {
-    const res = await this.ctx.post('/api/v1/agents', {
+    const res = await this.ctx.post('/api/v2/agents', {
       data: {
         apiVersion: 'ai-control-plane.choreolabs.com/v1',
         kind: 'Agent',
@@ -110,7 +110,7 @@ export class AmpApi {
 
   /** Path of the AI Gateway's budgets API. */
   get gw(): string {
-    return '/api/v1';
+    return '/api/v2';
   }
 
   /** A budget by name, as the Budget kind (404 when there is none). */
@@ -137,8 +137,8 @@ export class AmpApi {
 
   /** Whether a module is on, from the runtime config the console reads too. */
   async moduleOn(name: string): Promise<boolean> {
-    const { status, body } = await this.get('/api/v1/config');
-    expect(status, 'GET /api/v1/config').toBe(200);
+    const { status, body } = await this.get('/api/v2/config');
+    expect(status, 'GET /api/v2/config').toBe(200);
     return Array.isArray(body?.modules) && body.modules.includes(name);
   }
 
@@ -163,7 +163,7 @@ export class AmpApi {
   }
 
   /** Subscription plans: core resources, served whichever modules are on. */
-  readonly plans = '/api/v1/subscription-plans';
+  readonly plans = '/api/v2/subscription-plans';
 
   /** Creates a plan through the API, as a document; metadata.name is its handle. */
   async createPlan(handle: string, spec: Record<string, unknown>): Promise<void> {
@@ -182,10 +182,10 @@ export class AmpApi {
    * gateway. Any other API failure fails the caller.
    */
   async activeGateway(envName = 'default'): Promise<{ envUuid: string; gatewayId: string; gatewayHandle: string } | undefined> {
-    const env = await this.get(`/api/v1/environments/${encodeURIComponent(envName)}`);
+    const env = await this.get(`/api/v2/environments/${encodeURIComponent(envName)}`);
     if (env.status === 404) return undefined;
     expect(env.status, JSON.stringify(env.body)).toBe(200);
-    const gateways = await this.get('/api/v1/gateways');
+    const gateways = await this.get('/api/v2/gateways');
     expect(gateways.status, JSON.stringify(gateways.body)).toBe(200);
     const gw = (gateways.body?.list ?? []).find((g: any) => g.status?.state === 'ACTIVE');
     return gw ? { envUuid: env.body.id, gatewayId: gw.metadata.uid, gatewayHandle: gw.metadata.name } : undefined;
@@ -200,7 +200,7 @@ export class AmpApi {
     target: { envUuid: string; gatewayHandle: string },
     plans: string[],
   ): Promise<void> {
-    const server = await this.post('/api/v1/mcp-servers', {
+    const server = await this.post('/api/v2/mcp-servers', {
       apiVersion: 'ai-control-plane.choreolabs.com/v1',
       kind: 'McpServer',
       metadata: { name: handle },
@@ -211,7 +211,7 @@ export class AmpApi {
       },
     });
     expect(server.status, JSON.stringify(server.body)).toBe(201);
-    const res = await this.post('/api/v1/mcp-proxies', {
+    const res = await this.post('/api/v2/mcp-proxies', {
       apiVersion: 'ai-control-plane.choreolabs.com/v1',
       kind: 'McpProxy',
       metadata: { name: handle },

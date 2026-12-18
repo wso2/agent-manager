@@ -27,8 +27,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func modelsPath(suffix string) string    { return "/api/v1/models" + suffix }
-func endpointsPath(suffix string) string { return "/api/v1/model-endpoints" + suffix }
+func modelsPath(suffix string) string    { return "/api/v2/models" + suffix }
+func endpointsPath(suffix string) string { return "/api/v2/model-endpoints" + suffix }
 
 // modelDocument is a Model document whose targets are provider:name pairs.
 func modelDocument(handle, modelName string, targets [][2]string, extra map[string]any) map[string]any {

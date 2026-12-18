@@ -28,7 +28,7 @@ import (
 
 // GetEnvironment fetches an environment by name and asserts a 200 response.
 func GetEnvironment(g Gomega, client *framework.AMPClient, _, envName string) framework.EnvironmentResponse {
-	path := fmt.Sprintf("/api/v1/environments/%s", envName)
+	path := fmt.Sprintf("/api/v2/environments/%s", envName)
 	resp, err := client.Get(path)
 	g.Expect(err).NotTo(HaveOccurred(), "get environment request failed")
 	defer resp.Body.Close()
@@ -39,7 +39,7 @@ func GetEnvironment(g Gomega, client *framework.AMPClient, _, envName string) fr
 // Thunder endpoints registered with Agent Manager. Their host labels are
 // opaque handles and must never be reconstructed from org/environment names.
 func ListThunderInstances(ctx context.Context, g Gomega, client *framework.AMPClient, _ string) framework.ThunderInstanceListResponse {
-	resp, err := client.GetWithContext(ctx, "/api/v1/thunder-instances")
+	resp, err := client.GetWithContext(ctx, "/api/v2/thunder-instances")
 	g.Expect(err).NotTo(HaveOccurred(), "list Thunder instances request failed")
 	defer resp.Body.Close()
 	return framework.ExpectStatusAndDecode[framework.ThunderInstanceListResponse](g, resp, http.StatusOK)

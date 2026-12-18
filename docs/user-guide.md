@@ -183,7 +183,7 @@ To sign the console, the API, `amctl` and MCP clients in through another OpenID 
 1. In the console, open a project, click **New agent**, enter a name and click **Register**.
 2. With the observability module on, the **Configure instrumentation** panel opens with an API key already generated, valid for 90 days, and the steps for sending traces with it. To change the duration, pick another **Token Duration** and click **Regenerate**. The key is shown only once; reopen the panel later with **Configure instrumentation** on the agent's page to generate a new one. With observability off, the panel and the button are left out; get a key from the API or MCP server below.
 
-The key is the agent's span key, which the observability module's data plane signs; with observability off, agents need none. When the data plane doesn't answer, the panel says so and offers **Try again**. You can also get a key with `POST /api/v1/observability/agents/{agent}/span-key?project={project}`, or with the `create_external_agent` tool on the MCP server, which registers the agent and returns its key in one step, or a note on how to get one later. See [Span keys](platform/observability.md#span-keys).
+The key is the agent's span key, which the observability module's data plane signs; with observability off, agents need none. When the data plane doesn't answer, the panel says so and offers **Try again**. You can also get a key with `POST /api/v2/observability/agents/{agent}/span-key?project={project}`, or with the `create_external_agent` tool on the MCP server, which registers the agent and returns its key in one step, or a note on how to get one later. See [Span keys](platform/observability.md#span-keys).
 
 The [samples](../samples) folder has ready-to-run agents. Their traces need the observability module's data plane; see [Traces](platform/observability.md).
 
@@ -191,11 +191,11 @@ The [samples](../samples) folder has ready-to-run agents. Their traces need the 
 
 Add LLM providers and MCP servers in the console, deploy them through the AI Gateway, then attach them to an agent. A provider is deployed by placing it on gateways (its **Deployment** tab, or `amctl llm-provider deploy`); an MCP server is fronted by an MCP proxy, which is placed on gateways. The agent calls them through the gateway, which checks the agent's key, applies guardrails and token or cost limits, and keeps the upstream keys out of your agent.
 
-Attach them on the agent's **Configure** page once the agent is registered. Over the API, `POST` them to `/api/v1/agents/{agent}/model-configs?project={project}` and `/api/v1/agents/{agent}/mcp-configs?project={project}`. Deleting an agent also removes its gateway keys and routes in the background.
+Attach them on the agent's **Configure** page once the agent is registered. Over the API, `POST` them to `/api/v2/agents/{agent}/model-configs?project={project}` and `/api/v2/agents/{agent}/mcp-configs?project={project}`. Deleting an agent also removes its gateway keys and routes in the background.
 
 To see what those calls cost and cap it, see [AI cost management: budgets](ai-cost-management.md).
 
-The gateway is the `ai-gateway` module. Its API is in `/api/v1` beside the core's (for example `GET /api/v1/llm-providers/{providerId}/deployments`, which takes the org from the token), and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider_gateway:read`. LLM providers (`/api/v1/llm-providers`, `amp:llm_provider:*`) and MCP servers (`/api/v1/mcp-servers`, `amp:mcp_server:*`) are the core's and work with the gateway off; a provider's gateway settings (`/api/v1/llm-providers/{providerId}/gateway-config`) and MCP proxies (`/api/v1/mcp-proxies`) are the gateway's. A change to a provider's or server's upstream redeploys it wherever the gateway serves it, and neither can be deleted while a gateway proxy uses it.
+The gateway is the `ai-gateway` module. Its API is in `/api/v2` beside the core's (for example `GET /api/v2/llm-providers/{providerId}/deployments`, which takes the org from the token), and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider_gateway:read`. LLM providers (`/api/v2/llm-providers`, `amp:llm_provider:*`) and MCP servers (`/api/v2/mcp-servers`, `amp:mcp_server:*`) are the core's and work with the gateway off; a provider's gateway settings (`/api/v2/llm-providers/{providerId}/gateway-config`) and MCP proxies (`/api/v2/mcp-proxies`) are the gateway's. A change to a provider's or server's upstream redeploys it wherever the gateway serves it, and neither can be deleted while a gateway proxy uses it.
 
 ### Create artifacts on the gateway
 
@@ -261,7 +261,7 @@ spec:
 EOT
 ```
 
-**An LLM proxy.** A proxy belongs to a project: its `gateway.api-platform.wso2.com/project-id` annotation names an Agent Control Plane project, by name or ID. Replace `my-project` with one of yours. It calls the provider above with one of the provider's API keys. Its `api-key-auth` policy works as the provider's does: callers send a key in `X-API-Key`, and you create those keys on the gateway: `gw -X POST $GWM/llm-proxies/openai-proxy-on-gw/api-keys -H 'Content-Type: application/json' -d '{"name": "my-key"}'`. A key created in Agent Control Plane for a proxy a gateway created doesn't reach that gateway. Without the policy, anyone who can reach the gateway can call the proxy on the provider's key. Agent Control Plane refuses the proxy with `project "<name>" does not exist in Agent Control Plane` when the project is missing, and with `LLM provider "<id>" does not exist in Agent Control Plane` when the provider is. The console has no page for LLM proxies yet; `GET /api/v1/llm-proxies?project={project}` lists a project's proxies, with `status.managed` set on the ones a gateway created.
+**An LLM proxy.** A proxy belongs to a project: its `gateway.api-platform.wso2.com/project-id` annotation names an Agent Control Plane project, by name or ID. Replace `my-project` with one of yours. It calls the provider above with one of the provider's API keys. Its `api-key-auth` policy works as the provider's does: callers send a key in `X-API-Key`, and you create those keys on the gateway: `gw -X POST $GWM/llm-proxies/openai-proxy-on-gw/api-keys -H 'Content-Type: application/json' -d '{"name": "my-key"}'`. A key created in Agent Control Plane for a proxy a gateway created doesn't reach that gateway. Without the policy, anyone who can reach the gateway can call the proxy on the provider's key. Agent Control Plane refuses the proxy with `project "<name>" does not exist in Agent Control Plane` when the project is missing, and with `LLM provider "<id>" does not exist in Agent Control Plane` when the provider is. The console has no page for LLM proxies yet; `GET /api/v2/llm-proxies?project={project}` lists a project's proxies, with `status.managed` set on the ones a gateway created.
 
 ```bash
 gw -X POST $GWM/llm-proxies --data-binary @- <<'EOT'
@@ -307,7 +307,7 @@ spec:
 EOT
 ```
 
-**An MCP server for a project.** With the annotation `gateway.api-platform.wso2.com/project-id`, or else the label `project-id`, naming a project, Agent Control Plane imports only a proxy in that project, with no organization server. Agents in the project add it from their **Tools**, and `GET /api/v1/mcp-proxies/{server}` reads it.
+**An MCP server for a project.** With the annotation `gateway.api-platform.wso2.com/project-id`, or else the label `project-id`, naming a project, Agent Control Plane imports only a proxy in that project, with no organization server. Agents in the project add it from their **Tools**, and `GET /api/v2/mcp-proxies/{server}` reads it.
 
 ```bash
 gw -X POST $GWM/mcp-proxies --data-binary @- <<'EOT'
@@ -332,12 +332,12 @@ The samples have no `api-key-auth` policy on the MCP servers, so anyone who can 
 
 To remove an imported LLM provider, LLM proxy or MCP server, delete it on every gateway that runs it first, for example `gw -X DELETE $GWM/mcp-proxies/deepwiki-mcp`, and remove a proxy before the provider it uses. What you can then delete in Agent Control Plane depends on the kind:
 
-- An LLM proxy, a project's MCP server and an organization MCP server's proxy show as no longer deployed, and you can delete them there too. Until then an MCP proxy's **Delete** button is disabled, and the API refuses the delete with 409 `ARTIFACT_DEPLOYED`. An MCP proxy that agents use can't be deleted either: remove it from those agents first. An LLM proxy has no console page, so delete it with `DELETE /api/v1/llm-proxies/{proxy}?project={project}`.
-- An LLM provider, a template and an organization MCP server stay managed by the gateway, with no gateway running them. Detach one first (`POST /api/v1/llm-providers/{handle}/detach`, `/api/v1/llm-provider-templates/{handle}/detach` or `/api/v1/mcp-servers/{handle}/detach`), then delete it; until then the delete is refused with 409 `MANAGED_BY_MODULE`. Delete an organization MCP server's proxy before the server.
+- An LLM proxy, a project's MCP server and an organization MCP server's proxy show as no longer deployed, and you can delete them there too. Until then an MCP proxy's **Delete** button is disabled, and the API refuses the delete with 409 `ARTIFACT_DEPLOYED`. An MCP proxy that agents use can't be deleted either: remove it from those agents first. An LLM proxy has no console page, so delete it with `DELETE /api/v2/llm-proxies/{proxy}?project={project}`.
+- An LLM provider, a template and an organization MCP server stay managed by the gateway, with no gateway running them. Detach one first (`POST /api/v2/llm-providers/{handle}/detach`, `/api/v2/llm-provider-templates/{handle}/detach` or `/api/v2/mcp-servers/{handle}/detach`), then delete it; until then the delete is refused with 409 `MANAGED_BY_MODULE`. Delete an organization MCP server's proxy before the server.
 
 Deleting in Agent Control Plane never sends a delete to the gateway.
 
-To take over an organization MCP server, detach it with `POST /api/v1/mcp-servers/{handle}/detach`. To hand the handle back to the gateway, delete its proxy and then the server.
+To take over an organization MCP server, detach it with `POST /api/v2/mcp-servers/{handle}/detach`. To hand the handle back to the gateway, delete its proxy and then the server.
 
 ### Turn the gateway off
 

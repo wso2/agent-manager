@@ -76,7 +76,7 @@ Sign in to the console (http://localhost:9000, served by `amp-api`) as `admin` w
 
 `amp secret list` names the generated secrets; they live in the `amp-secrets` volume and are kept across restarts. To choose a secret instead, set it in `amp.yaml` (for example `amp: {admin_password: ...}`, or a `${file:...}` reference); a set value always wins.
 
-The console's settings are `console:` keys in `amp.yaml` (`CONSOLE_<NAME>` fills the `$NAME` of the same name in the console's `config.js`); which of its pages run comes from the modules that are on (`GET /api/v1/config`), and a page of a module that is off shows locked. Behind a reverse proxy, set `server.public_url` to the public origin, and set `CONSOLE_ORIGINS` in `.env` to the console's origin so observability-query accepts its trace reads (it defaults to `http://localhost:AMP_API_PORT` and the development console, `http://localhost:CONSOLE_PORT`).
+The console's settings are `console:` keys in `amp.yaml` (`CONSOLE_<NAME>` fills the `$NAME` of the same name in the console's `config.js`); which of its pages run comes from the modules that are on (`GET /api/v2/config`), and a page of a module that is off shows locked. Behind a reverse proxy, set `server.public_url` to the public origin, and set `CONSOLE_ORIGINS` in `.env` to the console's origin so observability-query accepts its trace reads (it defaults to `http://localhost:AMP_API_PORT` and the development console, `http://localhost:CONSOLE_PORT`).
 
 An environment variable of a setting's name still wins over `amp.yaml`, so a setting given on `amp-api`'s `environment:` in an overlay overrides the file.
 
@@ -161,7 +161,7 @@ docker compose -p amp-core -f docker-compose.yml -f docker-compose.build.yml -f 
 
 ### Smoke test
 
-`make smoke` (or `make smoke-core`) runs `scripts/smoke.sh amp|amp-core` against the running stack: sign-in, the core API, which operations the distribution serves and which answer `501 module_disabled`, the console, its `config.js` and the modules `GET /api/v1/config` lists. `scripts/smoke.sh amp-off` checks the full stack started with `AMP_MODULES=none`. It reads ports from the environment or `.env`, the admin password from `AMP_ADMIN_PASSWORD` or the running `amp-api`, and needs `auth.mode: file`.
+`make smoke` (or `make smoke-core`) runs `scripts/smoke.sh amp|amp-core` against the running stack: sign-in, the core API, which operations the distribution serves and which answer `501 module_disabled`, the console, its `config.js` and the modules `GET /api/v2/config` lists. `scripts/smoke.sh amp-off` checks the full stack started with `AMP_MODULES=none`. It reads ports from the environment or `.env`, the admin password from `AMP_ADMIN_PASSWORD` or the running `amp-api`, and needs `auth.mode: file`.
 
 ### Traces
 

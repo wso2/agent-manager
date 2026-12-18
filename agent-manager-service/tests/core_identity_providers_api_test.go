@@ -228,7 +228,7 @@ func oauth2KeyDoc(name, identityProvider string, properties map[string]any) map[
 func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
 	w := newIdentityProviderWorld(t)
 	idp := newDCRServer(t)
-	const idps, keys = "/api/v1/identity-providers", "/api/v1/oauth2-keys"
+	const idps, keys = "/api/v2/identity-providers", "/api/v2/oauth2-keys"
 
 	t.Run("discovery fills the endpoints, and says why when it cannot", func(t *testing.T) {
 		found := decodeAs[apiv1.IdentityProviderDiscoveryResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodPost, idps+"/discover", map[string]any{"url": idp.URL}))
@@ -263,7 +263,7 @@ func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
 		mustCall(t, w.admin, http.StatusCreated, http.MethodPost, idps, identityProviderDoc("partner", map[string]any{
 			"displayName": "Partner", "type": "provision", "tokenEndpoint": idp.URL + "/token",
 		}))
-		settings := decodeAs[apiv1.Settings](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, "/api/v1/settings", nil))
+		settings := decodeAs[apiv1.Settings](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, "/api/v2/settings", nil))
 		assert.Len(t, settings.IdentityProviderConfiguration, 4)
 
 		page := decodeAs[apiv1.IdentityProviderListResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, idps+"?limit=1&offset=1", nil))

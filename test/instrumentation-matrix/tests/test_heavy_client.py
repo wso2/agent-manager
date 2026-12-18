@@ -95,13 +95,13 @@ def test_access_token_raises_on_failure():
 def test_register_external_agent_creates_project_and_agent():
     _mock_token()
     name = "traceloop-0-60-0-langchain"
-    responses.add(responses.POST, f"{BASE}/api/v1/projects", json={"name": name}, status=202)
-    responses.add(responses.POST, f"{BASE}/api/v1/agents", json={"metadata": {"name": name}}, status=202)
+    responses.add(responses.POST, f"{BASE}/api/v2/projects", json={"name": name}, status=202)
+    responses.add(responses.POST, f"{BASE}/api/v2/agents", json={"metadata": {"name": name}}, status=202)
 
     _client().register_external_agent("default", name)
 
     import json as _json
-    agent_body = _json.loads([c for c in responses.calls if c.request.url == f"{BASE}/api/v1/agents"][0].request.body)
+    agent_body = _json.loads([c for c in responses.calls if c.request.url == f"{BASE}/api/v2/agents"][0].request.body)
     assert agent_body["kind"] == "Agent"
     assert agent_body["metadata"] == {
         "name": name,
@@ -115,7 +115,7 @@ def test_register_external_agent_creates_project_and_agent():
 def test_span_key_asks_the_span_key_route():
     _mock_token()
     name = "traceloop-0-60-0-langchain"
-    responses.add(responses.POST, f"{BASE}/api/v1/observability/agents/{name}/span-key", json={"token": "agent-tok"}, status=200)
+    responses.add(responses.POST, f"{BASE}/api/v2/observability/agents/{name}/span-key", json={"token": "agent-tok"}, status=200)
 
     assert _client().span_key(name) == "agent-tok"
     assert responses.calls[-1].request.url.endswith(f"?project={name}")
@@ -124,7 +124,7 @@ def test_span_key_asks_the_span_key_route():
 @responses.activate
 def test_register_external_agent_surfaces_unexpected_status():
     _mock_token()
-    responses.add(responses.POST, f"{BASE}/api/v1/projects",
+    responses.add(responses.POST, f"{BASE}/api/v2/projects",
                   json={"code": "VALIDATION_ERROR"}, status=400)
     with pytest.raises(AmpError, match="400"):
         _client().register_external_agent("default", "x")
@@ -136,8 +136,8 @@ def test_teardown_is_best_effort():
     from heavy.amp_client import DeployedAgent
 
     # DELETE returns 500 — teardown must swallow it, not raise.
-    responses.add(responses.DELETE, f"{BASE}/api/v1/agents/a", status=500)
-    responses.add(responses.DELETE, f"{BASE}/api/v1/projects/p", status=500)
+    responses.add(responses.DELETE, f"{BASE}/api/v2/agents/a", status=500)
+    responses.add(responses.DELETE, f"{BASE}/api/v2/projects/p", status=500)
     d = DeployedAgent(org="default", project_name="p", agent_name="a", environment="default")
     _client().teardown_agent(d)  # must not raise
 
@@ -146,7 +146,7 @@ def test_teardown_is_best_effort():
 def test_observability_setup_returns_otlp_endpoint_and_query_url():
     _mock_token()
     responses.add(
-        responses.GET, f"{BASE}/api/v1/observability/setup",
+        responses.GET, f"{BASE}/api/v2/observability/setup",
         json={"otlpEndpoint": "http://localhost:4318", "queryUrl": "http://localhost:9098"},
         status=200,
     )
@@ -156,7 +156,7 @@ def test_observability_setup_returns_otlp_endpoint_and_query_url():
 @responses.activate
 def test_observability_setup_surfaces_module_off():
     _mock_token()
-    responses.add(responses.GET, f"{BASE}/api/v1/observability/setup",
+    responses.add(responses.GET, f"{BASE}/api/v2/observability/setup",
                   json={"code": "module_disabled"}, status=501)
     with pytest.raises(AmpError, match="501"):
         _client().observability_setup()
@@ -165,8 +165,8 @@ def test_observability_setup_surfaces_module_off():
 @responses.activate
 def test_resource_ids_reads_project_and_agent_uids():
     _mock_token()
-    responses.add(responses.GET, f"{BASE}/api/v1/projects/p", json={"metadata": {"uid": "pid"}}, status=200)
-    responses.add(responses.GET, f"{BASE}/api/v1/agents/a", json={"metadata": {"uid": "aid"}}, status=200)
+    responses.add(responses.GET, f"{BASE}/api/v2/projects/p", json={"metadata": {"uid": "pid"}}, status=200)
+    responses.add(responses.GET, f"{BASE}/api/v2/agents/a", json={"metadata": {"uid": "aid"}}, status=200)
     assert _client().resource_ids("p", "a") == ("pid", "aid")
     agent_call = [c for c in responses.calls if "/agents/" in c.request.url][0]
     assert agent_call.request.url.endswith("?project=p")

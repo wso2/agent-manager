@@ -62,7 +62,7 @@ func TestDeleteAgent(t *testing.T) {
 		app := apitestutils.MakeAppClientWithDeps(t, testClients, authMiddleware)
 
 		// Send the delete request
-		url := fmt.Sprintf("/api/v1/agents/%s?project=%s", testDeleteAgentName, testDeleteProjName)
+		url := fmt.Sprintf("/api/v2/agents/%s?project=%s", testDeleteAgentName, testDeleteProjName)
 		req := httptest.NewRequest(http.MethodDelete, url, nil)
 
 		rr := httptest.NewRecorder()
@@ -92,7 +92,7 @@ func TestDeleteAgent(t *testing.T) {
 		app := apitestutils.MakeAppClientWithDeps(t, testClients, authMiddleware)
 
 		// Send the delete request
-		url := fmt.Sprintf("/api/v1/agents/%s?project=%s", testExternalAgentName, testDeleteProjName)
+		url := fmt.Sprintf("/api/v2/agents/%s?project=%s", testExternalAgentName, testDeleteProjName)
 		req := httptest.NewRequest(http.MethodDelete, url, nil)
 
 		rr := httptest.NewRecorder()
@@ -118,7 +118,7 @@ func TestDeleteAgent(t *testing.T) {
 			authMiddleware: authMiddleware,
 			wantStatus:     404,
 			wantErrMsg:     "Project not found",
-			url:            fmt.Sprintf("/api/v1/agents/%s?project=nonexistent-project", testDeleteAgentName),
+			url:            fmt.Sprintf("/api/v2/agents/%s?project=nonexistent-project", testDeleteAgentName),
 			setupMock:      apitestutils.CreateMockPlatformRepository,
 		},
 		{
@@ -130,7 +130,7 @@ func TestDeleteAgent(t *testing.T) {
 			},
 			wantStatus: 401,
 			wantErrMsg: "missing header: Authorization",
-			url:        fmt.Sprintf("/api/v1/agents/%s?project=%s", testDeleteAgentName, testDeleteProjName),
+			url:        fmt.Sprintf("/api/v2/agents/%s?project=%s", testDeleteAgentName, testDeleteProjName),
 			setupMock: func() *repomocks.PlatformRepositoryMock {
 				return apitestutils.CreateMockPlatformRepository()
 			},
@@ -140,7 +140,7 @@ func TestDeleteAgent(t *testing.T) {
 			authMiddleware: authMiddleware,
 			wantStatus:     500,
 			wantErrMsg:     "Failed to delete agent",
-			url:            fmt.Sprintf("/api/v1/agents/%s?project=%s", testFailingAgentName, testDeleteProjName),
+			url:            fmt.Sprintf("/api/v2/agents/%s?project=%s", testFailingAgentName, testDeleteProjName),
 			setupMock: func() *repomocks.PlatformRepositoryMock {
 				mock := apitestutils.CreateMockPlatformRepository()
 				mock.DeleteMarkedAgentFunc = func(context.Context, string, string, repositories.AgentDeleteTarget) error {
@@ -202,7 +202,7 @@ func TestDeleteAgentIdempotency(t *testing.T) {
 
 		for i := 0; i < numRequests; i++ {
 			responses[i] = httptest.NewRecorder()
-			url := fmt.Sprintf("/api/v1/agents/%s?project=%s", agentName, testDeleteProjName)
+			url := fmt.Sprintf("/api/v2/agents/%s?project=%s", agentName, testDeleteProjName)
 			req := httptest.NewRequest(http.MethodDelete, url, nil)
 
 			// Execute request

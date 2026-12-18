@@ -84,7 +84,7 @@ func TestGatewayModuleFollowsTheModulesList(t *testing.T) {
 		SecretMgmtClient:   apitestutils.CreateMockSecretManagementClient(),
 	}, jwtassertion.NewMockMiddleware(t))
 	rr := httptest.NewRecorder()
-	app.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/gateways", nil))
+	app.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v2/gateways", nil))
 	assert.Equal(t, http.StatusOK, rr.Code)
 	require.NotNil(t, aigateway.Current())
 	var leases int64
@@ -133,7 +133,7 @@ func TestGatewayModuleStartsWithObservabilityOff(t *testing.T) {
 	}, 10*time.Second, 100*time.Millisecond, "the worker registers the default gateway")
 
 	gw := gwtest.GatewayIn(t, db.GetDB(), jwtassertion.MockOUID, "both")
-	path := "/api/v1/gateways/" + gw.UUID.String() + "/gateway-keys"
+	path := "/api/v2/gateways/" + gw.UUID.String() + "/gateway-keys"
 	rr := httptest.NewRecorder()
 	app.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, path, nil))
 	require.Equal(t, http.StatusNotImplemented, rr.Code, rr.Body.String())

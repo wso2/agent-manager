@@ -7,7 +7,7 @@
 # Gateway (`make up-core`), and amp-off the full stack with every module off
 # (AMP_MODULES=none), which must look like amp-core. The checks cover sign-in, the core API, which
 # routes each distribution serves, the console the API serves and the
-# modules GET /api/v1/config lists. --no-console skips the console files, for an
+# modules GET /api/v2/config lists. --no-console skips the console files, for an
 # image built with CONSOLE=none.
 #
 # Settings come from the environment, else from .env next to the compose
@@ -81,21 +81,21 @@ if [ -n "$TOKEN" ]; then check login ok ok; else check login ok "no token (is AU
 A=(-H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json')
 
 # --- Core API ------------------------------------------------------------------------
-check organizations 200 "$(code "${A[@]}" "$API/api/v1/organizations")"
+check organizations 200 "$(code "${A[@]}" "$API/api/v2/organizations")"
 # The organization list is the token's organization, there before anything is written to it.
 ORG=$(jq -r '.organizations[0].name // empty' "$BODY" 2>/dev/null)
 if [ -n "$ORG" ]; then check orgs-listed ok ok; else check orgs-listed ok "none"; fi
 ORG=${ORG:-default}
-check organization-current 200 "$(code "${A[@]}" "$API/api/v1/organizations/current")"
-# The AI Gateway module's operations are under /api/v1 like the core's; they
+check organization-current 200 "$(code "${A[@]}" "$API/api/v2/organizations/current")"
+# The AI Gateway module's operations are under /api/v2 like the core's; they
 # take the org from the token.
-GWR=$API/api/v1
+GWR=$API/api/v2
 P=smoke-$RANDOM
 AG=ext-$RANDOM
-# Projects are documents at /api/v1/projects; the org comes from the token.
-PRS=$API/api/v1/projects
-# Agents are documents at /api/v1/agents; the project is the metadata project-id annotation, or ?project= on an agent's own path.
-AGS=$API/api/v1/agents
+# Projects are documents at /api/v2/projects; the org comes from the token.
+PRS=$API/api/v2/projects
+# Agents are documents at /api/v2/agents; the project is the metadata project-id annotation, or ?project= on an agent's own path.
+AGS=$API/api/v2/agents
 EXT='"provisioning":{"type":"external"},"agentType":{"type":"external-agent-api","subType":"custom-api"}'
 agent_doc() { echo "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Agent\",\"metadata\":{\"name\":\"$1\",\"annotations\":{\"ai-control-plane.choreolabs.com/project-id\":\"$P\"}},\"spec\":{\"displayName\":\"$2\",$EXT${3:-}}}"; }
 check project-create 202 "$(code "${A[@]}" -X POST "$PRS" -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
@@ -104,18 +104,18 @@ check agent-create 202 "$(code "${A[@]}" -X POST "$AGS" -d "$(agent_doc "$AG" "E
 check agent-get 200 "$(code "${A[@]}" "$AGS/$AG?project=$P")"
 check agent-list 200 "$(code "${A[@]}" "$AGS?project=$P")"
 check agent-update 200 "$(code "${A[@]}" -X PUT "$AGS/$AG?project=$P" -d "$(agent_doc "$AG" "Renamed" ',"description":"smoke"')")"
-check environments 200 "$(code "${A[@]}" "$API/api/v1/environments")"
+check environments 200 "$(code "${A[@]}" "$API/api/v2/environments")"
 # Smoke signs in from a file, which has no identity provider: users, groups
 # and roles answer 409 IDENTITY_PROVIDER_REQUIRED.
-check identity-roles 409 "$(code "${A[@]}" "$API/api/v1/identities/roles")"
-check events-types 200 "$(code "${A[@]}" "$API/api/v1/events/event-types")"
+check identity-roles 409 "$(code "${A[@]}" "$API/api/v2/identities/roles")"
+check events-types 200 "$(code "${A[@]}" "$API/api/v2/events/event-types")"
 # LLM providers and MCP servers are the core's; only a provider's gateway config is the AI Gateway's.
 LP=smoke-$RANDOM
-check llm-providers 200 "$(code "${A[@]}" "$API/api/v1/llm-providers")"
-check llm-provider-create 201 "$(code "${A[@]}" -X POST "$API/api/v1/llm-providers" -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"LlmProvider\",\"metadata\":{\"name\":\"$LP\"},\"spec\":{\"displayName\":\"Smoke $LP\",\"template\":\"openai\",\"upstream\":{}}}")"
-check llm-provider-gateway-config "$(pick 200 501)" "$(code "${A[@]}" "$API/api/v1/llm-providers/$LP/gateway-config")"
-check llm-provider-delete 204 "$(code "${A[@]}" -X DELETE "$API/api/v1/llm-providers/$LP")"
-check mcp-servers 200 "$(code "${A[@]}" "$API/api/v1/mcp-servers")"
+check llm-providers 200 "$(code "${A[@]}" "$API/api/v2/llm-providers")"
+check llm-provider-create 201 "$(code "${A[@]}" -X POST "$API/api/v2/llm-providers" -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"LlmProvider\",\"metadata\":{\"name\":\"$LP\"},\"spec\":{\"displayName\":\"Smoke $LP\",\"template\":\"openai\",\"upstream\":{}}}")"
+check llm-provider-gateway-config "$(pick 200 501)" "$(code "${A[@]}" "$API/api/v2/llm-providers/$LP/gateway-config")"
+check llm-provider-delete 204 "$(code "${A[@]}" -X DELETE "$API/api/v2/llm-providers/$LP")"
+check mcp-servers 200 "$(code "${A[@]}" "$API/api/v2/mcp-servers")"
 
 # --- Gateway operations: served by amp; 501 module_disabled in amp-core and amp-off ---------
 check gateways "$(pick 200 501)" "$(code "${A[@]}" "$GWR/gateways")"
@@ -150,13 +150,13 @@ check gateway-import "$(pick 401 404)" "$(code -k -X POST "$INT/api/internal/v1/
 check gateway-llm-template "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/llm-provider-templates/smoke")"
 # Trace content is served by observability-query, outside amp: amp-api has no
 # trace routes, whether or not the observability module is on.
-OBS=$API/api/v1/observability/traces
+OBS=$API/api/v2/observability/traces
 WINDOW="startTime=2026-01-01T00:00:00Z&endTime=2026-01-02T00:00:00Z"
 check traces-not-in-amp 404 "$(code "${A[@]}" "$OBS?project=$P&agent=$AG&$WINDOW")"
 check traces-export-not-in-amp 404 "$(code "${A[@]}" "$OBS/export?project=$P&agent=$AG&$WINDOW")"
 check trace-spans-not-in-amp 404 "$(code "${A[@]}" "$OBS/t/spans?$WINDOW")"
 check trace-span-not-in-amp 404 "$(code "${A[@]}" "$OBS/t/spans/s")"
-check setup-module-off 501 "$(code "${A[@]}" "$API/api/v1/observability/setup")"
+check setup-module-off 501 "$(code "${A[@]}" "$API/api/v2/observability/setup")"
 check workload-heartbeat-bad 401 "$(code -k -X POST "$INT/api/internal/v1/workloads/heartbeat" -d '{"credential":"x.y","protocol":"p/v1"}')"
 
 check agent-delete 204 "$(code "${A[@]}" -X DELETE "$AGS/$AG?project=$P")"
@@ -187,7 +187,7 @@ else
 fi
 
 # --- Modules that are on ------------------------------------------------------------------
-check config-modules "$(pick ai-gateway "")" "$(curl -s "$API/api/v1/config" | jq -r '.modules | join(",")')"
+check config-modules "$(pick ai-gateway "")" "$(curl -s "$API/api/v2/config" | jq -r '.modules | join(",")')"
 
 echo "== $DIST: $pass passed, $fail failed, $skipped skipped"
 [ "$fail" -eq 0 ]

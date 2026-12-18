@@ -47,7 +47,7 @@ func NewContextInjectorMiddleware(handler http.Handler) http.Handler {
 
 // ServeHTTP implements http.Handler by injecting org context from the URL path.
 func (m *ContextInjectorMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Extract org from path (e.g., /api/v1/orgs/{org}/...)
+	// Extract org from path (e.g., /api/v2/orgs/{org}/...)
 	orgName := extractOrgFromPath(r.URL.Path)
 	if orgName != "" {
 		r = SetupRequestContext(r, orgName)
@@ -55,7 +55,7 @@ func (m *ContextInjectorMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Req
 	m.handler.ServeHTTP(w, r)
 }
 
-// extractOrgFromPath extracts the org name from a path like /api/v1/orgs/{org}/...
+// extractOrgFromPath extracts the org name from a path like /api/v2/orgs/{org}/...
 func extractOrgFromPath(path string) string {
 	parts := strings.Split(path, "/")
 	for i, part := range parts {

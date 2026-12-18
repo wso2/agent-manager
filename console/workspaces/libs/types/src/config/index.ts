@@ -44,7 +44,7 @@ export interface AppConfig {
   basePath?: string;
   apiBaseUrl: string;
   /**
-   * Base URL for the unauthenticated GET /api/v1/config discovery request that
+   * Base URL for the unauthenticated GET /api/v2/config discovery request that
    * runs at app bootstrap (before the user has a token)
    */
   configDiscoveryBaseUrl?: string;
@@ -103,7 +103,7 @@ export interface AppConfig {
   authExtraParams?: string;
   /**
    * Base URL the API Platform Gateway uses to reach Agent Manager from inside
-   * the cluster. The add-environment.sh script appends /api/v1 and
+   * the cluster. The add-environment.sh script appends /api/v2 and
    * /auth/external/jwks.json to this as needed.
    * Used to render the curl|bash command in the Create Environment drawer.
    */

@@ -93,7 +93,7 @@ func NewConfiguration() *Configuration {
 		Debug:         false,
 		Servers: ServerConfigurations{
 			{
-				URL:         "/api/v1",
+				URL:         "/api/v2",
 				Description: "No description provided",
 			},
 		},
@@ -101,7 +101,7 @@ func NewConfiguration() *Configuration {
 			"DefaultAPIService.GetJWKS": {
 				{
 					URL:         "/",
-					Description: "Served from root path (not /api/v1)",
+					Description: "Served from root path (not /api/v2)",
 				},
 			},
 		},

@@ -80,7 +80,7 @@ func TestCreateAgent(t *testing.T) {
 				"inputInterface": map[string]interface{}{"type": "HTTP"},
 			},
 			wantStatus: http.StatusNotImplemented,
-			url:        "/api/v1/agents",
+			url:        "/api/v2/agents",
 		},
 		{
 			name: "return 401 on missing authentication",
@@ -119,7 +119,7 @@ func TestCreateAgent(t *testing.T) {
 			},
 			wantStatus: 401,
 			wantErrMsg: "missing header: Authorization",
-			url:        "/api/v1/agents",
+			url:        "/api/v2/agents",
 		},
 	}
 

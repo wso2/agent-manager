@@ -136,13 +136,13 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"unauthenticated so clients can discover how to authenticate.",
 	{"registerWellKnownRoutes", "HandleFunc", "GET /.well-known/oauth-protected-resource/mcp"}: "path-specific RFC 9728 metadata for the MCP resource must be unauthenticated " +
 		"so MCP clients can discover how to authenticate.",
-	{"registerConfigRoutes", "Handle", "/api/v1/config"}: "public console/CLI discovery endpoint; exposes only deployment feature switches.",
+	{"registerConfigRoutes", "Handle", "/api/v2/config"}: "public console/CLI discovery endpoint; exposes only deployment feature switches.",
 	{"MakeHTTPHandlerWithModules", "Handle", "/"}: "the console's static files and config.js (public settings only); paths under " +
 		"/api/, /auth/ and /mcp are refused there, so it never answers for an API route.",
-	{"MakeHTTPHandlerWithModules", "Handle", "/api/v1/"}:                  "mount point for the JWT-authenticated API sub-router, not a leaf endpoint.",
+	{"MakeHTTPHandlerWithModules", "Handle", "/api/v2/"}:                  "mount point for the JWT-authenticated API sub-router, not a leaf endpoint.",
 	{"MakeInternalHTTPHandlerWithModules", "HandleFunc", "/health"}:       "internal-listener liveness probe.",
 	{"MakeInternalHTTPHandlerWithModules", "Handle", "/api/internal/v1/"}: "mount point for the separately exposed internal API sub-router.",
-	{"MakeHTTPHandlerWithModules", "Handle", "pattern"}: "a started module's route on the /api/v1 sub-router: the handler is the " +
+	{"MakeHTTPHandlerWithModules", "Handle", "pattern"}: "a started module's route on the /api/v2 sub-router: the handler is the " +
 		"module's own mux, where the module host registered the route through RouteRegistrar.HandleModuleRoute, which applies the " +
 		"permission check.",
 	{"registerModuleDisabled", "HandleFunc", "op.Method op.Path"}: "the 501 answer for an operation of a module that is off: " +

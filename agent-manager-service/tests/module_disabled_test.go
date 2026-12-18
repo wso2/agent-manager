@@ -59,7 +59,7 @@ func appWithGateway(t *testing.T, scopes string, compiled, on []string) http.Han
 
 func getGateways(t *testing.T, app http.Handler, signedIn bool) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/gateways", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v2/gateways", nil)
 	if signedIn {
 		req.Header.Set("Authorization", "Bearer test")
 	}

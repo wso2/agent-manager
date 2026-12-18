@@ -36,7 +36,7 @@ import (
 const module = "ai-gateway"
 
 func configModules(g Gomega) []string {
-	resp, err := Client.GetUnauthenticated("/api/v1/config")
+	resp, err := Client.GetUnauthenticated("/api/v2/config")
 	g.Expect(err).NotTo(HaveOccurred())
 	defer resp.Body.Close()
 	config := framework.ExpectStatusAndDecode[struct {
@@ -72,7 +72,7 @@ var _ = Describe("Modules", Label("modules"), func() {
 		Expect(on).To(ContainElement(module), out)
 
 		listed := configModules(Default)
-		Expect(listed).To(ConsistOf(on), "GET /api/v1/config lists the modules that are on, and only those")
+		Expect(listed).To(ConsistOf(on), "GET /api/v2/config lists the modules that are on, and only those")
 		for _, name := range off {
 			Expect(listed).NotTo(ContainElement(name), "%s is off", name)
 		}

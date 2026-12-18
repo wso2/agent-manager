@@ -156,7 +156,7 @@ func TestObservabilitySettingsReachThePlane(t *testing.T) {
 		}
 		return out
 	}
-	const evaluators = "/api/v1/observability/evaluators"
+	const evaluators = "/api/v2/observability/evaluators"
 	monitor := func(name string, evals ...string) map[string]any {
 		list := []any{}
 		for _, e := range evals {
@@ -176,7 +176,7 @@ func TestObservabilitySettingsReachThePlane(t *testing.T) {
 	quality := post(a, http.MethodPost, evalMonitors+evalProject, monitor("quality", "polite", "accuracy"), http.StatusCreated)["metadata"].(map[string]any)["uid"].(string)
 	other := post(b, http.MethodPost, evalMonitors+evalProject, monitor("quality", "accuracy"), http.StatusCreated)["metadata"].(map[string]any)["uid"].(string)
 	key := "judge-" + uuid.NewString()
-	post(a, http.MethodPut, "/api/v1/observability/judge-connection", judgeDoc(map[string]any{"baseUrl": "https://llm.example.com/v1", "model": "gpt-4o-mini", "apiKey": key}), http.StatusOK)
+	post(a, http.MethodPut, "/api/v2/observability/judge-connection", judgeDoc(map[string]any{"baseUrl": "https://llm.example.com/v1", "model": "gpt-4o-mini", "apiKey": key}), http.StatusOK)
 	eventually(t, "the plane's copy of what was created", func() bool {
 		return len(p.copied(t, planeEvaluators, w.a.id)) == 1 && len(p.copied(t, planeMonitors, w.a.id)) == 1 &&
 			len(p.copied(t, planeMonitors, w.b.id)) == 1 && len(p.copied(t, planeJudges, w.a.id)) == 1
@@ -259,7 +259,7 @@ func TestObservabilityLargeSettingsReachThePlane(t *testing.T) {
 	create := func(h http.Handler, name, source string) {
 		t.Helper()
 		body := evaluatorDoc(strings.ToLower(strings.ReplaceAll(name, " ", "-")), map[string]any{"displayName": name, "type": "llm_judge", "level": "trace", "source": source})
-		code, raw := w.call(t, h, http.MethodPost, "/api/v1/observability/evaluators", body)
+		code, raw := w.call(t, h, http.MethodPost, "/api/v2/observability/evaluators", body)
 		require.Equal(t, http.StatusCreated, code, "%s", raw)
 	}
 	// 40 evaluators of 60 KiB each are more than two pieces of 1 MiB.
@@ -342,7 +342,7 @@ func TestObservabilityPlaneRunsFromItsCopy(t *testing.T) {
 	assert.Len(t, p.planeRuns(t, theirs), 1, "another organization's monitor is untouched")
 
 	// The agent is deleted in amp-api.
-	code, raw = w.call(t, w.b.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
+	code, raw = w.call(t, w.b.full, http.MethodDelete, "/api/v2/agents/"+obsAgent+"?project="+obsProject, nil)
 	require.Equal(t, http.StatusNoContent, code, string(raw))
 	eventually(t, "the deleted agent's monitor and runs gone from the plane", func() bool {
 		return len(p.copied(t, planeMonitors, w.b.id)) == 0 && len(p.planeRuns(t, theirs)) == 0

@@ -77,7 +77,7 @@ func TestAuthFailureRecorderRecordsClassifiedReason(t *testing.T) {
 	rec := &syncCapture{}
 	hook := AuthFailureRecorder(rec)
 
-	r := httptest.NewRequest(http.MethodGet, "/api/v1/orgs/acme/projects", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/v2/orgs/acme/projects", nil)
 	r.Header.Set("Authorization", "Bearer expired.token.here")
 	r.RemoteAddr = "203.0.113.9:44321"
 
@@ -114,7 +114,7 @@ func TestAuthFailureRecorderNeverRecordsTokenMaterial(t *testing.T) {
 	hook := AuthFailureRecorder(rec)
 
 	const token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhbGljZSJ9.signature-part"
-	r := httptest.NewRequest(http.MethodGet, "/api/v1/orgs/acme/projects", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/v2/orgs/acme/projects", nil)
 	r.Header.Set("Authorization", "Bearer "+token)
 
 	hook(r, "bad-signature")
@@ -149,7 +149,7 @@ func TestAuthFailureRecorderThrottlesPerSource(t *testing.T) {
 	rec := &syncCapture{}
 	hook := AuthFailureRecorder(rec)
 
-	r := httptest.NewRequest(http.MethodGet, "/api/v1/orgs/acme/projects", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/v2/orgs/acme/projects", nil)
 	r.RemoteAddr = "203.0.113.9:44321"
 
 	for range maxAuthnFailuresPerWindow * 3 {
@@ -170,7 +170,7 @@ func TestAuthFailureRecorderThrottlesIndependentlyPerSource(t *testing.T) {
 	hook := AuthFailureRecorder(rec)
 
 	for _, ip := range []string{"203.0.113.1:1", "203.0.113.2:2"} {
-		r := httptest.NewRequest(http.MethodGet, "/api/v1/x", nil)
+		r := httptest.NewRequest(http.MethodGet, "/api/v2/x", nil)
 		r.RemoteAddr = ip
 		for range maxAuthnFailuresPerWindow * 2 {
 			hook(r, "expired")

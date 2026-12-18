@@ -49,7 +49,7 @@ func TestMCPServerEventsReachModules(t *testing.T) {
 			EventType string  `json:"eventType"`
 			Subject   *string `json:"subject"`
 		}
-		_, body := w.call(t, w.full, http.MethodGet, "/api/v1/received", nil)
+		_, body := w.call(t, w.full, http.MethodGet, "/api/v2/received", nil)
 		_ = json.Unmarshal(body, &received)
 		var ids []string
 		for _, r := range received {
@@ -73,7 +73,7 @@ func TestMCPServerReadCredentialIsAudited(t *testing.T) {
 
 	got := decodeAs[struct {
 		Value string `json:"value"`
-	}](t, mustCall(t, w.full, http.StatusOK, http.MethodGet, "/api/v1/mcp-credentials/audited", nil))
+	}](t, mustCall(t, w.full, http.StatusOK, http.MethodGet, "/api/v2/mcp-credentials/audited", nil))
 	assert.Equal(t, "Bearer mcp-read-me", got.Value)
 
 	reads := records.of("mcp_server:credential_read")

@@ -293,7 +293,7 @@ api() { curl -s -o "$BODY" -w '%{http_code}' -H "@$DIR/user.h" -H 'Content-Type:
 # signs: OUT_JWT [BODY].
 agent_key() {
   local body=${2:-'{}'}
-  api -X POST "$API/api/v1/observability/agents/$AG/span-key?project=$P" -d "$body" >/dev/null
+  api -X POST "$API/api/v2/observability/agents/$AG/span-key?project=$P" -d "$body" >/dev/null
   jq -r '.token // empty' "$BODY" > "$1"
   cat "$1" >> "$DIR/tokens"
   : > "$BODY"
@@ -447,9 +447,9 @@ cleanup() {
   fi
   if [ "$CREATED" = yes ]; then
     signin
-    [ "$DELETED" = yes ] || api -X DELETE "$API/api/v1/agents/$AG?project=$P" >/dev/null
-    if [ "$LP_CREATED" = yes ]; then api -X DELETE "$API/api/v1/llm-providers/$LP" >/dev/null; fi
-    api -X DELETE "$API/api/v1/projects/$P" >/dev/null
+    [ "$DELETED" = yes ] || api -X DELETE "$API/api/v2/agents/$AG?project=$P" >/dev/null
+    if [ "$LP_CREATED" = yes ]; then api -X DELETE "$API/api/v2/llm-providers/$LP" >/dev/null; fi
+    api -X DELETE "$API/api/v2/projects/$P" >/dev/null
   fi
   rm -rf "$DIR"
 }
@@ -577,14 +577,14 @@ check keys-url-no-private-part false "$(keys_url | jq '[.keys[] | has("d")] | an
 # --- The agent ---------------------------------------------------------------------
 signin
 if [ -s "$DIR/user.jwt" ]; then check login ok ok; else check login ok "no token (is AUTH_MODE file?)"; exit 1; fi
-check setup 200 "$(api "$API/api/v1/observability/setup")"
+check setup 200 "$(api "$API/api/v2/observability/setup")"
 check setup-plane shared "$(jq -r '.plane' "$BODY")"
 check setup-otlp-endpoint "$OTLP" "$(jq -r '.otlpEndpoint' "$BODY")"
 check setup-query-url "$QUERY" "$(jq -r '.queryUrl' "$BODY")"
 check setup-gateway-otlp-endpoint "$GATEWAY_OTLP" "$(jq -r '.gatewayOtlpEndpoint' "$BODY")"
-check project-create 202 "$(api -X POST "$API/api/v1/projects" \
+check project-create 202 "$(api -X POST "$API/api/v2/projects" \
   -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
-check agent-create 202 "$(api -X POST "$API/api/v1/agents" \
+check agent-create 202 "$(api -X POST "$API/api/v2/agents" \
   -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Agent\",\"metadata\":{\"name\":\"$AG\",\"annotations\":{\"ai-control-plane.choreolabs.com/project-id\":\"$P\"}},\"spec\":{\"displayName\":\"Smoke $AG\",\"provisioning\":{\"type\":\"external\"},\"agentType\":{\"type\":\"external-agent-api\",\"subType\":\"custom-api\"}}}")"
 CREATED=yes
 if agent_key "$DIR/agent.jwt"; then check agent-key ok ok; else check agent-key ok none; exit 1; fi
@@ -595,15 +595,15 @@ HEADER=$(header_of "$DIR/agent.jwt")
 CLAIMS=$(claims_of "$DIR/agent.jwt")
 claim() { jq -r --arg c "$1" '.[$c] // empty' <<<"$CLAIMS"; }
 # The IDs the console and amctl name the agent by are those in its key.
-PROJECT_ID=$(uid "/api/v1/projects/$P") AGENT_ID=$(uid "/api/v1/agents/$AG?project=$P")
+PROJECT_ID=$(uid "/api/v2/projects/$P") AGENT_ID=$(uid "/api/v2/agents/$AG?project=$P")
 check project-id "$(claim project_uid)" "$PROJECT_ID"
 check agent-id "$(claim agent_uid)" "$AGENT_ID"
 T0=$(date +%s)
 WINDOW="startTime=$(iso $((T0 - 600)))&endTime=$(iso $((T0 + 3600)))"
 SCOPE="projectId=$PROJECT_ID&agentId=$AGENT_ID"
 LIST="/traces?$SCOPE&$WINDOW"
-check no-trace-routes-on-amp 404 "$(api "$API/api/v1/observability$LIST")"
-check no-read-tokens-on-amp 404 "$(api -X POST "$API/api/v1/observability/read-token" -d '{}')"
+check no-trace-routes-on-amp 404 "$(api "$API/api/v2/observability$LIST")"
+check no-read-tokens-on-amp 404 "$(api -X POST "$API/api/v2/observability/read-token" -d '{}')"
 
 # --- A span from the agent's own SDK, read with a user token ---------------------------
 TRACE=$(openssl rand -hex 16)
@@ -628,11 +628,11 @@ check query-no-agent 400 "$(read_query "$DIR/user.h" "/traces?$WINDOW")"
 # its upstream never resolves, so nothing leaves the stack.
 if [ -n "$GATEWAY_C" ]; then
   LP_CREATED=yes
-  check llm-provider-create 201 "$(api -X POST "$API/api/v1/llm-providers" -d "$(jq -n --arg n "$LP" '{
+  check llm-provider-create 201 "$(api -X POST "$API/api/v2/llm-providers" -d "$(jq -n --arg n "$LP" '{
     apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "LlmProvider", metadata: {name: $n},
     spec: {displayName: ("Smoke " + $n), template: "openai", upstream: {main: {url: "http://upstream.invalid/v1",
       auth: {type: "api-key", header: "Authorization", value: "Bearer smoke-placeholder"}}}}}')")"
-  check llm-provider-on-gateway 200 "$(api -X PUT "$API/api/v1/llm-providers/$LP/gateway-config" -d "$(jq -n --arg n "$LP" '{
+  check llm-provider-on-gateway 200 "$(api -X PUT "$API/api/v2/llm-providers/$LP/gateway-config" -d "$(jq -n --arg n "$LP" '{
     context: ("/" + $n), security: {enabled: true, apiKey: {enabled: true, key: "API-Key", in: "header"}},
     accessControl: {mode: "allow_all", exceptions: []}, gateways: ["default"]}')")"
   check gateway-call-refused 401 "$(gateway_call "$TRACE" "$SPAN")"
@@ -772,8 +772,8 @@ if [ "$KUBERNETES" = no ]; then
   OFF_MODULES=$(tr -d '[:space:]' <<<"$MODULES" | tr ',' '\n' | grep -vx observability | paste -sd, -)
   recreate_api "${OFF_MODULES:-none}"
   signin
-  check off-setup-not-served 501 "$(api "$API/api/v1/observability/setup")"
-  check off-span-key-not-served 501 "$(api -X POST "$API/api/v1/observability/agents/$AG/span-key?project=$P" -d '{}')"
+  check off-setup-not-served 501 "$(api "$API/api/v2/observability/setup")"
+  check off-span-key-not-served 501 "$(api -X POST "$API/api/v2/observability/agents/$AG/span-key?project=$P" -d '{}')"
   check off-keys-url-empty 0 "$(becomes 0 keys_count)"
   # The collector keeps the keys it read for 5 minutes; restarted, it reads none.
   docker restart "$COLLECTOR_C" >/dev/null
@@ -892,7 +892,7 @@ if [ -n "$STORE_C" ]; then
 else
   skip agent-spans-in-store "$NO_STORE"
 fi
-status=$(api -X DELETE "$API/api/v1/agents/$AG?project=$P")
+status=$(api -X DELETE "$API/api/v2/agents/$AG?project=$P")
 check agent-delete 204 "$status"
 [ "$status" = 204 ] && DELETED=yes
 if [ -n "$STORE_C" ]; then

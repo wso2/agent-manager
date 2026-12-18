@@ -157,7 +157,7 @@ func gen(spec []byte) ([]byte, error) {
 
 package apiv1
 
-// Operation is one operation of the API spec. Path is relative to /api/v1.
+// Operation is one operation of the API spec. Path is relative to /api/v2.
 type Operation struct {
 	Method, Path, OperationID string
 	// Module is the module that serves it (x-amp-module), "" for the core.

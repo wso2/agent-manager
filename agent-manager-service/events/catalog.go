@@ -243,7 +243,7 @@ func Wants(scope Scope, eventTypes []string, name string) bool {
 }
 
 // RouteEventType returns the event a route emits, if any. pattern is the
-// route's "METHOD /path", relative to /api/v1.
+// route's "METHOD /path", relative to /api/v2.
 func RouteEventType(pattern string) (name string, omitData bool, ok bool) {
 	re, ok := routeEvents[routeKey(pattern)]
 	return re.Type, re.OmitData, ok

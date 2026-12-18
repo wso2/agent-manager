@@ -65,7 +65,7 @@ function targetReady(t: EventTargetParams): boolean {
 
 /**
  * Whether the deployment delivers platform events (runs an event bus). The
- * service decides, through GET /api/v1/config; the console has no flag of
+ * service decides, through GET /api/v2/config; the console has no flag of
  * its own.
  */
 export function useEventsEnabled(): boolean {

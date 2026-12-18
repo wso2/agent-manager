@@ -100,7 +100,7 @@ func decodeIssuerDocument[T any](w http.ResponseWriter, r *http.Request, op stri
 	return doc, in, true
 }
 
-// ListMCPProxyIssuers handles GET /api/v1/mcp-proxies/{proxyId}/issuers.
+// ListMCPProxyIssuers handles GET /api/v2/mcp-proxies/{proxyId}/issuers.
 func (c *mcpProxyIssuerController) ListMCPProxyIssuers(w http.ResponseWriter, r *http.Request) {
 	views, err := c.svc.List(r.Context(), modkit.OrgID(r.Context()), r.PathValue(gwutil.PathParamProxyId))
 	if err != nil {
@@ -117,7 +117,7 @@ func (c *mcpProxyIssuerController) ListMCPProxyIssuers(w http.ResponseWriter, r 
 	httpx.WriteSuccessResponse(w, http.StatusOK, response)
 }
 
-// GetMCPProxyIssuer handles GET /api/v1/mcp-proxies/{proxyId}/issuers/{issuerId}.
+// GetMCPProxyIssuer handles GET /api/v2/mcp-proxies/{proxyId}/issuers/{issuerId}.
 func (c *mcpProxyIssuerController) GetMCPProxyIssuer(w http.ResponseWriter, r *http.Request) {
 	view, err := c.svc.Get(r.Context(), modkit.OrgID(r.Context()), r.PathValue(gwutil.PathParamProxyId), r.PathValue(gwutil.PathParamIssuerId))
 	if err != nil {
@@ -127,7 +127,7 @@ func (c *mcpProxyIssuerController) GetMCPProxyIssuer(w http.ResponseWriter, r *h
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.MCPProxyIssuerDocument(*view))
 }
 
-// CreateMCPProxyIssuer handles POST /api/v1/mcp-proxies/{proxyId}/issuers.
+// CreateMCPProxyIssuer handles POST /api/v2/mcp-proxies/{proxyId}/issuers.
 func (c *mcpProxyIssuerController) CreateMCPProxyIssuer(w http.ResponseWriter, r *http.Request) {
 	_, in, ok := decodeIssuerDocument(w, r, "CreateMCPProxyIssuer", gwconv.MCPProxyIssuerCreateFromDocument)
 	if !ok {
@@ -141,7 +141,7 @@ func (c *mcpProxyIssuerController) CreateMCPProxyIssuer(w http.ResponseWriter, r
 	httpx.WriteSuccessResponse(w, http.StatusCreated, gwconv.MCPProxyIssuerDocument(*view))
 }
 
-// UpdateMCPProxyIssuer handles PUT /api/v1/mcp-proxies/{proxyId}/issuers/{issuerId}.
+// UpdateMCPProxyIssuer handles PUT /api/v2/mcp-proxies/{proxyId}/issuers/{issuerId}.
 func (c *mcpProxyIssuerController) UpdateMCPProxyIssuer(w http.ResponseWriter, r *http.Request) {
 	issuerID := r.PathValue(gwutil.PathParamIssuerId)
 	doc, in, ok := decodeIssuerDocument(w, r, "UpdateMCPProxyIssuer", gwconv.MCPProxyIssuerFromDocument)
@@ -160,7 +160,7 @@ func (c *mcpProxyIssuerController) UpdateMCPProxyIssuer(w http.ResponseWriter, r
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.MCPProxyIssuerDocument(*view))
 }
 
-// DeleteMCPProxyIssuer handles DELETE /api/v1/mcp-proxies/{proxyId}/issuers/{issuerId}.
+// DeleteMCPProxyIssuer handles DELETE /api/v2/mcp-proxies/{proxyId}/issuers/{issuerId}.
 func (c *mcpProxyIssuerController) DeleteMCPProxyIssuer(w http.ResponseWriter, r *http.Request) {
 	issuerID := r.PathValue(gwutil.PathParamIssuerId)
 	if err := c.svc.DeleteIfMatch(r.Context(), modkit.OrgID(r.Context()), r.PathValue(gwutil.PathParamProxyId), issuerID, strings.Trim(r.Header.Get("If-Match"), "\"")); err != nil {

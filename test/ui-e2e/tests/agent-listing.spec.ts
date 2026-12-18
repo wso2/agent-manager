@@ -35,7 +35,7 @@ const portalHandle = uniqueName('portal');
 const portalName = `UI e2e ${portalHandle}`;
 const agentName = uniqueName('agent');
 // The organization comes from the token, not the path; the agent's project is a query parameter.
-const hub = '/api/v1';
+const hub = '/api/v2';
 
 test.describe.configure({ mode: 'serial' });
 

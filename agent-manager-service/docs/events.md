@@ -84,7 +84,7 @@ The Standard Webhooks libraries do all of this given the `whsec_` secret. Rotati
 | `EVENTS_DELIVERY_RETENTION_DAYS` | `14` | Delivery history retention |
 | `EVENTS_ALLOW_PRIVATE_DESTINATIONS` | `false` | Allow private or plain-http destination URLs. Local development only. |
 
-`embedded` supports a single replica; several replicas, or autoscaling, need `nats`. The console learns whether Events is on from `GET /api/v1/config` (`eventsEnabled`).
+`embedded` supports a single replica; several replicas, or autoscaling, need `nats`. The console learns whether Events is on from `GET /api/v2/config` (`eventsEnabled`).
 
 ### docker-compose
 

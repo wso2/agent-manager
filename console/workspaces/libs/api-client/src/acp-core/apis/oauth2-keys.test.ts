@@ -38,7 +38,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
 }));
 
 // The organization comes from the token, so it is not in the path.
-const BASE = "/api/v1/oauth2-keys";
+const BASE = "/api/v2/oauth2-keys";
 const API_VERSION = "ai-control-plane.choreolabs.com/v1";
 const getToken = async () => "jwt";
 

@@ -48,7 +48,7 @@ const DOC = {
 const PAGE = { count: 0, list: [], pagination: { limit: 50, offset: 0, total: 0 } };
 
 beforeEach(() => {
-  vi.mocked(httpGET).mockReset().mockImplementation(async (url) => ok(url === "/api/v1/observability/evaluators" ? PAGE : DOC));
+  vi.mocked(httpGET).mockReset().mockImplementation(async (url) => ok(url === "/api/v2/observability/evaluators" ? PAGE : DOC));
   vi.mocked(httpPOST).mockReset().mockImplementation(async () => ok(DOC));
   vi.mocked(httpPUT).mockReset().mockImplementation(async () => ok(DOC));
   vi.mocked(httpDELETE).mockReset().mockResolvedValue(new Response(null, { status: 204 }));
@@ -63,7 +63,7 @@ describe("evaluator calls", () => {
       search: "help",
       source: "custom",
     }, getToken);
-    expect(httpGET).toHaveBeenCalledWith("/api/v1/observability/evaluators", {
+    expect(httpGET).toHaveBeenCalledWith("/api/v2/observability/evaluators", {
       searchParams: { limit: "20", offset: "40", tags: "quality,safety", search: "help", source: "custom" },
       token: "token",
     });
@@ -71,7 +71,7 @@ describe("evaluator calls", () => {
 
   it("list with no query string when no filter is set", async () => {
     await listEvaluators({ orgName: "default" }, undefined, getToken);
-    expect(httpGET).toHaveBeenCalledWith("/api/v1/observability/evaluators", {
+    expect(httpGET).toHaveBeenCalledWith("/api/v2/observability/evaluators", {
       searchParams: undefined,
       token: "token",
     });
@@ -79,24 +79,24 @@ describe("evaluator calls", () => {
 
   it("read, change and delete one evaluator by its encoded identifier", async () => {
     await getEvaluator({ orgName: "default", evaluatorId: "a/b" }, getToken);
-    expect(httpGET).toHaveBeenCalledWith("/api/v1/observability/evaluators/a%2Fb", { token: "token" });
+    expect(httpGET).toHaveBeenCalledWith("/api/v2/observability/evaluators/a%2Fb", { token: "token" });
 
     await updateCustomEvaluator({ orgName: "default", identifier: "tone" }, { displayName: "Tone" }, getToken);
     expect(httpPUT).toHaveBeenCalledWith(
-      "/api/v1/observability/evaluators/tone",
+      "/api/v2/observability/evaluators/tone",
       expect.objectContaining({ kind: "Evaluator", metadata: { name: "tone" }, spec: expect.objectContaining({ displayName: "Tone" }) }),
       { token: "token" },
     );
 
     await deleteCustomEvaluator({ orgName: "default", identifier: "tone" }, getToken);
-    expect(httpDELETE).toHaveBeenCalledWith("/api/v1/observability/evaluators/tone", { token: "token" });
+    expect(httpDELETE).toHaveBeenCalledWith("/api/v2/observability/evaluators/tone", { token: "token" });
   });
 
   it("create a custom evaluator with the body as given", async () => {
     const body = { displayName: "Tone", type: "llm_judge" as const, level: "trace" as const, source: "Rate {output}" };
     await createCustomEvaluator({ orgName: "default" }, body, getToken);
     expect(httpPOST).toHaveBeenCalledWith(
-      "/api/v1/observability/evaluators",
+      "/api/v2/observability/evaluators",
       { apiVersion: DOC.apiVersion, kind: "Evaluator", metadata: { name: "tone" }, spec: body },
       { token: "token" },
     );

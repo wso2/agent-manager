@@ -116,7 +116,7 @@ up:
 	@$(COMPOSE) up -d --build --wait --remove-orphans
 	@echo "✅ AMP is running"
 	@echo "   Console: http://localhost:9000 (sign in as admin / admin, unless amp.admin_password is set in amp.yaml)"
-	@echo "   API:     http://localhost:9000/api/v1"
+	@echo "   API:     http://localhost:9000/api/v2"
 
 down:
 	@$(STOP_COMPOSE) $(ALL_PROFILES) down

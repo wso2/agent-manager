@@ -49,7 +49,7 @@ func templatesApp(t *testing.T, on []string) http.Handler {
 	return app
 }
 
-func templatesPath(suffix string) string { return "/api/v1/llm-provider-templates" + suffix }
+func templatesPath(suffix string) string { return "/api/v2/llm-provider-templates" + suffix }
 
 func templateDocument(handle, displayName string, metadata map[string]any) map[string]any {
 	spec := map[string]any{"displayName": displayName}

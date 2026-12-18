@@ -162,7 +162,7 @@ func TestCreateExternalAgentWithoutAnAnswer(t *testing.T) {
 	if out.TokenDetails != nil {
 		t.Errorf("got a key without an answer: %+v", out.TokenDetails)
 	}
-	for _, part := range []string{"didn't answer", "/api/v1/observability/agents/" + testAgentName + "/span-key?project=" + testProjectName} {
+	for _, part := range []string{"didn't answer", "/api/v2/observability/agents/" + testAgentName + "/span-key?project=" + testProjectName} {
 		if !strings.Contains(out.Note, part) {
 			t.Errorf("note %q lacks %q", out.Note, part)
 		}

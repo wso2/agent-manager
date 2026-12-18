@@ -32,7 +32,7 @@ vi.mock("../../shared/utils", () => ({
   httpGET: vi.fn(),
   httpPOST: vi.fn(),
   httpDELETE: vi.fn(),
-  SERVICE_BASE: "/api/v1",
+  SERVICE_BASE: "/api/v2",
 }));
 
 const mockGET = vi.mocked(httpGET);
@@ -61,7 +61,7 @@ describe("observability plane API", () => {
   it("reads the organization's plane", async () => {
     mockGET.mockResolvedValue(json(PLANE));
     await expect(getObservabilityPlane(token)).resolves.toMatchObject({ id: "p-1", name: "EU plane", owner: true });
-    expect(mockGET).toHaveBeenCalledWith("/api/v1/observability/plane", { token: bearer });
+    expect(mockGET).toHaveBeenCalledWith("/api/v2/observability/plane", { token: bearer });
   });
 
   it("connects a plane and returns its credential", async () => {
@@ -73,7 +73,7 @@ describe("observability plane API", () => {
       credential,
     });
     expect(mockPOST).toHaveBeenCalledWith(
-      "/api/v1/observability/plane",
+      "/api/v2/observability/plane",
       { apiVersion: PLANE.apiVersion, kind: PLANE.kind, spec: body },
       { token: bearer },
     );
@@ -89,13 +89,13 @@ describe("observability plane API", () => {
     await removeObservabilityPlaneOrganization("org/2", token);
     await disconnectObservabilityPlane(token);
     expect(mockPOST.mock.calls).toEqual([
-      ["/api/v1/observability/plane/credential", {}, { token: bearer }],
-      ["/api/v1/observability/plane/join-codes", {}, { token: bearer }],
-      ["/api/v1/observability/plane/join", { code }, { token: bearer }],
+      ["/api/v2/observability/plane/credential", {}, { token: bearer }],
+      ["/api/v2/observability/plane/join-codes", {}, { token: bearer }],
+      ["/api/v2/observability/plane/join", { code }, { token: bearer }],
     ]);
     expect(mockDELETE.mock.calls).toEqual([
-      ["/api/v1/observability/plane/organizations/org%2F2", { token: bearer }],
-      ["/api/v1/observability/plane", { token: bearer }],
+      ["/api/v2/observability/plane/organizations/org%2F2", { token: bearer }],
+      ["/api/v2/observability/plane", { token: bearer }],
     ]);
   });
 

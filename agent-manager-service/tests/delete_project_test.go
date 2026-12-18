@@ -54,7 +54,7 @@ func TestDeleteProject(t *testing.T) {
 		app := apitestutils.MakeAppClientWithDeps(t, testClients, authMiddleware)
 
 		// Send the delete request
-		url := "/api/v1/projects/" + testDeleteProjectProjName
+		url := "/api/v2/projects/" + testDeleteProjectProjName
 		req := httptest.NewRequest(http.MethodDelete, url, nil)
 
 		rr := httptest.NewRecorder()
@@ -86,7 +86,7 @@ func TestDeleteProject(t *testing.T) {
 		app := apitestutils.MakeAppClientWithDeps(t, testClients, authMiddleware)
 
 		// Send the delete request
-		url := "/api/v1/projects/" + testProjectWithAgents
+		url := "/api/v2/projects/" + testProjectWithAgents
 		req := httptest.NewRequest(http.MethodDelete, url, nil)
 
 		rr := httptest.NewRecorder()
@@ -116,7 +116,7 @@ func TestDeleteProject(t *testing.T) {
 		app := apitestutils.MakeAppClientWithDeps(t, testClients, authMiddleware)
 
 		// Send the delete request for non-existent project
-		url := "/api/v1/projects/nonexistent-project"
+		url := "/api/v2/projects/nonexistent-project"
 		req := httptest.NewRequest(http.MethodDelete, url, nil)
 
 		rr := httptest.NewRecorder()
@@ -142,7 +142,7 @@ func TestDeleteProject(t *testing.T) {
 			authMiddleware: jwtassertion.NewMockMiddlewareWithOUID(t, apitestutils.NonexistentOrgOUID),
 			wantStatus:     404,
 			wantErrMsg:     "Organization not found",
-			url:            "/api/v1/projects/" + testDeleteProjectProjName,
+			url:            "/api/v2/projects/" + testDeleteProjectProjName,
 			setupMock: func() *repomocks.PlatformRepositoryMock {
 				return apitestutils.CreateMockPlatformRepository()
 			},
@@ -156,7 +156,7 @@ func TestDeleteProject(t *testing.T) {
 			},
 			wantStatus: 401,
 			wantErrMsg: "missing header: Authorization",
-			url:        "/api/v1/projects/" + testDeleteProjectProjName,
+			url:        "/api/v2/projects/" + testDeleteProjectProjName,
 			setupMock: func() *repomocks.PlatformRepositoryMock {
 				return apitestutils.CreateMockPlatformRepository()
 			},
@@ -166,7 +166,7 @@ func TestDeleteProject(t *testing.T) {
 			authMiddleware: authMiddleware,
 			wantStatus:     500,
 			wantErrMsg:     "Failed to delete project",
-			url:            "/api/v1/projects/" + testFailingProjectName,
+			url:            "/api/v2/projects/" + testFailingProjectName,
 			setupMock: func() *repomocks.PlatformRepositoryMock {
 				mock := apitestutils.CreateMockPlatformRepository()
 				mock.DeleteProjectFunc = func(ctx context.Context, orgName string, projectName string) error {
@@ -224,7 +224,7 @@ func TestDeleteProjectIdempotency(t *testing.T) {
 
 		for i := 0; i < numRequests; i++ {
 			responses[i] = httptest.NewRecorder()
-			url := "/api/v1/projects/" + projectName
+			url := "/api/v2/projects/" + projectName
 			req := httptest.NewRequest(http.MethodDelete, url, nil)
 
 			// Execute request

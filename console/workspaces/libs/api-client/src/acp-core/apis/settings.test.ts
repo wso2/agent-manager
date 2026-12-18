@@ -19,7 +19,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../shared/utils", () => ({
-  SERVICE_BASE: "/api/v1",
+  SERVICE_BASE: "/api/v2",
   httpGET: vi.fn(),
 }));
 
@@ -37,7 +37,7 @@ describe("settings API", () => {
     };
     vi.mocked(httpGET).mockResolvedValue(new Response(JSON.stringify(settings)));
     await expect(getSettings(async () => "jwt")).resolves.toEqual(settings);
-    expect(httpGET).toHaveBeenCalledWith("/api/v1/settings", { token: "jwt" });
+    expect(httpGET).toHaveBeenCalledWith("/api/v2/settings", { token: "jwt" });
   });
 
   it("passes on the error httpGET throws", async () => {

@@ -70,7 +70,7 @@ func TestJWTAuthMiddleware_MissingHeader_WithURL(t *testing.T) {
 		t.Error("handler should not be called when Authorization header is missing")
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/agents", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v2/agents", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -89,7 +89,7 @@ func TestJWTAuthMiddleware_MissingHeader_NoURL(t *testing.T) {
 		t.Error("handler should not be called when Authorization header is missing")
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/agents", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v2/agents", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -109,7 +109,7 @@ func TestJWTAuthMiddleware_InvalidJWT_WithURL(t *testing.T) {
 		t.Error("handler should not be called for invalid JWT")
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/agents", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v2/agents", nil)
 	req.Header.Set("Authorization", "Bearer invalid.jwt.token")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -129,7 +129,7 @@ func TestJWTAuthMiddleware_InvalidJWT_NoURL(t *testing.T) {
 		t.Error("handler should not be called for invalid JWT")
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/agents", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v2/agents", nil)
 	req.Header.Set("Authorization", "Bearer invalid.jwt.token")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)

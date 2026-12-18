@@ -210,7 +210,7 @@ def test_helpers() -> None:
 
 
 def test_a_command_and_an_address_in_a_message_are_never_split() -> None:
-    address = "https://agent-manager.example.com/api/v1/shadow-agent-publisher/scans/3f2b/results"
+    address = "https://agent-manager.example.com/api/v2/shadow-agent-publisher/scans/3f2b/results"
     text = (
         f"Could not publish ({address} failed). Publish it with:\n  docker run --rm -it <image> upload --scan-id 3f2b"
     )

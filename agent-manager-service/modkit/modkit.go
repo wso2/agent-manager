@@ -890,7 +890,7 @@ type Runtime interface {
 	// joined with "." ("limits.max"); "" when unset.
 	Config(key string) string
 
-	// Handle mounts an API route at /api/v1<path> on the API port, beside the
+	// Handle mounts an API route at /api/v2<path> on the API port, beside the
 	// core's, behind the same sign-in, permission check and audit trail. The
 	// route must be an operation of the API spec tagged with the module
 	// (x-amp-module); while the module is off the core answers it with 501. path is a net/http pattern path

@@ -147,7 +147,7 @@ func TestRunServesAndShutsDownOnSignal(t *testing.T) {
 		return resp.StatusCode == http.StatusOK
 	}, 90*time.Second, 200*time.Millisecond, "the server never became healthy")
 
-	resp, err := http.Get(base + "/api/v1/orgs")
+	resp, err := http.Get(base + "/api/v2/orgs")
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "the API is served behind authentication")

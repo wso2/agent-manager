@@ -462,7 +462,7 @@ func TestRegistrationsThatFailActivationG1(t *testing.T) {
 			rt.MCPTool(modkit.MCPTool{Name: "t_x", Description: "x", InputSchema: json.RawMessage(`[]`)}, "p", tool)
 		},
 		"internal-at outside the internal API": func(rt modkit.Runtime) {
-			rt.HandleInternalAt(http.MethodGet, "/api/v1/x", ok)
+			rt.HandleInternalAt(http.MethodGet, "/api/v2/x", ok)
 		},
 		"internal-at on a core path": func(rt modkit.Runtime) {
 			rt.HandleInternalAt(http.MethodPost, "/api/internal/v1/workloads/heartbeat", ok, modkit.Audit("act"))

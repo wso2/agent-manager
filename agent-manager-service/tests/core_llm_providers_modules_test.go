@@ -97,7 +97,7 @@ func TestProviderEventsReachModules(t *testing.T) {
 			EventType string  `json:"eventType"`
 			Subject   *string `json:"subject"`
 		}
-		_, body := w.call(t, w.full, http.MethodGet, "/api/v1/received", nil)
+		_, body := w.call(t, w.full, http.MethodGet, "/api/v2/received", nil)
 		_ = json.Unmarshal(body, &received)
 		var ids []string
 		for _, r := range received {
@@ -127,7 +127,7 @@ func TestTemplateEventsReachModules(t *testing.T) {
 			EventType string  `json:"eventType"`
 			Subject   *string `json:"subject"`
 		}
-		_, body := w.call(t, w.full, http.MethodGet, "/api/v1/received", nil)
+		_, body := w.call(t, w.full, http.MethodGet, "/api/v2/received", nil)
 		_ = json.Unmarshal(body, &got)
 		var out []string
 		for _, r := range got {
@@ -156,7 +156,7 @@ func TestReadCredentialIsAudited(t *testing.T) {
 
 	got := decodeAs[struct {
 		Value string `json:"value"`
-	}](t, mustCall(t, w.full, http.StatusOK, http.MethodGet, "/api/v1/llm-credentials/audited", nil))
+	}](t, mustCall(t, w.full, http.StatusOK, http.MethodGet, "/api/v2/llm-credentials/audited", nil))
 	assert.Equal(t, "Bearer sk-read-me", got.Value)
 
 	reads := records.of("llm_provider:credential_read")
@@ -174,7 +174,7 @@ func TestReadCredentialKeepsTheRouteRecord(t *testing.T) {
 	mustCall(t, w.full, http.StatusCreated, http.MethodPost, providersPath(""),
 		providerDocument("fetched", "Fetched", "openai", apiKeyEndpoint("https://api.openai.com/v1", "Bearer sk-fetch-me"), nil))
 
-	mustCall(t, w.full, http.StatusOK, http.MethodGet, "/api/v1/audited-llm-credentials/fetched", nil)
+	mustCall(t, w.full, http.StatusOK, http.MethodGet, "/api/v2/audited-llm-credentials/fetched", nil)
 
 	require.Len(t, records.of("llm_provider:credential_read"), 1, "the credential read is recorded")
 	var fetches []audit.Event

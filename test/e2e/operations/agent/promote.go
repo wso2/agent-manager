@@ -28,7 +28,7 @@ import (
 // PromoteAgent promotes an agent from a source environment to a target environment
 // and asserts a 202 response.
 func PromoteAgent(g Gomega, client *framework.AMPClient, orgName, projName, agentName string, req framework.PromoteAgentRequest) framework.PromoteAgentResponse {
-	path := fmt.Sprintf("/api/v1/orgs/%s/projects/%s/agents/%s/promote",
+	path := fmt.Sprintf("/api/v2/orgs/%s/projects/%s/agents/%s/promote",
 		orgName, projName, agentName)
 	resp, err := client.Post(path, req)
 	g.Expect(err).NotTo(HaveOccurred(), "promote agent request failed")

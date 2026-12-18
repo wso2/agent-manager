@@ -35,7 +35,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
 )
 
-const planeRoute = "/api/v1/observability/plane"
+const planeRoute = "/api/v2/observability/plane"
 
 // planeBody connects a plane named after o.
 func planeBody(o obsOrg) map[string]any {
@@ -62,7 +62,7 @@ func (w obsWorld) runPlane(t *testing.T, credential, dir string, signer *query.S
 // setupOf is what GET /observability/setup tells o.
 func (w obsWorld) setupOf(t *testing.T, o obsOrg) map[string]string {
 	t.Helper()
-	code, body := w.call(t, o.limited, http.MethodGet, "/api/v1/observability/setup", nil)
+	code, body := w.call(t, o.limited, http.MethodGet, "/api/v2/observability/setup", nil)
 	require.Equal(t, http.StatusOK, code, string(body))
 	var setup map[string]string
 	require.NoError(t, json.Unmarshal(body, &setup))
@@ -86,7 +86,7 @@ func TestObservabilityWithNoSharedPlane(t *testing.T) {
 	assert.Equal(t, "ok", h.Status, h.Reasons)
 	assert.Contains(t, h.Detail["channel"], "no shared plane")
 	assert.Equal(t, map[string]string{"plane": "none"}, w.setupOf(t, w.a))
-	spanKey := "/api/v1/observability/agents/" + obsAgent + "/span-key?project=" + obsProject
+	spanKey := "/api/v2/observability/agents/" + obsAgent + "/span-key?project=" + obsProject
 	code, body := w.call(t, w.a.full, http.MethodPost, spanKey, nil)
 	assert.Equal(t, http.StatusConflict, code, string(body))
 	assert.Contains(t, string(body), "Observability plane page")
@@ -189,7 +189,7 @@ func TestObservabilityPlaneSharing(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, string(body))
 	assert.Equal(t, "own", w.setupOf(t, w.b)["plane"], "the join moves the organization at once")
 	eventually(t, "the plane told of its new organization", func() bool { return orgs.Serves(w.b.id) })
-	spanKey := "/api/v1/observability/agents/" + obsAgent + "/span-key?project=" + obsProject
+	spanKey := "/api/v2/observability/agents/" + obsAgent + "/span-key?project=" + obsProject
 	code, body = w.call(t, w.b.full, http.MethodPost, spanKey, nil)
 	require.Equal(t, http.StatusOK, code, string(body))
 	var key struct {

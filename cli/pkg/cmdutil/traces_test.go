@@ -39,9 +39,9 @@ const (
 	testAgentID   = "22222222-2222-2222-2222-222222222222"
 
 	// The paths amp answers for the project triage and its agent bot.
-	setupPath   = "/api/v1/observability/setup"
-	projectPath = "/api/v1/projects/triage"
-	agentPath   = "/api/v1/agents/bot"
+	setupPath   = "/api/v2/observability/setup"
+	projectPath = "/api/v2/projects/triage"
+	agentPath   = "/api/v2/agents/bot"
 )
 
 // answer is a status and body that replace a fake server's own.

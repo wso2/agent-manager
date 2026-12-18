@@ -43,7 +43,7 @@ var Cfg *framework.Config
 // is used because it needs no fixtures.
 const (
 	rbacProbeScope = "amp:environment:read"
-	rbacProbePath  = "/api/v1/environments"
+	rbacProbePath  = "/api/v2/environments"
 )
 
 func TestSecurityAuthz(t *testing.T) {

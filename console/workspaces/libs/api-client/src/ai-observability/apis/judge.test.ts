@@ -27,7 +27,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
 }));
 
 const getToken = async () => "token";
-const PATH = "/api/v1/observability/judge-connection";
+const PATH = "/api/v2/observability/judge-connection";
 const CONNECTION = {
   baseUrl: "http://gateway.example/judge",
   model: "gpt-4o-mini",

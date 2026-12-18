@@ -36,7 +36,7 @@ func CreateMCPProxy(g Gomega, client *framework.AMPClient, handle string, spec f
 		Metadata:   framework.DocumentMetadata{Name: handle},
 		Spec:       spec,
 	}
-	resp, err := client.Post("/api/v1/mcp-proxies", doc)
+	resp, err := client.Post("/api/v2/mcp-proxies", doc)
 	g.Expect(err).NotTo(HaveOccurred(), "create MCP proxy request failed")
 	defer resp.Body.Close()
 	framework.ExpectStatus(g, resp, 201)
@@ -52,7 +52,7 @@ func UpdateMCPProxy(g Gomega, client *framework.AMPClient, handle string, spec f
 		Metadata:   framework.DocumentMetadata{Name: handle},
 		Spec:       spec,
 	}
-	resp, err := client.Put(fmt.Sprintf("/api/v1/mcp-proxies/%s", handle), doc)
+	resp, err := client.Put(fmt.Sprintf("/api/v2/mcp-proxies/%s", handle), doc)
 	g.Expect(err).NotTo(HaveOccurred(), "update MCP proxy request failed")
 	defer resp.Body.Close()
 	framework.ExpectStatus(g, resp, 200)
@@ -62,7 +62,7 @@ func UpdateMCPProxy(g Gomega, client *framework.AMPClient, handle string, spec f
 
 // GetMCPProxy retrieves an MCP proxy by UUID or handle.
 func GetMCPProxy(g Gomega, client *framework.AMPClient, proxyID string) framework.MCPProxyDocument {
-	resp, err := client.Get(fmt.Sprintf("/api/v1/mcp-proxies/%s", proxyID))
+	resp, err := client.Get(fmt.Sprintf("/api/v2/mcp-proxies/%s", proxyID))
 	g.Expect(err).NotTo(HaveOccurred(), "get MCP proxy request failed")
 	defer resp.Body.Close()
 	framework.ExpectStatus(g, resp, 200)
@@ -73,7 +73,7 @@ func GetMCPProxy(g Gomega, client *framework.AMPClient, proxyID string) framewor
 // GetMCPProxyExpectStatus performs a GET and asserts the response status, without
 // decoding a body. Useful for verifying a proxy is gone after deletion.
 func GetMCPProxyExpectStatus(g Gomega, client *framework.AMPClient, proxyID string, expected int) {
-	resp, err := client.Get(fmt.Sprintf("/api/v1/mcp-proxies/%s", proxyID))
+	resp, err := client.Get(fmt.Sprintf("/api/v2/mcp-proxies/%s", proxyID))
 	g.Expect(err).NotTo(HaveOccurred(), "get MCP proxy request failed")
 	defer resp.Body.Close()
 	framework.ExpectStatus(g, resp, expected)
@@ -81,7 +81,7 @@ func GetMCPProxyExpectStatus(g Gomega, client *framework.AMPClient, proxyID stri
 
 // ListMCPProxies lists the MCP proxies in the token's org.
 func ListMCPProxies(g Gomega, client *framework.AMPClient) framework.MCPProxyListResponse {
-	resp, err := client.Get("/api/v1/mcp-proxies")
+	resp, err := client.Get("/api/v2/mcp-proxies")
 	g.Expect(err).NotTo(HaveOccurred(), "list MCP proxies request failed")
 	defer resp.Body.Close()
 	framework.ExpectStatus(g, resp, 200)
@@ -91,7 +91,7 @@ func ListMCPProxies(g Gomega, client *framework.AMPClient) framework.MCPProxyLis
 
 // DeleteMCPProxy deletes an MCP proxy by UUID or handle.
 func DeleteMCPProxy(g Gomega, client *framework.AMPClient, proxyID string) {
-	resp, err := client.Delete(fmt.Sprintf("/api/v1/mcp-proxies/%s", proxyID))
+	resp, err := client.Delete(fmt.Sprintf("/api/v2/mcp-proxies/%s", proxyID))
 	g.Expect(err).NotTo(HaveOccurred(), "delete MCP proxy request failed")
 	defer resp.Body.Close()
 	framework.ExpectStatus(g, resp, 204)
@@ -103,7 +103,7 @@ func DeleteMCPProxyBestEffort(ctx context.Context, client *framework.AMPClient, 
 	if proxyID == "" {
 		return
 	}
-	path := fmt.Sprintf("/api/v1/mcp-proxies/%s", proxyID)
+	path := fmt.Sprintf("/api/v2/mcp-proxies/%s", proxyID)
 	response, err := client.DeleteWithContext(ctx, path)
 	if err != nil {
 		ginkgo.GinkgoWriter.Printf("teardown: delete MCP proxy %q failed: %v\n", proxyID, err)

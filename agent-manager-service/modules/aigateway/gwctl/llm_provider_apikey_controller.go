@@ -54,7 +54,7 @@ func NewLLMProviderAPIKeyController(
 	}
 }
 
-// ListAPIKeys handles GET /api/v1/llm-providers/{providerId}/api-keys
+// ListAPIKeys handles GET /api/v2/llm-providers/{providerId}/api-keys
 func (c *llmProviderAPIKeyController) ListAPIKeys(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -81,7 +81,7 @@ func (c *llmProviderAPIKeyController) ListAPIKeys(w http.ResponseWriter, r *http
 	httpx.WriteSuccessResponse(w, http.StatusOK, response)
 }
 
-// CreateAPIKey handles POST /api/v1/llm-providers/{providerId}/api-keys
+// CreateAPIKey handles POST /api/v2/llm-providers/{providerId}/api-keys
 func (c *llmProviderAPIKeyController) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -150,7 +150,7 @@ func (c *llmProviderAPIKeyController) CreateAPIKey(w http.ResponseWriter, r *htt
 	httpx.WriteSuccessResponse(w, http.StatusCreated, response)
 }
 
-// RevokeAPIKey handles DELETE /api/v1/llm-providers/{providerId}/api-keys/{keyName}
+// RevokeAPIKey handles DELETE /api/v2/llm-providers/{providerId}/api-keys/{keyName}
 func (c *llmProviderAPIKeyController) RevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -183,7 +183,7 @@ func (c *llmProviderAPIKeyController) RevokeAPIKey(w http.ResponseWriter, r *htt
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// RotateAPIKey handles PUT /api/v1/llm-providers/{providerId}/api-keys/{keyName}
+// RotateAPIKey handles PUT /api/v2/llm-providers/{providerId}/api-keys/{keyName}
 func (c *llmProviderAPIKeyController) RotateAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)

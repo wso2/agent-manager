@@ -344,7 +344,7 @@ export type ExportTracesPathParams = {
 /** Which plane serves an organization: its own or one it joined, the shared one, or none. */
 export type ObservabilityPlaneKind = "own" | "shared" | "none";
 
-/** Where agents send traces and the console reads them (GET /api/v1/observability/setup). */
+/** Where agents send traces and the console reads them (GET /api/v2/observability/setup). */
 export interface AgentSetup {
   /** Which plane the addresses are; with "none" there are none. */
   plane: ObservabilityPlaneKind;
@@ -385,7 +385,7 @@ export interface ObservabilityPlaneOrganization {
   joinedAt: string;
 }
 
-/** The plane that serves the caller's organization (GET /api/v1/observability/plane). */
+/** The plane that serves the caller's organization (GET /api/v2/observability/plane). */
 export interface ObservabilityPlane {
   id: string;
   name: string;

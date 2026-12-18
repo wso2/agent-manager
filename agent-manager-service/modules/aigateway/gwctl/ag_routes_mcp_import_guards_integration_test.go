@@ -285,7 +285,7 @@ func TestOrgMCPProxyUnlockedAfterServerDetach(t *testing.T) {
 	status, deployments := gatewayRows(t, a)
 	require.NotZero(t, status, "the gateway holds the import")
 	require.NotZero(t, deployments)
-	expect(t, a.raw(http.MethodPost, "/api/v1/mcp-servers/"+handle+"/detach", nil), http.StatusOK)
+	expect(t, a.raw(http.MethodPost, "/api/v2/mcp-servers/"+handle+"/detach", nil), http.StatusOK)
 
 	doc := expect(t, a.do(http.MethodGet, "/mcp-proxies/"+handle, nil), http.StatusOK)
 	st, _ := doc["status"].(map[string]any)
@@ -341,7 +341,7 @@ func TestOrgMCPProxyDeleteAfterDetachSendsNoEvent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a, handle := importedOrgMCP(t)
 			other := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleBoth)
-			expect(t, a.raw(http.MethodPost, "/api/v1/mcp-servers/"+handle+"/detach", nil), http.StatusOK)
+			expect(t, a.raw(http.MethodPost, "/api/v2/mcp-servers/"+handle+"/detach", nil), http.StatusOK)
 			if guardedEditFirst {
 				body := agMCPProxyBody(handle, []string{}...)
 				body["spec"].(map[string]any)["description"] = "now ours"

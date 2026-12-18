@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package controllers serves Shadow AI Discovery's routes, under /api/v1/shadow-ai-discovery. It is main's
+// Package controllers serves Shadow AI Discovery's routes, under /api/v2/shadow-ai-discovery. It is main's
 // controllers/shadow_agent_controller.go, ported to the module: the organization is the caller's (modkit.OrgID), and
 // the types are the API spec's (pkg/apiv1).
 package controllers

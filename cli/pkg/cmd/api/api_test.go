@@ -34,13 +34,13 @@ func TestResolveURL(t *testing.T) {
 		want     string
 		wantErr  bool
 	}{
-		{"prefixes api/v1 for leading-slash path", "https://x.com", "/agents", "https://x.com/api/v1/agents", false},
-		{"prefixes api/v1 for bare path", "https://x.com", "agents", "https://x.com/api/v1/agents", false},
-		{"trims trailing slash on base", "https://x.com/", "agents", "https://x.com/api/v1/agents", false},
-		{"does not double-prefix api/v1", "https://x.com", "api/v1/agents", "https://x.com/api/v1/agents", false},
-		{"does not double-prefix leading-slash api/v1", "https://x.com", "/api/v1/orgs/1", "https://x.com/api/v1/orgs/1", false},
-		{"preserves existing query string", "https://x.com", "/agents?limit=2", "https://x.com/api/v1/agents?limit=2", false},
-		{"serves a module's API under api/v1 too", "https://x.com", "/llm-providers", "https://x.com/api/v1/llm-providers", false},
+		{"prefixes api/v2 for leading-slash path", "https://x.com", "/agents", "https://x.com/api/v2/agents", false},
+		{"prefixes api/v2 for bare path", "https://x.com", "agents", "https://x.com/api/v2/agents", false},
+		{"trims trailing slash on base", "https://x.com/", "agents", "https://x.com/api/v2/agents", false},
+		{"does not double-prefix api/v2", "https://x.com", "api/v2/agents", "https://x.com/api/v2/agents", false},
+		{"does not double-prefix leading-slash api/v2", "https://x.com", "/api/v2/orgs/1", "https://x.com/api/v2/orgs/1", false},
+		{"preserves existing query string", "https://x.com", "/agents?limit=2", "https://x.com/api/v2/agents?limit=2", false},
+		{"serves a module's API under api/v2 too", "https://x.com", "/llm-providers", "https://x.com/api/v2/llm-providers", false},
 		{"errors on empty base", "", "agents", "", true},
 		{"errors on empty endpoint", "https://x.com", "  ", "", true},
 	}
@@ -255,18 +255,18 @@ func TestAPIExamplesUseRealEndpoints(t *testing.T) {
 }
 
 func TestAddQuery(t *testing.T) {
-	if got := addQuery("https://x/api/v1/agents", nil); got != "https://x/api/v1/agents" {
+	if got := addQuery("https://x/api/v2/agents", nil); got != "https://x/api/v2/agents" {
 		t.Errorf("empty params should be unchanged, got %q", got)
 	}
-	if got := addQuery("https://x/api/v1/agents", map[string]any{"limit": "2"}); got != "https://x/api/v1/agents?limit=2" {
+	if got := addQuery("https://x/api/v2/agents", map[string]any{"limit": "2"}); got != "https://x/api/v2/agents?limit=2" {
 		t.Errorf("got %q", got)
 	}
 	// Sorted, typed values.
-	if got := addQuery("https://x/api/v1/agents", map[string]any{"n": 5, "active": true}); got != "https://x/api/v1/agents?active=true&n=5" {
+	if got := addQuery("https://x/api/v2/agents", map[string]any{"n": 5, "active": true}); got != "https://x/api/v2/agents?active=true&n=5" {
 		t.Errorf("got %q, want sorted typed query", got)
 	}
 	// Appends to an existing query with '&'.
-	if got := addQuery("https://x/api/v1/agents?x=1", map[string]any{"limit": "2"}); got != "https://x/api/v1/agents?x=1&limit=2" {
+	if got := addQuery("https://x/api/v2/agents?x=1", map[string]any{"limit": "2"}); got != "https://x/api/v2/agents?x=1&limit=2" {
 		t.Errorf("got %q, want '&' join", got)
 	}
 }

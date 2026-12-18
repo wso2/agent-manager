@@ -43,7 +43,7 @@ func TestUpdateProject(t *testing.T) {
 
 		payload := projectDocument("my-project", "Updated Project", stringPtr("updated description"))
 		body, _ := json.Marshal(payload)
-		url := "/api/v1/projects/my-project"
+		url := "/api/v2/projects/my-project"
 		req := httptest.NewRequest(http.MethodPut, url, bytes.NewBuffer(body))
 		req.Header.Set("Content-Type", "application/json")
 		rr := httptest.NewRecorder()
@@ -64,7 +64,7 @@ func TestUpdateProject(t *testing.T) {
 
 		payload := projectDocument("my-project", "", stringPtr("d"))
 		body, _ := json.Marshal(payload)
-		url := "/api/v1/projects/my-project"
+		url := "/api/v2/projects/my-project"
 		req := httptest.NewRequest(http.MethodPut, url, bytes.NewBuffer(body))
 		req.Header.Set("Content-Type", "application/json")
 		rr := httptest.NewRecorder()
@@ -83,7 +83,7 @@ func TestUpdateProject(t *testing.T) {
 
 		payload := projectDocument("my-project", "Updated", stringPtr("d"))
 		body, _ := json.Marshal(payload)
-		url := "/api/v1/projects/my-project"
+		url := "/api/v2/projects/my-project"
 		req := httptest.NewRequest(http.MethodPut, url, bytes.NewBuffer(body))
 		req.Header.Set("Content-Type", "application/json")
 		rr := httptest.NewRecorder()

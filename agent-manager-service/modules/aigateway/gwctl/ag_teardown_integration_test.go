@@ -47,7 +47,7 @@ func TestTeardownAfterRecreateWithSameName(t *testing.T) {
 	name := unique("td")
 	create := func() uuid.UUID {
 		t.Helper()
-		expect(t, a.raw(http.MethodPost, "/api/v1/agents", map[string]any{
+		expect(t, a.raw(http.MethodPost, "/api/v2/agents", map[string]any{
 			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
 			"metadata": map[string]any{"name": name, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project}},
 			"spec": map[string]any{
@@ -93,7 +93,7 @@ func TestTeardownAfterRecreateWithSameName(t *testing.T) {
 	expect(t, a.do(http.MethodPost, agentPathIn(project, name, "/model-configs"), modelConfig("chat")), http.StatusCreated)
 	oldProxies := proxies(old)
 	require.Positive(t, keys(oldProxies), "the configuration holds a key")
-	expect(t, a.raw(http.MethodDelete, "/api/v1/agents/"+name+"?project="+project, nil), http.StatusNoContent)
+	expect(t, a.raw(http.MethodDelete, "/api/v2/agents/"+name+"?project="+project, nil), http.StatusNoContent)
 
 	// The same name again, before the old agent's teardown has run. Its configuration has a name of its own:
 	// the old one's LLM proxy, named after the agent and configuration, is still there.

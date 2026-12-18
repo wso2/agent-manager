@@ -31,7 +31,7 @@ import (
 
 // AgentIdentityPath is the identities path of an agent, its project in the query; append further parameters with "&".
 func AgentIdentityPath(orgName, projName, agentName string) string {
-	return fmt.Sprintf("/api/v1/agents/%s/identities?%s", url.PathEscape(agentName), url.Values{"project": {projName}}.Encode())
+	return fmt.Sprintf("/api/v2/agents/%s/identities?%s", url.PathEscape(agentName), url.Values{"project": {projName}}.Encode())
 }
 
 // ListAgentIdentities returns both the decoded safe views and the original

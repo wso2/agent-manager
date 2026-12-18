@@ -45,8 +45,8 @@ const mocks = {
   DELETE: vi.mocked(httpDELETE),
 } as unknown as HttpMocks;
 
-const MODELS = "/api/v1/models";
-const ENDPOINTS = "/api/v1/model-endpoints";
+const MODELS = "/api/v2/models";
+const ENDPOINTS = "/api/v2/model-endpoints";
 const model = { orgName: "acme", modelId: "chat/standard" };
 const endpoint = { orgName: "acme", endpointId: "partners" };
 const key = { ...endpoint, keyName: "ci key" };

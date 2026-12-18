@@ -51,7 +51,7 @@ func providersApp(t *testing.T) (http.Handler, string) {
 	return app, org
 }
 
-func providersPath(suffix string) string { return "/api/v1/llm-providers" + suffix }
+func providersPath(suffix string) string { return "/api/v2/llm-providers" + suffix }
 
 // providerDocument is an LLM provider document on template with the upstream
 // main (and sandbox, when not nil).
