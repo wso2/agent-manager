@@ -44,7 +44,7 @@ const gateway1 = "91000000-0000-4000-8000-000000000000"
 func (p *fakePlane) signGateway(id string, ask obsproto.KeySign) (string, error) {
 	now := time.Now()
 	claims := jwt.MapClaims{
-		"iss": obsproto.GatewayKeyIssuer, "aud": obsproto.GatewayKeyAudience, "sub": ask.GatewayID, "org_id": ask.OrgID,
+		"iss": obsproto.KeyIssuer, "aud": obsproto.GatewayKeyAudience, "sub": ask.GatewayID, "org_id": ask.OrgID,
 		"jti": id, "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Hour).Unix(),
 	}
 	if p.gatewayClaims != nil {
@@ -111,7 +111,7 @@ func TestGatewayKeyComesBackNamedAfterItsRequest(t *testing.T) {
 	assert.Equal(t, plane.keys()[0], key.Token)
 	claims := jwt.MapClaims{}
 	parsed, err := jwt.ParseWithClaims(key.Token, claims, func(*jwt.Token) (any, error) { return &plane.key.PublicKey, nil },
-		jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.GatewayKeyIssuer), jwt.WithAudience(obsproto.GatewayKeyAudience))
+		jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.KeyIssuer), jwt.WithAudience(obsproto.GatewayKeyAudience))
 	require.NoError(t, err)
 	assert.Equal(t, gateway1, claims["sub"])
 	assert.Equal(t, orgA, claims["org_id"])
@@ -133,7 +133,7 @@ func TestGatewayKeyThatNamesAnythingElseIsRefusedAndCancelled(t *testing.T) {
 	for name, edit := range map[string]func(jwt.MapClaims){
 		"another gateway":      func(c jwt.MapClaims) { c["sub"] = uuid.NewString() },
 		"another organization": func(c jwt.MapClaims) { c["org_id"] = orgB },
-		"the agent issuer":     func(c jwt.MapClaims) { c["iss"] = obsproto.AgentKeyIssuer },
+		"the agent issuer":     func(c jwt.MapClaims) { c["iss"] = obsproto.KeyIssuer },
 		"no audience":          func(c jwt.MapClaims) { delete(c, "aud") },
 		"another ID":           func(c jwt.MapClaims) { c["jti"] = uuid.NewString() },
 	} {

@@ -128,7 +128,7 @@ func gatewayKeyAt(t *testing.T, signer *query.Signer, token string) (jwt.MapClai
 		require.NoError(t, err)
 		claims := jwt.MapClaims{}
 		_, err = jwt.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) { return pub, nil },
-			jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.GatewayKeyIssuer),
+			jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.KeyIssuer),
 			jwt.WithAudience(obsproto.GatewayKeyAudience), jwt.WithExpirationRequired())
 		if err == nil {
 			return claims, true

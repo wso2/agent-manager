@@ -535,10 +535,10 @@ jobs:
           grep -q 'audience: .*amp-agent-spans' "$work/out/collector/config.yaml"
           test -z "$(grep ignore_audience "$work/out/collector/config.yaml" || true)"
           # Port 4319 takes gateway keys, checked at the same keys URL with
-          # the gateway issuer and audience.
+          # the same issuer and the gateway audience.
           grep -q '0.0.0.0:4319' "$work/out/collector/config.yaml"
           test "$(grep -c 'jwks_url: .*http://observability-query:8080/keys' "$work/out/collector/config.yaml")" = 2
-          grep -q 'issuer_url: .*agent-manager-ai-gateway' "$work/out/collector/config.yaml"
+          test "$(grep -c 'issuer_url: .*amp-obs-plane' "$work/out/collector/config.yaml")" = 2
           grep -q 'audience: .*amp-gateway-spans' "$work/out/collector/config.yaml"
           test -z "$(grep public_keys_file "$work/out/collector/config.yaml" || true)"
           docker run --rm --user "$(id -u):$(id -g)" \

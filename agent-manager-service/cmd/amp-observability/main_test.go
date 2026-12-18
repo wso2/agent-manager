@@ -438,7 +438,7 @@ func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 		t.Errorf("exporter = %v, want %v", got, want)
 	}
 	p := oidcProvider(t, c)
-	if p["issuer_url"] != obsproto.AgentKeyIssuer || p["audience"] != obsproto.AgentKeyAudience ||
+	if p["issuer_url"] != obsproto.KeyIssuer || p["audience"] != obsproto.AgentKeyAudience ||
 		p["jwks_url"] != "https://query.example.com/keys" || p["public_keys_file"] != nil || len(p) != 3 {
 		t.Errorf("provider = %v, want observability-query's issuer and audience and the configured keys URL only", p)
 	}
@@ -476,7 +476,7 @@ func TestInitAlwaysTakesGatewaySpans(t *testing.T) {
 	}
 	c := collectorConfig(t, dir)
 	providers := c["extensions"].(map[string]any)["oidc/gateway"].(map[string]any)["providers"].([]any)
-	want := map[string]any{"issuer_url": obsproto.GatewayKeyIssuer, "audience": obsproto.GatewayKeyAudience, "jwks_url": "https://query.example/keys"}
+	want := map[string]any{"issuer_url": obsproto.KeyIssuer, "audience": obsproto.GatewayKeyAudience, "jwks_url": "https://query.example/keys"}
 	if len(providers) != 1 || !reflect.DeepEqual(providers[0], want) {
 		t.Errorf("gateway key providers = %v, want %v", providers, want)
 	}

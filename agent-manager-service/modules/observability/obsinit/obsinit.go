@@ -250,7 +250,7 @@ func RenderCollectorConfig(cfg Config) ([]byte, error) {
 func render(name, text string, data any) ([]byte, error) {
 	tmpl, err := template.New(name).Option("missingkey=error").Funcs(template.FuncMap{
 		"q": initfiles.Quote, "indent": indent, "labelClaims": labelClaims,
-		"agentKeyIssuer":   func() string { return obsproto.AgentKeyIssuer },
+		"keyIssuer":        func() string { return obsproto.KeyIssuer },
 		"agentKeyAudience": func() string { return obsproto.AgentKeyAudience },
 		"gateway":          func() gatewayKey { return gatewayKeySpec },
 	}).Parse(text)
@@ -270,7 +270,7 @@ type gatewayKey struct{ Issuer, Audience, Mark string }
 
 // gatewayKeySpec is the gateway key observability-query signs.
 var gatewayKeySpec = gatewayKey{
-	Issuer: obsproto.GatewayKeyIssuer, Audience: obsproto.GatewayKeyAudience, Mark: store.AttrSpanSource,
+	Issuer: obsproto.KeyIssuer, Audience: obsproto.GatewayKeyAudience, Mark: store.AttrSpanSource,
 }
 
 // labelClaim is a label the collector sets and the agent key claim it is set

@@ -544,7 +544,7 @@ if [ "$KUBERNETES" = no ]; then
     check gateway-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-key/key)"
     check gateway-runtime-reads-gateway-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-key/key')"
     in_volumes_of "$API_C" cat /amp/gateway-key/key | sed 's/^.*Bearer //' > "$DIR/gateway.jwt"
-    check gateway-key-issuer agent-manager-ai-gateway "$(claims_of "$DIR/gateway.jwt" | jq -r .iss)"
+    check gateway-key-issuer amp-obs-plane "$(claims_of "$DIR/gateway.jwt" | jq -r .iss)"
     GATEWAY_KID=$(header_of "$DIR/gateway.jwt" | jq -r '.kid // empty')
     check keys-url-serves-gateway-key yes "$(keys_url | jq -r --arg k "$GATEWAY_KID" 'if $k != "" and any(.keys[]; .kid == $k) then "yes" else "no" end')"
   else

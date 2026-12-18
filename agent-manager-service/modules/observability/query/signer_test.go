@@ -278,7 +278,7 @@ var testAgentKey = AgentKey{
 // the agent issuer and audience, and not expired. It returns its claims.
 func verifyAgentKey(key string, keys map[string]*ecdsa.PublicKey) (jwt.MapClaims, error) {
 	c := jwt.MapClaims{}
-	_, err := jwt.NewParser(jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.AgentKeyIssuer),
+	_, err := jwt.NewParser(jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.KeyIssuer),
 		jwt.WithAudience(obsproto.AgentKeyAudience), jwt.WithExpirationRequired()).
 		ParseWithClaims(key, c, func(t *jwt.Token) (any, error) {
 			kid, _ := t.Header["kid"].(string)
@@ -342,7 +342,7 @@ func TestAgentKeyVerifiesAndNamesTheAgent(t *testing.T) {
 	// The core's agent key for the same agent, as agent_token_manager.go
 	// makes it, with this issuer and audience.
 	want := jwt.MapClaims{
-		"iss": obsproto.AgentKeyIssuer, "aud": []any{obsproto.AgentKeyAudience}, "sub": "bot",
+		"iss": obsproto.KeyIssuer, "aud": []any{obsproto.AgentKeyAudience}, "sub": "bot",
 		"iat": float64(now.Unix()), "nbf": float64(now.Unix()), "exp": float64(now.Add(90 * 24 * time.Hour).Unix()),
 		"component_uid": "agent-id", "environment_uid": "env-id", "project_uid": "project-id", "org_id": "org-id",
 		"organization": "acme", "project": "shop", "agent": "bot",

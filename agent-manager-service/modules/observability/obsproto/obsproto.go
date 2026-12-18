@@ -47,9 +47,9 @@ const UserMonitorReadScope = "amp:" + Module + ":monitor:read"
 // ScopeChannel is observability-query's one scope: it opens the channel.
 const ScopeChannel = "channel"
 
-// AgentKeyIssuer is the issuer of the span keys observability-query signs
-// for agents, which the collector's port 4318 accepts.
-const AgentKeyIssuer = "amp-obs-plane"
+// KeyIssuer is the issuer of every span key observability-query signs,
+// agents' and gateways'; their audiences tell them apart.
+const KeyIssuer = "amp-obs-plane"
 
 // AgentKeyAudience is a span key's audience, which the collector's port 4318
 // checks.
@@ -62,14 +62,10 @@ const PathKeys = "/keys"
 // MaxKeyLifetime caps a span key's lifetime, as the core caps an agent key's.
 const MaxKeyLifetime = 10 * 365 * 24 * time.Hour
 
-// The gateway keys observability-query signs, which the collector's port 4319
-// accepts: each names its gateway and organization.
-const (
-	// GatewayKeyIssuer is a gateway key's issuer.
-	GatewayKeyIssuer = "agent-manager-ai-gateway"
-	// GatewayKeyAudience is a gateway key's audience.
-	GatewayKeyAudience = "amp-gateway-spans"
-)
+// GatewayKeyAudience is the audience of the gateway keys observability-query
+// signs, which the collector's port 4319 accepts: each names its gateway and
+// organization.
+const GatewayKeyAudience = "amp-gateway-spans"
 
 // Report is observability-query's view of the trace store: aggregates only.
 type Report struct {

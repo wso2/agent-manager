@@ -366,7 +366,7 @@ func TestCollectorConfig(t *testing.T) {
 	// Agent keys are observability-query's, from its keys URL: no keys file,
 	// no discovery.
 	assert.Equal(t, []any{map[string]any{
-		"issuer_url": obsproto.AgentKeyIssuer, "audience": obsproto.AgentKeyAudience, "jwks_url": cfg.KeysURL,
+		"issuer_url": obsproto.KeyIssuer, "audience": obsproto.AgentKeyAudience, "jwks_url": cfg.KeysURL,
 	}}, dig(t, c, "extensions", "oidc", "providers"))
 
 	protocols := dig(t, c, "receivers", "otlp", "protocols").(map[string]any)
@@ -448,15 +448,15 @@ func TestCollectorChecksEachKeysAudience(t *testing.T) {
 	assert.NotContains(t, agent, "ignore_audience")
 	assert.NotContains(t, gateway, "ignore_audience")
 
-	assert.True(t, takes(agent, obsproto.AgentKeyIssuer, obsproto.AgentKeyAudience))
-	assert.False(t, takes(agent, obsproto.AgentKeyIssuer), "a span key with no audience")
-	assert.False(t, takes(agent, obsproto.AgentKeyIssuer, obsproto.GatewayKeyAudience), "a span key with the gateway audience")
-	assert.False(t, takes(agent, obsproto.GatewayKeyIssuer, obsproto.GatewayKeyAudience), "a gateway key on the agent port")
+	assert.True(t, takes(agent, obsproto.KeyIssuer, obsproto.AgentKeyAudience))
+	assert.False(t, takes(agent, obsproto.KeyIssuer), "a span key with no audience")
+	assert.False(t, takes(agent, obsproto.KeyIssuer, obsproto.GatewayKeyAudience), "a span key with the gateway audience")
+	assert.False(t, takes(agent, obsproto.KeyIssuer, obsproto.GatewayKeyAudience), "a gateway key on the agent port")
 
-	assert.True(t, takes(gateway, obsproto.GatewayKeyIssuer, obsproto.GatewayKeyAudience))
-	assert.False(t, takes(gateway, obsproto.GatewayKeyIssuer), "a gateway key with no audience")
-	assert.False(t, takes(gateway, obsproto.GatewayKeyIssuer, obsproto.AgentKeyAudience), "a gateway key with the span key audience")
-	assert.False(t, takes(gateway, obsproto.AgentKeyIssuer, obsproto.AgentKeyAudience), "a span key on the gateway port")
+	assert.True(t, takes(gateway, obsproto.KeyIssuer, obsproto.GatewayKeyAudience))
+	assert.False(t, takes(gateway, obsproto.KeyIssuer), "a gateway key with no audience")
+	assert.False(t, takes(gateway, obsproto.KeyIssuer, obsproto.AgentKeyAudience), "a gateway key with the span key audience")
+	assert.False(t, takes(gateway, obsproto.KeyIssuer, obsproto.AgentKeyAudience), "a span key on the gateway port")
 }
 
 // TestCollectorGatewayIntake: port 4319 takes gateway keys alone, checked
@@ -472,12 +472,12 @@ func TestCollectorGatewayIntake(t *testing.T) {
 	assert.Equal(t, []any{"health_check", "oidc", "oidc/gateway"}, dig(t, c, "service", "extensions"))
 
 	assert.Equal(t, []any{map[string]any{
-		"issuer_url": obsproto.GatewayKeyIssuer, "audience": obsproto.GatewayKeyAudience, "jwks_url": cfg.KeysURL,
+		"issuer_url": obsproto.KeyIssuer, "audience": obsproto.GatewayKeyAudience, "jwks_url": cfg.KeysURL,
 	}}, dig(t, c, "extensions", "oidc/gateway", "providers"))
 	assert.Equal(t, []any{map[string]any{
-		"issuer_url": obsproto.AgentKeyIssuer, "audience": obsproto.AgentKeyAudience, "jwks_url": cfg.KeysURL,
+		"issuer_url": obsproto.KeyIssuer, "audience": obsproto.AgentKeyAudience, "jwks_url": cfg.KeysURL,
 	}}, dig(t, c, "extensions", "oidc", "providers"))
-	assert.NotEqual(t, obsproto.AgentKeyIssuer, obsproto.GatewayKeyIssuer)
+	assert.NotEqual(t, obsproto.KeyIssuer, obsproto.KeyIssuer)
 	assert.Equal(t, map[string]any{"authenticator": "oidc"}, dig(t, c, "receivers", "otlp", "protocols", "http", "auth"))
 
 	protocols := dig(t, c, "receivers", "otlp/gateway", "protocols").(map[string]any)

@@ -122,7 +122,7 @@ func (f *fakeIssuer) GatewayKey(ctx context.Context, req spankeyv1.GatewayKeyReq
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	tok := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{
-		"iss": obsproto.GatewayKeyIssuer, "aud": obsproto.GatewayKeyAudience, "sub": req.GatewayID, "org_id": req.OrgID,
+		"iss": obsproto.KeyIssuer, "aud": obsproto.GatewayKeyAudience, "sub": req.GatewayID, "org_id": req.OrgID,
 		"jti": id, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
 	})
 	tok.Header["kid"] = id
@@ -170,7 +170,7 @@ func (f *fakeIssuer) verifies(token string) (jwt.MapClaims, bool) {
 			return nil, errors.New("unknown kid")
 		}
 		return k.public, nil
-	}, jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.GatewayKeyIssuer), jwt.WithAudience(obsproto.GatewayKeyAudience))
+	}, jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.KeyIssuer), jwt.WithAudience(obsproto.GatewayKeyAudience))
 	return claims, err == nil
 }
 
