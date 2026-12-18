@@ -57,6 +57,32 @@ export function refusalFromError(error: unknown): Refusal {
   return { kind: "message", code, message };
 }
 
+const names = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v !== "") : [];
+
+/**
+ * What to deploy where when a gateway lacks a Model's providers or endpoint
+ * (PREREQUISITE_NOT_DEPLOYED with its additionalData), as a sentence; undefined for any other
+ * error, or one without those details.
+ */
+export function prerequisiteAction(error: unknown): string | undefined {
+  const body = modelErrorFromError(error);
+  if (body?.code !== "PREREQUISITE_NOT_DEPLOYED") return undefined;
+  const gateway = body.additionalData?.gateway;
+  if (typeof gateway !== "string" || !gateway) return undefined;
+  const providers = names(body.additionalData?.providers);
+  if (providers.length) {
+    const noun = providers.length === 1 ? "LLM provider" : "LLM providers";
+    return `Deploy the ${noun} (${providers.join(", ")}) to the ${gateway} gateway and try again.`;
+  }
+  const endpoints = names(body.additionalData?.endpoints);
+  if (endpoints.length) {
+    const noun = endpoints.length === 1 ? "model endpoint" : "model endpoints";
+    return `Deploy the ${noun} (${endpoints.join(", ")}) to the ${gateway} gateway and try again.`;
+  }
+  return undefined;
+}
+
 /** Codes an edit may override with ?force=true when they come with bound agents. */
 const FORCEABLE_CODES = ["MODEL_IN_USE", "MODEL_ENDPOINT_IN_USE"];
 

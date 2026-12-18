@@ -54,6 +54,7 @@ func refusal(err error) error {
 	}
 	var models *gwerr.EndpointModelsError
 	var bound *gwerr.BoundAgentsError
+	var missing *gwerr.PrerequisiteError
 	switch {
 	case errors.As(err, &models):
 		code := "MODEL_ENDPOINT_IN_USE"
@@ -67,6 +68,8 @@ func refusal(err error) error {
 			code = "MODEL_ENDPOINT_IN_USE"
 		}
 		return &modelv1.Refusal{Code: code, Message: err.Error(), Data: map[string]any{"affectedBindings": bound.Uses}}
+	case errors.As(err, &missing):
+		return &modelv1.Refusal{Code: "PREREQUISITE_NOT_DEPLOYED", Message: err.Error(), Data: missing.Data()}
 	case errors.Is(err, gwerr.ErrModelNotOnGateway):
 		return &modelv1.Refusal{Code: "PREREQUISITE_NOT_DEPLOYED", Message: err.Error()}
 	case errors.Is(err, gwerr.ErrModelProviderRouteClosed):
