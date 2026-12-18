@@ -37,9 +37,11 @@ var _ = Describe("Own observability plane", Label("observability", "plane"), Ord
 
 	BeforeAll(func() {
 		skipWithoutObservability()
-		if status, _ := framework.Send(Default, Client, http.MethodGet, plane, nil); status != http.StatusNotFound {
+		status, body := framework.Send(Default, Client, http.MethodGet, plane, nil)
+		if status == http.StatusOK {
 			Skip("the organization is already on a plane of its own")
 		}
+		Expect(status).To(Equal(http.StatusNotFound), "plane lookup: %s", body)
 		before = framework.Str(framework.CallObj(Default, Client, http.MethodGet, "/api/v2/observability/setup", nil, http.StatusOK), "plane")
 		DeferCleanup(func() { framework.Send(Default, Client, http.MethodDelete, plane, nil) })
 	})

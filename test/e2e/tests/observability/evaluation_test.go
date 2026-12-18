@@ -145,8 +145,14 @@ var _ = Describe("Evaluation settings", Label("observability", "evaluation"), Or
 	})
 
 	It("saves the judge connection's key and never returns it", func() {
-		key := "e2e-judge-" + uuid.NewString()
 		path := framework.API(nil, "/observability/judge-connection")
+		// The connection is one per organization, has no DELETE and never returns its key, so a
+		// connection already set can't be put back: leave it alone.
+		if status, body := framework.Send(Default, Client, http.MethodGet, path, nil); status != http.StatusNotFound {
+			Expect(status).To(Equal(http.StatusOK), "judge connection lookup: %s", body)
+			Skip("the organization already has a judge connection")
+		}
+		key := "e2e-judge-" + uuid.NewString()
 		put := framework.Call(Default, Client, http.MethodPut, path, framework.Obj{
 			"apiVersion": apiVersion, "kind": "JudgeConnection",
 			"spec": framework.Obj{"baseUrl": "https://llm.example.com/v1", "model": "gpt-4o-mini", "apiKey": key},
