@@ -88,7 +88,7 @@ func (rr *RouteRegistrar) HandleModuleRoute(pattern string, perm rbac.Permission
 	if policy.OrgOverride != nil {
 		handler = policy.OrgOverride(handler)
 	}
-	handler = resolveOrgFromToken()(handler)
+	handler = resolveOrgFromToken(true)(handler)
 	if strings.Contains(pattern, orgNamePlaceholder) {
 		handler = RequireOrgMatch(rr.orgResolver)(handler)
 	}

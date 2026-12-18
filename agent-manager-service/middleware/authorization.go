@@ -69,13 +69,21 @@ func RecordAuthzDeny(r *http.Request, reason string, opts ...audit.Option) {
 // The resolver argument is kept for route-registrar signature compatibility but
 // is no longer consulted (path-based org resolution has been removed).
 func RequireOrgMatch(_ OrgResolver) func(http.HandlerFunc) http.HandlerFunc {
-	return resolveOrgFromToken()
+	return resolveOrgFromToken(true)
+}
+
+// RequireTokenOrgID is RequireOrgMatch for a surface that finds the organization
+// by its ID alone, such as /mcp: the token must carry an ouId that is a UUID,
+// and may leave ouHandle out.
+func RequireTokenOrgID() func(http.HandlerFunc) http.HandlerFunc {
+	return resolveOrgFromToken(false)
 }
 
 // resolveOrgFromToken validates the token's org identity and injects ResolvedOrg
 // (taken from the token) into the request context. It never reads the {orgName}
-// path segment.
-func resolveOrgFromToken() func(http.HandlerFunc) http.HandlerFunc {
+// path segment. With needsHandle, the token must name the organization's handle
+// as well as its ID.
+func resolveOrgFromToken(needsHandle bool) func(http.HandlerFunc) http.HandlerFunc {
 	return func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			claims := jwtassertion.GetTokenClaims(r.Context())
@@ -85,7 +93,7 @@ func resolveOrgFromToken() func(http.HandlerFunc) http.HandlerFunc {
 				httpx.WriteErrorResponse(w, http.StatusForbidden, "missing token claims")
 				return
 			}
-			if claims.OuId == "" || claims.OuHandle == "" {
+			if claims.OuId == "" || (needsHandle && claims.OuHandle == "") {
 				slog.Warn("RequireOrgMatch rejected", "reason", "missing ou identity in token", "sub", claims.Sub, "path", r.URL.Path)
 				RecordAuthzDeny(r, "missing-ou-identity")
 				httpx.WriteErrorResponse(w, http.StatusForbidden, "missing ou identity in token")

@@ -302,12 +302,12 @@ func (m moduleTools) ModuleTools() []tools.ModuleTool {
 	return out
 }
 
-// mcpMiddlewareOf is what every /mcp request goes through: authentication, the audit recorder, and the check the
-// REST routes make on the token's organization, which tools rely on as the only source of it. A token without an
-// ouId and ouHandle, or with an ouId that is not a UUID, is refused with 403 before any tool runs, and the refusal
-// is recorded, as on a REST route.
+// mcpMiddlewareOf is what every /mcp request goes through: authentication, the audit recorder, and a check of the
+// token's organization, which tools rely on as the only source of it. A token without an ouId, or with an ouId that
+// is not a UUID, is refused with 403 before any tool runs, and the refusal is recorded, as on a REST route. Unlike
+// REST, the token may leave ouHandle out: tools find the organization by its ID.
 func mcpMiddlewareOf(auth func(http.Handler) http.Handler, recorder audit.Recorder) func(http.Handler) http.Handler {
-	requireOrg := middleware.RequireOrgMatch(nil)
+	requireOrg := middleware.RequireTokenOrgID()
 	return func(next http.Handler) http.Handler {
 		return auth(middleware.WithAuditRecorder(recorder, audit.SurfaceMCP)(requireOrg(next.ServeHTTP)))
 	}

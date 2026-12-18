@@ -24,8 +24,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 )
 
-// Tools take the organization from the token alone, so /mcp refuses a token without a usable one before any tool
-// runs, as the REST routes do.
+// Tools take the organization from the token alone, so /mcp refuses a token without a usable organization ID before
+// any tool runs, as the REST routes do.
 func TestMCPMiddlewareRefusesTokenWithoutOrganization(t *testing.T) {
 	const orgID = "8d1f7a52-3c3b-4b7e-9a3e-2f0b6f1c9e10"
 	for _, tc := range []struct {
@@ -36,7 +36,8 @@ func TestMCPMiddlewareRefusesTokenWithoutOrganization(t *testing.T) {
 		{"organization", &jwtassertion.TokenClaims{OuId: orgID, OuHandle: "acme"}, http.StatusOK},
 		{"no claims", nil, http.StatusForbidden},
 		{"no ouId", &jwtassertion.TokenClaims{OuHandle: "acme"}, http.StatusForbidden},
-		{"no ouHandle", &jwtassertion.TokenClaims{OuId: orgID}, http.StatusForbidden},
+		// Tools find the organization by its ID, so a token naming no handle is served, as before the check.
+		{"no ouHandle", &jwtassertion.TokenClaims{OuId: orgID}, http.StatusOK},
 		{"ouId not a UUID", &jwtassertion.TokenClaims{OuId: "acme", OuHandle: "acme"}, http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
