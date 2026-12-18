@@ -7581,11 +7581,14 @@ type MonitorEvaluator struct {
 	// Config The evaluator's settings.
 	Config *map[string]interface{} `json:"config,omitempty"`
 
-	// DisplayName The name the evaluator's scores go under, unique in the monitor.
+	// DisplayName The evaluator's label in the monitor, unique in it. It may change; the scores keep their name.
 	DisplayName string `json:"displayName"`
 
 	// Identifier A built-in evaluator's or one of the organization's custom evaluators.
 	Identifier string `json:"identifier"`
+
+	// Name The evaluator's fixed key in the monitor, which its scores, totals and alert rule go under: a DNS label, unique in the monitor. Left out, the server keeps the name of the saved evaluator with the same identifier and display name, or names it after its identifier (latency-performance, then latency-performance-2). A change that keeps a name must keep its identifier.
+	Name *string `json:"name,omitempty"`
 }
 
 // MonitorLatestRun The last run of the monitor that observability-query reported, with its totals. It is

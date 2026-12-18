@@ -104,8 +104,12 @@ func (h handlers) traceQuery(r *http.Request, limit int) (traceList, error) {
 		if err := h.mayReadScores(r); err != nil {
 			return traceList{}, err
 		}
-		if scores.Monitors, err = h.monitorIDs(r); err != nil {
+		var labels map[string]map[string]string
+		if scores.Monitors, labels, err = h.scopeMonitors(r); err != nil {
 			return traceList{}, err
+		}
+		if scores.Evaluator != "" {
+			scores.Evaluator = evaluatorNamed(labels, scores.Evaluator)
 		}
 		filters.Score = scores
 	}

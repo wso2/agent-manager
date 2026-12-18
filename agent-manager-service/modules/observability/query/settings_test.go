@@ -134,7 +134,7 @@ func futureMonitor(org string, minutes int) obsproto.Monitor {
 	return obsproto.Monitor{
 		OrgID: org, ID: uuid.NewString(), ProjectID: uuid.NewString(), AgentID: uuid.NewString(), Name: "quality", Kind: monitorFuture,
 		IntervalMinutes: &minutes, SamplingPPM: 1_000_000, Started: true,
-		Evaluators: []obsproto.MonitorEvaluator{{Identifier: "accuracy", DisplayName: "Accuracy", Config: map[string]any{"temperature": 0.5}}},
+		Evaluators: []obsproto.MonitorEvaluator{{Name: "Accuracy", Identifier: "accuracy", DisplayName: "Accuracy", Config: map[string]any{"temperature": 0.5}}},
 	}
 }
 
@@ -414,7 +414,7 @@ func monitorChangeSetsNextRun(t *testing.T, db *gorm.DB) {
 		"the window":   func() { earlier := end.Add(-time.Hour); past.TraceEnd = &earlier },
 		"the sampling": func() { past.SamplingPPM = 250_000 },
 		"an evaluator": func() {
-			past.Evaluators = append(past.Evaluators, obsproto.MonitorEvaluator{Identifier: "clarity", DisplayName: "Clarity"})
+			past.Evaluators = append(past.Evaluators, obsproto.MonitorEvaluator{Name: "Clarity", Identifier: "clarity", DisplayName: "Clarity"})
 		},
 		"its settings":   func() { past.Evaluators[0].Config = map[string]any{"temperature": 0.9} },
 		"its name there": func() { past.Evaluators[0].DisplayName = "Exactness" },

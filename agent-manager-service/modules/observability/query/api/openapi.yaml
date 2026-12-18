@@ -714,7 +714,7 @@ components:
     evaluator:
       name: evaluator
       in: query
-      description: Keep only these evaluators, by their names in the monitor; repeat it or separate names with commas (at most 50).
+      description: Keep only these evaluators, by their names or display names in the monitor; repeat it or separate them with commas (at most 50).
       style: form
       explode: true
       schema:

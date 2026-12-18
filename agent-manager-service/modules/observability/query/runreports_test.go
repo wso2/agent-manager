@@ -93,8 +93,8 @@ func runReportWaits(t *testing.T, db *gorm.DB) {
 	mean := 750_000
 	clock.add(time.Minute)
 	require.NoError(t, q.finish(ctx, scored, deref(run.ClaimedBy), runSuccess, "", []runTotalRow{
-		{OrgID: orgOne, RunID: scored, DisplayName: "Speed", Identifier: "latency_performance", Level: "trace", Total: 4, Skipped: 1, MeanPPM: &mean},
-		{OrgID: orgOne, RunID: scored, DisplayName: "Tone", Identifier: "tone", Level: "llm", Total: 2, Failed: 2},
+		{OrgID: orgOne, RunID: scored, Name: "Speed", Identifier: "latency_performance", Level: "trace", Total: 4, Skipped: 1, MeanPPM: &mean},
+		{OrgID: orgOne, RunID: scored, Name: "Tone", Identifier: "tone", Level: "llm", Total: 2, Failed: 2},
 	}))
 	clock.add(time.Minute)
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
@@ -180,7 +180,7 @@ func TestRunReportFitsOneMessage(t *testing.T) {
 			// 128 characters that each take six bytes as JSON.
 			name := fmt.Sprintf("%03d", i) + strings.Repeat("<", 125)
 			rows[i] = runTotalRow{
-				OrgID: orgOne, RunID: run.ID, DisplayName: name, Identifier: strings.Repeat("a", 128), Level: "trace",
+				OrgID: orgOne, RunID: run.ID, Name: name, Identifier: strings.Repeat("a", 128), Level: "trace",
 				Total: math.MaxInt, Skipped: math.MaxInt, Failed: math.MaxInt, MeanPPM: &mean,
 			}
 		}

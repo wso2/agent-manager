@@ -81,7 +81,7 @@ CREATE INDEX idx_mod_observability_runs_reported_completed_at ON mod_observabili
 CREATE TABLE mod_observability_run_totals (
     org_id TEXT NOT NULL,
     run_id TEXT NOT NULL,
-    display_name TEXT NOT NULL,
+    name TEXT NOT NULL,
     span_label TEXT NOT NULL,
     hour TIMESTAMP NOT NULL,
     identifier TEXT NOT NULL,
@@ -90,7 +90,7 @@ CREATE TABLE mod_observability_run_totals (
     skipped INTEGER NOT NULL,
     failed INTEGER NOT NULL,
     mean_ppm INTEGER,
-    CONSTRAINT pk_mod_observability_run_totals PRIMARY KEY (run_id, display_name, span_label, hour),
+    CONSTRAINT pk_mod_observability_run_totals PRIMARY KEY (run_id, name, span_label, hour),
     CONSTRAINT fk_mod_observability_run_totals_org_id_run_id FOREIGN KEY (org_id, run_id) REFERENCES mod_observability_runs (org_id, id) ON DELETE CASCADE
 );
 

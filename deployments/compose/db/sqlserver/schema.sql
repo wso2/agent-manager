@@ -1778,17 +1778,20 @@ CREATE TABLE mod_observability_monitor_evaluators (
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     monitor_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     sort_order INT NOT NULL,
+    name NVARCHAR(126) COLLATE Latin1_General_100_BIN2 NOT NULL,
     identifier NVARCHAR(256) COLLATE Latin1_General_100_BIN2 NOT NULL,
     display_name NVARCHAR(256) COLLATE Latin1_General_100_BIN2 NOT NULL,
     config NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
     alert_below_ppm INT NULL,
     CONSTRAINT pk_mod_observability_monitor_evaluators PRIMARY KEY (monitor_id, sort_order),
+    CONSTRAINT uq_mod_observability_monitor_evaluators_monitor_id_name UNIQUE (monitor_id, name),
     CONSTRAINT uq_mod_observability_monitor_evaluators_monitor_id_display_name UNIQUE (monitor_id, display_name),
     CONSTRAINT fk_mod_observability_monitor_evaluators_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_mod_observability_monitor_evaluators_1 CHECK (LEN(CONCAT(CAST(identifier AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 128),
-    CONSTRAINT ck_mod_observability_monitor_evaluators_2 CHECK (LEN(CONCAT(CAST(display_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 128),
-    CONSTRAINT ck_mod_observability_monitor_evaluators_3 CHECK (ISJSON(config, VALUE) = 1),
-    CONSTRAINT ck_mod_observability_monitor_evaluators_4 CHECK (alert_below_ppm BETWEEN 1 AND 1000000)
+    CONSTRAINT ck_mod_observability_monitor_evaluators_1 CHECK (LEN(CONCAT(CAST(name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 63),
+    CONSTRAINT ck_mod_observability_monitor_evaluators_2 CHECK (LEN(CONCAT(CAST(identifier AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 128),
+    CONSTRAINT ck_mod_observability_monitor_evaluators_3 CHECK (LEN(CONCAT(CAST(display_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 128),
+    CONSTRAINT ck_mod_observability_monitor_evaluators_4 CHECK (ISJSON(config, VALUE) = 1),
+    CONSTRAINT ck_mod_observability_monitor_evaluators_5 CHECK (alert_below_ppm BETWEEN 1 AND 1000000)
 );
 CREATE INDEX idx_mod_observability_monitor_evaluators_org_id_identifier ON mod_observability_monitor_evaluators (org_id, identifier);
 CREATE TABLE mod_observability_judge_connections (
@@ -2012,7 +2015,7 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'47679a1c8bb18f1f39d4a28b6fc29021bb1b9e9ff3f2d1177518b6bd3d32c734', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'004_mcp_proxy_external_auth', N'7907e27855aa49eed01ac31e7b6f1ae01a678144fbef13be8853c73b6e4a6459', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'73d16c8d65a46f7c7a881da56ce47e0857b9fd2c01bfec82dbe6aece955e186b', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'6f37f638ca714588c92f5d1a960b5c7b434ca8a7ac86c2f58d9d8b40c3d21fb6', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'71917a462ba2f20f1b6b2440928e5baa847865a57c2315feb84a2c17da0c2d03', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'shadow-ai-discovery', N'001_init', N'c22913db457c768e2f9c83a448f60f70a07e3c11941adab4ce5ace870d501a86', SYSUTCDATETIME());
 
 COMMIT TRANSACTION;

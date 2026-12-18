@@ -89,7 +89,7 @@ func TestLastRunReportShowsInTheMonitor(t *testing.T) {
 	first := reportOf(m, orgA, obsproto.RunSuccess, now.Add(-5*time.Minute))
 	first.StartedAt = &started
 	first.Totals = []obsproto.RunTotal{
-		{Evaluator: "Accuracy", Identifier: "accuracy", Level: "trace", Total: 4, Skipped: 1, Mean: &mean},
+		{Evaluator: "accuracy", Identifier: "accuracy", Level: "trace", Total: 4, Skipped: 1, Mean: &mean},
 		{Evaluator: "Tone", Identifier: "tone", Level: "llm", Total: 2, Failed: 2},
 	}
 	sendReport(t, p, first)
@@ -148,7 +148,7 @@ func TestLastRunScoresNeedScoreAndTraceRead(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
 	mean := 0.5
 	rep := reportOf(m, orgA, obsproto.RunSuccess, time.Now().UTC().Truncate(time.Microsecond))
-	rep.Totals = []obsproto.RunTotal{{Evaluator: "Accuracy", Identifier: "accuracy", Level: "trace", Total: 2, Mean: &mean}}
+	rep.Totals = []obsproto.RunTotal{{Evaluator: "accuracy", Identifier: "accuracy", Level: "trace", Total: 2, Mean: &mean}}
 	sendReport(t, p, rep)
 
 	for _, c := range []struct {

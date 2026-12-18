@@ -96,11 +96,13 @@ CREATE TABLE mod_observability_monitor_evaluators (
     org_id UUID NOT NULL,
     monitor_id UUID NOT NULL,
     sort_order INTEGER NOT NULL,
+    name VARCHAR(63) NOT NULL,
     identifier VARCHAR(128) NOT NULL,
     display_name VARCHAR(128) NOT NULL,
     config JSONB NOT NULL,
     alert_below_ppm INTEGER,
     CONSTRAINT pk_mod_observability_monitor_evaluators PRIMARY KEY (monitor_id, sort_order),
+    CONSTRAINT uq_mod_observability_monitor_evaluators_monitor_id_name UNIQUE (monitor_id, name),
     CONSTRAINT uq_mod_observability_monitor_evaluators_monitor_id_display_name UNIQUE (monitor_id, display_name),
     CONSTRAINT fk_mod_observability_monitor_evaluators_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
     CONSTRAINT ck_mod_observability_monitor_evaluators_1 CHECK (alert_below_ppm BETWEEN 1 AND 1000000)

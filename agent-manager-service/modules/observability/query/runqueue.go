@@ -122,9 +122,10 @@ func (r runRow) timeToRun() time.Duration {
 // runTotalRow is a run's totals for one of its evaluators, one span label and one hour of trace starts; mean_ppm is
 // the mean score in millionths.
 type runTotalRow struct {
-	OrgID       string `gorm:"column:org_id"`
-	RunID       string `gorm:"column:run_id;primaryKey"`
-	DisplayName string `gorm:"column:display_name;primaryKey"`
+	OrgID string `gorm:"column:org_id"`
+	RunID string `gorm:"column:run_id;primaryKey"`
+	// Name is the evaluator's name in the monitor.
+	Name string `gorm:"column:name;primaryKey"`
 	// SpanLabel is the scored spans' agent name or model; empty for a trace's own score.
 	SpanLabel string `gorm:"column:span_label;primaryKey"`
 	// Hour is the hour, in UTC, the scored traces started in.
@@ -141,8 +142,8 @@ func (runTotalRow) TableName() string { return runTotalsTable }
 
 // evaluatorTotal is a run's totals for one evaluator, over every span label and hour.
 type evaluatorTotal struct {
-	DisplayName, Identifier, Level string
-	Total, Skipped, Failed         int
+	Name, Identifier, Level string
+	Total, Skipped, Failed  int
 	// Mean is the mean of the scores, from 0 to 1; nil when none was scored.
 	Mean *float64
 }
@@ -153,21 +154,21 @@ func byEvaluator(rows []runTotalRow) []evaluatorTotal {
 	index := map[string]int{}
 	scored, sums := map[string]int{}, map[string]float64{}
 	for _, row := range rows {
-		i, ok := index[row.DisplayName]
+		i, ok := index[row.Name]
 		if !ok {
 			i = len(out)
-			index[row.DisplayName] = i
-			out = append(out, evaluatorTotal{DisplayName: row.DisplayName, Identifier: row.Identifier, Level: row.Level})
+			index[row.Name] = i
+			out = append(out, evaluatorTotal{Name: row.Name, Identifier: row.Identifier, Level: row.Level})
 		}
 		out[i].Total, out[i].Skipped, out[i].Failed = out[i].Total+row.Total, out[i].Skipped+row.Skipped, out[i].Failed+row.Failed
 		if n := row.Total - row.Skipped - row.Failed; row.MeanPPM != nil && n > 0 {
-			scored[row.DisplayName] += n
-			sums[row.DisplayName] += float64(*row.MeanPPM) / 1e6 * float64(n)
+			scored[row.Name] += n
+			sums[row.Name] += float64(*row.MeanPPM) / 1e6 * float64(n)
 		}
 	}
 	for i := range out {
-		if n := scored[out[i].DisplayName]; n > 0 {
-			mean := min(max(sums[out[i].DisplayName]/float64(n), 0), 1)
+		if n := scored[out[i].Name]; n > 0 {
+			mean := min(max(sums[out[i].Name]/float64(n), 0), 1)
 			out[i].Mean = &mean
 		}
 	}

@@ -596,7 +596,7 @@ Each score is a row of the `amp_scores` table in ClickHouse, in the same databas
 
 | Column | What it holds |
 |---|---|
-| `org_id`, `agent_id`, `monitor_id`, `evaluator`, `trace_id`, `span_id` | The key: the organization, the agent, the monitor, the evaluator's name in the monitor, the scored trace, and the scored span (empty for the trace's own score) |
+| `org_id`, `agent_id`, `monitor_id`, `evaluator`, `trace_id`, `span_id` | The key: the organization, the agent, the monitor, the evaluator's name in the monitor, the scored trace, and the scored span (empty for the trace's own score). An evaluator's name is its fixed key in the monitor (`latency-performance`); its display name is only a label, so changing it keeps its scores in one series. The score routes show the display name |
 | `project_id` | The trace's project, so every read is scoped as a trace read is |
 | `run_id`, `run_created_at` | The run that made the score, and when that run was made |
 | `level` | `trace`, `agent` or `llm` |

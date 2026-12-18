@@ -78,7 +78,7 @@ func newTestScheduler(db *gorm.DB, owner string, clock *testClock) *Scheduler {
 }
 
 // speed is the evaluator the tests' monitors hold.
-var speed = []obsproto.MonitorEvaluator{{Identifier: "latency_performance", DisplayName: "Speed", Config: map[string]any{"max_latency_ms": 500.0}}}
+var speed = []obsproto.MonitorEvaluator{{Name: "Speed", Identifier: "latency_performance", DisplayName: "Speed", Config: map[string]any{"max_latency_ms": 500.0}}}
 
 // addMonitor stores a monitor of org with one evaluator: future every hour, or past over the day before now.
 func addMonitor(t *testing.T, db *gorm.DB, org, kind string, next *time.Time, now time.Time) monitorCopy {
@@ -245,7 +245,7 @@ func TestTwoSchedulersTickTogether(t *testing.T) {
 
 		// Changed after the scheduler read it, with its next run time as it was.
 		edited := addMonitor(t, db, orgOne, monitorFuture, at(clock.now()), clock.now())
-		clarity := []obsproto.MonitorEvaluator{{Identifier: "clarity", DisplayName: "Clarity"}}
+		clarity := []obsproto.MonitorEvaluator{{Name: "Clarity", Identifier: "clarity", DisplayName: "Clarity"}}
 		require.NoError(t, db.Model(&monitorCopy{}).Where("id = ?", edited.ID).Update("evaluators", dbx.JSON(clarity)).Error)
 		require.NoError(t, two.makeRun(ctx, edited, clock.now()))
 		runs := runsOf(t, db, edited.ID)
@@ -673,7 +673,7 @@ func TestDeletedMonitorsAndAgentsTakeTheirRuns(t *testing.T) {
 		for _, m := range all {
 			runs := runsOf(t, db, m.ID)
 			require.Len(t, runs, 1)
-			require.NoError(t, db.Create(&runTotalRow{OrgID: m.OrgID, RunID: runs[0].ID, DisplayName: "Accuracy", Identifier: "accuracy", Level: "trace", Total: 3}).Error)
+			require.NoError(t, db.Create(&runTotalRow{OrgID: m.OrgID, RunID: runs[0].ID, Name: "Accuracy", Identifier: "accuracy", Level: "trace", Total: 3}).Error)
 		}
 		count := func(model any) int64 {
 			var n int64
@@ -757,7 +757,7 @@ func TestOldRunsAreDeletedWithTheirTotals(t *testing.T) {
 				Evaluators: m.Evaluators, State: state, Reported: reported, CreatedAt: made,
 			}
 			require.NoError(t, db.Create(&r).Error)
-			require.NoError(t, db.Create(&runTotalRow{OrgID: m.OrgID, RunID: r.ID, DisplayName: "Speed", Hour: made.UTC().Truncate(time.Hour), Total: 1}).Error)
+			require.NoError(t, db.Create(&runTotalRow{OrgID: m.OrgID, RunID: r.ID, Name: "Speed", Hour: made.UTC().Truncate(time.Hour), Total: 1}).Error)
 			return r.ID
 		}
 		succeeded, failed := run(runSuccess, true, old), run(runFailed, true, old)
