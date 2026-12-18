@@ -68,7 +68,7 @@ reused, so removed numbers just leave a gap.)
 - **Discovered**: 2026-05-27
 - **Symptom**: schemas required `crewai.task.name`; cells failed validation
   because the attribute is never emitted. The observability module's
-  `setCrewAITask` (`query/acp.go`) reads `crewai.task.name` and writes it to
+  `setCrewAITask` (`controller/acp.go`) reads `crewai.task.name` and writes it to
   `CrewAITaskData.Name` — leaving `Name` empty in practice.
 - **Suspected cause**: CrewAI Tasks are identified by `description` (the
   natural-language prompt), not by a `name` field. The `name` key was carried
@@ -80,7 +80,7 @@ reused, so removed numbers just leave a gap.)
 - **Re-tighten when**: either (a) the module is updated to derive
   `CrewAITaskData.Name` from the span name (stripping `.task` suffix) or from
   `crewai.task.description`, or (b) `CrewAITaskData.Name` is removed from the
-  module's data model (`query/types.go`).
+  module's data model (`controller/types.go`).
 
 ## F-003 — Traceloop's CrewAI does not emit separate tool spans
 

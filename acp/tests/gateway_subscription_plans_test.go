@@ -81,7 +81,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 	// The MCP servers the proxies below front: a server has one proxy, named after it.
 	for _, server := range []string{"no-hub-" + suffix, "offers-" + suffix, "again-" + suffix} {
 		code, body := call(http.MethodPost, "/api/v2/mcp-servers", map[string]any{
-			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpServer",
+			"apiVersion": "acp.choreolabs.com/v1", "kind": "McpServer",
 			"metadata": map[string]any{"name": server},
 			"spec":     map[string]any{"displayName": "Plans server", "upstream": map[string]any{"url": "https://1.1.1.1/mcp"}},
 		})
@@ -89,7 +89,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 	}
 	proxy := func(id string, plans []string) map[string]any {
 		return map[string]any{
-			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpProxy",
+			"apiVersion": "acp.choreolabs.com/v1", "kind": "McpProxy",
 			"metadata": map[string]any{"name": id},
 			"spec": map[string]any{
 				"displayName": "Plans " + id, "version": "v1.0", "context": "/" + id, "mcpServer": id,

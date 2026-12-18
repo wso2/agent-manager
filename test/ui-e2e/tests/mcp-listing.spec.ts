@@ -45,7 +45,7 @@ test.describe('MCP server listing page', () => {
     test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to an access key the portal accepts');
     const res = await api.ctx.post(`${hub}/ai-hubs`, {
       data: {
-        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        apiVersion: 'acp.choreolabs.com/v1',
         kind: 'ApiPortal',
         metadata: { name: portalHandle },
         spec: { displayName: portalName, url: portalUrl, publicUrl, sharedKey },

@@ -3,7 +3,7 @@
 Picks the heavy-tier subset and, per cell, registers an external agent with
 the live ACP stack, runs the cell's sample locally under the cell's
 pinned amp-instrumentation release and Python (heavy/local_agent.py), invokes
-it, polls observability-query for the resulting spans, validates them against
+it, polls observability-controller for the resulting spans, validates them against
 the contract, and writes a per-cell report. Failures fall into the same
 taxonomy the emission tier uses (categorize.FailureCategory).
 
@@ -11,7 +11,7 @@ The heavy CI job brings up ACP with Docker Compose from the working
 tree (.github/actions/acp-dev-stack), with file sign-in and the observability
 profile, so the PR's collector and observability module changes are
 exercised, then runs this driver. It signs in as the stack's admin, as
-observability-query reads traces only with a user's token, and asks Agent
+observability-controller reads traces only with a user's token, and asks Agent
 Manager where spans go and where traces are read. The URL and the admin's
 password default to that stack's values; only the LLM keys are real secrets,
 passed to the local agent process.
@@ -223,7 +223,7 @@ def _run_cell(
             ) as endpoint:
                 _log("      invoking /chat…")
                 _invoke_agent(endpoint, name)
-                _log("      invoked; polling observability-query for spans…")
+                _log("      invoked; polling observability-controller for spans…")
                 spans = poll_traces(client, scope)
         except CellSkipped as e:
             return skipped(str(e))

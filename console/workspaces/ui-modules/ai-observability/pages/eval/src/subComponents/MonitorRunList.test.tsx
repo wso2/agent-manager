@@ -24,7 +24,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 // api-client crashes at import time outside a configured app shell.
 vi.mock("@agent-management-platform/api-client", () => ({
-  isQueryUnreachable: (e: { unreachable?: boolean } | null) => e?.unreachable === true,
+  isControllerUnreachable: (e: { unreachable?: boolean } | null) => e?.unreachable === true,
   useListMonitorRuns: vi.fn(),
   useGetMonitorRun: vi.fn(),
   useRerunMonitor: vi.fn(),
@@ -177,7 +177,7 @@ describe("MonitorRunList", () => {
     expect(screen.getByRole("tab", { name: "Evaluator Configs" })).toBeInTheDocument();
   });
 
-  it("says observability-query isn't answering, and tries again", () => {
+  it("says observability-controller isn't answering, and tries again", () => {
     setUp({ error: Object.assign(new Error("not reachable"), { unreachable: true }) });
     renderList();
     expect(screen.getByText("The observability data plane isn't answering")).toBeInTheDocument();

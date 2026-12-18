@@ -21,7 +21,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MCPTokenTestDrawer } from "./MCPTokenTestDrawer";
 import type { MCPProxyIssuerDocument } from "@agent-management-platform/types";
 const issuer: MCPProxyIssuerDocument = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "MCPProxyIssuer",
   metadata: { name: "issuer" },
   status: { trusted: true },

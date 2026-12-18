@@ -15,7 +15,7 @@
 # under the License.
 
 
-# evaluation-runner: asks observability-query for batches of traces, scores them and runs custom
+# evaluation-runner: asks observability-controller for batches of traces, scores them and runs custom
 # evaluator code in a locked-down sandbox. Build context: the repository root. Run it with the
 # settings in README.md: read-only, no network but the server's and the judge's, and only the
 # SETUID, SETGID and KILL capabilities.

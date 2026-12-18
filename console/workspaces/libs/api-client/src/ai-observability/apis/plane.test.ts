@@ -44,7 +44,7 @@ const token = async () => bearer;
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 // A plane as the API answers it, an ObservabilityPlane document.
 const PLANE = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "ObservabilityPlane",
   metadata: { name: "p-1", uid: "p-1" },
   spec: { name: "EU plane", otlpEndpoint: "https://otel", gatewayOtlpEndpoint: "", queryUrl: "https://q" },

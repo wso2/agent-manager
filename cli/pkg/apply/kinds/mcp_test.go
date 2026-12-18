@@ -38,7 +38,7 @@ const (
 	scopePut   = "PUT /mcp-proxies/github-mcp/scopes/read issues"
 )
 
-const mcpAPI = "ai-control-plane.choreolabs.com/v1"
+const mcpAPI = "acp.choreolabs.com/v1"
 
 func mcpServerSpec(token string) map[string]any {
 	return map[string]any{

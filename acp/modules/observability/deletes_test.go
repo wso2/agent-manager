@@ -112,7 +112,7 @@ func TestAgentDeletedQueuesOneMessagePerAgent(t *testing.T) {
 	assert.Equal(t, []obsproto.AgentDeleted{{OrgID: orgA, AgentID: agent1}, {OrgID: orgB, AgentID: agent1}, {OrgID: orgC, AgentID: agent2}}, got)
 
 	// The plane connects after the agents were deleted and is told of each, in order.
-	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	p := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	p.fullCopy()
 	for _, r := range rows {
 		msg := p.next()

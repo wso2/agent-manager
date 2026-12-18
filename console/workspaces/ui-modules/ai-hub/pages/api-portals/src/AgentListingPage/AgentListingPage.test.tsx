@@ -867,6 +867,8 @@ describe("AgentListingPage", () => {
       fireEvent.click(button("Save draft"));
       await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1));
       expect(state.save.mock.calls[0][0].body.cardUrl).toBe(gatewayCardUrl);
+      // The button stays disabled until the save has read the listings again.
+      await waitFor(() => expect(button("Load the current Agent Card")).toBeEnabled());
       // Taking the agent's current card takes its card URL too.
       fireEvent.click(button("Load the current Agent Card"));
       openTab("Agent Card");
@@ -888,6 +890,8 @@ describe("AgentListingPage", () => {
       fireEvent.click(button("Save draft"));
       await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1));
       expect(state.save.mock.calls[0][0].body.cardUrl).toBe(gatewayCardUrl);
+      // The button stays disabled until the save has read the listings again.
+      await waitFor(() => expect(button("Load the current Agent Card")).toBeEnabled());
       fireEvent.click(button("Load the current Agent Card"));
       fireEvent.click(button("Save draft"));
       await waitFor(() => expect(state.save).toHaveBeenCalledTimes(2));

@@ -65,7 +65,7 @@ import {
   stopMonitor,
   updateMonitor,
 } from "../apis/monitors";
-import { isQueryUnreachable } from "../apis/traces";
+import { isControllerUnreachable } from "../apis/traces";
 import { useTraceReadersById } from "./traceAccess";
 
 /** Whether every part of a monitor's address is set. */
@@ -78,9 +78,10 @@ function hasMonitorIds(params: MonitorReadParams): boolean {
   return !!params.orgName && !!params.projName && !!params.agentId && !!params.monitorId;
 }
 
-// Run and score queries stay quiet when observability-query doesn't answer; their pages say so.
+// Run and score queries stay quiet when observability-controller doesn't answer; their pages
+// say so.
 
-/** Readers of a monitor's runs and scores in observability-query, by its agent's ID. */
+/** Readers of a monitor's runs and scores in observability-controller, by its agent's ID. */
 function useMonitorReaders() {
   const readerFor = useTraceReadersById();
   return useCallback(
@@ -188,7 +189,7 @@ export function useListMonitorRuns(
   return useApiQuery<MonitorRunListResponse>({
     queryKey: ["monitor-runs", params, queryParams],
     queryFn: () => listMonitorRuns(params.monitorId ?? "", queryParams, readerFor(params)),
-    silent: isQueryUnreachable,
+    silent: isControllerUnreachable,
     refetchInterval: 30000,
     enabled: present && hasMonitorIds(params),
   });
@@ -201,7 +202,7 @@ export function useGetMonitorRun(params: MonitorRunReadParams) {
     queryKey: ["monitor-runs", params],
     queryFn: () =>
       getMonitorRun(params.monitorId ?? "", params.runId ?? "", readerFor(params)),
-    silent: isQueryUnreachable,
+    silent: isControllerUnreachable,
     refetchInterval: 30000,
     enabled: present && hasMonitorIds(params) && !!params.runId,
   });
@@ -237,7 +238,7 @@ export function useMonitorScores(
       }
       return getMonitorScores(params.monitorId ?? "", finalQuery, readerFor(params));
     },
-    silent: isQueryUnreachable,
+    silent: isControllerUnreachable,
     refetchInterval: 30000,
     enabled:
       present &&
@@ -277,7 +278,7 @@ export function useMonitorScoresTimeSeriesForEvaluators(
       }
       return getMonitorScoresTimeSeries(params.monitorId ?? "", baseQuery, readerFor(params));
     },
-    silent: isQueryUnreachable,
+    silent: isControllerUnreachable,
     refetchInterval: 30000,
     enabled:
       present &&
@@ -311,7 +312,7 @@ export function useGroupedScores(
       }
       return getGroupedScores(params.monitorId ?? "", finalQuery, readerFor(params));
     },
-    silent: isQueryUnreachable,
+    silent: isControllerUnreachable,
     refetchInterval: 30000,
     enabled:
       present &&

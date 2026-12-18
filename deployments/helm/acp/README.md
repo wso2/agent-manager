@@ -75,7 +75,7 @@ Operators sign in with file sign-in (`auth.mode: file`): ACP keeps the accounts 
 | `image.repository`, `image.tag`, `image.pullPolicy` | the release's `acp-api` image | The `acp` image, used by ACP and by the init Job's `acp init` step. |
 | `imagePullSecrets` | `[]` | Pull secrets for every workload of this chart. Set the gateway's own as `gateway.imagePullSecrets`. |
 | `modules.ai-gateway.enabled` | `true` | The AI Gateway module. |
-| `modules.observability.enabled`, `.otlpEndpoint`, `.queryUrl`, `.gatewayOtlpEndpoint` | `false` | Traces: see below. |
+| `modules.observability.enabled`, `.otlpEndpoint`, `.controllerUrl`, `.gatewayOtlpEndpoint` | `false` | Traces: see below. |
 | `modules.ai-hub.enabled` | `false` | The API portals MCP proxies are published to, and the subscriptions they send by webhook (subscription plans are core resources, there either way). It runs no workload of its own. |
 | `modules.shadow-ai-discovery.enabled`, `.scannerImage` | `false`, the release's scanner image | Finds AI agents the organization runs outside ACP: see below. |
 | `auth.mode` | `file` | `file`, or `idp` with `config.idp`. |
@@ -149,18 +149,18 @@ kubectl -n acp rollout restart deployment/acp-gateway-controller deployment/acp-
 helm upgrade acp <chart> -n acp --reuse-values --set modules.ai-hub.enabled=true
 ```
 
-The observability module tells agents where to send spans and the console where to read traces. Its data plane (the OTel collector, `observability-query` and ClickHouse) runs outside this chart, for example as [`deployments/compose/observability`](../../compose/observability/docker-compose.yml) on a host of its own. `observability-query` keeps a database of its own there, a SQLite file in its volume or your PostgreSQL, which this chart doesn't create. The evaluation runners that score monitor runs run there too, beside `observability-query`: its runner port (8081) is in no Service or Ingress of this chart. On Kubernetes [the data plane's chart](../acp-observability/README.md#the-evaluation-runner) runs them. Give the module both of its URLs:
+The observability module tells agents where to send spans and the console where to read traces. Its data plane (the OTel collector, `observability-controller` and ClickHouse) runs outside this chart, for example as [`deployments/compose/observability`](../../compose/observability/docker-compose.yml) on a host of its own. `observability-controller` keeps a database of its own there, a SQLite file in its volume or your PostgreSQL, which this chart doesn't create. The evaluation runners that score monitor runs run there too, beside `observability-controller`: its runner port (8081) is in no Service or Ingress of this chart. On Kubernetes [the data plane's chart](../acp-observability/README.md#the-evaluation-runner) runs them. Give the module both of its URLs:
 
 ```bash
 helm upgrade acp <chart> -n acp --reuse-values \
   --set modules.observability.enabled=true \
   --set modules.observability.otlpEndpoint=https://otlp.example.com \
-  --set modules.observability.queryUrl=https://traces.example.com
+  --set modules.observability.controllerUrl=https://traces.example.com
 ```
 
 `modules.observability.gatewayOtlpEndpoint`, optional, is the collector's OTLP/gRPC port 4319 as AI gateways reach it, such as `https://gateway-otlp.example.com:4319`: `GET /api/v2/observability/setup` shows it, and ACP sends it, with a gateway key, to each gateway whose controller accepts it. With [the data plane's chart](../acp-observability/README.md#exposing-the-data-plane), gateways in the cluster reach `http://acp-observability-collector.observability.svc:4319`.
 
-`observability-query` needs a workload credential. Mint it in the running pod with `kubectl -n acp exec deploy/acp -- acp module credential observability observability-query` and give it to the data plane.
+`observability-controller` needs a workload credential. Mint it in the running pod with `kubectl -n acp exec deploy/acp -- acp module credential observability observability-controller` and give it to the data plane.
 
 ## Switch on Shadow AI Discovery
 

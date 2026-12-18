@@ -440,7 +440,8 @@ func TestObservabilitySpecMatchesRoutes(t *testing.T) {
 }
 
 // TestObservabilityServesNoTraces keeps span content out of acp: the
-// observability module mounts no trace route; observability-query serves them.
+// observability module mounts no trace route; observability-controller
+// serves them.
 func TestObservabilityServesNoTraces(t *testing.T) {
 	_, public, internal := mountedModule(t, observability.New())
 	for _, meta := range slices.Concat(public, internal) {

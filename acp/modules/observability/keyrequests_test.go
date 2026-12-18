@@ -108,7 +108,7 @@ func keysOn(t *testing.T, db *gorm.DB, core *fakeCore, wait time.Duration, log *
 	return k, h
 }
 
-// fakePlane stands in for observability-query: it signs what a key.sign asks for with a key of its own, as the signer does, and confirms each key.cancel.
+// fakePlane stands in for observability-controller: it signs what a key.sign asks for with a key of its own, as the signer does, and confirms each key.cancel.
 type fakePlane struct {
 	key *ecdsa.PrivateKey
 	// gatewayClaims and agentClaims, when set, change the claims of each gateway key and span key it signs.
@@ -238,7 +238,7 @@ func TestSpanKeyThatRanOutOnItsWayIsRefused(t *testing.T) {
 	k, h := keysOn(t, db, core, 5*time.Second, slog.New(slog.DiscardHandler))
 	plane := newFakePlane(t)
 	plane.agentClaims = func(c jwt.MapClaims) { c["exp"] = time.Now().Add(-time.Second).Unix() }
-	plane.serve(t, h, core.newCredential(QueryWorkload, ""))
+	plane.serve(t, h, core.newCredential(ControllerWorkload, ""))
 
 	_, err := k.AgentKey(context.Background(), spankeyv1.AgentKeyRequest{OrgID: orgA, Project: "shop", Agent: "bot", Lifetime: time.Second})
 	require.ErrorIs(t, err, spankeyv1.ErrInvalid)
@@ -262,7 +262,7 @@ func TestSpanKeyComesBackThroughAnotherCopy(t *testing.T) {
 	waitingCopy, _ := keysOn(t, db, core, 5*time.Second, discard)
 	_, other := keysOn(t, db, core, 5*time.Second, discard)
 	plane := newFakePlane(t)
-	plane.serve(t, other, core.newCredential(QueryWorkload, ""))
+	plane.serve(t, other, core.newCredential(ControllerWorkload, ""))
 
 	key, err := waitingCopy.AgentKey(context.Background(), spankeyv1.AgentKeyRequest{
 		OrgID: orgA, Project: "shop", Agent: "bot", Lifetime: time.Hour,
@@ -300,7 +300,7 @@ func TestSealedKeyOpensOnlyForTheWaitingCall(t *testing.T) {
 	require.NoError(t, h.queue(ctx, row.PlaneID, outbound{ID: row.ID, Kind: obsproto.KindKeySign, Body: ask, Expires: dbx.Now().Add(time.Minute)}))
 
 	// The plane answers, and its confirmation is held back so the message stays to be read.
-	conn := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	conn := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	conn.fullCopy()
 	msg := conn.next()
 	require.Equal(t, obsproto.KindKeySign, msg.Kind)
@@ -359,7 +359,7 @@ func TestNoPlaneMeansNoAnswer(t *testing.T) {
 	assert.ErrorIs(t, err, spankeyv1.ErrNoAnswer)
 	nothingLeft(t, db)
 
-	conn := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	conn := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	conn.fullCopy()
 	conn.quiet("no call waits for a key")
 }
@@ -514,7 +514,7 @@ func TestKeySignIsNotSentOnceItsCallGaveUp(t *testing.T) {
 		ID: id, Kind: obsproto.KindKeySign, Body: obsproto.KeySign{Kind: obsproto.KeyKindAgent}, Expires: dbx.Now().Add(-time.Second),
 	}))
 	assert.Equal(t, channelNotConnected, channelHealth(ctx, db, time.Now()), "health counts no message whose wait has ended")
-	conn := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	conn := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	conn.fullCopy()
 	conn.quiet("the call's wait has ended")
 	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 0 }, 5*time.Second, 10*time.Millisecond)
@@ -544,7 +544,7 @@ func TestSpanKeyRoute(t *testing.T) {
 	nothingLeft(t, db)
 
 	plane := newFakePlane(t)
-	credential := core.newCredential(QueryWorkload, "")
+	credential := core.newCredential(ControllerWorkload, "")
 	plane.serve(t, h, credential)
 	w = spanKeyCall(k, orgA, "/observability/agents/bot/span-key?project=shop", `{"expires_in":"720h"}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())

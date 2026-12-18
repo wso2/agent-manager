@@ -53,7 +53,7 @@ import {
   TraceListTimeRange,
 } from "@agent-management-platform/types";
 import {
-  isQueryUnreachable,
+  isControllerUnreachable,
   useGetMonitor,
   useListMonitors,
   useMonitorScores,
@@ -300,7 +300,7 @@ export const CompareMonitorComponent: React.FC = () => {
     refetch: refetchTargetScores,
   } = useMonitorScores(targetRead, targetScoreQuery, { enabled: canReadScores });
   const planeAway =
-    isQueryUnreachable(sourceScoresError) || isQueryUnreachable(targetScoresError);
+    isControllerUnreachable(sourceScoresError) || isControllerUnreachable(targetScoresError);
 
   const isLoading =
     isSourceMonitorLoading ||

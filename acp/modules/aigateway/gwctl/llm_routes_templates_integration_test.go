@@ -34,7 +34,7 @@ const llmTemplatesPath = "/llm-provider-templates"
 // llmTemplateDoc is a core template document with the given handle and spec.
 func llmTemplateDoc(handle string, spec map[string]any) map[string]any {
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "LlmProviderTemplate",
 		"metadata":   map[string]any{"name": handle},
 		"spec":       spec,

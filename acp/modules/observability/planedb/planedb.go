@@ -15,8 +15,9 @@
 // under the License.
 
 // Package planedb is the observability plane's own database, PostgreSQL or
-// SQLite, which only observability-query opens. Its tables are rendered from
-// schema/ by make schema, as a module's are, and applied when it is opened.
+// SQLite, which only observability-controller opens. Its tables are
+// rendered from schema/ by make schema, as a module's are, and applied when
+// it is opened.
 package planedb
 
 import (
@@ -191,7 +192,7 @@ func redact(err error, password string) string {
 type logWriter struct{ log *slog.Logger }
 
 func (w logWriter) Printf(format string, args ...any) {
-	w.log.Warn("observability-query: database: " + fmt.Sprintf(format, args...))
+	w.log.Warn("observability-controller: database: " + fmt.Sprintf(format, args...))
 }
 
 // migration is one rendered migration file.
@@ -271,7 +272,7 @@ func Migrate(ctx context.Context, db *gorm.DB) (int, error) {
 		recorded := map[string]string{}
 		for _, r := range rows {
 			if r.Component == coreComponent {
-				return errors.New("this is ACP's database: give observability-query a database of its own")
+				return errors.New("this is ACP's database: give observability-controller a database of its own")
 			}
 			if r.Component == component {
 				recorded[r.Version] = r.Checksum

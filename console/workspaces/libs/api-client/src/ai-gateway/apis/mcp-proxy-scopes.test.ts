@@ -96,7 +96,7 @@ describe("MCP proxy scope document conversions", () => {
     const document = documentFromScopeRequest({
       action: "read:orders", description: "read orders", tools: ["list"],
     } as never);
-    expect(document.apiVersion).toBe("ai-control-plane.choreolabs.com/v1");
+    expect(document.apiVersion).toBe("acp.choreolabs.com/v1");
     expect(document.kind).toBe("McpProxyScope");
     expect(document.metadata.name).toBe("read:orders");
     expect(document.spec).not.toHaveProperty("action");

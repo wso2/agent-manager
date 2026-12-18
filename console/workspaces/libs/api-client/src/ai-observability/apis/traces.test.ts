@@ -23,16 +23,16 @@ import {
   exportTraces,
   getSpanDetail,
   getTraceList,
-  isQueryUnreachable,
+  isControllerUnreachable,
   listTraceSpans,
-  queryGET,
+  controllerGET,
   toSpanList,
   toTraceExport,
   toTraceList,
   type ObserverTraceListParams,
 } from "./traces";
 
-const QUERY_URL = "http://localhost:9098";
+const CONTROLLER_URL = "http://localhost:9098";
 
 const mockFetch = vi.fn<typeof fetch>();
 
@@ -44,7 +44,7 @@ vi.mock("@agent-management-platform/auth", () => ({ fetchWithBackendToken }));
 
 const reader: TraceReader = async () => ({
   // A trailing slash, as an operator may set it.
-  queryUrl: `${QUERY_URL}/`,
+  queryUrl: `${CONTROLLER_URL}/`,
   projectId: "p-1",
   agentId: "a-1",
   token: "user-token",
@@ -76,7 +76,7 @@ const BASE_QUERY = {
 async function sentQuery(params: ObserverTraceListParams): Promise<Record<string, string>> {
   await getTraceList(params, reader);
   const { url } = sent();
-  expect(`${url.origin}${url.pathname}`).toBe(`${QUERY_URL}/api/v1/traces`);
+  expect(`${url.origin}${url.pathname}`).toBe(`${CONTROLLER_URL}/api/v1/traces`);
   return Object.fromEntries(url.searchParams);
 }
 
@@ -94,7 +94,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("observability-query calls", () => {
+describe("observability-controller calls", () => {
   it("send the user token as a bearer, with no cookies", async () => {
     await getTraceList(BASE, reader);
     const { init } = sent();
@@ -117,45 +117,45 @@ describe("observability-query calls", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
-  it("fail with the reader's error, asking observability-query nothing", async () => {
+  it("fail with the reader's error, asking observability-controller nothing", async () => {
     const err = new Error("HTTP error! status: 404");
     await expect(getTraceList(BASE, () => Promise.reject(err))).rejects.toBe(err);
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("say observability-query is not reachable when no response comes back", async () => {
+  it("say observability-controller is not reachable when no response comes back", async () => {
     const cause = new TypeError("Failed to fetch");
     mockFetch.mockRejectedValueOnce(cause);
     await expect(getTraceList(BASE, reader)).rejects.toMatchObject({
-      message: "observability-query is not reachable, or doesn't allow this console's address",
+      message: "observability-controller is not reachable, or doesn't allow this console's address",
       cause,
     });
   });
 
-  it("tell a missing answer from observability-query apart from a refusal", async () => {
-    /** getTraceList's error once observability-query answers status. */
+  it("tell a missing answer from observability-controller apart from a refusal", async () => {
+    /** getTraceList's error once observability-controller answers status. */
     const failure = (status: number) => {
       mockFetch.mockResolvedValueOnce(new Response(null, { status }));
       return getTraceList(BASE, reader).catch((e: unknown) => e);
     };
     mockFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     const noAnswer = await getTraceList(BASE, reader).catch((e: unknown) => e);
-    expect(isQueryUnreachable(noAnswer)).toBe(true);
+    expect(isControllerUnreachable(noAnswer)).toBe(true);
     for (const status of [502, 503, 504]) {
-      expect(isQueryUnreachable(await failure(status))).toBe(true);
+      expect(isControllerUnreachable(await failure(status))).toBe(true);
     }
     for (const status of [400, 403, 404, 500, 501]) {
-      expect(isQueryUnreachable(await failure(status))).toBe(false);
+      expect(isControllerUnreachable(await failure(status))).toBe(false);
     }
-    expect(isQueryUnreachable(new Error("boom"))).toBe(false);
-    expect(isQueryUnreachable(undefined)).toBe(false);
+    expect(isControllerUnreachable(new Error("boom"))).toBe(false);
+    expect(isControllerUnreachable(undefined)).toBe(false);
   });
 
-  it("not take an ACP lookup's gateway status for observability-query's", async () => {
+  it("not take an ACP lookup's gateway status for observability-controller's", async () => {
     const lookup = Object.assign(new Error("HTTP error! status: 503"), { status: 503 });
     const err = await getTraceList(BASE, () => Promise.reject(lookup)).catch((e: unknown) => e);
     expect(err).toBe(lookup);
-    expect(isQueryUnreachable(err)).toBe(false);
+    expect(isControllerUnreachable(err)).toBe(false);
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
@@ -165,7 +165,7 @@ describe("observability-query calls", () => {
     await expect(getTraceList(BASE, reader)).rejects.toBe(abort);
   });
 
-  it("fail with observability-query's message when it gives one", async () => {
+  it("fail with observability-controller's message when it gives one", async () => {
     mockFetch.mockResolvedValueOnce(
       new Response(JSON.stringify({ error: "Forbidden", message: "the permission to read traces is required" }), { status: 403 }),
     );
@@ -175,25 +175,25 @@ describe("observability-query calls", () => {
     });
   });
 
-  it("GET a path at the query URL with the project, the agent and the user token", async () => {
-    await queryGET("/monitors/m-1/runs", { limit: "5" }, reader);
+  it("GET a path at observability-controller's URL with the project, the agent and the user token", async () => {
+    await controllerGET("/monitors/m-1/runs", { limit: "5" }, reader);
     const get = sent();
     expect(get.init.method).toBe("GET");
     expect(get.init.credentials).toBe("omit");
     expect(new Headers(get.init.headers).get("Authorization")).toBe("Bearer user-token");
-    expect(`${get.url.origin}${get.url.pathname}`).toBe(`${QUERY_URL}/api/v1/monitors/m-1/runs`);
+    expect(`${get.url.origin}${get.url.pathname}`).toBe(`${CONTROLLER_URL}/api/v1/monitors/m-1/runs`);
     expect(Object.fromEntries(get.url.searchParams)).toEqual({
       projectId: "p-1", agentId: "a-1", limit: "5",
     });
   });
 
   it("send a list's key once per value, a comma in a value included", async () => {
-    await queryGET("/monitors/m-1/scores/timeseries", { evaluator: ["Tone, formal", "Help"] }, reader);
+    await controllerGET("/monitors/m-1/scores/timeseries", { evaluator: ["Tone, formal", "Help"] }, reader);
     expect(sent().url.searchParams.getAll("evaluator")).toEqual(["Tone, formal", "Help"]);
     expect(sent().url.search).toBe("?projectId=p-1&agentId=a-1&evaluator=Tone%2C+formal&evaluator=Help");
   });
 
-  it("read a trace's spans and one span at the query URL", async () => {
+  it("read a trace's spans and one span at observability-controller's URL", async () => {
     mockFetch.mockImplementation(async () => new Response(JSON.stringify({ spans: [] })));
     await listTraceSpans(
       { traceId: "t/1", startTime: "s", endTime: "e" },
@@ -205,7 +205,7 @@ describe("observability-query calls", () => {
     });
     await getSpanDetail({ traceId: "t/1", spanId: "s 1" }, reader);
     expect(sent(1).url.pathname).toBe("/api/v1/traces/t%2F1/spans/s%201");
-    expect(sent(1).url.origin).toBe(QUERY_URL);
+    expect(sent(1).url.origin).toBe(CONTROLLER_URL);
     expect(Object.fromEntries(sent(1).url.searchParams)).toEqual({ projectId: "p-1", agentId: "a-1" });
   });
 });
@@ -258,7 +258,7 @@ describe("exportTraces query string", () => {
   async function sentExportQuery(params: ObserverTraceListParams): Promise<Record<string, string>> {
     await exportTraces(params, reader);
     const { url } = sent();
-    expect(`${url.origin}${url.pathname}`).toBe(`${QUERY_URL}/api/v1/traces/export`);
+    expect(`${url.origin}${url.pathname}`).toBe(`${CONTROLLER_URL}/api/v1/traces/export`);
     return Object.fromEntries(url.searchParams);
   }
 

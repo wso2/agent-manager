@@ -53,7 +53,7 @@ const (
 	minIntervalMinutes     = 5
 	maxIntervalMinutes     = 30 * 24 * 60
 	maxPastWindow          = 30 * 24 * time.Hour
-	// maxMonitorCopyBytes is the largest a monitor may be as JSON in observability-query's copy, each evaluator's settings filled in.
+	// maxMonitorCopyBytes is the largest a monitor may be as JSON in observability-controller's copy, each evaluator's settings filled in.
 	maxMonitorCopyBytes = 1 << 20
 )
 
@@ -131,7 +131,7 @@ type MonitorSpec struct {
 type MonitorStatus struct {
 	State   string `json:"state"`
 	AgentID string `json:"agentId"`
-	// LatestRun is the last run observability-query reported, if any.
+	// LatestRun is the last run observability-controller reported, if any.
 	LatestRun *LatestRun `json:"latestRun,omitempty"`
 	// NextRunTime is when a started future monitor runs next, as its last run report said.
 	NextRunTime *time.Time `json:"nextRunTime,omitempty"`
@@ -481,7 +481,7 @@ func changeOf(spec MonitorSpec) monitorChange {
 // sameInt reports whether a and b are both unset or the same number.
 func sameInt(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 
-// checkCopySize refuses, in tx, a monitor whose copy for observability-query is over maxMonitorCopyBytes.
+// checkCopySize refuses, in tx, a monitor whose copy for observability-controller is over maxMonitorCopyBytes.
 func checkCopySize(tx *gorm.DB, orgID, id string) error {
 	monitors, err := copyMonitors(tx, "org_id = ? AND id = ?", orgID, id)
 	if err != nil {

@@ -350,7 +350,7 @@ export interface AgentSetup {
   plane: ObservabilityPlaneKind;
   /** The OTLP/HTTP base URL, without /v1/traces. */
   otlpEndpoint?: string;
-  /** observability-query's base URL. */
+  /** observability-controller's base URL. */
   queryUrl?: string;
   /** Where AI gateways send their spans, http(s)://host:port; absent when unset. */
   gatewayOtlpEndpoint?: string;
@@ -363,7 +363,7 @@ export interface ConnectObservabilityPlaneRequest {
   otlpEndpoint: string;
   /** The collector's OTLP/gRPC address, http(s)://host:port, as AI gateways reach it; "" for none. */
   gatewayOtlpEndpoint: string;
-  /** observability-query's base URL, as browsers reach it. */
+  /** observability-controller's base URL, as browsers reach it. */
   queryUrl: string;
 }
 
@@ -414,7 +414,7 @@ export interface ObservabilityPlane {
  * A plane as the API reads and writes it; the server sets its metadata, named by the plane's ID.
  */
 export interface ObservabilityPlaneDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1";
   kind: "ObservabilityPlane";
   metadata?: DocumentMetadata;
   spec: ConnectObservabilityPlaneRequest;

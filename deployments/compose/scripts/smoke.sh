@@ -97,8 +97,8 @@ PRS=$API/api/v2/projects
 # Agents are documents at /api/v2/agents; the project is the metadata project-id annotation, or ?project= on an agent's own path.
 AGS=$API/api/v2/agents
 EXT='"provisioning":{"type":"external"},"agentType":{"type":"external-agent-api","subType":"custom-api"}'
-agent_doc() { echo "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Agent\",\"metadata\":{\"name\":\"$1\",\"annotations\":{\"ai-control-plane.choreolabs.com/project-id\":\"$P\"}},\"spec\":{\"displayName\":\"$2\",$EXT${3:-}}}"; }
-check project-create 202 "$(code "${A[@]}" -X POST "$PRS" -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
+agent_doc() { echo "{\"apiVersion\":\"acp.choreolabs.com/v1\",\"kind\":\"Agent\",\"metadata\":{\"name\":\"$1\",\"annotations\":{\"acp.choreolabs.com/project-id\":\"$P\"}},\"spec\":{\"displayName\":\"$2\",$EXT${3:-}}}"; }
+check project-create 202 "$(code "${A[@]}" -X POST "$PRS" -d "{\"apiVersion\":\"acp.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
 check project-get 200 "$(code "${A[@]}" "$PRS/$P")"
 check agent-create 202 "$(code "${A[@]}" -X POST "$AGS" -d "$(agent_doc "$AG" "Ext $AG")")"
 check agent-get 200 "$(code "${A[@]}" "$AGS/$AG?project=$P")"
@@ -112,7 +112,7 @@ check events-types 200 "$(code "${A[@]}" "$API/api/v2/events/event-types")"
 # LLM providers and MCP servers are the core's; only a provider's gateway config is the AI Gateway's.
 LP=smoke-$RANDOM
 check llm-providers 200 "$(code "${A[@]}" "$API/api/v2/llm-providers")"
-check llm-provider-create 201 "$(code "${A[@]}" -X POST "$API/api/v2/llm-providers" -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"LlmProvider\",\"metadata\":{\"name\":\"$LP\"},\"spec\":{\"displayName\":\"Smoke $LP\",\"template\":\"openai\",\"upstream\":{}}}")"
+check llm-provider-create 201 "$(code "${A[@]}" -X POST "$API/api/v2/llm-providers" -d "{\"apiVersion\":\"acp.choreolabs.com/v1\",\"kind\":\"LlmProvider\",\"metadata\":{\"name\":\"$LP\"},\"spec\":{\"displayName\":\"Smoke $LP\",\"template\":\"openai\",\"upstream\":{}}}")"
 check llm-provider-gateway-config "$(pick 200 501)" "$(code "${A[@]}" "$API/api/v2/llm-providers/$LP/gateway-config")"
 check llm-provider-delete 204 "$(code "${A[@]}" -X DELETE "$API/api/v2/llm-providers/$LP")"
 check mcp-servers 200 "$(code "${A[@]}" "$API/api/v2/mcp-servers")"
@@ -148,8 +148,8 @@ check ws-internal "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/ws/gateways
 check gateway-import "$(pick 401 404)" "$(code -k -X POST "$INT/api/internal/v1/artifacts/import-gateway-artifacts")"
 # Where a gateway fetches an organization's own LLM provider template; it needs the gateway's api-key.
 check gateway-llm-template "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/llm-provider-templates/smoke")"
-# Trace content is served by observability-query, outside acp: acp-api has no
-# trace routes, whether or not the observability module is on.
+# Trace content is served by observability-controller, outside acp: acp-api
+# has no trace routes, whether or not the observability module is on.
 OBS=$API/api/v2/observability/traces
 WINDOW="startTime=2026-01-01T00:00:00Z&endTime=2026-01-02T00:00:00Z"
 check traces-not-in-acp 404 "$(code "${A[@]}" "$OBS?project=$P&agent=$AG&$WINDOW")"

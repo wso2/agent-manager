@@ -38,7 +38,7 @@ func gwDoc(name string, spec map[string]any) map[string]any {
 		s[k] = v
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Gateway",
+		"apiVersion": "acp.choreolabs.com/v1", "kind": "Gateway",
 		"metadata": map[string]any{"name": name}, "spec": s,
 	}
 }

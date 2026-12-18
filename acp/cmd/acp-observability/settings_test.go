@@ -92,9 +92,9 @@ func TestShippedSettingsFileLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 	for key, want := range map[string]string{
-		"clickhouse.url":                  "http://clickhouse:8123",
-		"query.allowed_origins":           "",
-		"query.core_insecure_skip_verify": "",
+		"clickhouse.url":                       "http://clickhouse:8123",
+		"controller.allowed_origins":           "",
+		"controller.core_insecure_skip_verify": "",
 	} {
 		if got := config(key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
@@ -129,8 +129,8 @@ func TestShippedSettingsFileLoads(t *testing.T) {
 }
 
 // TestInitWithTheShippedSettingsFile: init with the shipped file gives
-// observability-query the file's values. Beside acp-api the Compose file's
-// variables set the one-machine values; in hybrid mode, with query.core_host
+// observability-controller the file's values. Beside acp-api the Compose file's
+// variables set the one-machine values; in hybrid mode, with controller.core_host
 // uncommented, it stands for the addresses and the certificate is checked.
 func TestInitWithTheShippedSettingsFile(t *testing.T) {
 	b, err := os.ReadFile(shippedSettings)
@@ -147,28 +147,28 @@ func TestInitWithTheShippedSettingsFile(t *testing.T) {
 		env, want  map[string]string
 	}{
 		{"beside acp-api", shippedSettings, map[string]string{
-			"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL":               "wss://acp-api:9243/api/internal/v1/ws/observability/connect",
-			"MODULE_OBSERVABILITY_QUERY_KEYS_URL":                  "http://acp-api:8080/auth/external/jwks.json",
-			"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE":           "/acp/credential/observability-query",
-			"MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS":           "http://localhost:9000,http://localhost:3000",
-			"MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY": "true",
+			"MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL":               "wss://acp-api:9243/api/internal/v1/ws/observability/connect",
+			"MODULE_OBSERVABILITY_CONTROLLER_KEYS_URL":                  "http://acp-api:8080/auth/external/jwks.json",
+			"MODULE_OBSERVABILITY_CONTROLLER_CREDENTIAL_FILE":           "/acp/credential/observability-controller",
+			"MODULE_OBSERVABILITY_CONTROLLER_ALLOWED_ORIGINS":           "http://localhost:9000,http://localhost:3000",
+			"MODULE_OBSERVABILITY_CONTROLLER_CORE_INSECURE_SKIP_VERIFY": "true",
 		}, map[string]string{
-			"query.core_host":                 "",
-			"query.channel_url":               "wss://acp-api:9243/api/internal/v1/ws/observability/connect",
-			"query.keys_url":                  "http://acp-api:8080/auth/external/jwks.json",
-			"query.credential_file":           "/acp/credential/observability-query",
-			"query.allowed_origins":           "http://localhost:9000,http://localhost:3000",
-			"query.core_insecure_skip_verify": "true",
+			"controller.core_host":                 "",
+			"controller.channel_url":               "wss://acp-api:9243/api/internal/v1/ws/observability/connect",
+			"controller.keys_url":                  "http://acp-api:8080/auth/external/jwks.json",
+			"controller.credential_file":           "/acp/credential/observability-controller",
+			"controller.allowed_origins":           "http://localhost:9000,http://localhost:3000",
+			"controller.core_insecure_skip_verify": "true",
 		}},
 		{"hybrid mode", hybrid, map[string]string{
-			"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": "/run/secrets/observability-query-credential",
+			"MODULE_OBSERVABILITY_CONTROLLER_CREDENTIAL_FILE": "/run/secrets/observability-controller-credential",
 		}, map[string]string{
-			"query.core_host":                 "acp.example.com",
-			"query.channel_url":               "wss://acp.example.com:9243/api/internal/v1/ws/observability/connect",
-			"query.keys_url":                  "https://acp.example.com/auth/external/jwks.json",
-			"query.credential_file":           "/run/secrets/observability-query-credential",
-			"query.allowed_origins":           "https://acp.example.com",
-			"query.core_insecure_skip_verify": "false",
+			"controller.core_host":                 "acp.example.com",
+			"controller.channel_url":               "wss://acp.example.com:9243/api/internal/v1/ws/observability/connect",
+			"controller.keys_url":                  "https://acp.example.com/auth/external/jwks.json",
+			"controller.credential_file":           "/run/secrets/observability-controller-credential",
+			"controller.allowed_origins":           "https://acp.example.com",
+			"controller.core_insecure_skip_verify": "false",
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -181,7 +181,7 @@ func TestInitWithTheShippedSettingsFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			clearSettings(t)
-			file, err := loadSettings(filepath.Join(dir, "query", "settings.yaml"), settings())
+			file, err := loadSettings(filepath.Join(dir, "controller", "settings.yaml"), settings())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -193,7 +193,7 @@ func TestInitWithTheShippedSettingsFile(t *testing.T) {
 			tc.want["clickhouse.url"] = "http://clickhouse:8123"
 			for key, want := range tc.want {
 				if got := config(key); got != want {
-					t.Errorf("query's %s = %q, want %q", key, got, want)
+					t.Errorf("controller's %s = %q, want %q", key, got, want)
 				}
 			}
 		})

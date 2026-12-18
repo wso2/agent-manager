@@ -35,7 +35,7 @@ func sampleGateway(name, uid string, gwType amsvc.GatewayType) amsvc.GatewayDocu
 	endpoint := name + ".example.com"
 	state := amsvc.GatewayStatus("ACTIVE")
 	return amsvc.GatewayDocument{
-		ApiVersion: "ai-control-plane.choreolabs.com/v1",
+		ApiVersion: "acp.choreolabs.com/v1",
 		Kind:       "Gateway",
 		Metadata:   amsvc.GatewayDocumentMetadata{Name: name, Uid: &id, CreationTimestamp: &created},
 		Spec: amsvc.GatewaySpec{

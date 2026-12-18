@@ -78,7 +78,7 @@ func evalMonitor(suffix string) string {
 }
 
 // obsAPIVersion is the apiVersion of the evaluation documents.
-const obsAPIVersion = "ai-control-plane.choreolabs.com/v1"
+const obsAPIVersion = "acp.choreolabs.com/v1"
 
 // monitorDoc is a Monitor document of the test agent named name, with spec.
 func monitorDoc(name string, spec map[string]any) map[string]any {

@@ -510,7 +510,7 @@ func with(doc map[string]any, key string, value any) map[string]any {
 	return doc
 }
 
-// TestMonitorCopyIsAtMostOneMebibyte: a monitor whose copy for observability-query is over 1 MiB once each evaluator's
+// TestMonitorCopyIsAtMostOneMebibyte: a monitor whose copy for observability-controller is over 1 MiB once each evaluator's
 // settings are filled in is refused, when it is made and when it is changed, and nothing of it is kept.
 func TestMonitorCopyIsAtMostOneMebibyte(t *testing.T) {
 	w := newEvalWorld(t)
@@ -935,7 +935,7 @@ func TestDocumentsAreChecked(t *testing.T) {
 		name, method, target string
 		body                 map[string]any
 	}{
-		{"another apiVersion", http.MethodPost, monitorsURL, top(futureMonitor("m", acc), "apiVersion", "ai-control-plane.choreolabs.com/v2")},
+		{"another apiVersion", http.MethodPost, monitorsURL, top(futureMonitor("m", acc), "apiVersion", "acp.choreolabs.com/v2")},
 		{"another kind", http.MethodPost, monitorsURL, top(futureMonitor("m", acc), "kind", kindEvaluator)},
 		{"another project", http.MethodPost, monitorsURL, annotated(futureMonitor("m", acc), "other", "bot")},
 		{"another agent", http.MethodPost, monitorsURL, annotated(futureMonitor("m", acc), "shop", "other")},

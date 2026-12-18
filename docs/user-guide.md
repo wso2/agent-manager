@@ -429,7 +429,7 @@ New secrets are sealed with the new key, and each existing one is resealed the n
 
 ### Back up
 
-Stop ACP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `acp`): the ACP database (SQLite, or your PostgreSQL or SQL Server), `acp-secrets` and the gateway's state, and your `config.yaml`. With the observability module, also back up `observability-data` and `observability-signing`, but not to the same place: observability-query's own database, which alone holds the monitor runs, and its keys, one of which opens the judge keys stored in that database ([observability-query's own database](platform/observability.md#observability-querys-own-database)).
+Stop ACP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `acp`): the ACP database (SQLite, or your PostgreSQL or SQL Server), `acp-secrets` and the gateway's state, and your `config.yaml`. With the observability module, also back up `observability-data` and `observability-signing`, but not to the same place: observability-controller's own database, which alone holds the monitor runs, and its keys, one of which opens the judge keys stored in that database ([observability-controller's own database](platform/observability.md#observability-controllers-own-database)).
 
 ## Troubleshooting
 

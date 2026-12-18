@@ -1,38 +1,38 @@
 #!/usr/bin/env bash
 # smoke-observability.sh — smoke-test the observability data plane (a stack
 # started with COMPOSE_PROFILES=observability, with the bundled ClickHouse or
-# your own): an agent sends spans straight to the OTel collector
-# with its agent key, and they are read back from observability-query with the
+# your own): an agent sends spans straight to the OTel collector with its
+# agent key, and they are read back from observability-controller with the
 # token of a signed-in user.
 #
 #   scripts/smoke-observability.sh [--key-checks | --kubernetes]
 #
 # Signs in as admin, creates a project and an external agent and gets the
-# agent's span key from acp-api, which observability-query signs. Then it
+# agent's span key from acp-api, which observability-controller signs. Then it
 # checks that:
-#   - the collector's and observability-query's ports are published on
+#   - the collector's and observability-controller's ports are published on
 #     127.0.0.1 only and the bundled ClickHouse's on no address; the
-#     collector shares no network with acp-api, and observability-query
+#     collector shares no network with acp-api, and observability-controller
 #     shares one only with acp-api, and, with the ThunderID overlay, none
 #     with ThunderID, whose keys it reaches through this machine;
 #   - acp-api and acp-init mount no data-plane folder and hold no store
-#     setting; observability-query never mounts acp-api's data, runs as 1000
-#     with a read-only root filesystem, and its credential is 0600, owned by
-#     1000, and kept when its step runs again;
-#   - observability-query alone mounts its signing folder, observability-init
-#     included, 0700, with its signing key 0600, both owned by 1000; the
-#     collector mounts no keys file, and reads observability-query's keys
-#     URL, which serves its signing key first, only ES256 keys, and no
-#     private part;
+#     setting; observability-controller never mounts acp-api's data, runs as
+#     1000 with a read-only root filesystem, and its credential is 0600,
+#     owned by 1000, and kept when its step runs again;
+#   - observability-controller alone mounts its signing folder,
+#     observability-init included, 0700, with its signing key 0600, both
+#     owned by 1000; the collector mounts no keys file, and reads
+#     observability-controller's keys URL, which serves its signing key
+#     first, only ES256 keys, and no private part;
 #   - with the bundled gateway, acp-api writes its key 0640 in a 0750
 #     folder, both owned by 1000, and gateway-runtime can read it; the key
 #     names the gateway key issuer, and the keys URL serves its public key;
-#   - observability-query skips the check of acp-api's self-signed
+#   - observability-controller skips the check of acp-api's self-signed
 #     certificate only because its setting says so, logged that warning
 #     once, and connected without a restart;
 #   - the schema step applied the schema reading only its own folder;
 #   - the module shows agents the collector's address and the console
-#     observability-query's, and acp-api serves no trace route;
+#     observability-controller's, and acp-api serves no trace route;
 #   - a raw OTLP/HTTP span sent with the key is stored under the key's
 #     organization, project and agent, whatever the span itself claims, and
 #     is read back with a user token; a user of another organization reads
@@ -40,7 +40,7 @@
 #     token reads nothing;
 #   - with the bundled gateway, a call it refuses for want of an API key,
 #     carrying that span in traceparent, adds one gateway span under it;
-#   - `acp module health observability` shows observability-query connected,
+#   - `acp module health observability` shows observability-controller connected,
 #     no connected plane, the store answering and a newest span no older
 #     than this run, and names the collector and the keys' last fetch from
 #     its report; with the evaluation runner's file on, it also says a runner
@@ -49,7 +49,7 @@
 #     key acp-api's own agent key route signs, keys from other issuers or
 #     signed by another key, an expired span key and a key with an unknown kid;
 #   - with acp-api stopped, the user token still reads; with
-#     observability-query stopped, the channel line says not connected;
+#     observability-controller stopped, the channel line says not connected;
 #   - with the module off (acp-api recreated without it in ACP_MODULES), the
 #     span key route answers 501, the keys URL serves no key, so the
 #     collector, restarted to drop the keys it keeps for 5 minutes, refuses
@@ -59,15 +59,15 @@
 # --key-checks also checks the keys (about 3 minutes; it stops and recreates
 # acp-api, and restores its signing keys at the end): an unknown kid makes no
 # one fetch acp-api's keys sooner; while acp-api is down spans are accepted,
-# also after observability-query and the collector restart, while reads wait
-# for acp-api's keys; observability-query reconnects once acp-api is back; and
-# a rotation of acp-api's signing key, which signs user tokens, in the
-# documented order reaches observability-query.
-# Last, it deletes the agent and checks in ClickHouse itself that
-# observability-query deleted the agent's spans once their delete was queued.
-# Those store checks run clickhouse-client as ClickHouse's default user inside
-# STORE_CONTAINER (your own ClickHouse's container), else inside the bundled
-# ClickHouse; with neither, they are skipped. They never use a store password.
+# also after observability-controller and the collector restart, while reads
+# wait for acp-api's keys; observability-controller reconnects once acp-api is
+# back; and a rotation of acp-api's signing key, which signs user tokens, in
+# the documented order reaches observability-controller. Last, it deletes the
+# agent and checks in ClickHouse itself that observability-controller deleted
+# the agent's spans once their delete was queued. Those store checks run
+# clickhouse-client as ClickHouse's default user inside STORE_CONTAINER (your
+# own ClickHouse's container), else inside the bundled ClickHouse; with
+# neither, they are skipped. They never use a store password.
 #
 # --kubernetes smokes the Helm charts instead: the data plane's chart
 # (deployments/helm/acp-observability) beside the acp chart, both reached
@@ -83,16 +83,15 @@
 # (otel) names the store's database.
 #
 # Settings come from the environment, else from .env next to the compose
-# files: ACP_API_PORT, ACP_OTLP_PORT, ACP_QUERY_PORT, ACP_GATEWAY_OTLP_URL (the
-# collector's gateway port as the module's setup names it,
-# http://otel-collector:4319), GATEWAY_HOST, GATEWAY_PORT and
-# COMPOSE_PROJECT_NAME.
-# It recreates acp-api with the compose files and the module list it was
-# started with.
-# The admin password is ACP_ADMIN_PASSWORD if set, else the one acp-init
-# generated. Tokens, keys and the secrets the log check looks for stay in 0600
-# files in a temporary folder removed on exit, are sent with curl -H @file or
-# grep -f, and are never printed. Exits non-zero if any check fails.
+# files: ACP_API_PORT, ACP_OTLP_PORT, ACP_OBSERVABILITY_CONTROLLER_PORT,
+# ACP_GATEWAY_OTLP_URL (the collector's gateway port as the module's setup
+# names it, http://otel-collector:4319), GATEWAY_HOST, GATEWAY_PORT and
+# COMPOSE_PROJECT_NAME. It recreates acp-api with the compose files and the
+# module list it was started with. The admin password is ACP_ADMIN_PASSWORD if
+# set, else the one acp-init generated. Tokens, keys and the secrets the log
+# check looks for stay in 0600 files in a temporary folder removed on exit,
+# are sent with curl -H @file or grep -f, and are never printed. Exits
+# non-zero if any check fails.
 set -uo pipefail
 
 KEY_CHECKS=no KUBERNETES=no
@@ -119,8 +118,8 @@ setting() { # NAME DEFAULT: the environment, else .env, else DEFAULT
 API=http://localhost:$(setting ACP_API_PORT 9000)
 OTLP_PORT=$(setting ACP_OTLP_PORT 4318)
 OTLP=http://localhost:$OTLP_PORT
-QUERY_PORT=$(setting ACP_QUERY_PORT 9098)
-QUERY=http://localhost:$QUERY_PORT
+CONTROLLER_PORT=$(setting ACP_OBSERVABILITY_CONTROLLER_PORT 9098)
+CONTROLLER=http://localhost:$CONTROLLER_PORT
 GATEWAY_OTLP=$(setting ACP_GATEWAY_OTLP_URL http://otel-collector:4319)
 GW=http://$(setting GATEWAY_HOST default-default.gateway.localhost):$(setting GATEWAY_PORT 19080)
 PROJECT=$(setting COMPOSE_PROJECT_NAME acp)
@@ -149,13 +148,13 @@ else
   INIT_C=$(container acp-init -a)
   THUNDER_C=$(container thunder)
   COLLECTOR_C=$(container otel-collector)
-  QUERY_C=$(container observability-query)
+  CONTROLLER_C=$(container observability-controller)
   MIGRATE_C=$(container observability-migrate -a)
   OBS_INIT_C=$(container observability-init -a)
   CREDENTIAL_C=$(container observability-credential -a)
   BUNDLED_C=$(container clickhouse)
   STORE_C=${STORE_CONTAINER:-$BUNDLED_C}
-  if [ -z "$API_C" ] || [ -z "$COLLECTOR_C" ] || [ -z "$QUERY_C" ] ||
+  if [ -z "$API_C" ] || [ -z "$COLLECTOR_C" ] || [ -z "$CONTROLLER_C" ] ||
     [ -z "$MIGRATE_C" ] || [ -z "$OBS_INIT_C" ] || [ -z "$CREDENTIAL_C" ]; then
     echo "The observability data plane of Compose project $PROJECT is not running (COMPOSE_PROFILES=observability make up)" >&2
     exit 2
@@ -168,7 +167,7 @@ else
   }
   # Runs a command in the store: COMMAND...
   in_store() { docker exec "$STORE_C" "$@"; }
-  OBS_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$QUERY_C")
+  OBS_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$CONTROLLER_C")
   # Reads files from CONTAINER's volumes as root, in a throwaway container of
   # the data plane's image: CONTAINER COMMAND...
   in_volumes_of() { local c=$1; shift; docker run --rm --volumes-from "$c" --user 0:0 --network none --entrypoint "$1" "$OBS_IMAGE" "${@:2}"; }
@@ -202,7 +201,7 @@ SIGNING_KEY=$JWT_DIR/private.pem
 P=obs-smoke-$RANDOM
 AG=obs-agent-$RANDOM
 LP=obs-smoke-llm-$RANDOM
-CREATED=no DELETED=no LP_CREATED=no ROTATING=no STOPPED=no QUERY_STOPPED=no MODULE_OFF=no
+CREATED=no DELETED=no LP_CREATED=no ROTATING=no STOPPED=no CONTROLLER_STOPPED=no MODULE_OFF=no
 pass=0 fail=0 skipped=0
 
 check() { # NAME WANT GOT
@@ -228,16 +227,18 @@ healthy() { # CONTAINER: waits up to 2 minutes for it to be healthy
   return 1
 }
 jwks_fetches() { docker logs "$API_C" 2>&1 | grep -c 'GetJWKS request received'; }
-# observability-query's keys URL, as the collector reads it.
+# observability-controller's keys URL, as the collector reads it.
 keys_url() {
-  if [ "$KUBERNETES" = yes ]; then curl -s "$QUERY/keys"
-  else docker exec "$QUERY_C" wget -qO- http://127.0.0.1:8080/keys; fi
+  if [ "$KUBERNETES" = yes ]; then curl -s "$CONTROLLER/keys"
+  else docker exec "$CONTROLLER_C" wget -qO- http://127.0.0.1:8080/keys; fi
 }
 keys_count() { keys_url | jq '.keys | length'; }
-# Restarts observability-query, which downloads acp-api's keys as it starts.
-restart_query() { docker restart "$QUERY_C" >/dev/null && healthy "$QUERY_C"; }
+# Restarts observability-controller, which downloads acp-api's keys as it
+# starts.
+restart_controller() { docker restart "$CONTROLLER_C" >/dev/null && healthy "$CONTROLLER_C"; }
 # Whether CONTAINER logged that it connected to the core since SINCE, waiting
-# up to 90 seconds, past observability-query's retry backoff: CONTAINER SINCE.
+# up to 90 seconds, past observability-controller's retry backoff: CONTAINER
+# SINCE.
 reconnected() {
   local _
   for _ in $(seq 90); do
@@ -289,8 +290,8 @@ signin() {
 }
 api() { curl -s -o "$BODY" -w '%{http_code}' -H "@$DIR/user.h" -H 'Content-Type: application/json' "$@"; }
 
-# Gets a span key for the smoke agent from acp-api, which observability-query
-# signs: OUT_JWT [BODY].
+# Gets a span key for the smoke agent from acp-api, which
+# observability-controller signs: OUT_JWT [BODY].
 agent_key() {
   local body=${2:-'{}'}
   api -X POST "$API/api/v2/observability/agents/$AG/span-key?project=$P" -d "$body" >/dev/null
@@ -349,18 +350,18 @@ send() {
   curl -s -o /dev/null -w '%{http_code}' ${auth[@]+"${auth[@]}"} -H 'Content-Type: application/json' \
     --data-binary "@$DIR/span.json" "$OTLP/v1/traces"
 }
-# Reads from observability-query: HEADER_FILE|- PATH.
-read_query() {
+# Reads from observability-controller: HEADER_FILE|- PATH.
+read_controller() {
   local auth=()
   [ "$1" != - ] && auth=(-H "@$1")
-  curl -s -o "$BODY" -w '%{http_code}' ${auth[@]+"${auth[@]}"} "$QUERY/api/v1$2"
+  curl -s -o "$BODY" -w '%{http_code}' ${auth[@]+"${auth[@]}"} "$CONTROLLER/api/v1$2"
 }
 # Whether the agent's trace list, read with HEADER_FILE (the user token by
 # default), holds TRACE, waiting up to WAIT seconds: TRACE [WAIT [HEADER_FILE]].
 stored() {
   local _
   for _ in $(seq "${2:-30}"); do
-    read_query "${3:-$DIR/user.h}" "$LIST&limit=1000" >/dev/null
+    read_controller "${3:-$DIR/user.h}" "$LIST&limit=1000" >/dev/null
     jq -e --arg t "$1" '.list | any(.traceId == $t)' "$BODY" >/dev/null 2>&1 && { echo yes; return; }
     sleep 1
   done
@@ -382,7 +383,7 @@ gateway_call() {
 gateway_parents() {
   local _ got=
   for _ in $(seq 30); do
-    read_query "$DIR/user.h" "/traces/$1/spans?$SCOPE&$WINDOW" >/dev/null
+    read_controller "$DIR/user.h" "/traces/$1/spans?$SCOPE&$WINDOW" >/dev/null
     got=$(jq -r '[.list[]? | select(.source == "gateway") | .parentSpanId] | join(",")' "$BODY" 2>/dev/null)
     [ -n "$got" ] && break
     sleep 1
@@ -431,7 +432,7 @@ channel_becomes() {
 }
 
 cleanup() {
-  if [ "$QUERY_STOPPED" = yes ]; then docker start "$QUERY_C" >/dev/null; healthy "$QUERY_C"; fi
+  if [ "$CONTROLLER_STOPPED" = yes ]; then docker start "$CONTROLLER_C" >/dev/null; healthy "$CONTROLLER_C"; fi
   if [ "$STOPPED" = yes ]; then docker start "$API_C" >/dev/null; healthy "$API_C"; fi
   if [ "$MODULE_OFF" = yes ]; then
     echo "== turning the observability module on again"
@@ -443,7 +444,7 @@ cleanup() {
       rm -f $JWT_DIR/private-key-2.pem $JWT_DIR/public-key-2.pem"
     "${COMPOSE[@]}" up -d --no-deps --wait acp-api >/dev/null 2>&1 || echo "WARN acp-api did not come back up" >&2
     API_C=$(container acp-api)
-    restart_query
+    restart_controller
   fi
   if [ "$CREATED" = yes ]; then
     signin
@@ -459,7 +460,7 @@ trap cleanup EXIT
 if [ "$KUBERNETES" = no ]; then
   # --- Network ---------------------------------------------------------------------
   check otlp-port-published "127.0.0.1:$OTLP_PORT" "$(docker port "$COLLECTOR_C" 4318/tcp | tr '\n' ' ' | sed 's/ $//')"
-  check query-port-published "127.0.0.1:$QUERY_PORT" "$(docker port "$QUERY_C" 8080/tcp | tr '\n' ' ' | sed 's/ $//')"
+  check controller-port-published "127.0.0.1:$CONTROLLER_PORT" "$(docker port "$CONTROLLER_C" 8080/tcp | tr '\n' ' ' | sed 's/ $//')"
   if [ -n "$BUNDLED_C" ]; then
     check store-not-published "" "$(docker port "$BUNDLED_C")"
   else
@@ -470,18 +471,18 @@ if [ "$KUBERNETES" = no ]; then
   members() { # NETWORK...: the containers on them
     docker network inspect -f '{{range $id, $_ := .Containers}}{{$id}} {{end}}' "$@" | tr ' ' '\n' | sed '/^$/d' | cut -c1-12 | sort -u
   }
-  SHARED_WITH_API=$(comm -12 <(networks "$QUERY_C") <(networks "$API_C"))
-  check query-shares-internal-network-only-with-api "$API_C " "$(members $SHARED_WITH_API | grep -vx "$QUERY_C" | tr '\n' ' ')"
+  SHARED_WITH_API=$(comm -12 <(networks "$CONTROLLER_C") <(networks "$API_C"))
+  check controller-shares-internal-network-only-with-api "$API_C " "$(members $SHARED_WITH_API | grep -vx "$CONTROLLER_C" | tr '\n' ' ')"
   # ThunderID runs only with .github/compose/thunder.yml.
   if [ -n "$THUNDER_C" ]; then
-    for c in "$QUERY_C" "$COLLECTOR_C"; do
+    for c in "$CONTROLLER_C" "$COLLECTOR_C"; do
       name=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")
       check "$name-shares-no-network-with-thunder" "" "$(comm -12 <(networks "$c") <(networks "$THUNDER_C") | tr '\n' ' ')"
     done
-    # observability-query reaches ThunderID's keys through this machine, as the docs set.
+    # observability-controller reaches ThunderID's keys through this machine, as the docs set.
     THUNDER_OUT=$(docker port "$THUNDER_C" | head -1 | sed 's/.*://')
-    check query-reaches-thunder-keys-through-host yes \
-      "$(yes_no docker exec "$QUERY_C" wget -qO /dev/null -T 5 "http://host.docker.internal:$THUNDER_OUT/oauth2/jwks")"
+    check controller-reaches-thunder-keys-through-host yes \
+      "$(yes_no docker exec "$CONTROLLER_C" wget -qO /dev/null -T 5 "http://host.docker.internal:$THUNDER_OUT/oauth2/jwks")"
   else
     skip thunder-network-checks "the stack runs no ThunderID"
   fi
@@ -492,10 +493,10 @@ if [ "$KUBERNETES" = no ]; then
   for target in acp-api:8080 "$API_IP:8080"; do
     check "collector-cannot-reach-api ($target)" 000 "$(in_collector -o /dev/null -w '%{http_code}' "http://$target/healthz")"
   done
-  # The collector reaches observability-query's keys URL on a network only the two share.
-  check collector-reaches-keys-url 200 "$(in_collector -o /dev/null -w '%{http_code}' http://observability-query:8080/keys)"
-  KEYS_NET=$(comm -12 <(networks "$COLLECTOR_C") <(networks "$QUERY_C"))
-  check keys-network-holds-only-query-and-collector "$(printf '%s\n' "$COLLECTOR_C" "$QUERY_C" | sort | tr '\n' ' ')" \
+  # The collector reaches observability-controller's keys URL on a network only the two share.
+  check collector-reaches-keys-url 200 "$(in_collector -o /dev/null -w '%{http_code}' http://observability-controller:8080/keys)"
+  KEYS_NET=$(comm -12 <(networks "$COLLECTOR_C") <(networks "$CONTROLLER_C"))
+  check keys-network-holds-only-controller-and-collector "$(printf '%s\n' "$COLLECTOR_C" "$CONTROLLER_C" | sort | tr '\n' ' ')" \
     "$(members $KEYS_NET | tr '\n' ' ')"
 
   # --- What acp holds ----------------------------------------------------------------
@@ -507,38 +508,38 @@ if [ "$KUBERNETES" = no ]; then
     check "$name-mounts-no-data-plane-folder" "" "$(volumes_of "$c" | grep -E '^observability-' | tr '\n' ' ')"
     check "$name-holds-no-store-setting" "" "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -E '^MODULE_OBSERVABILITY_CLICKHOUSE_' | cut -d= -f1 | tr '\n' ' ')"
   done
-  # observability-query never mounts acp-api's data or secrets, runs as 1000
-  # with a read-only root filesystem, and reads its credential, 0600 and owned
-  # by 1000.
-  check query-mounts-no-acp-data "" "$(volumes_of "$QUERY_C" | grep -E '^acp-(data|secrets|shared-secrets)$' | tr '\n' ' ')"
-  check query-user 1000:1000 "$(docker inspect -f '{{.Config.User}}' "$QUERY_C")"
-  check query-read-only true "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$QUERY_C")"
-  check credential-file "600 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /acp/credential/observability-query)"
+  # observability-controller never mounts acp-api's data or secrets, runs as
+  # 1000 with a read-only root filesystem, and reads its credential, 0600 and
+  # owned by 1000.
+  check controller-mounts-no-acp-data "" "$(volumes_of "$CONTROLLER_C" | grep -E '^acp-(data|secrets|shared-secrets)$' | tr '\n' ' ')"
+  check controller-user 1000:1000 "$(docker inspect -f '{{.Config.User}}' "$CONTROLLER_C")"
+  check controller-read-only true "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$CONTROLLER_C")"
+  check credential-file "600 1000:1000" "$(in_volumes_of "$CONTROLLER_C" stat -c '%a %u:%g' /acp/credential/observability-controller)"
   check credential-step-done 0 "$(docker inspect -f '{{.State.ExitCode}}' "$CREDENTIAL_C")"
   # Run again, the credential step keeps the credential.
-  credential_sum() { in_volumes_of "$QUERY_C" sha256sum /acp/credential/observability-query | cut -d' ' -f1; }
+  credential_sum() { in_volumes_of "$CONTROLLER_C" sha256sum /acp/credential/observability-controller | cut -d' ' -f1; }
   before=$(credential_sum)
   "${COMPOSE[@]}" run --rm --no-deps observability-credential > "$DIR/credential.out" 2>&1
   check credential-rerun-keeps-it yes "$(yes_no grep -q 'kept the credential already in' "$DIR/credential.out")"
   check credential-unchanged "$before" "$(credential_sum)"
-  # observability-query skips the check of acp-api's self-signed certificate
+  # observability-controller skips the check of acp-api's self-signed certificate
   # only because its setting says so, logged that warning once since it last
   # started, and connected without a restart.
-  check query-skips-core-cert-check-by-setting true "$(in_volumes_of "$QUERY_C" cat /acp/query/settings.yaml | flat_settings | sed -n 's/^query.core_insecure_skip_verify: "*\([a-z]*\)"*$/\1/p')"
-  check query-warned-of-skipped-cert-check-once 1 "$(docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$QUERY_C")" "$QUERY_C" 2>&1 | grep -c "not checking acp-api's certificate (MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)")"
-  check query-restarts 0 "$(docker inspect -f '{{.RestartCount}}' "$QUERY_C")"
-  check query-connected-to-core yes "$(yes_no grep -q 'connected to the core' <(docker logs "$QUERY_C" 2>&1))"
-  # observability-query alone mounts its signing folder, observability-init
+  check controller-skips-core-cert-check-by-setting true "$(in_volumes_of "$CONTROLLER_C" cat /acp/controller/settings.yaml | flat_settings | sed -n 's/^controller.core_insecure_skip_verify: "*\([a-z]*\)"*$/\1/p')"
+  check controller-warned-of-skipped-cert-check-once 1 "$(docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$CONTROLLER_C")" "$CONTROLLER_C" 2>&1 | grep -c "not checking acp-api's certificate (MODULE_OBSERVABILITY_CONTROLLER_CORE_INSECURE_SKIP_VERIFY)")"
+  check controller-restarts 0 "$(docker inspect -f '{{.RestartCount}}' "$CONTROLLER_C")"
+  check controller-connected-to-core yes "$(yes_no grep -q 'connected to the core' <(docker logs "$CONTROLLER_C" 2>&1))"
+  # observability-controller alone mounts its signing folder, observability-init
   # included, and its key is its user's alone; the collector mounts no keys
   # file.
-  check query-mounts-signing-folder true "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/acp/signing"}}{{.RW}}{{end}}{{end}}' "$QUERY_C")"
+  check controller-mounts-signing-folder true "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/acp/signing"}}{{.RW}}{{end}}{{end}}' "$CONTROLLER_C")"
   check obs-init-mounts-no-signing-folder "" "$(volumes_of "$OBS_INIT_C" | grep -x observability-signing || true)"
   check collector-mounts-no-keys "" "$(volumes_of "$COLLECTOR_C" | grep -E '^observability-(keys|signing)$' | tr '\n' ' ')"
-  check signing-folder "700 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /acp/signing)"
-  check signing-key-file "600 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /acp/signing/signing-key.pem)"
+  check signing-folder "700 1000:1000" "$(in_volumes_of "$CONTROLLER_C" stat -c '%a %u:%g' /acp/signing)"
+  check signing-key-file "600 1000:1000" "$(in_volumes_of "$CONTROLLER_C" stat -c '%a %u:%g' /acp/signing/signing-key.pem)"
   # With the bundled gateway, acp-api writes its key for itself and its group
-  # alone, which gateway-runtime joins. observability-query signed the key and
-  # serves its public key at the keys URL under the key's kid.
+  # alone, which gateway-runtime joins. observability-controller signed the
+  # key and serves its public key at the keys URL under the key's kid.
   GATEWAY_C=$(container gateway-runtime)
   if [ -n "$GATEWAY_C" ]; then
     check gateway-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /acp/gateway-key)"
@@ -568,8 +569,8 @@ else
 fi
 
 # --- The keys URL ------------------------------------------------------------------
-# observability-query serves its signing key first, then gateway keys' public
-# keys, all ES256, and no private part.
+# observability-controller serves its signing key first, then gateway keys'
+# public keys, all ES256, and no private part.
 check keys-url-signing-key-first "EC ES256" "$(keys_url | jq -r '"\(.keys[0].kty) \(.keys[0].alg)"')"
 check keys-url-only-es256-keys yes "$(keys_url | jq -r 'if all(.keys[]; .kty == "EC" and .alg == "ES256" and (.kid // "") != "") then "yes" else "no" end')"
 check keys-url-no-private-part false "$(keys_url | jq '[.keys[] | has("d")] | any')"
@@ -580,12 +581,12 @@ if [ -s "$DIR/user.jwt" ]; then check login ok ok; else check login ok "no token
 check setup 200 "$(api "$API/api/v2/observability/setup")"
 check setup-plane shared "$(jq -r '.plane' "$BODY")"
 check setup-otlp-endpoint "$OTLP" "$(jq -r '.otlpEndpoint' "$BODY")"
-check setup-query-url "$QUERY" "$(jq -r '.queryUrl' "$BODY")"
+check setup-controller-url "$CONTROLLER" "$(jq -r '.queryUrl' "$BODY")"
 check setup-gateway-otlp-endpoint "$GATEWAY_OTLP" "$(jq -r '.gatewayOtlpEndpoint' "$BODY")"
 check project-create 202 "$(api -X POST "$API/api/v2/projects" \
-  -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
+  -d "{\"apiVersion\":\"acp.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
 check agent-create 202 "$(api -X POST "$API/api/v2/agents" \
-  -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Agent\",\"metadata\":{\"name\":\"$AG\",\"annotations\":{\"ai-control-plane.choreolabs.com/project-id\":\"$P\"}},\"spec\":{\"displayName\":\"Smoke $AG\",\"provisioning\":{\"type\":\"external\"},\"agentType\":{\"type\":\"external-agent-api\",\"subType\":\"custom-api\"}}}")"
+  -d "{\"apiVersion\":\"acp.choreolabs.com/v1\",\"kind\":\"Agent\",\"metadata\":{\"name\":\"$AG\",\"annotations\":{\"acp.choreolabs.com/project-id\":\"$P\"}},\"spec\":{\"displayName\":\"Smoke $AG\",\"provisioning\":{\"type\":\"external\"},\"agentType\":{\"type\":\"external-agent-api\",\"subType\":\"custom-api\"}}}")"
 CREATED=yes
 if agent_key "$DIR/agent.jwt"; then check agent-key ok ok; else check agent-key ok none; exit 1; fi
 bearer "$DIR/agent.jwt" "$DIR/agent.h"
@@ -610,7 +611,7 @@ TRACE=$(openssl rand -hex 16)
 SPAN=$(openssl rand -hex 8)
 check span-accepted 200 "$(send "$DIR/agent.h" "$TRACE" "$SPAN")"
 check span-stored-under-agent yes "$(stored "$TRACE")"
-check span-read 200 "$(read_query "$DIR/user.h" "/traces/$TRACE/spans/$SPAN?$SCOPE")"
+check span-read 200 "$(read_controller "$DIR/user.h" "/traces/$TRACE/spans/$SPAN?$SCOPE")"
 res() { jq -r --arg k "$1" '.resource[$k] // empty' "$BODY"; }
 check span-org-from-key "$(claim org_id)" "$(res agent-manager/org-id)"
 check span-project-from-key "$(claim project_uid)" "$(res agent-manager/project-uid)"
@@ -618,10 +619,10 @@ check span-agent-from-key "$(claim agent_uid)" "$(res agent-manager/agent-uid)"
 check span-environment-from-key "$(claim environment_uid)" "$(res agent-manager/environment-uid)"
 check span-agent-version-kept smoke-1.2.3 "$(res agent-manager/agent-version)"
 check span-spoofed-org-gone no "$(yes_no grep -q spoofed-org "$BODY")"
-# observability-query reads only with a user token, for one agent.
-check query-no-token 401 "$(read_query - "$LIST")"
-check query-agent-key 401 "$(read_query "$DIR/agent.h" "$LIST")"
-check query-no-agent 400 "$(read_query "$DIR/user.h" "/traces?$WINDOW")"
+# observability-controller reads only with a user token, for one agent.
+check controller-no-token 401 "$(read_controller - "$LIST")"
+check controller-agent-key 401 "$(read_controller "$DIR/agent.h" "$LIST")"
+check controller-no-agent 400 "$(read_controller "$DIR/user.h" "/traces?$WINDOW")"
 
 # --- A call through the bundled gateway ------------------------------------------------
 # A provider that asks for an API key, so the gateway refuses the call itself;
@@ -629,7 +630,7 @@ check query-no-agent 400 "$(read_query "$DIR/user.h" "/traces?$WINDOW")"
 if [ -n "$GATEWAY_C" ]; then
   LP_CREATED=yes
   check llm-provider-create 201 "$(api -X POST "$API/api/v2/llm-providers" -d "$(jq -n --arg n "$LP" '{
-    apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "LlmProvider", metadata: {name: $n},
+    apiVersion: "acp.choreolabs.com/v1", kind: "LlmProvider", metadata: {name: $n},
     spec: {displayName: ("Smoke " + $n), template: "openai", upstream: {main: {url: "http://upstream.invalid/v1",
       auth: {type: "api-key", header: "Authorization", value: "Bearer smoke-placeholder"}}}}}')")"
   check llm-provider-on-gateway 200 "$(api -X PUT "$API/api/v2/llm-providers/$LP/gateway-config" -d "$(jq -n --arg n "$LP" '{
@@ -652,13 +653,13 @@ check user-org-is-agents "$(claim org_id)" "$(jq -r .ouId <<<"$USER_CLAIMS")"
 ORG_B=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n' | sed -E 's/^(.{8})(.{4}).(.{3}).(.{3})(.{12})$/\1-\2-4\3-8\4-\5/')
 mint "$DIR/user-b.h" "$USER_HEADER" "$(jq -c --arg o "$ORG_B" '.ouId = $o' <<<"$USER_CLAIMS")"
 check other-org-reads-none-of-ours no "$(stored "$TRACE" 1 "$DIR/user-b.h")"
-check other-org-reads-not-our-span 404 "$(read_query "$DIR/user-b.h" "/traces/$TRACE/spans/$SPAN?$SCOPE")"
+check other-org-reads-not-our-span 404 "$(read_controller "$DIR/user-b.h" "/traces/$TRACE/spans/$SPAN?$SCOPE")"
 check naming-our-org-reads-none-either no "$(LIST="$LIST&organization=$(claim org_id)&orgId=$(claim org_id)" stored "$TRACE" 1 "$DIR/user-b.h")"
 
 # --- Health ------------------------------------------------------------------------
-# observability-query reports every 30 seconds; waits for a report with the
+# observability-controller reports every 30 seconds; waits for a report with the
 # span sent above.
-check health-query-connected yes "$(yes_no grep -Eq '^observability +ok +observability-query +[^- ]' <(module_health))"
+check health-controller-connected yes "$(yes_no grep -Eq '^observability +ok +observability-controller +[^- ]' <(module_health))"
 check health-no-connected-plane yes "$(yes_no grep -Eq '^observability +ok +observability-plane +- ' <(module_health))"
 # Both are UTC YYYY-MM-DDTHH:MM:SSZ once the fraction is dropped, so they compare as strings.
 for _ in $(seq 25); do
@@ -672,8 +673,8 @@ check health-newest-span-recent yes "$(jq -r --arg t "$(iso $((T0 - 1)))" \
 # The collector opens no channel; Health names it, and the keys' age, from
 # the report.
 check health-names-collector yes "$(jq -r 'if (."otel-collector" // "" | test("^newest span [0-9]+ (s|min|h) ago$")) then "yes" else "no" end' <<<"$HEALTH" 2>/dev/null)"
-check health-keys-recent yes "$(jq -r 'if (.keys // "" | test("^fetched, or observability-query started, ([0-9]+ s|[0-9] min) ago$")) then "yes" else "no" end' <<<"$HEALTH" 2>/dev/null)"
-# With docker-compose.evaluation.yml on, a runner asks observability-query
+check health-keys-recent yes "$(jq -r 'if (.keys // "" | test("^fetched, or observability-controller started, ([0-9]+ s|[0-9] min) ago$")) then "yes" else "no" end' <<<"$HEALTH" 2>/dev/null)"
+# With docker-compose.evaluation.yml on, a runner asks observability-controller
 # for work, and the next report says so.
 if [ "$KUBERNETES" = no ] && [ -n "$(container evaluation-runner)" ]; then
   runner_line() { module_health | sed -n '/^{/,/^}/p' | jq -r '."evaluation-runner" // ""' 2>/dev/null; }
@@ -696,7 +697,7 @@ printf 'Authorization: Bearer %s.%s.%s\n' "$(cut -d. -f1 "$DIR/agent.jwt")" \
   "$(jq -c '.org_id = "spoofed-org"' <<<"$CLAIMS" | b64url)" "$SIG" > "$DIR/tampered.h"
 check tampered-key 401 "$(send "$DIR/tampered.h" "$(openssl rand -hex 16)")"
 # The span key's claims, signed by acp-api (the user token's header names its
-# key), not observability-query.
+# key), not observability-controller.
 mint "$DIR/issuer.h" "$(header_of "$DIR/user.jwt")" "$CLAIMS"
 check plane-issuer-signed-by-api 401 "$(send "$DIR/issuer.h" "$(openssl rand -hex 16)")"
 # A workload token's issuer, signed by the same key (workload tokens are).
@@ -724,27 +725,28 @@ check unknown-kid 401 "$(send "$DIR/kid.h" "$(openssl rand -hex 16)")"
 # is refused.
 reads_with() { # HEADER CLAIMS
   mint "$DIR/changed.h" "$1" "$2"
-  read_query "$DIR/changed.h" "$LIST"
+  read_controller "$DIR/changed.h" "$LIST"
 }
-check query-user-claims 200 "$(reads_with "$USER_HEADER" "$USER_CLAIMS")"
-check query-other-issuer 401 "$(reads_with "$USER_HEADER" "$(jq -c '.iss = "another-issuer"' <<<"$USER_CLAIMS")")"
-check query-other-audience 401 "$(reads_with "$USER_HEADER" "$(jq -c '.aud = "another-audience"' <<<"$USER_CLAIMS")")"
-check query-expired 401 "$(reads_with "$USER_HEADER" "$(jq -c --argjson t "$NOW" '.iat = $t - 7200 | .nbf = $t - 7200 | .exp = $t - 60' <<<"$USER_CLAIMS")")"
-check query-no-permission 403 "$(reads_with "$USER_HEADER" "$(jq -c '.scope = "acp:agent:read"' <<<"$USER_CLAIMS")")"
-check query-workload-token 401 "$(reads_with "$(jq -c '.typ = "acp-workload+jwt"' <<<"$USER_HEADER")" \
+check controller-user-claims 200 "$(reads_with "$USER_HEADER" "$USER_CLAIMS")"
+check controller-other-issuer 401 "$(reads_with "$USER_HEADER" "$(jq -c '.iss = "another-issuer"' <<<"$USER_CLAIMS")")"
+check controller-other-audience 401 "$(reads_with "$USER_HEADER" "$(jq -c '.aud = "another-audience"' <<<"$USER_CLAIMS")")"
+check controller-expired 401 "$(reads_with "$USER_HEADER" "$(jq -c --argjson t "$NOW" '.iat = $t - 7200 | .nbf = $t - 7200 | .exp = $t - 60' <<<"$USER_CLAIMS")")"
+check controller-no-permission 403 "$(reads_with "$USER_HEADER" "$(jq -c '.scope = "acp:agent:read"' <<<"$USER_CLAIMS")")"
+check controller-workload-token 401 "$(reads_with "$(jq -c '.typ = "acp-workload+jwt"' <<<"$USER_HEADER")" \
   "$(jq -c '.iss = "acp/workload" | .aud = ["acp-module:observability"]' <<<"$USER_CLAIMS")")"
-check query-other-method 401 "$(reads_with "$(jq -c '.alg = "HS256"' <<<"$USER_HEADER")" "$USER_CLAIMS")"
+check controller-other-method 401 "$(reads_with "$(jq -c '.alg = "HS256"' <<<"$USER_HEADER")" "$USER_CLAIMS")"
 forge "$DIR/changed.h" "$USER_HEADER" "$USER_CLAIMS"
-check query-signed-by-another-key 401 "$(read_query "$DIR/changed.h" "$LIST")"
+check controller-signed-by-another-key 401 "$(read_controller "$DIR/changed.h" "$LIST")"
 printf 'Authorization: Bearer %s.%s.\n' "$(jq -cj '.alg = "none"' <<<"$USER_HEADER" | b64url)" "$(printf '%s' "$USER_CLAIMS" | b64url)" > "$DIR/changed.h"
-check query-unsigned 401 "$(read_query "$DIR/changed.h" "$LIST")"
+check controller-unsigned 401 "$(read_controller "$DIR/changed.h" "$LIST")"
 
 # A span that claims another agent is stored under the key's agent.
 LATER=$(openssl rand -hex 16)
 check later-span-accepted 200 "$(send "$DIR/agent.h" "$LATER" "" "spoofed-agent")"
 check later-span-stored yes "$(stored "$LATER")"
 
-# Stopping acp-api and observability-query, and the module off: Compose only.
+# Stopping acp-api and observability-controller, and the module off: Compose
+# only.
 if [ "$KUBERNETES" = no ]; then
   # --- acp-api down: reads go on ------------------------------------------------------------
   echo "== stopping acp-api"
@@ -754,19 +756,20 @@ if [ "$KUBERNETES" = no ]; then
   healthy "$API_C"
   signin
 
-  # --- observability-query down: the channel line says so; no workload is required --------------
-  echo "== stopping observability-query"
-  docker stop "$QUERY_C" >/dev/null && QUERY_STOPPED=yes
-  check health-channel-down-without-query "not connected" "$(channel_becomes "not connected" | cut -c1-13)"
+  # --- observability-controller down: the channel line says so; no workload is required --------------
+  echo "== stopping observability-controller"
+  docker stop "$CONTROLLER_C" >/dev/null && CONTROLLER_STOPPED=yes
+  check health-channel-down-without-controller "not connected" "$(channel_becomes "not connected" | cut -c1-13)"
   check health-status-stays-ok ok "$(status_becomes ok)"
-  docker start "$QUERY_C" >/dev/null && QUERY_STOPPED=no
-  healthy "$QUERY_C"
-  check health-channel-back-with-query connected "$(channel_becomes connected)"
+  docker start "$CONTROLLER_C" >/dev/null && CONTROLLER_STOPPED=no
+  healthy "$CONTROLLER_C"
+  check health-channel-back-with-controller connected "$(channel_becomes connected)"
 
   # --- The module off: the data plane refuses ---------------------------------------------
-  # acp-api recreated without the module in its list: observability-query hears
-  # it from its refused channel, so the collector refuses the agent key and
-  # reads answer 503. Back on, both work again.
+  # acp-api recreated without the module in its list:
+  # observability-controller hears it from its refused channel, so the
+  # collector refuses the agent key and reads answer 503. Back on, both work
+  # again.
   echo "== turning the observability module off"
   MODULE_OFF=yes
   OFF_MODULES=$(tr -d '[:space:]' <<<"$MODULES" | tr ',' '\n' | grep -vx observability | paste -sd, -)
@@ -778,7 +781,7 @@ if [ "$KUBERNETES" = no ]; then
   # The collector keeps the keys it read for 5 minutes; restarted, it reads none.
   docker restart "$COLLECTOR_C" >/dev/null
   check off-agent-key-refused 401 "$(becomes 401 send "$DIR/agent.h" "$(openssl rand -hex 16)")"
-  check off-read-refused 503 "$(becomes 503 read_query "$DIR/user.h" "$LIST")"
+  check off-read-refused 503 "$(becomes 503 read_controller "$DIR/user.h" "$LIST")"
   echo "== turning the observability module on again"
   recreate_api "$MODULES" && MODULE_OFF=no
   signin
@@ -789,15 +792,16 @@ if [ "$KUBERNETES" = no ]; then
 
   if [ "$KEY_CHECKS" = yes ]; then
     # --- An unknown kid fetches nothing from acp-api ----------------------------------------
-    # observability-query fetches acp-api's keys every 5 minutes, and no sooner;
-    # the collector asks observability-query's keys URL, never acp-api.
+    # observability-controller fetches acp-api's keys every 5 minutes, and
+    # no sooner; the collector asks observability-controller's keys URL,
+    # never acp-api.
     before=$(jwks_fetches)
     refused=0 started=$SECONDS
     for i in $(seq 20); do
       forge "$DIR/kid.h" "$(jq -c --arg k "made-up-$i-$RANDOM" '.alg = "RS256" | .kid = $k' <<<"$HEADER")" "$CLAIMS"
       [ "$(send "$DIR/kid.h" "$(openssl rand -hex 16)")" = 401 ] && refused=$((refused + 1))
       forge "$DIR/kid.h" "$(jq -c --arg k "made-up-$i-$RANDOM" '.kid = $k' <<<"$USER_HEADER")" "$USER_CLAIMS"
-      [ "$(read_query "$DIR/kid.h" "$LIST")" = 401 ] && refused=$((refused + 1))
+      [ "$(read_controller "$DIR/kid.h" "$LIST")" = 401 ] && refused=$((refused + 1))
     done
     sleep 3
     check unknown-kids-refused 40 "$refused"
@@ -805,10 +809,11 @@ if [ "$KUBERNETES" = no ]; then
     check unknown-kids-fetch-no-more-keys yes "$(yes_no test "$fetched" -le "$most")"
 
     # --- acp-api down: spans go on -------------------------------------------------------
-    # Half a minute with acp-api stopped, then observability-query and the
-    # collector restarted while it still is: span keys are observability-query's,
-    # so spans are accepted throughout. Reads wait for acp-api's keys, which
-    # observability-query downloads once acp-api is back, and it reconnects.
+    # Half a minute with acp-api stopped, then observability-controller and the
+    # collector restarted while it still is: span keys are
+    # observability-controller's, so spans are accepted throughout. Reads wait
+    # for acp-api's keys, which observability-controller downloads once acp-api
+    # is back, and it reconnects.
     echo "== stopping acp-api"
     docker stop "$API_C" >/dev/null && STOPPED=yes
     DOWN=()
@@ -820,18 +825,18 @@ if [ "$KUBERNETES" = no ]; then
       sleep 10
     done
     check spans-accepted-while-api-down 3 "$accepted"
-    echo "== restarting observability-query and the collector with acp-api down"
-    docker restart "$QUERY_C" "$COLLECTOR_C" >/dev/null
-    check query-healthy-with-api-down ok "$(healthy "$QUERY_C" && echo ok)"
+    echo "== restarting observability-controller and the collector with acp-api down"
+    docker restart "$CONTROLLER_C" "$COLLECTOR_C" >/dev/null
+    check controller-healthy-with-api-down ok "$(healthy "$CONTROLLER_C" && echo ok)"
     t=$(openssl rand -hex 16)
     DOWN+=("$t")
     check collector-accepts-with-api-down yes "$(accepts_again "$t")"
-    check read-waits-for-api-keys 503 "$(read_query "$DIR/user.h" "$LIST")"
+    check read-waits-for-api-keys 503 "$(read_controller "$DIR/user.h" "$LIST")"
     since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     docker start "$API_C" >/dev/null && STOPPED=no
     healthy "$API_C"
-    check query-reconnects yes "$(reconnected "$QUERY_C" "$since")"
-    check read-after-api-back 200 "$(becomes 200 read_query "$DIR/user.h" "$LIST")"
+    check controller-reconnects yes "$(reconnected "$CONTROLLER_C" "$since")"
+    check read-after-api-back 200 "$(becomes 200 read_controller "$DIR/user.h" "$LIST")"
     signin
     stored_down=0
     for t in "${DOWN[@]}"; do [ "$(stored "$t")" = yes ] && stored_down=$((stored_down + 1)); done
@@ -839,7 +844,7 @@ if [ "$KUBERNETES" = no ]; then
 
     # --- Rotating acp-api's signing key, in the documented order -------------------------
     # It signs user tokens with file login. 1. Add the new key to the public
-    # keys, restart acp-api, then observability-query, which downloads it.
+    # keys, restart acp-api, then observability-controller, which downloads it.
     echo "== rotating acp-api's signing key"
     cp "$DIR/user.h" "$DIR/old-user.h"
     docker exec "$API_C" sh -c "umask 077 && cp $JWT_DIR/public-keys-config.json $JWT_DIR/public-keys-config.json.smoke &&
@@ -850,7 +855,7 @@ if [ "$KUBERNETES" = no ]; then
       docker exec -i "$API_C" sh -c "cat > $JWT_DIR/public-keys-config.json.new && mv -f $JWT_DIR/public-keys-config.json.new $JWT_DIR/public-keys-config.json"
     docker restart "$API_C" >/dev/null
     healthy "$API_C"
-    restart_query
+    restart_controller
     check rotate-jwks-has-new-key yes "$(yes_no grep -q '"key-2"' <(curl -s "$API/auth/external/jwks.json"))"
     # 2. Sign new user tokens with it.
     cat > "$DIR/signing.yml" <<EOF
@@ -864,27 +869,27 @@ EOF
     API_C=$(container acp-api)
     signin
     check rotate-new-user-token-signed-by-new-key key-2 "$(header_of "$DIR/user.jwt" | jq -r .kid)"
-    check rotate-new-user-token-reads 200 "$(becomes 200 read_query "$DIR/user.h" "$LIST")"
-    check rotate-old-user-token-still-reads 200 "$(read_query "$DIR/old-user.h" "$LIST")"
+    check rotate-new-user-token-reads 200 "$(becomes 200 read_controller "$DIR/user.h" "$LIST")"
+    check rotate-old-user-token-still-reads 200 "$(read_controller "$DIR/old-user.h" "$LIST")"
     check rotate-span-key-unchanged 200 "$(send "$DIR/agent.h" "$(openssl rand -hex 16)")"
-    # 3. Remove the old key, restart acp-api and observability-query: user
+    # 3. Remove the old key, restart acp-api and observability-controller: user
     #    tokens signed with it are refused.
     docker exec "$API_C" cat "$JWT_DIR/public-keys-config.json" | jq '.keys |= map(select(.kid != "key-1"))' |
       docker exec -i "$API_C" sh -c "cat > $JWT_DIR/public-keys-config.json.new && mv -f $JWT_DIR/public-keys-config.json.new $JWT_DIR/public-keys-config.json"
     docker restart "$API_C" >/dev/null
     healthy "$API_C"
-    restart_query
-    check rotate-new-user-token-reads-after 200 "$(becomes 200 read_query "$DIR/user.h" "$LIST")"
-    check rotate-old-user-token-refused 401 "$(read_query "$DIR/old-user.h" "$LIST")"
+    restart_controller
+    check rotate-new-user-token-reads-after 200 "$(becomes 200 read_controller "$DIR/user.h" "$LIST")"
+    check rotate-old-user-token-refused 401 "$(read_controller "$DIR/old-user.h" "$LIST")"
     signin
   fi
 else
-  skip stop-and-module-off "stopping acp-api or observability-query, and the module off, need Compose"
+  skip stop-and-module-off "stopping acp-api or observability-controller, and the module off, need Compose"
 fi
 
 # --- Deleting the agent ------------------------------------------------------------
-# agent.deleted sends observability-query a message on its channel; it deletes
-# the spans with its cleaner login.
+# agent.deleted sends observability-controller a message on its channel; it
+# deletes the spans with its cleaner login.
 ORG_ID=$(claim org_id)
 NO_STORE="no ClickHouse container to read: set STORE_CONTAINER to your own ClickHouse's (KUBE_STORE with --kubernetes)"
 if [ -n "$STORE_C" ]; then
@@ -902,7 +907,7 @@ else
 fi
 
 # --- No secret in any log -------------------------------------------------------------
-# The store's passwords, observability-query's credential, every agent key
+# The store's passwords, observability-controller's credential, every agent key
 # and user token, and the bundled gateway's key, looked for as fixed strings
 # in every container's logs.
 # Adds name to leaks when the logs COMMAND prints hold a secret, and to unread
@@ -917,13 +922,13 @@ nonblank() { sed '/^[[:space:]]*$/d' "$1" | wc -l | tr -d ' '; }
 if [ "$KUBERNETES" = no ]; then
   in_volumes_of "$OBS_INIT_C" sh -c 'for f in /out/*/*-password; do cat "$f"; echo; done' > "$DIR/passwords" ||
     : > "$DIR/passwords"
-  in_volumes_of "$QUERY_C" cat /acp/credential/observability-query > "$DIR/credential" || : > "$DIR/credential"
+  in_volumes_of "$CONTROLLER_C" cat /acp/credential/observability-controller > "$DIR/credential" || : > "$DIR/credential"
 else
   kubectl -n "$KUBE_OBS" get secrets -l app.kubernetes.io/name=acp-observability -o json |
     jq -r '.items[].data // {} | to_entries[] | select(.key | endswith("-password")) | .value | @base64d' > "$DIR/passwords" ||
     : > "$DIR/passwords"
-  query_pod=$(kubectl -n "$KUBE_OBS" get pods -o name -l app.kubernetes.io/name=acp-observability,app.kubernetes.io/component=query | head -1)
-  kubectl -n "$KUBE_OBS" exec "$query_pod" -- cat /acp/credential/credential > "$DIR/credential" || : > "$DIR/credential"
+  controller_pod=$(kubectl -n "$KUBE_OBS" get pods -o name -l app.kubernetes.io/name=acp-observability,app.kubernetes.io/component=controller | head -1)
+  kubectl -n "$KUBE_OBS" exec "$controller_pod" -- cat /acp/credential/credential > "$DIR/credential" || : > "$DIR/credential"
 fi
 check secrets-store-passwords yes "$(yes_no test "$(nonblank "$DIR/passwords")" -ge 4)"
 check secrets-credential 1 "$(nonblank "$DIR/credential")"

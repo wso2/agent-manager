@@ -150,7 +150,7 @@ describe("monitor and run hooks", () => {
     expect(api.listMonitors).not.toHaveBeenCalled();
   });
 
-  it("list a monitor's runs from observability-query by its ID", async () => {
+  it("list a monitor's runs from observability-controller by its ID", async () => {
     api.listMonitorRuns.mockResolvedValue({ runs: [], total: 0 });
     const r = await renderHook(() => useListMonitorRuns(READ, { limit: 1 }));
     rendered = r;
@@ -207,9 +207,9 @@ describe("monitor and run hooks", () => {
   });
 });
 
-describe("while observability-query doesn't answer", () => {
+describe("while observability-controller doesn't answer", () => {
   const noAnswer = () =>
-    Object.assign(new Error("observability-query is not reachable"), { unreachable: true });
+    Object.assign(new Error("observability-controller is not reachable"), { unreachable: true });
 
   it("keep a run or score query quiet, as the page says it once", async () => {
     api.listMonitorRuns.mockRejectedValue(noAnswer());

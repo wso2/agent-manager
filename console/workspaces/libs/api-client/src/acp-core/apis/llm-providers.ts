@@ -34,7 +34,7 @@ import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } 
 import { readAllPages } from "../../shared/pagination";
 
 const PROVIDERS = `${SERVICE_BASE}/llm-providers`;
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const API_VERSION = "acp.choreolabs.com/v1";
 const KIND = "LlmProvider";
 
 interface PaginationQuery {

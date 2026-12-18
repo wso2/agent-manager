@@ -548,7 +548,7 @@ func channelHealth(ctx context.Context, db *gorm.DB, now time.Time) string {
 		return channelNotConnected
 	}
 	if waiting == 1 {
-		return channelNotConnected + ": 1 message waits for observability-query"
+		return channelNotConnected + ": 1 message waits for observability-controller"
 	}
-	return fmt.Sprintf("%s: %d messages wait for observability-query", channelNotConnected, waiting)
+	return fmt.Sprintf("%s: %d messages wait for observability-controller", channelNotConnected, waiting)
 }

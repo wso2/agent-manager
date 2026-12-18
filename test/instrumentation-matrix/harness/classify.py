@@ -1,5 +1,5 @@
 """Span-kind classifier — mirrors the observability module's (semanticKind in
-acp/modules/observability/query/acp.go, and store.SpanKind).
+acp/modules/observability/controller/acp.go, and store.SpanKind).
 
 The matrix harness and the module must classify the same span the same way;
 this module is the shared canonical implementation on the Python side. If the
@@ -25,7 +25,7 @@ _KINDS = {
 }
 
 # Traceloop emits `workflow` and `task` as generic wrapper-span kinds; ACP
-# collapses both into the `chain` kind (semanticKind in query/acp.go).
+# collapses both into the `chain` kind (semanticKind in controller/acp.go).
 _TRACELOOP_CHAIN_KINDS = {"workflow", "task"}
 
 # Mirrors openClawSpanKinds in the module's store/attrs.go.

@@ -82,9 +82,9 @@ const env = { environment: "dev" };
 
 // An Agent document as the API serves it, and the flat agent the hooks hand the UI.
 const agentDoc = (name: string) => ({
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "Agent",
-  metadata: { name, annotations: { "ai-control-plane.choreolabs.com/project-id": "p" } },
+  metadata: { name, annotations: { "acp.choreolabs.com/project-id": "p" } },
   spec: { displayName: name.toUpperCase(), provisioning: { type: "external" }, agentType: { type: "t" } },
 });
 const flatAgent = (name: string) => ({
@@ -290,13 +290,13 @@ const mutations: MutationRow[] = [
     { params: p, body: { name: "a", displayName: "A", provisioning: { type: "external" }, agentType: { type: "t" } } },
     "createAgent",
     [p, {
-      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Agent", metadata: { name: "a", annotations: { "ai-control-plane.choreolabs.com/project-id": "p" } },
+      apiVersion: "acp.choreolabs.com/v1", kind: "Agent", metadata: { name: "a", annotations: { "acp.choreolabs.com/project-id": "p" } },
       spec: { displayName: "A", provisioning: { type: "external" }, agentType: { type: "t" } },
     }],
     "Agent created successfully", [["agents", {}], ["org-agents", {}]], agentDoc("a")],
   ["useUpdateAgent", hooks.useUpdateAgent, { params: p, body: { displayName: "A", description: "d" } }, "updateAgent",
     [p, {
-      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Agent", metadata: { name: "a", annotations: { "ai-control-plane.choreolabs.com/project-id": "p" } },
+      apiVersion: "acp.choreolabs.com/v1", kind: "Agent", metadata: { name: "a", annotations: { "acp.choreolabs.com/project-id": "p" } },
       spec: { displayName: "A", description: "d" },
     }],
     "Agent updated successfully",

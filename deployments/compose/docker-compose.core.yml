@@ -29,7 +29,7 @@ services:
     deploy: { replicas: 0 }
   observability-credential:
     deploy: { replicas: 0 }
-  observability-query:
+  observability-controller:
     deploy: { replicas: 0 }
   otel-collector:
     deploy: { replicas: 0 }

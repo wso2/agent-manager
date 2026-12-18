@@ -77,7 +77,7 @@ class IdpCredentials:
 
 @dataclass
 class UserCredentials:
-    """A user's file sign-in (POST /auth/login). observability-query reads
+    """A user's file sign-in (POST /auth/login). observability-controller reads
     traces only with a signed-in user's token."""
 
     username: str
@@ -188,7 +188,7 @@ class AcpClient:
         self._request(
             "POST", "/api/v2/projects",
             json={
-                "apiVersion": "ai-control-plane.choreolabs.com/v1",
+                "apiVersion": "acp.choreolabs.com/v1",
                 "kind": "Project",
                 "metadata": {"name": name},
                 "spec": {"displayName": name},
@@ -198,11 +198,11 @@ class AcpClient:
         self._request(
             "POST", "/api/v2/agents",
             json={
-                "apiVersion": "ai-control-plane.choreolabs.com/v1",
+                "apiVersion": "acp.choreolabs.com/v1",
                 "kind": "Agent",
                 "metadata": {
                     "name": name,
-                    "annotations": {"ai-control-plane.choreolabs.com/project-id": name},
+                    "annotations": {"acp.choreolabs.com/project-id": name},
                 },
                 "spec": {
                     "displayName": name,
@@ -224,14 +224,14 @@ class AcpClient:
 
     def observability_setup(self) -> tuple[str, str]:
         """Return where agents send spans (the OTLP/HTTP base URL) and where
-        traces are read (observability-query's URL). 501 means the
+        traces are read (observability-controller's URL). 501 means the
         observability module is off."""
         body = self._request("GET", "/api/v2/observability/setup", expect=(200,)).json()
         return body["otlpEndpoint"], body["queryUrl"]
 
     def resource_ids(self, project: str, agent: str) -> tuple[str, str]:
         """Return the IDs of the project and the agent, which
-        observability-query names them by."""
+        observability-controller names them by."""
         project_doc = self._request("GET", f"/api/v2/projects/{project}", expect=(200,)).json()
         agent_doc = self._request(
             "GET", f"/api/v2/agents/{agent}?project={project}", expect=(200,),

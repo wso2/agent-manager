@@ -1,9 +1,9 @@
-"""Reads a heavy-tier agent's spans back from observability-query.
+"""Reads a heavy-tier agent's spans back from observability-controller.
 
 After an agent is invoked, the observability collector writes its spans to the
-trace store, and observability-query, the observability module's query
-service, reads them. It reads one agent's traces at a time, named by the IDs of
-its project and agent, with a signed-in user's token:
+trace store, and observability-controller reads them. It reads one agent's
+traces at a time, named by the IDs of its project and agent, with a signed-in
+user's token:
 
   1. list the agent's traces     GET /api/v1/traces?projectId=&agentId=&startTime=&endTime=
   2. list each trace's spans     GET /api/v1/traces/{traceId}/spans?projectId=&agentId=&startTime=&endTime=
@@ -37,7 +37,7 @@ _SETTLE_POLLS = 2
 
 @dataclass
 class TraceScope:
-    """Where one agent's traces are read: observability-query's URL and the
+    """Where one agent's traces are read: observability-controller's URL and the
     IDs of the agent and its project."""
     query_url: str
     project_id: str
@@ -49,7 +49,7 @@ def _rfc3339(dt: datetime) -> str:
 
 
 def poll_traces(client: AcpClient, scope: TraceScope, timeout_s: int = 120) -> list[dict]:
-    """Block until observability-query has spans for the agent, then return
+    """Block until observability-controller has spans for the agent, then return
     them as a flat list of span dicts. Empty list after the window means
     "no spans captured" — the driver maps that to NO_SPANS_CAPTURED.
 
@@ -159,7 +159,7 @@ def _get_span_detail(session, client, base, ids, trace_id, span_id) -> dict | No
 
 
 def _to_validator_span(detail: dict) -> dict:
-    """Coerce a span from observability-query into the dict shape the
+    """Coerce a span from observability-controller into the dict shape the
     ContractValidator + classify_span expect."""
     return {
         "name": detail.get("name", ""),

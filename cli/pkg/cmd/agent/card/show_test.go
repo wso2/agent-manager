@@ -320,7 +320,7 @@ func coreClientOf(client func(context.Context) (*amsvc.ClientWithResponses, erro
 // proxyDoc is order-bot's A2aProxy document with status.
 func proxyDoc(status amsvc.A2aProxyStatus) amsvc.A2aProxyDocument {
 	return amsvc.A2aProxyDocument{
-		ApiVersion: amsvc.A2aProxyDocumentApiVersionAiControlPlaneChoreolabsComv1, Kind: amsvc.A2aProxy,
+		ApiVersion: amsvc.A2aProxyDocumentApiVersionAcpChoreolabsComv1, Kind: amsvc.A2aProxy,
 		Metadata: amsvc.GatewayDocumentMetadata{Name: "order-bot"}, Spec: amsvc.A2aProxySpec{Agent: "order-bot"}, Status: &status,
 	}
 }

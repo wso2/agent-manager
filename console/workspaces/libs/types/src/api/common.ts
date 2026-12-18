@@ -233,7 +233,7 @@ export interface DocumentMetadata {
 }
 
 /** Names the project a project-scoped document lives in; the value is the project's handle. */
-export const ACP_PROJECT_ANNOTATION = "ai-control-plane.choreolabs.com/project-id";
+export const ACP_PROJECT_ANNOTATION = "acp.choreolabs.com/project-id";
 
 /** The annotations that place a document in a project. */
 export const projectAnnotations = (project: string): Record<string, string> => ({
@@ -244,7 +244,7 @@ export const projectAnnotations = (project: string): Record<string, string> => (
  * Names the agent an agent-scoped document (AgentModelConfig, AgentMcpConfig) belongs to; the value
  * is the agent's handle (agentName in the request path, not its display name) and must match it.
  */
-export const ACP_AGENT_ANNOTATION = "ai-control-plane.choreolabs.com/agent";
+export const ACP_AGENT_ANNOTATION = "acp.choreolabs.com/agent";
 
 /** The annotations that place a document in a project under an agent. */
 export const agentAnnotations = (project: string, agent: string): Record<string, string> => ({

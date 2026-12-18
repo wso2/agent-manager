@@ -26,7 +26,7 @@ import { absoluteRouteMap } from "@agent-management-platform/types";
 
 // api-client crashes at import time outside a configured app shell.
 vi.mock("@agent-management-platform/api-client", () => ({
-  isQueryUnreachable: (e: { unreachable?: boolean } | null) => e?.unreachable === true,
+  isControllerUnreachable: (e: { unreachable?: boolean } | null) => e?.unreachable === true,
   useEventsEnabled: vi.fn(),
   useGetMonitor: vi.fn(),
   useGroupedScores: vi.fn(),
@@ -314,7 +314,7 @@ describe("ViewMonitorComponent", () => {
     expect(screen.getByText("Your monitor is scheduled")).toBeInTheDocument();
   });
 
-  it("says once that observability-query isn't answering, in place of the scores", () => {
+  it("says once that observability-controller isn't answering, in place of the scores", () => {
     const noAnswer = { unreachable: true };
     setUp({ scores: true, evaluators: EVALUATORS, failure: "judge refused", scoresError: noAnswer });
     renderPage();
@@ -366,7 +366,7 @@ describe("ViewMonitorComponent", () => {
     ],
   };
 
-  it("shows each rule next to the last run's mean, while observability-query is away", () => {
+  it("shows each rule next to the last run's mean, while observability-controller is away", () => {
     setUp({ scores: true, monitor: ALERTING, run: LAST_RUN, scoresError: { unreachable: true } });
     renderPage();
     expect(screen.getByText("The observability data plane isn't answering")).toBeInTheDocument();

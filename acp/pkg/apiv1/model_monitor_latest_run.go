@@ -18,7 +18,7 @@ import (
 // checks if the MonitorLatestRun type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &MonitorLatestRun{}
 
-// MonitorLatestRun The last run of the monitor that observability-query reported, with its totals. It is absent until a run has ended. The monitor's other runs are read from observability-query.
+// MonitorLatestRun The last run of the monitor that observability-controller reported, with its totals. It is absent until a run has ended. The monitor's other runs are read from observability-controller.
 type MonitorLatestRun struct {
 	Id           string     `json:"id"`
 	TraceStart   time.Time  `json:"traceStart"`

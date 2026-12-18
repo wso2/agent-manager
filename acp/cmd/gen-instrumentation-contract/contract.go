@@ -17,7 +17,7 @@
 // Command gen-instrumentation-contract writes the JSON Schema bundle the
 // instrumentation-matrix test suite validates spans against, from an in-Go
 // description of what the observability module reads on each kind of span
-// (modules/observability/query/acp.go): run as
+// (modules/observability/controller/acp.go): run as
 // "make gen-instrumentation-contract". See attribute-map.md for the rationale
 // behind each Required marker.
 package main
@@ -41,7 +41,7 @@ type KindSpec struct {
 }
 
 // Contract is the in-memory snapshot of the ACP span contract. Mirrors what
-// the module's query/acp.go reads; see attribute-map.md for the per-kind
+// the module's controller/acp.go reads; see attribute-map.md for the per-kind
 // rationale.
 var Contract = []KindSpec{
 	{

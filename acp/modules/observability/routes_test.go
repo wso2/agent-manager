@@ -34,7 +34,7 @@ func TestAgentSetupReadsBothURLs(t *testing.T) {
 		t.Errorf("unset = %+v, %v; want no shared plane", got, err)
 	}
 	set := map[string]string{
-		"otlp_endpoint": "https://otel.example.com/", "query_url": "https://traces.example.com:8443/q/",
+		"otlp_endpoint": "https://otel.example.com/", "controller_url": "https://traces.example.com:8443/q/",
 		"gateway_otlp_endpoint": "https://gateway-otel.example.com:4319/",
 	}
 	got, err = agentSetup(func(k string) string { return set[k] })
@@ -50,7 +50,7 @@ func TestAgentSetupReadsBothURLs(t *testing.T) {
 func TestAgentSetupRefusesHalfASharedPlane(t *testing.T) {
 	for _, set := range []map[string]string{
 		{"otlp_endpoint": "http://localhost:4318"},
-		{"query_url": "http://localhost:9098"},
+		{"controller_url": "http://localhost:9098"},
 		{"gateway_otlp_endpoint": "http://otel-collector:4319"},
 		{"otlp_endpoint": "http://localhost:4318", "gateway_otlp_endpoint": "http://otel-collector:4319"},
 	} {
@@ -62,7 +62,7 @@ func TestAgentSetupRefusesHalfASharedPlane(t *testing.T) {
 
 // The setup names the gateways' collector address only when it is set, and says there is no plane when none serves the organization.
 func TestSetupNamesTheGatewayAddressOnlyWhenSet(t *testing.T) {
-	both := map[string]string{"otlp_endpoint": "http://localhost:4318", "query_url": "http://localhost:9098"}
+	both := map[string]string{"otlp_endpoint": "http://localhost:4318", "controller_url": "http://localhost:9098"}
 	for _, tc := range []struct {
 		set  map[string]string
 		gw   string
@@ -125,11 +125,11 @@ func TestGatewayEndpointIsHostAndPortOnly(t *testing.T) {
 
 func TestBaseURLRefusals(t *testing.T) {
 	for _, tc := range []struct{ key, value string }{
-		{"query_url", "traces.example.com"},
-		{"query_url", "ftp://traces.example.com"},
-		{"query_url", "https://user:s3cret@traces.example.com"},
-		{"query_url", "https://traces.example.com/?token=s3cret"},
-		{"query_url", "https://traces.example.com/#s3cret"},
+		{"controller_url", "traces.example.com"},
+		{"controller_url", "ftp://traces.example.com"},
+		{"controller_url", "https://user:s3cret@traces.example.com"},
+		{"controller_url", "https://traces.example.com/?token=s3cret"},
+		{"controller_url", "https://traces.example.com/#s3cret"},
 		{"otlp_endpoint", "http://localhost:4318/v1/traces"},
 	} {
 		_, err := baseURL(func(string) string { return tc.value }, tc.key)
@@ -139,7 +139,7 @@ func TestBaseURLRefusals(t *testing.T) {
 	}
 }
 
-func TestQueryURLIsHTTPSUnlessOnThisMachine(t *testing.T) {
+func TestControllerURLIsHTTPSUnlessOnThisMachine(t *testing.T) {
 	for _, tc := range []struct {
 		value string
 		ok    bool
@@ -162,12 +162,12 @@ func TestQueryURLIsHTTPSUnlessOnThisMachine(t *testing.T) {
 		{"http://notlocalhost:9098", false},
 		{"http://:9098", false},
 	} {
-		got, err := baseURL(func(string) string { return tc.value }, "query_url")
+		got, err := baseURL(func(string) string { return tc.value }, "controller_url")
 		switch {
 		case tc.ok && (err != nil || got == ""):
-			t.Errorf("query_url=%q: %q, %v, want it accepted", tc.value, got, err)
-		case !tc.ok && (err == nil || !strings.Contains(err.Error(), envName("query_url")) || strings.Contains(err.Error(), "://")):
-			t.Errorf("query_url=%q: %v, want a refusal naming the setting and not the URL", tc.value, err)
+			t.Errorf("controller_url=%q: %q, %v, want it accepted", tc.value, got, err)
+		case !tc.ok && (err == nil || !strings.Contains(err.Error(), envName("controller_url")) || strings.Contains(err.Error(), "://")):
+			t.Errorf("controller_url=%q: %v, want a refusal naming the setting and not the URL", tc.value, err)
 		}
 	}
 	// Agents may reach the collector over http inside a private network.

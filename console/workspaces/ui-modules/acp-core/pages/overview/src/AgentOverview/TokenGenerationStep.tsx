@@ -181,7 +181,7 @@ export const TokenGenerationStep = ({
           <Box display="flex" alignItems="center" gap={1}>
             <Typography variant="body2" color="error">
               {isSpanKeyNoAnswer(error)
-                ? "The observability data plane didn't answer. Check that observability-query is running, then try again."
+                ? "The observability data plane didn't answer. Check that observability-controller is running, then try again."
                 : (extractServerErrorMessage(error) ?? "Failed to generate the API key. Please try again.")}
             </Typography>
             {canManageTokens && (

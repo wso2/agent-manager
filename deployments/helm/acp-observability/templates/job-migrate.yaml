@@ -4,7 +4,7 @@
 # holds, reading only its own Secret. One Job per release revision, so every
 # install and upgrade applies it. It tries again until the store answers:
 # the bundled ClickHouse starts beside it, and your own needs its logins
-# first. observability-query refuses to start until the schema is applied.
+# first. observability-controller refuses to start until the schema is applied.
 apiVersion: batch/v1
 kind: Job
 metadata:

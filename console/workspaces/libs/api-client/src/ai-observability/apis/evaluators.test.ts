@@ -39,7 +39,7 @@ const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 }
 
 // An evaluator and a page of them, as the API answers them.
 const DOC = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "Evaluator",
   metadata: { name: "tone", uid: "u-1" },
   spec: { displayName: "Tone", type: "llm_judge", level: "trace", source: "Rate {output}" },

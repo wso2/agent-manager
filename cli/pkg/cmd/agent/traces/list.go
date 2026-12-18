@@ -198,7 +198,8 @@ func runListTraces(ctx context.Context, o *ListTracesOptions) error {
 func isInvalidCursor(err error) bool {
 	var herr *observersvc.HTTPError
 	// Must match the message in
-	// acp/modules/observability/query/handlers.go (fail).
+	// acp/modules/observability/controller/handlers.go
+	// (fail).
 	return errors.As(err, &herr) && herr.StatusCode == http.StatusBadRequest &&
 		herr.Body != nil && herr.Body.Message == "invalid cursor"
 }
