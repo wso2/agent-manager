@@ -64,13 +64,14 @@ tables:
     indexes: [[org_id, agent_id], [next_run_at]]
 
   # An organization's judge connection: the address and model its LLM judges
-  # call. sealed_api_key is the key encrypted with the plane's own key, which
+  # call, and the header its key is sent in. sealed_api_key is the key encrypted with the plane's own key, which
   # is in a file only observability-query reads; empty when no key is set.
   - name: mod_observability_copy_judges
     columns:
       - {name: org_id, type: id}
       - {name: base_url, type: text, size: 2048}
       - {name: model, type: text, size: 255}
+      - {name: api_key_header, type: text, size: 64}
       - {name: sealed_api_key, type: longtext, nullable: true}
     primary_key: [org_id]
 

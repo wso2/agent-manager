@@ -113,6 +113,7 @@ CREATE TABLE mod_observability_judge_connections (
     org_id UUID NOT NULL,
     base_url VARCHAR(2048) NOT NULL,
     model VARCHAR(255) NOT NULL,
+    api_key_header VARCHAR(64) NOT NULL,
     has_api_key BOOLEAN NOT NULL,
     updated_by VARCHAR(255) NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,

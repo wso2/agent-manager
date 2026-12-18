@@ -120,6 +120,7 @@ CREATE TABLE mod_observability_judge_connections (
     org_id TEXT NOT NULL,
     base_url TEXT NOT NULL,
     model TEXT NOT NULL,
+    api_key_header TEXT NOT NULL,
     has_api_key INTEGER NOT NULL,
     updated_by TEXT NOT NULL,
     updated_at TIMESTAMP NOT NULL,

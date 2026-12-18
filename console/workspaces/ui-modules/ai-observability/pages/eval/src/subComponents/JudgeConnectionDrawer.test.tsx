@@ -34,6 +34,7 @@ const save = vi.fn();
 const STORED = {
   baseUrl: "http://gateway.example/judge",
   model: "gpt-4o-mini",
+  apiKeyHeader: "api-key",
   hasApiKey: true,
   updatedBy: "admin",
   updatedAt: "2026-12-01T00:00:00Z",

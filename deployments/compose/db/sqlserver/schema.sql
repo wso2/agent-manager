@@ -1798,13 +1798,15 @@ CREATE TABLE mod_observability_judge_connections (
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     base_url NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
     model NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    api_key_header NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
     has_api_key BIT NOT NULL,
     updated_by NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
     updated_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_mod_observability_judge_connections PRIMARY KEY (org_id),
     CONSTRAINT ck_mod_observability_judge_connections_1 CHECK (LEN(CONCAT(CAST(base_url AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2048),
     CONSTRAINT ck_mod_observability_judge_connections_2 CHECK (LEN(CONCAT(CAST(model AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_observability_judge_connections_3 CHECK (LEN(CONCAT(CAST(updated_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+    CONSTRAINT ck_mod_observability_judge_connections_3 CHECK (LEN(CONCAT(CAST(api_key_header AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
+    CONSTRAINT ck_mod_observability_judge_connections_4 CHECK (LEN(CONCAT(CAST(updated_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
 CREATE TABLE mod_observability_last_runs (
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -2015,7 +2017,7 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'47679a1c8bb18f1f39d4a28b6fc29021bb1b9e9ff3f2d1177518b6bd3d32c734', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'004_mcp_proxy_external_auth', N'7907e27855aa49eed01ac31e7b6f1ae01a678144fbef13be8853c73b6e4a6459', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'73d16c8d65a46f7c7a881da56ce47e0857b9fd2c01bfec82dbe6aece955e186b', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'a5460ad49feadd0cb80579500edbd3560c0e3fd40020e0905706a0a6ef8e6f37', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'082481063afc81006af64d682dbd74dc03c009040cf562201bc9b4ac69106595', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'shadow-ai-discovery', N'001_init', N'c22913db457c768e2f9c83a448f60f70a07e3c11941adab4ce5ace870d501a86', SYSUTCDATETIME());
 
 COMMIT TRANSACTION;

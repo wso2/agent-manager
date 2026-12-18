@@ -17,6 +17,7 @@
 package observability
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -316,7 +317,7 @@ func (s settingsCopy) judge(ctx context.Context, orgID string) (*obsproto.JudgeC
 		if err := tx.Where("org_id = ?", orgID).Take(&row).Error; err != nil {
 			return err
 		}
-		conn = &obsproto.JudgeConnection{OrgID: orgID, BaseURL: row.BaseURL, Model: row.Model}
+		conn = &obsproto.JudgeConnection{OrgID: orgID, BaseURL: row.BaseURL, Model: row.Model, APIKeyHeader: cmp.Or(row.APIKeyHeader, defaultJudgeHeader)}
 		if !row.HasAPIKey {
 			return nil
 		}

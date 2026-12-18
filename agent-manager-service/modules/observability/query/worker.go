@@ -264,9 +264,10 @@ type runnerRequest struct {
 
 // runnerJudge is the judge connection as the runner takes it.
 type runnerJudge struct {
-	BaseURL string `json:"baseUrl"`
-	Model   string `json:"model"`
-	APIKey  string `json:"apiKey"`
+	BaseURL      string `json:"baseUrl"`
+	Model        string `json:"model"`
+	APIKey       string `json:"apiKey"`
+	APIKeyHeader string `json:"apiKeyHeader,omitempty"`
 }
 
 // plan is the run ready to score: its monitor's agent and sampling, and its evaluators with their source and, for LLM
@@ -344,7 +345,7 @@ func (w *RunWorker) plan(ctx context.Context, run runRow) (*runWork, error) {
 					return nil, runFailure(fmt.Sprintf("the judge connection's host %s is not one this plane's runners may call: "+
 						"whoever runs the plane adds it to query.judge_hosts", judgeHost(conn.BaseURL)))
 				}
-				rw.judge, rw.key = &runnerJudge{BaseURL: conn.BaseURL, Model: conn.Model, APIKey: conn.APIKey}, conn.APIKey
+				rw.judge, rw.key = &runnerJudge{BaseURL: conn.BaseURL, Model: conn.Model, APIKey: conn.APIKey, APIKeyHeader: conn.APIKeyHeader}, conn.APIKey
 			}
 			if model, _ := e.Config["model"].(string); model == "" {
 				e.Config["model"] = rw.judge.Model

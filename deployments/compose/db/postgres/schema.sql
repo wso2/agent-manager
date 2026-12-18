@@ -1436,6 +1436,7 @@ CREATE TABLE mod_observability_judge_connections (
     org_id UUID NOT NULL,
     base_url VARCHAR(2048) NOT NULL,
     model VARCHAR(255) NOT NULL,
+    api_key_header VARCHAR(64) NOT NULL,
     has_api_key BOOLEAN NOT NULL,
     updated_by VARCHAR(255) NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
@@ -1614,7 +1615,7 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'a28c0df3d1dc83e3f38df9f01e7aa258c02e50de819a5562b8471d33a7be3dc2', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '004_mcp_proxy_external_auth', '0df8dd48affae318aeca91ba3a8080bcdc6519a0fbe8604c6368aea4933106bc', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '3005801d19177c4c3dbb847a51a196c69b40806c851679aefde483a4f76194fc', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '9998a3dac8bff19483bb9de16259f82fefd3e3a839a33f9b4462f38bcad7b587', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('shadow-ai-discovery', '001_init', '7a41beb0738edc9075ff5aca1888e52e42638c981655f811ffc86dd06b91603c', CURRENT_TIMESTAMP);
 
 COMMIT;

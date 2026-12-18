@@ -43,6 +43,7 @@ CREATE TABLE mod_observability_copy_judges (
     org_id UUID NOT NULL,
     base_url VARCHAR(2048) NOT NULL,
     model VARCHAR(255) NOT NULL,
+    api_key_header VARCHAR(64) NOT NULL,
     sealed_api_key TEXT,
     CONSTRAINT pk_mod_observability_copy_judges PRIMARY KEY (org_id)
 );

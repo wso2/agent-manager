@@ -278,6 +278,8 @@ export interface GroupedScoresQueryParams {
 export interface JudgeConnectionResponse {
   baseUrl: string;
   model: string;
+  /** The header the key is sent in; api-key unless set. */
+  apiKeyHeader: string;
   hasApiKey: boolean;
   updatedBy: string;
   updatedAt: string;
@@ -287,6 +289,8 @@ export interface JudgeConnectionResponse {
 export interface JudgeConnectionRequest {
   baseUrl: string;
   model: string;
+  /** The header the key is sent in; left out, api-key. */
+  apiKeyHeader?: string;
   apiKey?: string;
 }
 

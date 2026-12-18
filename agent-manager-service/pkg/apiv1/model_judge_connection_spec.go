@@ -23,6 +23,8 @@ type JudgeConnectionSpec struct {
 	BaseUrl string `json:"baseUrl"`
 	// The model an LLM judge uses when its monitor leaves `model` empty.
 	Model string `json:"model"`
+	// The header the key is sent in: the header the LLM proxy reads its API key from. Left out, `api-key`, which the document then shows. `Authorization` sends the key as a bearer token. Not a header the HTTP client sets itself: Host, Content-Length, Content-Type, Transfer-Encoding or Connection.
+	ApiKeyHeader *string `json:"apiKeyHeader,omitempty"`
 	// The key the judge sends. Never returned. Left out, the stored key is kept; it must be sent again when the address moves to another scheme, host or port.
 	ApiKey *string `json:"apiKey,omitempty"`
 }
@@ -94,6 +96,38 @@ func (o *JudgeConnectionSpec) SetModel(v string) {
 	o.Model = v
 }
 
+// GetApiKeyHeader returns the ApiKeyHeader field value if set, zero value otherwise.
+func (o *JudgeConnectionSpec) GetApiKeyHeader() string {
+	if o == nil || IsNil(o.ApiKeyHeader) {
+		var ret string
+		return ret
+	}
+	return *o.ApiKeyHeader
+}
+
+// GetApiKeyHeaderOk returns a tuple with the ApiKeyHeader field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *JudgeConnectionSpec) GetApiKeyHeaderOk() (*string, bool) {
+	if o == nil || IsNil(o.ApiKeyHeader) {
+		return nil, false
+	}
+	return o.ApiKeyHeader, true
+}
+
+// HasApiKeyHeader returns a boolean if a field has been set.
+func (o *JudgeConnectionSpec) HasApiKeyHeader() bool {
+	if o != nil && !IsNil(o.ApiKeyHeader) {
+		return true
+	}
+
+	return false
+}
+
+// SetApiKeyHeader gets a reference to the given string and assigns it to the ApiKeyHeader field.
+func (o *JudgeConnectionSpec) SetApiKeyHeader(v string) {
+	o.ApiKeyHeader = &v
+}
+
 // GetApiKey returns the ApiKey field value if set, zero value otherwise.
 func (o *JudgeConnectionSpec) GetApiKey() string {
 	if o == nil || IsNil(o.ApiKey) {
@@ -138,6 +172,9 @@ func (o JudgeConnectionSpec) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["baseUrl"] = o.BaseUrl
 	toSerialize["model"] = o.Model
+	if !IsNil(o.ApiKeyHeader) {
+		toSerialize["apiKeyHeader"] = o.ApiKeyHeader
+	}
 	if !IsNil(o.ApiKey) {
 		toSerialize["apiKey"] = o.ApiKey
 	}

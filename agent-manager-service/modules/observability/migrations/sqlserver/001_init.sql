@@ -140,13 +140,15 @@ CREATE TABLE mod_observability_judge_connections (
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     base_url NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
     model NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    api_key_header NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
     has_api_key BIT NOT NULL,
     updated_by NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
     updated_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_mod_observability_judge_connections PRIMARY KEY (org_id),
     CONSTRAINT ck_mod_observability_judge_connections_1 CHECK (LEN(CONCAT(CAST(base_url AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2048),
     CONSTRAINT ck_mod_observability_judge_connections_2 CHECK (LEN(CONCAT(CAST(model AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_observability_judge_connections_3 CHECK (LEN(CONCAT(CAST(updated_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+    CONSTRAINT ck_mod_observability_judge_connections_3 CHECK (LEN(CONCAT(CAST(api_key_header AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
+    CONSTRAINT ck_mod_observability_judge_connections_4 CHECK (LEN(CONCAT(CAST(updated_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
 
 CREATE TABLE mod_observability_last_runs (

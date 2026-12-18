@@ -31,6 +31,7 @@ function judgeFromDocument(doc: JudgeConnectionDocument): JudgeConnectionRespons
   return {
     baseUrl: doc.spec.baseUrl,
     model: doc.spec.model,
+    apiKeyHeader: doc.spec.apiKeyHeader ?? "api-key",
     hasApiKey: doc.status?.hasApiKey ?? false,
     updatedBy: doc.status?.updatedBy ?? "",
     updatedAt: doc.status?.updateTimestamp ?? "",

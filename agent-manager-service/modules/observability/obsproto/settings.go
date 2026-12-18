@@ -107,7 +107,9 @@ type JudgeConnection struct {
 	OrgID   string `json:"orgId"`
 	BaseURL string `json:"baseUrl"`
 	Model   string `json:"model"`
-	APIKey  string `json:"apiKey,omitempty"`
+	// APIKeyHeader is the header the key is sent in.
+	APIKeyHeader string `json:"apiKeyHeader,omitempty"`
+	APIKey       string `json:"apiKey,omitempty"`
 }
 
 // LogValue is the connection without its key, for slog.
