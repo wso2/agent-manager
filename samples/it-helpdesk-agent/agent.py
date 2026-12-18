@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from langchain_core.messages import AIMessage
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.prebuilt import create_react_agent
@@ -127,9 +128,73 @@ async def load_mcp_tools(cfg: Config) -> list[Any]:
     return list(await client.get_tools())
 
 
+_TOOL_CALL_EXTRA_CONTENT = "tool_call_extra_content"
+
+
+class ToolCallExtraContentChatOpenAI(ChatOpenAI):
+    """ChatOpenAI that sends each tool call's ``extra_content`` back unchanged.
+
+    Gemini's OpenAI-compatible endpoint returns a ``thought_signature`` in
+    ``tool_calls[].extra_content`` and requires it on the next request, after
+    the tool result. Without it, Gemini 3 models reject the request with a 400.
+    ChatOpenAI rebuilds tool calls from their id, name and arguments only, so
+    this class keeps the field on the AIMessage and restores it in the payload.
+    Responses without ``extra_content``, such as OpenAI's, are unchanged.
+    """
+
+    def _create_chat_result(
+        self, response: Any, generation_info: dict | None = None
+    ) -> Any:
+        result = super()._create_chat_result(response, generation_info)
+        response_dict = (
+            response if isinstance(response, dict) else response.model_dump()
+        )
+        for generation, choice in zip(
+            result.generations, response_dict.get("choices") or []
+        ):
+            raw_tool_calls = (choice.get("message") or {}).get("tool_calls") or []
+            extra = [
+                {"id": tool_call.get("id"), "extra_content": tool_call.get("extra_content")}
+                for tool_call in raw_tool_calls
+            ]
+            if any(item["extra_content"] for item in extra):
+                generation.message.additional_kwargs[_TOOL_CALL_EXTRA_CONTENT] = extra
+        return result
+
+    def _get_request_payload(
+        self, input_: Any, *, stop: list[str] | None = None, **kwargs: Any
+    ) -> dict:
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        messages = self._convert_input(input_).to_messages()
+        payload_messages = payload.get("messages")
+        if not isinstance(payload_messages, list) or len(payload_messages) != len(
+            messages
+        ):
+            return payload
+        for message, message_dict in zip(messages, payload_messages):
+            if not isinstance(message, AIMessage):
+                continue
+            extra = message.additional_kwargs.get(_TOOL_CALL_EXTRA_CONTENT)
+            tool_calls = message_dict.get("tool_calls")
+            if not extra or not tool_calls:
+                continue
+            by_id = {item["id"]: item["extra_content"] for item in extra if item["id"]}
+            if len(by_id) == len(extra):
+                # Match by id: ChatOpenAI puts calls with unparsable arguments
+                # last, so the order can differ from the response.
+                for tool_call in tool_calls:
+                    if by_id.get(tool_call.get("id")):
+                        tool_call["extra_content"] = by_id[tool_call["id"]]
+            elif len(extra) == len(tool_calls):
+                for tool_call, item in zip(tool_calls, extra):
+                    if item["extra_content"]:
+                        tool_call["extra_content"] = item["extra_content"]
+        return payload
+
+
 def build_agent(cfg: Config, mcp_tools: list[Any] | None = None) -> Any:
     if cfg.use_llm_provider:
-        llm = ChatOpenAI(
+        llm = ToolCallExtraContentChatOpenAI(
             model=cfg.llm_model,
             temperature=0,
             base_url=cfg.llm_provider_url,
