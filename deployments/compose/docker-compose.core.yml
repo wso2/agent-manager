@@ -3,11 +3,11 @@
 
 services:
   acp-init:
-    image: ${ACP_CORE_IMAGE:-acp-api:dev-core}
+    image: ${ACP_CORE_IMAGE:-acp:dev-core}
     command: ["init", "fileauth", "/out/fileauth"]
 
-  acp-api:
-    image: ${ACP_CORE_IMAGE:-acp-api:dev-core}
+  acp:
+    image: ${ACP_CORE_IMAGE:-acp:dev-core}
     build:
       args: { DISTRIBUTION: acp-core }
 

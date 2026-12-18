@@ -34,7 +34,7 @@ import (
 )
 
 const (
-	// channelPoll is how often an acp-api copy reads the messages of the planes connected to it.
+	// channelPoll is how often an acp copy reads the messages of the planes connected to it.
 	channelPoll = time.Second
 	// pingEvery and pongWait are the channel's ping interval and how long a plane may stay silent.
 	pingEvery = 20 * time.Second
@@ -88,7 +88,7 @@ type copySource func(ctx context.Context, plane string, send func(piece any) err
 // completer writes a waiting message's body when the message is sent, so what it adds is never kept in the table.
 type completer func(ctx context.Context, plane string, body json.RawMessage) (json.RawMessage, error)
 
-// planeConns are a plane's connections to this acp-api copy, oldest first, and its own sender.
+// planeConns are a plane's connections to this acp copy, oldest first, and its own sender.
 type planeConns struct {
 	conns []*planeConn
 	// sent is the number of the last message sent since the connections last changed.
@@ -100,7 +100,7 @@ type planeConns struct {
 	done chan struct{}
 }
 
-// hub is acp-api's end of the channel: it keeps each plane's connections, queues messages in the table and sends them,
+// hub is acp's end of the channel: it keeps each plane's connections, queues messages in the table and sends them,
 // one sender per plane.
 type hub struct {
 	db      func() *gorm.DB
@@ -438,7 +438,7 @@ func (h *hub) closeAll() {
 	}
 	h.mu.Unlock()
 	for _, c := range all {
-		c.close(closeGoingAway, "acp-api is stopping")
+		c.close(closeGoingAway, "acp is stopping")
 	}
 }
 
@@ -513,7 +513,7 @@ func (h *hub) mark(ctx context.Context, plane string, add bool) {
 	}
 }
 
-// seenConnected reports whether plane was seen connected to any acp-api copy within seenFor of now.
+// seenConnected reports whether plane was seen connected to any acp copy within seenFor of now.
 func seenConnected(ctx context.Context, db *gorm.DB, plane string, now time.Time) (bool, error) {
 	var state planeState
 	if err := db.WithContext(ctx).Where("plane_id = ?", plane).Limit(1).Find(&state).Error; err != nil {
@@ -529,7 +529,7 @@ const (
 	channelNotConnected = "not connected"
 )
 
-// channelHealth says whether the shared plane is connected to any acp-api copy, and how many messages wait if not.
+// channelHealth says whether the shared plane is connected to any acp copy, and how many messages wait if not.
 func channelHealth(ctx context.Context, db *gorm.DB, now time.Time) string {
 	db = db.WithContext(ctx)
 	connected, err := seenConnected(ctx, db, obsproto.SharedPlane, now)

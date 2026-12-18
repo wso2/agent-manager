@@ -38,8 +38,8 @@ func TestInitWritesTheControllersSettings(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
 	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_ALLOWED_ORIGINS", "http://localhost:9000,http://localhost:3000")
-	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL", "wss://acp-api:9243/api/internal/v1/ws/observability/connect")
-	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_KEYS_URL", "http://acp-api:8080/auth/external/jwks.json")
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL", "wss://acp:9243/api/internal/v1/ws/observability/connect")
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_KEYS_URL", "http://acp:8080/auth/external/jwks.json")
 	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_CREDENTIAL_FILE", "/acp/credential/credential")
 	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_CORE_INSECURE_SKIP_VERIFY", "true")
 	dir := t.TempDir()
@@ -65,8 +65,8 @@ func TestInitWritesTheControllersSettings(t *testing.T) {
 		"controller.database_file":             "/acp/data/observability.db",
 		"controller.database_password":         "",
 		"controller.allowed_origins":           "http://localhost:9000,http://localhost:3000",
-		"controller.channel_url":               "wss://acp-api:9243/api/internal/v1/ws/observability/connect",
-		"controller.keys_url":                  "http://acp-api:8080/auth/external/jwks.json",
+		"controller.channel_url":               "wss://acp:9243/api/internal/v1/ws/observability/connect",
+		"controller.keys_url":                  "http://acp:8080/auth/external/jwks.json",
 		"controller.credential_file":           "/acp/credential/credential",
 		"controller.core_insecure_skip_verify": "true",
 		"clickhouse.cleaner_user":              "acp_cleaner",
@@ -141,7 +141,7 @@ func TestCoreHostDefaults(t *testing.T) {
 	}
 	explicit := map[string]string{
 		"controller.channel_url":     "wss://acp-internal.example.com:8443/api/internal/v1/ws/observability/connect",
-		"controller.keys_url":        "http://acp-api:8080/auth/external/jwks.json",
+		"controller.keys_url":        "http://acp:8080/auth/external/jwks.json",
 		"controller.allowed_origins": "https://console.example.com,http://localhost:3000",
 	}
 	type testCase struct{ set, want map[string]string }
@@ -171,7 +171,7 @@ func TestCoreHostDefaults(t *testing.T) {
 			}
 		})
 	}
-	for _, good := range []string{"localhost", "acp-api", "ACP-1.example.com", "10.0.0.5"} {
+	for _, good := range []string{"localhost", "acp", "ACP-1.example.com", "10.0.0.5"} {
 		config, err := coreHostDefaults(func(k string) string { return map[string]string{host: good}[k] })
 		if err != nil {
 			t.Errorf("%q: %v", good, err)
@@ -236,10 +236,10 @@ func TestServeRefusals(t *testing.T) {
 			want: "MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL is not set: set it, or MODULE_OBSERVABILITY_CONTROLLER_CORE_HOST to ACP's host name",
 		},
 		"a ws channel URL": {
-			env: map[string]string{"MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL": "ws://acp-api:9243/api/internal/v1/ws/observability/connect"}, want: "wss",
+			env: map[string]string{"MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL": "ws://acp:9243/api/internal/v1/ws/observability/connect"}, want: "wss",
 		},
 		"an https channel URL": {
-			env: map[string]string{"MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL": "https://acp-api:9243/api/internal/v1/ws/observability/connect"}, want: "wss",
+			env: map[string]string{"MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL": "https://acp:9243/api/internal/v1/ws/observability/connect"}, want: "wss",
 		},
 		"no keys URL": {
 			env:  map[string]string{"MODULE_OBSERVABILITY_CONTROLLER_KEYS_URL": ""},
@@ -258,8 +258,8 @@ func TestServeRefusals(t *testing.T) {
 		"a ws channel URL beside a core host": {
 			env: map[string]string{
 				"MODULE_OBSERVABILITY_CONTROLLER_CORE_HOST":   "acp.example.com",
-				"MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL": "ws://acp-api:9243/api/internal/v1/ws/observability/connect",
-			}, want: "MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL: acp-api's channel URL must be wss",
+				"MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL": "ws://acp:9243/api/internal/v1/ws/observability/connect",
+			}, want: "MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL: acp's channel URL must be wss",
 		},
 		"a keys URL with a login": {
 			env: map[string]string{"MODULE_OBSERVABILITY_CONTROLLER_KEYS_URL": "https://u:p@acp.example.com/jwks.json"}, want: "MODULE_OBSERVABILITY_CONTROLLER_KEYS_URL must be an http or https URL with no login",
@@ -292,7 +292,7 @@ func TestServeRefusals(t *testing.T) {
 		"no credential file":  {env: map[string]string{"MODULE_OBSERVABILITY_CONTROLLER_CREDENTIAL_FILE": filepath.Join(dir, "missing")}, want: "MODULE_OBSERVABILITY_CONTROLLER_CREDENTIAL_FILE"},
 		"an empty credential": {env: map[string]string{"MODULE_OBSERVABILITY_CONTROLLER_CREDENTIAL_FILE": empty}, want: "is empty"},
 		"a channel URL with a login": {
-			env: map[string]string{"MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL": "wss://u:p@acp-api:9243/api/internal/v1/ws/observability/connect"}, want: "no login",
+			env: map[string]string{"MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL": "wss://u:p@acp:9243/api/internal/v1/ws/observability/connect"}, want: "no login",
 		},
 		"a skip setting that is not true or false": {
 			env: map[string]string{"MODULE_OBSERVABILITY_CONTROLLER_CORE_INSECURE_SKIP_VERIFY": "yes"}, want: "MODULE_OBSERVABILITY_CONTROLLER_CORE_INSECURE_SKIP_VERIFY must be true or false",
@@ -323,7 +323,7 @@ func TestServeRefusals(t *testing.T) {
 // its warning once at start; unset or false, nothing.
 func TestServeWarnsOnceWhenSkippingTheCoresCertificate(t *testing.T) {
 	signingKey := filepath.Join(t.TempDir(), "signing-key.pem")
-	const warning = "not checking acp-api's certificate (MODULE_OBSERVABILITY_CONTROLLER_CORE_INSECURE_SKIP_VERIFY); give acp-api a real certificate in production"
+	const warning = "not checking acp's certificate (MODULE_OBSERVABILITY_CONTROLLER_CORE_INSECURE_SKIP_VERIFY); give acp a real certificate in production"
 	for value, want := range map[string]int{"true": 1, "false": 0, "": 0} {
 		clearSettings(t)
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://127.0.0.1:1")

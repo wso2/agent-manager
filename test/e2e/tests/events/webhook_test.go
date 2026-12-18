@@ -108,7 +108,7 @@ var _ = Describe("Event delivery to a webhook", Label("events"), Ordered, func()
 	It("sends a signed test event the receiver can verify", func() {
 		res := framework.CallObj(Default, Client, http.MethodPost, ev("/destinations/%s/test", destID), nil, http.StatusOK)
 		if res["delivered"] != true {
-			Skip("acp-api can't reach the sink at " + s.URL + " (set E2E_SINK_HOST): " + framework.Str(res, "error"))
+			Skip("acp can't reach the sink at " + s.URL + " (set E2E_SINK_HOST): " + framework.Str(res, "error"))
 		}
 		Expect(s.matching("")).NotTo(BeEmpty())
 		Expect(verifySignature(secret, s.matching("")[0])).To(BeTrue(), "the test event's signature doesn't verify")

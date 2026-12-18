@@ -43,10 +43,10 @@ The Dockerfile installs nothing with a package manager: `acp` is a static binary
 Point the bundle at your image in `.env`, then start the stack as usual:
 
 ```bash
-ACP_API_IMAGE=registry.example.com/acp:1.0.0
+ACP_IMAGE=registry.example.com/acp:1.0.0
 ```
 
-Both `acp-init` and `acp-api` run this image. The other images can be replaced the same way: `GATEWAY_CONTROLLER_IMAGE` and `GATEWAY_RUNTIME_IMAGE`. The AI Gateway images come from their own project.
+Both `acp-init` and `acp` run this image. The other images can be replaced the same way: `GATEWAY_CONTROLLER_IMAGE` and `GATEWAY_RUNTIME_IMAGE`. The AI Gateway images come from their own project.
 
 ## What an acp image must provide
 

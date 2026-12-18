@@ -41,9 +41,9 @@ func (r ApiConnectObservabilityPlaneRequest) Execute() (*ObservabilityPlaneCrede
 ConnectObservabilityPlane Connect an observability plane
 
 Records a plane the organization runs and makes its credential, which is returned once
-and stored only as a hash. The plane's observability-controller opens its channel to acp-api
+and stored only as a hash. The plane's observability-controller opens its channel to acp
 with it. Nothing moves until then: when the plane first opens its channel, the
-organization's traces, keys and deletes go to it. acp-api never calls the addresses;
+organization's traces, keys and deletes go to it. acp never calls the addresses;
 agents, gateways and browsers do. Needs `observability:plane:manage`.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().

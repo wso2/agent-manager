@@ -44,7 +44,7 @@ import (
 )
 
 // obsPlane is observability-controller's own database, encryption key and schedule, which go on while its channel to
-// acp-api is closed.
+// acp is closed.
 type obsPlane struct {
 	db        *gorm.DB
 	sealer    *controller.Sealer
@@ -74,7 +74,7 @@ func newObsPlane(t *testing.T) *obsPlane {
 	return &obsPlane{db: database, sealer: sealer, logs: logs, scheduler: scheduler}
 }
 
-// start opens the plane's channel to acp-api on w and handles its messages, as serve does, until the returned stop is
+// start opens the plane's channel to acp on w and handles its messages, as serve does, until the returned stop is
 // called or the test ends. The schedule ticks, and run reports are sent, only when the test says.
 func (p *obsPlane) start(t *testing.T, w obsWorld) (stop func()) {
 	t.Helper()
@@ -121,7 +121,7 @@ func (p *obsPlane) copied(t *testing.T, table, org string) map[string]map[string
 	return out
 }
 
-// planeMessages counts the messages of a kind that wait for the plane in acp-api.
+// planeMessages counts the messages of a kind that wait for the plane in acp.
 func (w obsWorld) planeMessages(t *testing.T, kind string) int64 {
 	t.Helper()
 	var n int64
@@ -136,7 +136,7 @@ const (
 	planeJudges     = "mod_observability_copy_judges"
 )
 
-// TestObservabilitySettingsReachThePlane: a setting created, edited or deleted in acp-api is the same in the plane's
+// TestObservabilitySettingsReachThePlane: a setting created, edited or deleted in acp is the same in the plane's
 // copy; changes made while the plane is away arrive when it connects, and what was deleted meanwhile is gone. The
 // judge key is in the plane's database only sealed, and in no waiting message or log line.
 func TestObservabilitySettingsReachThePlane(t *testing.T) {
@@ -244,7 +244,7 @@ func TestObservabilitySettingsReachThePlane(t *testing.T) {
 	assert.Len(t, p.copied(t, planeJudges, w.a.id), 1)
 	eventually(t, "the changes that waited confirmed", func() bool { return w.planeMessages(t, obsproto.KindSettingChanged) == 0 })
 
-	for name, text := range map[string]string{"acp-api's log": w.logs.String(), "the plane's log": p.logs.String()} {
+	for name, text := range map[string]string{"acp's log": w.logs.String(), "the plane's log": p.logs.String()} {
 		assert.NotContains(t, text, key, name)
 	}
 }
@@ -290,7 +290,7 @@ func (p *obsPlane) planeRuns(t *testing.T, monitorID string) []map[string]any {
 }
 
 // TestObservabilityPlaneRunsFromItsCopy: the plane makes a started monitor's runs from its copy, also with no
-// channel to acp-api; a monitor stopped in acp-api gets no further run and its waiting run fails; a deleted agent's
+// channel to acp; a monitor stopped in acp gets no further run and its waiting run fails; a deleted agent's
 // monitors and runs leave the plane.
 func TestObservabilityPlaneRunsFromItsCopy(t *testing.T) {
 	w := newObsWorld(t)
@@ -321,16 +321,16 @@ func TestObservabilityPlaneRunsFromItsCopy(t *testing.T) {
 	require.Len(t, p.planeRuns(t, theirs), 1)
 	assert.Equal(t, "pending", p.planeRuns(t, mine)[0]["state"], "the run waits: nothing takes it yet")
 
-	// With no channel to acp-api, the monitor's next run is made when it is due.
+	// With no channel to acp, the monitor's next run is made when it is due.
 	stop()
 	require.NoError(t, p.db.Table("mod_observability_runs").Where("monitor_id = ?", mine).Updates(map[string]any{"state": "success", "started_at": time.Now().UTC()}).Error)
 	require.NoError(t, p.db.Table(planeMonitors).Where("id = ?", mine).Update("next_run_at", time.Now().UTC().Add(-time.Second)).Error)
 	p.tick(t)
 	runs := p.planeRuns(t, mine)
-	require.Len(t, runs, 2, "the next run, made without acp-api")
+	require.Len(t, runs, 2, "the next run, made without acp")
 	assert.Equal(t, "pending", runs[1]["state"])
 
-	// Stopped in acp-api: the waiting run fails, and no run follows.
+	// Stopped in acp: the waiting run fails, and no run follows.
 	p.start(t, w)
 	code, raw := w.call(t, a, http.MethodPost, evalMonitor("/stop"), nil)
 	require.Equal(t, http.StatusOK, code, string(raw))
@@ -341,7 +341,7 @@ func TestObservabilityPlaneRunsFromItsCopy(t *testing.T) {
 	assert.Len(t, p.planeRuns(t, mine), 2, "stopped: no further run")
 	assert.Len(t, p.planeRuns(t, theirs), 1, "another organization's monitor is untouched")
 
-	// The agent is deleted in acp-api.
+	// The agent is deleted in acp.
 	code, raw = w.call(t, w.b.full, http.MethodDelete, "/api/v2/agents/"+obsAgent+"?project="+obsProject, nil)
 	require.Equal(t, http.StatusNoContent, code, string(raw))
 	eventually(t, "the deleted agent's monitor and runs gone from the plane", func() bool {
@@ -351,9 +351,9 @@ func TestObservabilityPlaneRunsFromItsCopy(t *testing.T) {
 	assert.Len(t, p.planeRuns(t, mine), 2)
 }
 
-// TestObservabilityRunReportWaitsForAcpAPI: a run that ends while the plane has no channel to acp-api is reported
+// TestObservabilityRunReportWaitsForAcpAPI: a run that ends while the plane has no channel to acp is reported
 // once the channel is back, and once only: the monitor then shows it as its last run. The plane serves the
-// monitor's runs to the organization's own sign-in token, and a rerun asked of acp-api makes a new run over the same
+// monitor's runs to the organization's own sign-in token, and a rerun asked of acp makes a new run over the same
 // window.
 func TestObservabilityRunReportWaitsForAcpAPI(t *testing.T) {
 	w := newObsWorld(t)
@@ -383,7 +383,7 @@ func TestObservabilityRunReportWaitsForAcpAPI(t *testing.T) {
 	require.Len(t, runs, 1)
 	run := runs[0]["id"].(string)
 
-	// The run ends while acp-api is away: nothing took it for 30 minutes.
+	// The run ends while acp is away: nothing took it for 30 minutes.
 	stop()
 	require.NoError(t, p.db.Table("mod_observability_runs").Where("id = ?", run).Update("created_at", time.Now().UTC().Add(-31*time.Minute)).Error)
 	p.tick(t)
@@ -394,7 +394,7 @@ func TestObservabilityRunReportWaitsForAcpAPI(t *testing.T) {
 		require.NoError(t, w.db.Table("mod_observability_last_runs").Where("org_id = ?", w.a.id).Find(&rows).Error)
 		return rows
 	}
-	assert.Empty(t, lastRuns(), "acp-api has no report yet")
+	assert.Empty(t, lastRuns(), "acp has no report yet")
 	reported := func() bool {
 		var n int64
 		require.NoError(t, p.db.Table("mod_observability_runs").Where("id = ? AND reported = ?", run, true).Count(&n).Error)
@@ -402,9 +402,9 @@ func TestObservabilityRunReportWaitsForAcpAPI(t *testing.T) {
 	}
 	assert.False(t, reported(), "the report waits in the plane")
 
-	// The channel is back: the report arrives, and is sent no more once acp-api confirmed it.
+	// The channel is back: the report arrives, and is sent no more once acp confirmed it.
 	p.start(t, w)
-	eventually(t, "the report confirmed by acp-api", func() bool {
+	eventually(t, "the report confirmed by acp", func() bool {
 		_ = p.reports.Send(ctx)
 		return reported()
 	})
@@ -473,7 +473,7 @@ func TestObservabilityRunReportWaitsForAcpAPI(t *testing.T) {
 	again := runs[1]["id"].(string)
 	require.NoError(t, p.db.Table("mod_observability_runs").Where("id = ?", again).Update("created_at", time.Now().UTC().Add(-31*time.Minute)).Error)
 	p.tick(t)
-	eventually(t, "the rerun's report kept by acp-api", func() bool {
+	eventually(t, "the rerun's report kept by acp", func() bool {
 		_ = p.reports.Send(ctx)
 		rows := lastRuns()
 		return len(rows) == 1 && rows[0]["run_id"] == again

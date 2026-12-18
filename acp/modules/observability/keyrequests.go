@@ -176,7 +176,7 @@ func (k keyRequests) agentKey(ctx context.Context, req spankeyv1.AgentKeyRequest
 // insert writes row into a free slot of its organization, after dropping
 // the organization's requests older than a minute; with every slot taken it
 // returns ErrBusy. The unique (org_id, slot) holds the cap across concurrent
-// calls and acp-api copies: a slot another call took in between is skipped.
+// calls and acp copies: a slot another call took in between is skipped.
 func (k keyRequests) insert(ctx context.Context, row keyRequest) error {
 	db := k.db().WithContext(ctx)
 	if err := db.Where("org_id = ? AND created_at < ?", row.OrgID, row.CreatedAt.Add(-keyRequestMaxAge)).

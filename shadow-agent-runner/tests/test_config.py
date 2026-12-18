@@ -48,7 +48,7 @@ def _command(*lines: str) -> str:
             "docker run --rm -it",
             '--user "$(id -u):$(id -g)"',
             '-v "$PWD:/out"',
-            "acp-agent-discovery-scanner:dev scan",
+            "agent-discovery-scanner:dev scan",
             f"--scan-id {SCAN_ID}",
             *lines,
         ]

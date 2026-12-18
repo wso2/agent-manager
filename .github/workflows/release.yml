@@ -41,13 +41,15 @@ jobs:
     name: Prepare Release
     runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     concurrency:
-      group: release-${{ inputs.target_version }}
+      group: release-${{ inputs.product }}-${{ inputs.target_version }}
       cancel-in-progress: false
     permissions:
       contents: write
       packages: write
     outputs:
       prerelease: ${{ steps.version.outputs.prerelease }}
+      tag: ${{ steps.version.outputs.tag }}
+      image-tag: ${{ steps.version.outputs.image_tag }}
     steps:
       - name: Validate inputs
         id: validate
@@ -80,12 +82,24 @@ jobs:
         run: bash .github/scripts/check-registry-org.sh "$REGISTRY_ORG"
         shell: bash
 
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      # The product's dist name prefixes its tags, branches and image tags.
+      - name: Resolve the product
+        id: product
+        run: bash .github/scripts/product-info.sh "$PRODUCT" | grep '^dist=' | tee -a "$GITHUB_OUTPUT"
+        env:
+          PRODUCT: ${{ inputs.product }}
+        shell: bash
+
       # Milestones, alphas, betas and release candidates are pre-releases: they
       # leave the major tag and patch branches alone and are not marked latest.
       - name: Check the version
         id: version
-        run: bash .github/scripts/release-version.sh --check-tag "$TARGET_RELEASE" | tee -a "$GITHUB_OUTPUT"
+        run: bash .github/scripts/release-version.sh --check-tag "$DIST" "$TARGET_RELEASE" | tee -a "$GITHUB_OUTPUT"
         env:
+          DIST: ${{ steps.product.outputs.dist }}
           TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
 
@@ -117,7 +131,7 @@ jobs:
       - name: Create release branch
         id: create-branch
         run: |
-          BRANCH_NAME="amp-${TARGET_RELEASE}"
+          BRANCH_NAME="$RELEASE_BRANCH"
 
           # Check if branch already exists
           if git show-ref --verify --quiet refs/heads/$BRANCH_NAME; then
@@ -136,17 +150,13 @@ jobs:
           echo "branch=$BRANCH_NAME" >> $GITHUB_OUTPUT
           echo "✅ Release branch: $BRANCH_NAME"
         env:
-          TARGET_RELEASE: ${{ inputs.target_version }}
+          RELEASE_BRANCH: ${{ steps.version.outputs.branch }}
           COMMIT_SHA: ${{ steps.verify-commit.outputs.commit-sha }}
         shell: bash
 
       - name: Create patch branch
         if: ${{ inputs.create_patch_branch && steps.version.outputs.prerelease == 'false' }}
         run: |
-          MAJOR=$(echo "$TARGET_RELEASE" | cut -d. -f1)
-          MINOR=$(echo "$TARGET_RELEASE" | cut -d. -f2)
-          PATCH_BRANCH="amp-patch-${MAJOR}.${MINOR}.x"
-
           if git ls-remote --exit-code --heads origin "$PATCH_BRANCH" >/dev/null; then
             echo "⏭️ Patch branch $PATCH_BRANCH already exists, skipping creation"
           else
@@ -155,19 +165,17 @@ jobs:
             echo "✅ Created patch branch: $PATCH_BRANCH"
           fi
         env:
-          TARGET_RELEASE: ${{ inputs.target_version }}
+          PATCH_BRANCH: ${{ steps.version.outputs.patch_branch }}
         shell: bash
 
       - name: Pin the Compose bundle to this release's images
         run: |
           bash .github/scripts/stamp-release.sh \
-            "$TARGET_RELEASE" "${REGISTRY}/${REGISTRY_ORG}"
+            "$TARGET_RELEASE" "$IMAGE_TAG" "${REGISTRY}/${REGISTRY_ORG}"
         env:
           TARGET_RELEASE: ${{ inputs.target_version }}
+          IMAGE_TAG: ${{ steps.version.outputs.image_tag }}
         shell: bash
-
-      - name: Setup Go
-        uses: ./.github/actions/setup-go
 
       # The product's default modules and name go into the release commit, so
       # the bundle, the release notes and a later promotion all read them there.
@@ -191,19 +199,17 @@ jobs:
             echo "Files to be committed:"
             git diff --staged --name-only
 
-            git commit -m "chore: update versions for release amp/v${TARGET_RELEASE}"
+            git commit -m "chore: update versions for release ${TAG}"
             echo "committed=true" >> $GITHUB_OUTPUT
             echo "✅ Committed version updates"
           fi
         env:
-          TARGET_RELEASE: ${{ inputs.target_version }}
+          TAG: ${{ steps.version.outputs.tag }}
         shell: bash
 
       - name: Create git tag
         id: create-tag
         run: |
-          TAG="amp/v${TARGET_RELEASE}"
-
           # Create tag message with source information
           if [ "$SOURCE_TYPE" = "commit" ]; then
             TAG_MESSAGE="Release $TAG from commit ${COMMIT_SHA:0:7}"
@@ -219,12 +225,11 @@ jobs:
           echo "📝 Source: $TAG_MESSAGE"
 
           if [ "$PRERELEASE" = true ]; then
-            echo "Pre-release: amp/v${MAJOR_VERSION} stays where it is"
+            echo "Pre-release: $MAJOR_TAG stays where it is"
             exit 0
           fi
 
           # Create/update the major version tag
-          MAJOR_TAG="amp/v${MAJOR_VERSION}"
           echo "Creating/updating major version tag: $MAJOR_TAG"
 
           if git rev-parse "$MAJOR_TAG" >/dev/null 2>&1; then
@@ -237,7 +242,8 @@ jobs:
           git push origin "$MAJOR_TAG"
           echo "✅ Created/updated major version tag: $MAJOR_TAG"
         env:
-          TARGET_RELEASE: ${{ inputs.target_version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          MAJOR_TAG: ${{ steps.version.outputs.major_tag }}
           COMMIT_SHA: ${{ steps.verify-commit.outputs.commit-sha }}
           SOURCE_TYPE: ${{ steps.validate.outputs.source-type }}
           SOURCE_REF: ${{ steps.validate.outputs.source-ref }}
@@ -263,7 +269,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
-          ref: amp/v${{ inputs.target_version }}
+          ref: ${{ needs.prepare-release.outputs.tag }}
 
       - name: Load configuration and set matrix
         id: set-matrix
@@ -284,7 +290,7 @@ jobs:
 
   build-images:
     name: Build ${{ matrix.image.name }}
-    needs: load-config
+    needs: [prepare-release, load-config]
     runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: read
@@ -297,7 +303,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
-          ref: amp/v${{ inputs.target_version }}
+          ref: ${{ needs.prepare-release.outputs.tag }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -316,14 +322,14 @@ jobs:
           service-dir: ${{ matrix.image.service-dir }}
           image-name: ${{ matrix.image.name }}
           registry: ${{ env.REGISTRY }}
-          registry-org: ${{ env.REGISTRY_ORG }}
-          tag: v${{ inputs.target_version }}
+          registry-org: ${{ env.REGISTRY_ORG }}/agent-manager
+          tag: ${{ needs.prepare-release.outputs.image-tag }}
           context: ${{ matrix.image.context }}
           build-contexts: ${{ matrix.image.build-contexts }}
 
   e2e:
     name: E2E
-    needs: [build-images]
+    needs: [prepare-release, build-images]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -334,7 +340,7 @@ jobs:
       - name: Clone the code
         uses: actions/checkout@v6
         with:
-          ref: amp/v${{ inputs.target_version }}
+          ref: ${{ needs.prepare-release.outputs.tag }}
 
       - name: Setup Go
         uses: ./.github/actions/setup-go
@@ -432,15 +438,15 @@ jobs:
   # own settings and pass the smoke test. E2E above is informative only.
   smoke:
     name: Smoke (${{ matrix.smoke }})
-    needs: [build-images]
+    needs: [prepare-release, build-images]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
       packages: read
     # acp is the product as it ships; observability adds the data plane from
-    # the released acp-observability image and the evaluation runner from the
-    # released amp-evaluation-runner image, which nothing else starts.
+    # the released observability-controller image and the evaluation runner
+    # from the released evaluation-runner image, which nothing else starts.
     strategy:
       fail-fast: false
       matrix:
@@ -449,7 +455,7 @@ jobs:
       - name: Checkout the release
         uses: actions/checkout@v6
         with:
-          ref: amp/v${{ inputs.target_version }}
+          ref: ${{ needs.prepare-release.outputs.tag }}
           persist-credentials: false
 
       - name: Log in to the container registry
@@ -520,7 +526,7 @@ jobs:
   # on from its released image.
   helm-smoke:
     name: Helm smoke (${{ matrix.chart }})
-    needs: [build-images]
+    needs: [prepare-release, build-images]
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     permissions:
@@ -534,7 +540,7 @@ jobs:
       - name: Checkout the release
         uses: actions/checkout@v6
         with:
-          ref: amp/v${{ inputs.target_version }}
+          ref: ${{ needs.prepare-release.outputs.tag }}
           persist-credentials: false
 
       - uses: ./.github/actions/setup-helm-k3d
@@ -557,23 +563,24 @@ jobs:
       # imported into the cluster: a fork's packages start private.
       - name: Install, smoke, upgrade, smoke
         run: |
-          images="${REGISTRY}/${REGISTRY_ORG}/acp-api:v${VERSION}"
-          product="$(find "$RUNNER_TEMP/chart" -name '*.tgz' ! -name 'acp-observability-*')"
+          prefix="${REGISTRY}/${REGISTRY_ORG}/agent-manager"
+          images="${prefix}/acp:${IMAGE_TAG}"
+          product="$(find "$RUNNER_TEMP/chart" -name '*.tgz' ! -name '*-observability-plane-*')"
           if [ "$CHART" = observability ]; then
-            images="$images ${REGISTRY}/${REGISTRY_ORG}/acp-observability:v${VERSION}"
-            images="$images ${REGISTRY}/${REGISTRY_ORG}/amp-evaluation-runner:v${VERSION}"
-            plane="$(find "$RUNNER_TEMP/chart" -name 'acp-observability-*.tgz')"
-            [ -n "$plane" ] || { echo "no packaged acp-observability chart" >&2; exit 1; }
+            images="$images ${prefix}/observability-controller:${IMAGE_TAG}"
+            images="$images ${prefix}/evaluation-runner:${IMAGE_TAG}"
+            plane="$(find "$RUNNER_TEMP/chart" -name '*-observability-plane-*.tgz')"
+            [ -n "$plane" ] || { echo "no packaged observability plane chart" >&2; exit 1; }
           fi
           for image in $images; do docker pull -q "$image"; done
           if [ "$CHART" = observability ]; then
-            IMPORT_IMAGES="$images" OBS_VALUES=deployments/helm/acp-observability/ci/runner-values.yaml \
+            IMPORT_IMAGES="$images" OBS_VALUES=deployments/helm/observability-plane/ci/runner-values.yaml \
               bash .github/scripts/helm-smoke-observability.sh "$product" "$plane"
           else
             IMPORT_IMAGES="$images" bash .github/scripts/helm-smoke.sh "$product"
           fi
         env:
-          VERSION: ${{ inputs.target_version }}
+          IMAGE_TAG: ${{ needs.prepare-release.outputs.image-tag }}
           CHART: ${{ matrix.chart }}
         shell: bash
 
@@ -592,17 +599,17 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          ref: amp/v${{ inputs.target_version }}
+          ref: ${{ needs.prepare-release.outputs.tag }}
 
       - name: Get source commit info
         id: commit-info
         run: |
-          COMMIT_SHA=$(git rev-parse "amp/v${TARGET_RELEASE}^{commit}")
+          COMMIT_SHA=$(git rev-parse "${TAG}^{commit}")
           SHORT_SHA=${COMMIT_SHA:0:7}
           echo "commit-sha=$COMMIT_SHA" >> $GITHUB_OUTPUT
           echo "short-sha=$SHORT_SHA" >> $GITHUB_OUTPUT
         env:
-          TARGET_RELEASE: ${{ inputs.target_version }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
         shell: bash
 
       - name: Setup Go
@@ -625,7 +632,7 @@ jobs:
       # oci://<registry>/<org>/agent-manager/helm-charts/<dist>:<version>. It
       # bundles the gateway chart; its mode gateway runs gateways of your own.
       # Beside it the observability data plane's, at
-      # .../helm-charts/acp-observability:<version>, pinned the same way.
+      # .../helm-charts/<dist>-observability-plane:<version>, pinned the same way.
       # A re-run pushes them again over the same version.
       - name: Package and push the Helm chart
         run: |
@@ -664,7 +671,7 @@ jobs:
         id: release-body
         run: |
           bash .github/scripts/release-body.sh \
-            "$VERSION" "${REGISTRY}/${REGISTRY_ORG}" "$REPO_OWNER" dist/ > /tmp/release-body.md
+            "$VERSION" "$TAG" "$IMAGE_TAG" "${REGISTRY}/${REGISTRY_ORG}" "$REPO_OWNER" dist/ > /tmp/release-body.md
           title="$(bash .github/scripts/product-info.sh "$(cat .github/release-product)" | sed -n 's/^title=//p')"
           echo "name=${title} ${VERSION}" >> "$GITHUB_OUTPUT"
           {
@@ -674,6 +681,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
         env:
           VERSION: ${{ inputs.target_version }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
+          IMAGE_TAG: ${{ needs.prepare-release.outputs.image-tag }}
           # The published URLs follow the repository, not REGISTRY_ORG, which
           # names a registry namespace and need not match the GitHub owner.
           REPO_OWNER: ${{ github.repository_owner }}
@@ -683,7 +692,7 @@ jobs:
         id: create-release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: amp/v${{ inputs.target_version }}
+          tag_name: ${{ needs.prepare-release.outputs.tag }}
           name: ${{ steps.release-body.outputs.name }}
           body: ${{ steps.release-body.outputs.body }}
           draft: true

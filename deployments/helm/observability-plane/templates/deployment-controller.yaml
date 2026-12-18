@@ -93,7 +93,7 @@ spec:
             - name: credential
               mountPath: /acp/credential
               readOnly: true
-            # The organizations acp-api says the plane serves, kept across a container restart.
+            # The organizations acp says the plane serves, kept across a container restart.
             - name: state
               mountPath: /acp/state
             {{- if $db.url }}

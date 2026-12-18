@@ -51,7 +51,7 @@ jobs:
           # Read the whole log first: grep -q stops reading at the first
           # match, and under pipefail the SIGPIPE that leaves docker logs
           # with fails the step.
-          logs="$(docker logs acp-acp-api-1 2>&1)"
+          logs="$(docker logs acp-acp-1 2>&1)"
           grep -q '"msg":"file-based authentication enabled"' <<<"$logs" \
             || { echo "::error::the API did not start in file mode"; exit 1; }
 
@@ -101,7 +101,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/file-auth-smoke"
           docker compose ps -a > "$RUNNER_TEMP/file-auth-smoke/services.txt" 2>&1 || true
-          for s in acp-init acp-api; do
+          for s in acp-init acp; do
             docker compose logs --no-color --tail 300 "$s" \
               > "$RUNNER_TEMP/file-auth-smoke/$s.log" 2>&1 || true
           done

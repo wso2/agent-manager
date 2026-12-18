@@ -56,8 +56,8 @@ jobs:
           helm lint --strict deployments/helm/acp
           helm lint --strict deployments/helm/acp -f deployments/helm/acp/ci/observability-values.yaml
           helm lint --strict deployments/helm/acp -f deployments/helm/acp/ci/gateway-values.yaml
-          for values in deployments/helm/acp-observability/ci/*.yaml; do
-            helm lint --strict deployments/helm/acp-observability -f "$values"
+          for values in deployments/helm/observability-plane/ci/*.yaml; do
+            helm lint --strict deployments/helm/observability-plane -f "$values"
           done
         shell: bash
 
@@ -84,9 +84,9 @@ jobs:
           # Every resource is valid Kubernetes.
           helm template acp "$chart" -f "$chart/ci/observability-values.yaml" > "$RUNNER_TEMP/chart.yaml"
           helm template gw "$chart" -n gw -f "$chart/ci/gateway-values.yaml" >> "$RUNNER_TEMP/chart.yaml"
-          obs=deployments/helm/acp-observability
+          obs=deployments/helm/observability-plane
           for values in "$obs"/ci/*.yaml; do
-            helm template acp-observability "$obs" -n observability -f "$values" >> "$RUNNER_TEMP/chart.yaml"
+            helm template observability-plane "$obs" -n observability -f "$values" >> "$RUNNER_TEMP/chart.yaml"
           done
           go run github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7 -strict -summary "$RUNNER_TEMP/chart.yaml"
         shell: bash
@@ -106,13 +106,13 @@ jobs:
       # (the console files are covered by the Compose smoke).
       - name: Build the acp image
         run: |
-          docker build -t acp-api:dev --build-arg CONSOLE=none \
+          docker build -t acp:dev --build-arg CONSOLE=none \
             --build-context console-src=console acp
         shell: bash
 
       - name: Install, smoke, upgrade, smoke
         env:
-          IMPORT_IMAGES: acp-api:dev
+          IMPORT_IMAGES: acp:dev
           SMOKE_ARGS: --no-console
         run: bash .github/scripts/helm-smoke.sh deployments/helm/acp
         shell: bash
@@ -132,16 +132,16 @@ jobs:
       # console. The evaluation runner's is the one the runner values name.
       - name: Build the images
         run: |
-          docker build -t acp-api:dev --build-arg CONSOLE=none \
+          docker build -t acp:dev --build-arg CONSOLE=none \
             --build-context console-src=console acp
-          docker build -t acp-observability:dev -f acp/cmd/acp-observability/Dockerfile \
+          docker build -t observability-controller:dev -f acp/cmd/observability-controller/Dockerfile \
             acp
           make -C evaluation-job docker-build TAG=dev
         shell: bash
 
       - name: Install, smoke, upgrade, smoke
         env:
-          IMPORT_IMAGES: acp-api:dev acp-observability:dev amp-evaluation-runner:dev
-          OBS_VALUES: deployments/helm/acp-observability/ci/runner-values.yaml
+          IMPORT_IMAGES: acp:dev observability-controller:dev evaluation-runner:dev
+          OBS_VALUES: deployments/helm/observability-plane/ci/runner-values.yaml
         run: bash .github/scripts/helm-smoke-observability.sh
         shell: bash

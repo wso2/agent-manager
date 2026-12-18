@@ -104,23 +104,23 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"the module host registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"planeRoutes", "Handle", "r.method"}: "the observability module's plane routes, mounted with modkit.Runtime.Handle: the module host registers each " +
 		"route through RouteRegistrar.HandleModuleRoute, which applies the plane permission every one of them names.",
-	{"observabilityControllerRoutes", "HandleFunc", "GET apiPrefixpattern"}: "observability-controller's trace and score routes, in the acp-observability binary, never linked into acp: " +
+	{"observabilityControllerRoutes", "HandleFunc", "GET apiPrefixpattern"}: "observability-controller's trace and score routes, in the observability-controller binary, never linked into acp: " +
 		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and scores for a score route, and reads only the token's organization.",
 	{"observabilityControllerRoutes", "HandleFunc", "OPTIONS apiPrefixpattern"}: "observability-controller's CORS preflights, outside acp: they answer only the configured console origins " +
 		"and read nothing.",
-	{"observabilityControllerRoutes", "HandleFunc", "route.method apiPrefixroute.pattern"}: "observability-controller's run routes, in the acp-observability binary, never linked into acp: " +
+	{"observabilityControllerRoutes", "HandleFunc", "route.method apiPrefixroute.pattern"}: "observability-controller's run routes, in the observability-controller binary, never linked into acp: " +
 		"each is wrapped in Server.authorized, which verifies the user token and the monitor permission the route names, and reads only the token's organization.",
 	{"observabilityControllerRoutes", "HandleFunc", "OPTIONS apiPrefixroute.pattern"}: "observability-controller's CORS preflights for its run routes, outside acp: they answer only the " +
 		"configured console origins and read nothing.",
 	{"observabilityControllerRoutes", "HandleFunc", "GET /healthz"}: "observability-controller's liveness check, outside acp: it says only that the server answers.",
-	{"Handler", "HandleFunc", "POST /runner/v1/jobs/request"}: "observability-controller's runner routes, in the acp-observability binary on a port of their own, never linked into acp: " +
+	{"Handler", "HandleFunc", "POST /runner/v1/jobs/request"}: "observability-controller's runner routes, in the observability-controller binary on a port of their own, never linked into acp: " +
 		"each is wrapped in Runners.withToken, which refuses a request without the runner token.",
 	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/renew"}:  "a runner route of observability-controller, wrapped in Runners.withToken as the one above.",
 	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/result"}: "a runner route of observability-controller, wrapped in Runners.withToken as the one above.",
-	{"mcpRoutes", "Handle", "mcpPath"}: "observability-controller's MCP server, in the acp-observability binary, never linked into acp: " +
+	{"mcpRoutes", "Handle", "mcpPath"}: "observability-controller's MCP server, in the observability-controller binary, never linked into acp: " +
 		"it is wrapped in Server.mcpSignIn, the trace routes' own token and permission check, and each tool runs a trace route through Server.authorized.",
 	{"mcpRoutes", "Handle", "metadataPath"}: "observability-controller's protected-resource metadata (RFC 9728), outside acp: it names only the public sign-in server " +
-		"and scopes, as acp-api's own metadata does.",
+		"and scopes, as acp's own metadata does.",
 	{"registerJWKSRoute", "HandleFunc", "GET /auth/external/jwks.json"}: "publishes public signing keys and must be unauthenticated.",
 	{"registerFileAuthRoutes", "Handle", "POST /auth/login"}: "file-mode sign-in: this is where a caller goes to obtain a token, so it cannot " +
 		"require one. It verifies a bcrypt password against the configured user file and answers 404 when file mode is off; both outcomes are " +

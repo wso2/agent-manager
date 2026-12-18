@@ -55,7 +55,7 @@ var listed = regexp.MustCompile(`(?m)^(\S+)\s+(on|off)\s`)
 var _ = Describe("Modules", Label("modules"), func() {
 	BeforeEach(func() {
 		if framework.APIContainer() == "" {
-			Skip("no local acp-api container to run the acp CLI in")
+			Skip("no local acp container to run the acp CLI in")
 		}
 	})
 

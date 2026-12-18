@@ -5574,7 +5574,7 @@ type GatewayKeyInfo struct {
 	// Id Gateway key ID
 	Id string `json:"id"`
 
-	// SentOverConnection True for a key acp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
+	// SentOverConnection True for a key acp made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
 	SentOverConnection bool `json:"sentOverConnection"`
 }
 
@@ -7765,7 +7765,7 @@ type OAuthConfig struct {
 // ObservabilityPlaneCredential defines model for ObservabilityPlaneCredential.
 type ObservabilityPlaneCredential struct {
 	// Credential The credential the plane's observability-controller opens its channel with. Shown only
-	// now; acp-api keeps only its hash.
+	// now; acp keeps only its hash.
 	Credential string `json:"credential"`
 
 	// Plane An observability plane, as a document. metadata.name and metadata.uid are the plane's ID, which the server sets: metadata is left out when connecting one. Never its credential or a join code.
@@ -7793,7 +7793,7 @@ type ObservabilityPlaneDocumentKind string
 
 // ObservabilityPlaneJoinCode defines model for ObservabilityPlaneJoinCode.
 type ObservabilityPlaneJoinCode struct {
-	// Code The join code. Shown only now; acp-api keeps only its hash.
+	// Code The join code. Shown only now; acp keeps only its hash.
 	Code      string    `json:"code"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }

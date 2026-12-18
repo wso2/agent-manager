@@ -6,11 +6,11 @@
   can't be changed or granted more with SQL. An unset or empty password
   variable leaves that user with no password, so the install must refuse to
   start when any ACP_CLICKHOUSE_*_PASSWORD is empty. Each user logs in only
-  from loopback or a private network. `acp-observability init` writes a copy
+  from loopback or a private network. `observability-controller init` writes a copy
   with each password's SHA-256 hash instead, and each grant on
   clickhouse.database (MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE).
 
-  acp_migrator  DDL on the otel database, for `acp-observability migrate`, and the schema
+  acp_migrator  DDL on the otel database, for `observability-controller migrate`, and the schema
                 history it keeps. No reads or writes of spans or scores.
   acp_writer    INSERT on the span table, for the OTel collector.
   acp_reader    SELECT on the span and score tables and the schema history,
@@ -26,7 +26,7 @@
 
   The grants name the otel database. Mounted as is with another
   clickhouse.database, edit them to name it. A table the logins need is
-  granted here and nowhere else; acp-observability init's copy follows.
+  granted here and nowhere else; observability-controller init's copy follows.
 -->
 <clickhouse>
   <profiles>

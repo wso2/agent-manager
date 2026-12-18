@@ -27,7 +27,7 @@ var storeSettings = []string{
 }
 
 // warnStoreSettings logs one warning naming the trace store's settings set
-// for acp-api, never their values.
+// for acp, never their values.
 func warnStoreSettings(config func(string) string, log *slog.Logger) {
 	var set []string
 	for _, k := range storeSettings {
@@ -36,6 +36,6 @@ func warnStoreSettings(config func(string) string, log *slog.Logger) {
 		}
 	}
 	if len(set) > 0 {
-		log.Warn("observability: acp-api no longer reads the trace store's settings; set them for the data plane (MODULE_OBSERVABILITY_CLICKHOUSE_*)", "settings", set)
+		log.Warn("observability: acp no longer reads the trace store's settings; set them for the data plane (MODULE_OBSERVABILITY_CLICKHOUSE_*)", "settings", set)
 	}
 }

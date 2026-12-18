@@ -129,7 +129,7 @@ func TestShippedSettingsFileLoads(t *testing.T) {
 }
 
 // TestInitWithTheShippedSettingsFile: init with the shipped file gives
-// observability-controller the file's values. Beside acp-api the Compose file's
+// observability-controller the file's values. Beside acp the Compose file's
 // variables set the one-machine values; in hybrid mode, with controller.core_host
 // uncommented, it stands for the addresses and the certificate is checked.
 func TestInitWithTheShippedSettingsFile(t *testing.T) {
@@ -146,16 +146,16 @@ func TestInitWithTheShippedSettingsFile(t *testing.T) {
 		name, file string
 		env, want  map[string]string
 	}{
-		{"beside acp-api", shippedSettings, map[string]string{
-			"MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL":               "wss://acp-api:9243/api/internal/v1/ws/observability/connect",
-			"MODULE_OBSERVABILITY_CONTROLLER_KEYS_URL":                  "http://acp-api:8080/auth/external/jwks.json",
+		{"beside acp", shippedSettings, map[string]string{
+			"MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL":               "wss://acp:9243/api/internal/v1/ws/observability/connect",
+			"MODULE_OBSERVABILITY_CONTROLLER_KEYS_URL":                  "http://acp:8080/auth/external/jwks.json",
 			"MODULE_OBSERVABILITY_CONTROLLER_CREDENTIAL_FILE":           "/acp/credential/observability-controller",
 			"MODULE_OBSERVABILITY_CONTROLLER_ALLOWED_ORIGINS":           "http://localhost:9000,http://localhost:3000",
 			"MODULE_OBSERVABILITY_CONTROLLER_CORE_INSECURE_SKIP_VERIFY": "true",
 		}, map[string]string{
 			"controller.core_host":                 "",
-			"controller.channel_url":               "wss://acp-api:9243/api/internal/v1/ws/observability/connect",
-			"controller.keys_url":                  "http://acp-api:8080/auth/external/jwks.json",
+			"controller.channel_url":               "wss://acp:9243/api/internal/v1/ws/observability/connect",
+			"controller.keys_url":                  "http://acp:8080/auth/external/jwks.json",
 			"controller.credential_file":           "/acp/credential/observability-controller",
 			"controller.allowed_origins":           "http://localhost:9000,http://localhost:3000",
 			"controller.core_insecure_skip_verify": "true",

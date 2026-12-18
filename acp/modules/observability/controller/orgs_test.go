@@ -40,7 +40,7 @@ func planeOrgs(seq int64, orgs ...string) obsproto.Message {
 	return obsproto.Message{ID: uuid.NewString(), Kind: obsproto.KindPlaneOrgs, Seq: seq, Body: body}
 }
 
-// TestOrgsAreKeptAcrossRestarts: the plane serves none until acp-api says, then exactly the listed organizations, in any
+// TestOrgsAreKeptAcrossRestarts: the plane serves none until acp says, then exactly the listed organizations, in any
 // case, or every one for the shared plane; an older list never replaces a newer one, and the list outlives a restart.
 func TestOrgsAreKeptAcrossRestarts(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "plane-orgs.json")

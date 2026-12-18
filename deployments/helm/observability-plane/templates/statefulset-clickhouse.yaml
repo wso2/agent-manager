@@ -65,7 +65,7 @@ spec:
             - name: users-d
               mountPath: /etc/clickhouse-server/users.d
             - name: store-files
-              mountPath: /etc/clickhouse-server/users.d/acp-observability.xml
+              mountPath: /etc/clickhouse-server/users.d/observability-plane.xml
               subPath: users.xml
               readOnly: true
       volumes:

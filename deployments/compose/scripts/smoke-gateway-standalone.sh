@@ -64,7 +64,7 @@ PASSWORD="${ACP_ADMIN_PASSWORD:-}"
 if [ -z "$PASSWORD" ]; then
 	for project in $(setting COMPOSE_PROJECT_NAME "") acp; do
 		api=$(docker ps -q --filter "label=com.docker.compose.project=$project" \
-			--filter "label=com.docker.compose.service=acp-api" | head -1)
+			--filter "label=com.docker.compose.service=acp" | head -1)
 		[ -n "$api" ] && PASSWORD=$(docker exec "$api" acp secret show admin-password 2>/dev/null ||
 			docker exec "$api" cat /var/lib/agent-manager/secrets/admin-password 2>/dev/null)
 		[ -n "$PASSWORD" ] && break

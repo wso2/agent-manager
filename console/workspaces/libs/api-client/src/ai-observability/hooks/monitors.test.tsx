@@ -173,7 +173,7 @@ describe("monitor and run hooks", () => {
     expect(api.getMonitorRun).not.toHaveBeenCalled();
   });
 
-  it("rerun a run through acp-api with the user's token", async () => {
+  it("rerun a run through acp with the user's token", async () => {
     api.rerunMonitor.mockResolvedValue(undefined);
     const r = await renderHook(() => useRerunMonitor());
     rendered = r;

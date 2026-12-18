@@ -13,7 +13,7 @@
 # Settings come from the environment, else from .env next to the compose
 # files: ACP_API_PORT and ACP_INTERNAL_PORT. The admin password is
 # ACP_ADMIN_PASSWORD if set, else the one acp-init generated, read from the
-# acp-api container. Sign-in uses the admin account, so the stack must run
+# acp container. Sign-in uses the admin account, so the stack must run
 # with file sign-in (auth.mode: file). The token is never
 # printed. Exits non-zero if any check fails.
 set -uo pipefail
@@ -47,7 +47,7 @@ if [ -z "$PASSWORD" ]; then
   for project in $(setting COMPOSE_PROJECT_NAME "") acp-core acp; do
     [ "$DIST" != acp-core ] && [ "$project" = acp-core ] && continue
     api=$(docker ps -q --filter "label=com.docker.compose.project=$project" \
-      --filter "label=com.docker.compose.service=acp-api" | head -1)
+      --filter "label=com.docker.compose.service=acp" | head -1)
     # acp prints it, which works on an image with no shell or cat; the dev
     # container (air) has no acp on its PATH, so fall back to the file.
     [ -n "$api" ] && PASSWORD=$(docker exec "$api" acp secret show admin-password 2>/dev/null ||
@@ -138,7 +138,7 @@ if [ "$DIST" = acp ]; then
     sleep 2
   done
   check gateway-connected yes "$connected"
-  # The bundled gateway acp-api registers at startup, at the host agents reach
+  # The bundled gateway acp registers at startup, at the host agents reach
   # it on.
   check default-gateway-vhost "$GW_VHOST" "$(jq -r '[.list[]? | select(.metadata.name == "default") | .spec.endpoint] | first // "none"' "$BODY" 2>/dev/null)"
 fi
@@ -148,7 +148,7 @@ check ws-internal "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/ws/gateways
 check gateway-import "$(pick 401 404)" "$(code -k -X POST "$INT/api/internal/v1/artifacts/import-gateway-artifacts")"
 # Where a gateway fetches an organization's own LLM provider template; it needs the gateway's api-key.
 check gateway-llm-template "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/llm-provider-templates/smoke")"
-# Trace content is served by observability-controller, outside acp: acp-api
+# Trace content is served by observability-controller, outside acp: acp
 # has no trace routes, whether or not the observability module is on.
 OBS=$API/api/v2/observability/traces
 WINDOW="startTime=2026-01-01T00:00:00Z&endTime=2026-01-02T00:00:00Z"

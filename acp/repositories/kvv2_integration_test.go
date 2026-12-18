@@ -160,7 +160,7 @@ func testKVReferenceOnly(t *testing.T, k kvServer) {
 	require.Equal(t, "legacy", string(legacy))
 
 	// A scoped reader can check the mount before any writer has created the probe.
-	readOnly := k.newVault(t, k.staticToken(t, k.tokenWithPolicy(t, adminToken, "acp-api-read-only-"+NewID().String(),
+	readOnly := k.newVault(t, k.staticToken(t, k.tokenWithPolicy(t, adminToken, "acp-read-only-"+NewID().String(),
 		`path "`+fresh+`/data/acp/*" { capabilities = ["read"] }
 path "sys/capabilities-self" { capabilities = ["update"] }`)), fresh)
 	require.NoError(t, readOnly.CheckRead(ctx))
@@ -272,7 +272,7 @@ func (k kvServer) staticToken(t *testing.T, token string) kvv2.Auth {
 // deployment has rather than the admin token it was handed.
 func (k kvServer) tokenWithDocumentedPolicy(t *testing.T) string {
 	t.Helper()
-	return k.tokenWithPolicyName(t, "acp-api-test-"+NewID().String())
+	return k.tokenWithPolicyName(t, "acp-test-"+NewID().String())
 }
 
 func (k kvServer) tokenWithPolicyName(t *testing.T, policyName string) string {
@@ -390,7 +390,7 @@ func testKVAppRole(t *testing.T, k kvServer) {
 	adminToken := k.env("TOKEN")
 	k.newVault(t, k.staticToken(t, adminToken), k.env("KV_MOUNT")) // Validate transport before privileged setup.
 	ctx := t.Context()
-	policyName := "acp-api-test-" + NewID().String()
+	policyName := "acp-test-" + NewID().String()
 	k.tokenWithPolicyName(t, policyName)
 
 	mount := "acp-approle-" + NewID().String()
@@ -400,7 +400,7 @@ func testKVAppRole(t *testing.T, k kvServer) {
 		defer cancel()
 		k.adminCall(t, cleanupCtx, adminToken, http.MethodDelete, "sys/auth/"+mount, nil)
 	})
-	role := "auth/" + mount + "/role/acp-api"
+	role := "auth/" + mount + "/role/acp"
 	k.adminCall(t, ctx, adminToken, http.MethodPost, role, map[string]any{
 		"token_policies": []string{policyName}, "token_no_default_policy": true,
 		"token_ttl": "6s", "token_max_ttl": "15s", "secret_id_num_uses": 0,

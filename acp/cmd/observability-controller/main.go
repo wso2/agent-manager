@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Command acp-observability is the observability module's data plane: the
+// Command observability-controller is the observability module's data plane: the
 // part that touches span content, which runs outside acp. It reads its own
 // settings, never acp's.
 package main
@@ -38,7 +38,7 @@ import (
 	"github.com/wso2/agent-manager/acp/pkg/initfiles"
 )
 
-const usage = `usage: acp-observability <command> [--config FILE]
+const usage = `usage: observability-controller <command> [--config FILE]
 
 Commands:
   init DIR   write the data plane's files into DIR, one folder per reader
@@ -53,7 +53,7 @@ Passwords never go in the settings file.
 // migrateTimeout bounds one migration.
 const migrateTimeout = 5 * time.Minute
 
-// errUsage is a command line acp-observability doesn't take.
+// errUsage is a command line observability-controller doesn't take.
 var errUsage = errors.New("usage")
 
 // stderr takes the commands' warnings.

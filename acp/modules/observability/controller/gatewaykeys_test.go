@@ -42,7 +42,7 @@ import (
 	"github.com/wso2/agent-manager/acp/modules/observability/planedb"
 )
 
-// A gateway's organization and ID, another gateway of it, and another organization, as acp-api names them.
+// A gateway's organization and ID, another gateway of it, and another organization, as acp names them.
 const (
 	gwOrg      = "0a000000-0000-4000-8000-000000000000"
 	gwOne      = "0b000000-0000-4000-8000-000000000001"
@@ -235,7 +235,7 @@ func TestGatewayKeyOrganizationAndGatewayMatchInAnyCase(t *testing.T) {
 
 // TestAGatewayKeySignedTwiceKeepsTheFirst: a key.sign delivered again for an
 // ID already signed is refused and leaves the first public half, so the key
-// acp-api kept still verifies.
+// acp kept still verifies.
 func TestAGatewayKeySignedTwiceKeepsTheFirst(t *testing.T) {
 	eachDB(t, func(t *testing.T, db *gorm.DB) {
 		s, _ := newSignerOn(t, db)
@@ -399,7 +399,7 @@ func privateEncodings(t *testing.T, key *ecdsa.PrivateKey) []string {
 
 // TestGatewayKeyPrivateHalfIsKeptNowhere: once a gateway key is signed and
 // returned, its private half is in no file of the signing folder or of the
-// plane's database, in no log line and in nothing returned to acp-api.
+// plane's database, in no log line and in nothing returned to acp.
 func TestGatewayKeyPrivateHalfIsKeptNowhere(t *testing.T) {
 	f, c, logs := newFakeAcp(t)
 	dbDir := t.TempDir()

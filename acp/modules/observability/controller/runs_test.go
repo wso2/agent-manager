@@ -197,7 +197,7 @@ func TestRunTotalsNeedScoreAndTraceRead(t *testing.T) {
 	}
 }
 
-// rerunMessage is the run.rerun message acp-api sends for a run of a monitor.
+// rerunMessage is the run.rerun message acp sends for a run of a monitor.
 func rerunMessage(t *testing.T, orgID, monitorID, runID string) obsproto.Message {
 	t.Helper()
 	body, err := json.Marshal(obsproto.RunRerun{OrgID: orgID, MonitorID: monitorID, RunID: runID})

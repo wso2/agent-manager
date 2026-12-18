@@ -25,7 +25,7 @@ From a checkout, build the gateway dependency (the chart in [`deployments/helm/g
 
 ```bash
 helm dependency build deployments/helm/acp
-helm install acp deployments/helm/acp -n acp --create-namespace --set image.repository=<registry>/acp-api --set image.tag=<tag>
+helm install acp deployments/helm/acp -n acp --create-namespace --set image.repository=<registry>/acp --set image.tag=<tag>
 ```
 
 ## What it runs
@@ -72,7 +72,7 @@ Operators sign in with file sign-in (`auth.mode: file`): ACP keeps the accounts 
 | Value | Default | What it sets |
 |---|---|---|
 | `product` | `ai-gateway` | The product this chart is a distribution of. The release sets it. |
-| `image.repository`, `image.tag`, `image.pullPolicy` | the release's `acp-api` image | The `acp` image, used by ACP and by the init Job's `acp init` step. |
+| `image.repository`, `image.tag`, `image.pullPolicy` | the release's `acp` image | The `acp` image, used by ACP and by the init Job's `acp init` step. |
 | `imagePullSecrets` | `[]` | Pull secrets for every workload of this chart. Set the gateway's own as `gateway.imagePullSecrets`. |
 | `modules.ai-gateway.enabled` | `true` | The AI Gateway module. |
 | `modules.observability.enabled`, `.otlpEndpoint`, `.controllerUrl`, `.gatewayOtlpEndpoint` | `false` | Traces: see below. |
@@ -149,7 +149,7 @@ kubectl -n acp rollout restart deployment/acp-gateway-controller deployment/acp-
 helm upgrade acp <chart> -n acp --reuse-values --set modules.ai-hub.enabled=true
 ```
 
-The observability module tells agents where to send spans and the console where to read traces. Its data plane (the OTel collector, `observability-controller` and ClickHouse) runs outside this chart, for example as [`deployments/compose/observability`](../../compose/observability/docker-compose.yml) on a host of its own. `observability-controller` keeps a database of its own there, a SQLite file in its volume or your PostgreSQL, which this chart doesn't create. The evaluation runners that score monitor runs run there too, beside `observability-controller`: its runner port (8081) is in no Service or Ingress of this chart. On Kubernetes [the data plane's chart](../acp-observability/README.md#the-evaluation-runner) runs them. Give the module both of its URLs:
+The observability module tells agents where to send spans and the console where to read traces. Its data plane (the OTel collector, `observability-controller` and ClickHouse) runs outside this chart, for example as [`deployments/compose/observability`](../../compose/observability/docker-compose.yml) on a host of its own. `observability-controller` keeps a database of its own there, a SQLite file in its volume or your PostgreSQL, which this chart doesn't create. The evaluation runners that score monitor runs run there too, beside `observability-controller`: its runner port (8081) is in no Service or Ingress of this chart. On Kubernetes [the data plane's chart](../observability-controller/README.md#the-evaluation-runner) runs them. Give the module both of its URLs:
 
 ```bash
 helm upgrade acp <chart> -n acp --reuse-values \
@@ -158,18 +158,18 @@ helm upgrade acp <chart> -n acp --reuse-values \
   --set modules.observability.controllerUrl=https://traces.example.com
 ```
 
-`modules.observability.gatewayOtlpEndpoint`, optional, is the collector's OTLP/gRPC port 4319 as AI gateways reach it, such as `https://gateway-otlp.example.com:4319`: `GET /api/v2/observability/setup` shows it, and ACP sends it, with a gateway key, to each gateway whose controller accepts it. With [the data plane's chart](../acp-observability/README.md#exposing-the-data-plane), gateways in the cluster reach `http://acp-observability-collector.observability.svc:4319`.
+`modules.observability.gatewayOtlpEndpoint`, optional, is the collector's OTLP/gRPC port 4319 as AI gateways reach it, such as `https://gateway-otlp.example.com:4319`: `GET /api/v2/observability/setup` shows it, and ACP sends it, with a gateway key, to each gateway whose controller accepts it. With [the data plane's chart](../observability-controller/README.md#exposing-the-data-plane), gateways in the cluster reach `http://observability-controller-collector.observability.svc:4319`.
 
 `observability-controller` needs a workload credential. Mint it in the running pod with `kubectl -n acp exec deploy/acp -- acp module credential observability observability-controller` and give it to the data plane.
 
 ## Switch on Shadow AI Discovery
 
-Shadow AI Discovery finds AI agents your organization runs outside ACP. Its source code scan is a `docker run` command that the console builds and an admin runs on their own machine. The scan saves a results file, and the admin uploads it in the console. `scannerImage` is the image that command runs. A released chart sets it to the scanner image released with it, `ghcr.io/wso2/acp-agent-discovery-scanner`. To run your own build of [`shadow-agent-runner`](../../../shadow-agent-runner), push it where your admins can pull it and set `scannerImage`. Unset, the console refuses to build the command.
+Shadow AI Discovery finds AI agents your organization runs outside ACP. Its source code scan is a `docker run` command that the console builds and an admin runs on their own machine. The scan saves a results file, and the admin uploads it in the console. `scannerImage` is the image that command runs. A released chart sets it to the scanner image released with it, `ghcr.io/wso2/agent-manager/agent-discovery-scanner`. To run your own build of [`shadow-agent-runner`](../../../shadow-agent-runner), push it where your admins can pull it and set `scannerImage`. Unset, the console refuses to build the command.
 
 ```bash
 helm upgrade acp <chart> -n acp --reuse-values \
   --set modules.shadow-ai-discovery.enabled=true \
-  --set modules.shadow-ai-discovery.scannerImage=registry.example.com/acp-agent-discovery-scanner:1.0.0
+  --set modules.shadow-ai-discovery.scannerImage=registry.example.com/agent-discovery-scanner:1.0.0
 ```
 
 ## Testing

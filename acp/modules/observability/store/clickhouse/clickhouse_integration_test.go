@@ -98,7 +98,7 @@ func (e testEnv) migratorSchema(tb testing.TB, ttlDays int) *Schema {
 }
 
 // applySchema applies the schema files not yet recorded, as
-// acp-observability migrate does.
+// observability-controller migrate does.
 func (e testEnv) applySchema(tb testing.TB) {
 	tb.Helper()
 	if _, err := store.Migrate(context.Background(), e.migratorSchema(tb, 0)); err != nil {
@@ -490,7 +490,7 @@ func TestMigrateTwiceThenAnEditedFile(t *testing.T) {
 	}
 }
 
-// Two migrate steps at once (acp-observability migrate takes no lock) may
+// Two migrate steps at once (observability-controller migrate takes no lock) may
 // both apply every file: from an empty store, every file applied twice in
 // order leaves one record per file and keeps the spans written in between.
 func TestApplyingEveryFileTwice(t *testing.T) {

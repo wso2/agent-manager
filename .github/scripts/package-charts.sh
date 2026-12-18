@@ -19,7 +19,7 @@
 # product chart (deployments/helm/acp) at the release version, bundling the
 # gateway chart (deployments/helm/gateway) stamped to the same version, and
 # beside it the observability data plane's chart
-# (deployments/helm/acp-observability) at that version, where the tree has
+# (deployments/helm/observability-plane) at that version, where the tree has
 # it. The gateway chart is not published on its own: mode gateway of the
 # product chart runs a gateway of your own. The release, the promotion and
 # the Helm smoke all package with it, so what is smoked is what is pushed.
@@ -42,6 +42,6 @@ else
     helm dependency build deployments/helm/acp
 fi
 helm package deployments/helm/acp --version "$VERSION" --app-version "$VERSION" -d "$OUT"
-if [ -d deployments/helm/acp-observability ]; then
-    helm package deployments/helm/acp-observability --version "$VERSION" --app-version "$VERSION" -d "$OUT"
+if [ -d deployments/helm/observability-plane ]; then
+    helm package deployments/helm/observability-plane --version "$VERSION" --app-version "$VERSION" -d "$OUT"
 fi

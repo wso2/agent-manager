@@ -6,7 +6,7 @@ The services are those of deployments/compose/docker-compose*.yml, the
 modules those modules/all links into acp (their manifest Name). Each must
 appear in the generator's text as a whole word, in any case (the ClickHouse
 box names the clickhouse service). The other way round, every lowercase name
-the generator sets in bold (<b>acp-api</b>) must be a service or a module.
+the generator sets in bold (<b>acp</b>) must be a service or a module.
 """
 import glob
 import os

@@ -3,7 +3,7 @@
 {{- $labels := printf "app.kubernetes.io/name=%s app.kubernetes.io/instance=%s" (include "obs.name" .) .Release.Name -}}
 # Writes each reader's files into a Secret of its own, before every install,
 # upgrade and rollback, as observability-init writes them into Compose volumes:
-# acp-observability init, from observability.yaml (the values' config), then
+# observability-controller init, from observability.yaml (the values' config), then
 # kubectl. Passwords are kept: init gets back the ones the Secrets hold, or
 # your ClickHouse's from clickhouse.existingSecret, and the runner token the
 # Secrets hold. Settings follow the values.
@@ -116,7 +116,7 @@ spec:
             - |
               set -eu
               printf '%s\n' "$SETTINGS" >/work/observability.yaml
-              exec acp-observability init /work/out --config /work/observability.yaml
+              exec observability-controller init /work/out --config /work/observability.yaml
           env:
             # observability.yaml, rendered from the values.
             - name: SETTINGS
@@ -140,7 +140,7 @@ spec:
               save() {
                 kubectl create secret generic "$1" --from-file="/work/out/$2" --dry-run=client -o yaml |
                   kubectl label --local -f - {{ $labels }} -o yaml |
-                  kubectl apply --server-side --force-conflicts --field-manager=acp-observability-init -f -
+                  kubectl apply --server-side --force-conflicts --field-manager=observability-plane-init -f -
               }
               save {{ $s.controller }} controller
               save {{ $s.migrate }} migrate

@@ -855,7 +855,7 @@ real provider calls.
   `instrumentation_version` field on the build request controls which
   init-container image lands in the rendered pod.
 - OpenSearch state is reset between cells via `spans-*` index deletion in
-  the `acp-observability` namespace.
+  the `observability-controller` namespace.
 
 ### 9.5 Build-from-source bring-up
 

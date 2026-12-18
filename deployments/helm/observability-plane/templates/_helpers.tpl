@@ -1,10 +1,10 @@
 {{- define "obs.name" -}}
-{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
+{{- default "observability-plane" .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
 {{/*
 The release's base name: the release name when it already holds the chart's
-name, else <release>-acp-observability, or fullnameOverride. At most 40
+name, else <release>-observability-plane, or fullnameOverride. At most 40
 characters, so the longest name built on it (the bundled ClickHouse's volume,
 data-<name>-clickhouse-0) fits Kubernetes' 63: a longer one is cut to 34 and
 ends in a hash of the whole name.

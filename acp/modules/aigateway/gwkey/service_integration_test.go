@@ -1001,7 +1001,7 @@ func TestCancellingASentKeyTellsTheGatewaysConnection(t *testing.T) {
 	lost, err := svc.ConnectionTarget(ctx, org, id)
 	require.NoError(t, err)
 	require.NoError(t, svc.Undelivered(ctx, org, id, lost.KeyID))
-	assert.Empty(t, told.got, "a key a user made, or a sent key acp-api itself cancelled, was told")
+	assert.Empty(t, told.got, "a key a user made, or a sent key acp itself cancelled, was told")
 
 	require.NoError(t, svc.Cancel(ctx, org, id, sent.KeyID))
 	assert.Equal(t, []string{"in tx " + id}, told.got)

@@ -33,7 +33,7 @@ ORGANIZATION="${CERT_ORGANIZATION:-ACP Dev}"
 COUNTRY="${CERT_COUNTRY:-US}"
 
 # Additional SANs from environment (comma-separated DNS names or IPs)
-# Example: CERT_EXTRA_SANS="acp-api.wso2-acp.svc.cluster.local,acp-api.wso2-acp.svc"
+# Example: CERT_EXTRA_SANS="acp.wso2-acp.svc.cluster.local,acp.wso2-acp.svc"
 EXTRA_SANS="${CERT_EXTRA_SANS:-}"
 
 # Create certificate directory if it doesn't exist

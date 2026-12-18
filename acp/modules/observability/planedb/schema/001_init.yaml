@@ -1,13 +1,13 @@
 module: observability
 # The observability plane's own database, which only observability-controller
-# opens: its copy of the evaluation settings acp-api owns, the runs its
+# opens: its copy of the evaluation settings acp owns, the runs its
 # schedule makes from that copy, each run's totals for each evaluator, span
 # label and hour, every score of a monitor run, and the gateway keys' public
 # halves. Never span content: the trace store is never written to, only asked
 # for traces by ID. Fractions are stored as parts per million in int columns.
 tables:
 
-  # The number of the newest message from acp-api the copy of the settings
+  # The number of the newest message from acp the copy of the settings
   # holds: a full copy's, or a single change's. A change numbered at or before
   # it is skipped. The row is also the lock every change to the copy takes.
   - name: mod_observability_copy_state
@@ -78,7 +78,7 @@ tables:
   # One execution of a monitor over one time window. The schedule adds it
   # pending; a runner takes it (claimed_by, claimed_until, one more attempt)
   # and says how it ended. evaluators is the monitor's evaluators when the run
-  # was made. An ended run is reported to acp-api until acp-api confirms the
+  # was made. An ended run is reported to acp until acp confirms the
   # report; reported says it did.
   - name: mod_observability_runs
     columns:

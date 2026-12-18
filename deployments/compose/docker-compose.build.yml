@@ -5,7 +5,7 @@ services:
   # One image for the API and the console: the console is built into the
   # binary from ../../console. acp-init runs the same image, so it is built
   # once, here.
-  acp-api:
+  acp:
     build:
       context: ../../acp
       additional_contexts:
@@ -13,19 +13,19 @@ services:
     # Waits for the scanner image below when Shadow AI Discovery is on, so
     # `up --wait` takes that container's exit as done, not as a failure.
     depends_on:
-      acp-agent-discovery-scanner:
+      agent-discovery-scanner:
         condition: service_completed_successfully
         required: false
   acp-init:
-    # Built by acp-api above; never pulled.
+    # Built by acp above; never pulled.
     pull_policy: never
 
   # The observability data plane's image, built once, here; the credential
-  # step runs the acp image acp-api builds.
+  # step runs the acp image acp builds.
   observability-init:
     build:
       context: ../../acp
-      dockerfile: cmd/acp-observability/Dockerfile
+      dockerfile: cmd/observability-controller/Dockerfile
   observability-migrate:
     pull_policy: never
   observability-controller:
@@ -33,13 +33,13 @@ services:
   observability-credential:
     pull_policy: never
 
-  # Shadow AI Discovery's scanner image, acp-agent-discovery-scanner:dev, built
+  # Shadow AI Discovery's scanner image, agent-discovery-scanner:dev, built
   # from ../../shadow-agent-runner, so the scan command the console shows runs
   # this checkout's scanner. An admin runs that command by hand; Compose only
   # builds the image. Started with the stack, it prints its help and exits.
-  acp-agent-discovery-scanner:
+  agent-discovery-scanner:
     build:
       context: ../../shadow-agent-runner
-    image: acp-agent-discovery-scanner:dev
+    image: agent-discovery-scanner:dev
     profiles: [shadow-ai-discovery]
     network_mode: none

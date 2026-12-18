@@ -40,7 +40,7 @@ func reportOf(m MonitorDocument, org, state string, ended time.Time) obsproto.Ru
 	}
 }
 
-// sendReport sends a run report as the plane does, under its run's ID, and waits for acp-api to confirm it.
+// sendReport sends a run report as the plane does, under its run's ID, and waits for acp to confirm it.
 func sendReport(t *testing.T, p *testPlane, rep obsproto.RunReport) {
 	t.Helper()
 	body, err := json.Marshal(rep)
@@ -49,7 +49,7 @@ func sendReport(t *testing.T, p *testPlane, rep obsproto.RunReport) {
 	confirmed(t, p, rep.RunID)
 }
 
-// confirmed waits for acp-api's confirm of the message with id, passing over the setting changes it sends meanwhile.
+// confirmed waits for acp's confirm of the message with id, passing over the setting changes it sends meanwhile.
 func confirmed(t *testing.T, p *testPlane, id string) {
 	t.Helper()
 	for {
@@ -75,7 +75,7 @@ func lastRunWorld(t *testing.T) (evalWorld, *testPlane) {
 	return w, p
 }
 
-// TestLastRunReportShowsInTheMonitor: acp-api keeps the newest run report of a monitor and confirms each one. The
+// TestLastRunReportShowsInTheMonitor: acp keeps the newest run report of a monitor and confirms each one. The
 // monitor's answers show it; an older report, or the same one again, changes nothing.
 func TestLastRunReportShowsInTheMonitor(t *testing.T) {
 	w, p := lastRunWorld(t)
@@ -176,7 +176,7 @@ func TestLastRunScoresNeedScoreAndTraceRead(t *testing.T) {
 }
 
 // TestLargestRunReportIsRead: a report as large as a monitor's limits allow, 50 evaluators with the longest names and
-// the longest error, is smaller than the largest message acp-api reads from a plane, and is kept whole.
+// the longest error, is smaller than the largest message acp reads from a plane, and is kept whole.
 func TestLargestRunReportIsRead(t *testing.T) {
 	w, p := lastRunWorld(t)
 	var m MonitorDocument

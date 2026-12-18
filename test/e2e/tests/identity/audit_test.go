@@ -53,7 +53,7 @@ func awaitAudit(start time.Time, match func(framework.AuditRecord) bool) framewo
 var _ = Describe("Audit trail", Label("identity", "audit"), func() {
 	BeforeEach(func() {
 		if framework.APIContainer() == "" {
-			Skip("no local acp-api container to read the audit trail from")
+			Skip("no local acp container to read the audit trail from")
 		}
 	})
 

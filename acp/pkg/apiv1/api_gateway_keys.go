@@ -36,7 +36,7 @@ func (r ApiCancelGatewayKeyRequest) Execute() (*http.Response, error) {
 /*
 CancelGatewayKey Cancel a gateway key
 
-Cancels a gateway key. The cancel waits in acp-api until the observability data plane takes it over its connection, also while the data plane is away; the data plane then stops serving the key's public key, and the collector refuses spans sent with it within 5 minutes. 501 names the observability module while it is off.
+Cancels a gateway key. The cancel waits in acp until the observability data plane takes it over its connection, also while the data plane is away; the data plane then stops serving the key's public key, and the collector refuses spans sent with it within 5 minutes. 501 names the observability module while it is off.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param gatewayID Gateway UUID or name

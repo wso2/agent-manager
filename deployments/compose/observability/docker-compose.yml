@@ -9,21 +9,21 @@
 # docs/platform/observability.md has the steps.
 #
 # The services are the ones ACP's docker-compose.yml runs beside
-# acp-api, without the bundled ClickHouse and the credential step:
+# acp, without the bundled ClickHouse and the credential step:
 # observability-controller's credential is the one you make on ACP's
 # machine and copy into .env.
 #
 # Startup order: observability-init writes each reader's files into a folder
 # of its own; observability-migrate applies the trace store's schema; then
-# observability-controller starts, opens its WebSocket to acp-api's internal port with
+# observability-controller starts, opens its WebSocket to acp's internal port with
 # the credential, makes its signing key on a first start and serves its public
 # keys at its keys URL. The collector starts once it answers and checks agent
 # keys against that URL.
 
-name: acp-observability
+name: observability-controller
 
 x-observability: &observability
-  image: ${ACP_OBSERVABILITY_IMAGE:-acp-observability:dev}
+  image: ${OBSERVABILITY_CONTROLLER_IMAGE:-observability-controller:dev}
 
 services:
   # Writes the data plane's files from ../observability.yaml. Runs as root,
@@ -54,7 +54,7 @@ services:
     <<: *observability-init
     profiles: [setup]
     entrypoint: ["sh", "-c"]
-    command: ["acp-observability init /out --config /etc/acp/observability.yaml >&2 && cat /out/store/setup.sql"]
+    command: ["observability-controller init /out --config /etc/acp/observability.yaml >&2 && cat /out/store/setup.sql"]
 
   # Applies the trace store's schema as the migrator login, which nothing
   # else holds. It reads only its own folder.
@@ -76,7 +76,7 @@ services:
 
   # Serves traces to signed-in users on 127.0.0.1 only
   # (ACP_OBSERVABILITY_CONTROLLER_PORT, 9098 by default): put HTTPS in front
-  # of it. Opens one WebSocket to acp-api's internal port with its credential,
+  # of it. Opens one WebSocket to acp's internal port with its credential,
   # and downloads ACP's public keys, which check file login's user
   # tokens. Signs agents' span keys with its own key, made on the first start
   # in its signing folder, and serves the public key at /keys with no sign-in,
@@ -153,7 +153,7 @@ services:
 secrets:
   # observability-controller's workload credential, from .env: made on Agent
   # Manager's machine with
-  # `docker compose exec acp-api acp module credential observability observability-controller`.
+  # `docker compose exec acp acp module credential observability observability-controller`.
   observability-controller-credential:
     environment: OBSERVABILITY_CONTROLLER_CREDENTIAL
 

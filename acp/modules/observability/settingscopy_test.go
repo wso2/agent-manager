@@ -32,7 +32,7 @@ import (
 	"github.com/wso2/agent-manager/acp/modules/observability/obsproto"
 )
 
-// servedCopy serves w's settings to planes over a hub, as acp-api does.
+// servedCopy serves w's settings to planes over a hub, as acp does.
 func servedCopy(t *testing.T, w evalWorld) (*testHub, *fakeCore) {
 	t.Helper()
 	core := &fakeCore{}

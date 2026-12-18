@@ -9,14 +9,16 @@
 # A release cut before products existed has no .github/release-product and is
 # described as ai-gateway.
 #
-# Usage: release-body.sh <version> <registry/org> <repo-owner> <dist-dir>   (run from the repo root)
+# Usage: release-body.sh <version> <tag> <image-tag> <registry/org> <repo-owner> <dist-dir>   (run from the repo root)
 set -euo pipefail
 
-USAGE="usage: release-body.sh <version> <registry/org> <repo-owner> <dist-dir>"
+USAGE="usage: release-body.sh <version> <tag> <image-tag> <registry/org> <repo-owner> <dist-dir>"
 VERSION="${1:?$USAGE}"
-PREFIX="${2:?$USAGE}"
-REPO_OWNER="${3:?$USAGE}"
-DIST_DIR="${4:?$USAGE}"
+TAG="${2:?$USAGE}"
+IMAGE_TAG="${3:?$USAGE}"
+PREFIX="${4:?$USAGE}"
+REPO_OWNER="${5:?$USAGE}"
+DIST_DIR="${6:?$USAGE}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 PRODUCT="$(cat .github/release-product 2>/dev/null || echo ai-gateway)"
@@ -25,13 +27,13 @@ TITLE="$(sed -n 's/^title=//p' <<<"$info")"
 DIST="$(sed -n 's/^dist=//p' <<<"$info")"
 OPTIONAL="$(sed -n 's/^optional=//p' <<<"$info")"
 NAME="${DIST}-${VERSION}"
-DOWNLOAD="https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}"
+DOWNLOAD="https://github.com/${REPO_OWNER}/agent-manager/releases/download/${TAG}"
 
 echo "## ${TITLE} ${VERSION}"
 echo ""
 echo "### Docker images"
 jq -r '.images[].name' .github/release-config.json | while read -r name; do
-    echo "- \`${PREFIX}/${name}:v${VERSION}\`"
+    echo "- \`${PREFIX}/agent-manager/${name}:${IMAGE_TAG}\`"
 done
 
 echo ""

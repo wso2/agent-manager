@@ -41,7 +41,7 @@ type OrgGateways interface {
 
 // PlaneChangeHandler handles spankeyv1.PlaneChanged: the organization's gateway keys, which the plane it left was
 // asked to cancel, are dropped from the list, then each of its gateways is sent where its spans go again through
-// publish (PublishTracingChanged), so the acp-api holding its connection sends the new plane's address with a key
+// publish (PublishTracingChanged), so the acp holding its connection sends the new plane's address with a key
 // that plane signed, or tracing off with no plane. With keys nil there are no keys to drop; with publish nil no
 // gateway is sent anything.
 func PlaneChangeHandler(keys PlaneKeys, gateways OrgGateways,

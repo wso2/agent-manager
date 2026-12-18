@@ -102,7 +102,7 @@ type runRow struct {
 	StartedAt    *time.Time                  `gorm:"column:started_at"`
 	CompletedAt  *time.Time                  `gorm:"column:completed_at"`
 	Error        *string                     `gorm:"column:error"`
-	// Reported is set once acp-api confirmed the ended run's report.
+	// Reported is set once acp confirmed the ended run's report.
 	Reported  bool      `gorm:"column:reported"`
 	CreatedAt time.Time `gorm:"column:created_at"`
 	// Past says the run is a past monitor's; claim sets it.
@@ -356,7 +356,7 @@ func (q runQueue) expire(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// expireRuns deletes the runs made before cutoff that ended and whose report acp-api confirmed; their totals go with
+// expireRuns deletes the runs made before cutoff that ended and whose report acp confirmed; their totals go with
 // them.
 func expireRuns(ctx context.Context, db *gorm.DB, cutoff time.Time) (int64, error) {
 	res := db.WithContext(ctx).Where("state IN ? AND reported = ? AND created_at < ?", []string{runSuccess, runFailed}, true, cutoff).

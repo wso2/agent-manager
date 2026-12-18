@@ -93,7 +93,7 @@ type planeHost interface {
 }
 
 // planes serves the routes an organization's admin connects, reads, joins, leaves and disconnects a plane with. The
-// organization is always the caller's; acp-api never calls a plane.
+// organization is always the caller's; acp never calls a plane.
 type planes struct {
 	db   func() *gorm.DB
 	host planeHost
@@ -737,7 +737,7 @@ func checkPlaneName(raw string) (string, error) {
 }
 
 // checkPlaneAddresses checks the shape of the three addresses only, as the shared plane's settings are checked:
-// acp-api never calls them. The error names the field, never the value.
+// acp never calls them. The error names the field, never the value.
 func checkPlaneAddresses(a planeAddresses) (planeAddresses, error) {
 	otlp, err := checkBaseURL("otlp_endpoint", a.OTLPEndpoint)
 	if err = addressError("spec.otlpEndpoint", a.OTLPEndpoint, otlp, err); err != nil {

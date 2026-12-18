@@ -20,7 +20,7 @@ services:
   # harness, custom code in its sandbox (see evaluation-job/README.md). It has
   # no published port and no fixed name, so it scales.
   evaluation-runner:
-    image: ${ACP_EVALUATION_RUNNER_IMAGE:-amp-evaluation-runner:dev}
+    image: ${EVALUATION_RUNNER_IMAGE:-evaluation-runner:dev}
     environment:
       # observability-controller's runner port, on the network the two alone
       # share.

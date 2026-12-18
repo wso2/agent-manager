@@ -114,7 +114,7 @@ func (f *fakeCore) checkIn(_ context.Context, in modkit.CheckIn) (modkit.Workloa
 	return wl, nil
 }
 
-// testHub is a hub served over HTTP, as one acp-api copy serves it.
+// testHub is a hub served over HTTP, as one acp copy serves it.
 type testHub struct {
 	*hub
 	url  string
@@ -384,7 +384,7 @@ func TestChannelOpensOnlyForThePlanesCredential(t *testing.T) {
 	old := planeHeaders(good, "q-0")
 	old[obsproto.HeaderProtocol] = "observability-controller.v0"
 	status, code, _ = refusal(t, h.url, old)
-	assert.Equal(t, http.StatusConflict, status, "a protocol acp-api doesn't speak")
+	assert.Equal(t, http.StatusConflict, status, "a protocol acp doesn't speak")
 	assert.Equal(t, obsproto.ProtocolRefused, code)
 	core.fail(errors.New("the database is down"))
 	status, code, body := refusal(t, h.url, planeHeaders(good, "q-0"))
@@ -441,7 +441,7 @@ func TestChannelSendsWaitingMessagesOnceInOrder(t *testing.T) {
 	p.quiet("each was sent once")
 }
 
-// TestChannelNumbersAPlanesFirstMessagesFromTwoCopies: two acp-api copies that queue a plane's first messages at once add its row once and number each message.
+// TestChannelNumbersAPlanesFirstMessagesFromTwoCopies: two acp copies that queue a plane's first messages at once add its row once and number each message.
 func TestChannelNumbersAPlanesFirstMessagesFromTwoCopies(t *testing.T) {
 	db := queueDB(t)
 	copies := []*hub{
@@ -557,7 +557,7 @@ func TestChannelTriesThriceToRemoveAConfirmedMessage(t *testing.T) {
 	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 0 }, 5*time.Second, 10*time.Millisecond)
 }
 
-// TestChannelAcrossTwoCopiesOfAcpAPI: a message one acp-api copy queues reaches the plane through the copy it is connected to.
+// TestChannelAcrossTwoCopiesOfAcpAPI: a message one acp copy queues reaches the plane through the copy it is connected to.
 func TestChannelAcrossTwoCopiesOfAcpAPI(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
@@ -805,7 +805,7 @@ func TestChannelHealthLine(t *testing.T) {
 	seen := now.Add(-seenFor)
 	require.NoError(t, db.Create(&planeState{PlaneID: obsproto.SharedPlane, SeenAt: &seen, UpdatedAt: now}).Error)
 	assert.Equal(t, channelConnected, channelHealth(ctx, db, now))
-	assert.Equal(t, channelNotConnected, channelHealth(ctx, db, now.Add(time.Second)), "an acp-api copy that stopped without closing leaves seen_at to go stale")
+	assert.Equal(t, channelNotConnected, channelHealth(ctx, db, now.Add(time.Second)), "an acp copy that stopped without closing leaves seen_at to go stale")
 	require.NoError(t, db.Create(&planeMessage{ID: uuid.NewString(), PlaneID: obsproto.SharedPlane, Seq: 1, Kind: "test.work", Body: "{}", CreatedAt: now}).Error)
 	require.NoError(t, db.Create(&planeMessage{ID: uuid.NewString(), PlaneID: orgA, Seq: 1, Kind: "test.work", Body: "{}", CreatedAt: now}).Error)
 	assert.Equal(t, "not connected: 1 message waits for observability-controller", channelHealth(ctx, db, now.Add(time.Second)))

@@ -51,7 +51,7 @@ CreateSpanKey Make a span key for an agent
 A span key for one agent of the caller's organization: the key the agent sends its
 spans to the OTel collector with, as `Authorization: Bearer`. observability-controller
 signs it, with the issuer `acp-obs-plane` and the audience `acp-agent-spans`, which
-the collector checks; acp-api passes the request on and waits up to 10 seconds. The
+the collector checks; acp passes the request on and waits up to 10 seconds. The
 key is returned once and stored nowhere. The organization is the caller's; the body
 names only the lifetime, 90 days when not given. Needs `agent:token_manage`.
 

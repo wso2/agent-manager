@@ -8,18 +8,18 @@ description: >
   (default-default.gateway.localhost). The stack runs no trace store unless
   `observability` is true.
 
-  acp-api is built without the embedded console unless `console` is true.
+  acp is built without the embedded console unless `console` is true.
   With `distribution: acp-core` it is the core binary instead, with no AI
   Gateway (docker-compose.core.yml). The images the stack pulls are pulled
   first, with retries, so a registry's rate limit or dropped connection only
   delays the job.
 inputs:
   distribution:
-    description: Which binary acp-api runs, "acp" (everything) or "acp-core" (no modules).
+    description: Which binary acp runs, "acp" (everything) or "acp-core" (no modules).
     required: false
     default: "acp"
   console:
-    description: Build the console into acp-api (served on :9000).
+    description: Build the console into acp (served on :9000).
     required: false
     default: "false"
   auth_mode:
@@ -34,13 +34,13 @@ inputs:
     default: "idp"
   log_route_hits:
     description: >
-      Log the route pattern and status of every acp-api request
+      Log the route pattern and status of every acp request
       (LOG_ROUTE_HITS), for scripts/coverage/route_coverage.py.
     required: false
     default: "false"
   private_events:
     description: >
-      Let acp-api deliver events to private addresses and reach the host as
+      Let acp deliver events to private addresses and reach the host as
       host.docker.internal (EVENTS_ALLOW_PRIVATE_DESTINATIONS), for the e2e
       webhook journey.
     required: false
@@ -55,7 +55,7 @@ inputs:
   modules:
     description: >
       The modules that are on (ACP_MODULES), replacing the list
-      COMPOSE_PROFILES gives acp-api: comma-separated names, or "none". Empty
+      COMPOSE_PROFILES gives acp: comma-separated names, or "none". Empty
       keeps ai-gateway, and observability when `observability` is true.
     required: false
     default: ""
@@ -108,8 +108,8 @@ runs:
           oidc) COMPOSE_FILE="$COMPOSE_FILE:../../.github/compose/oidc.yml" ;;
         esac
         if [ "$WITH_CONSOLE" != "true" ]; then
-          # Skip the console build: acp-api then serves a placeholder page.
-          printf 'services:\n  acp-api:\n    build:\n      args: { CONSOLE: none }\n' > ci-no-console.yml
+          # Skip the console build: acp then serves a placeholder page.
+          printf 'services:\n  acp:\n    build:\n      args: { CONSOLE: none }\n' > ci-no-console.yml
           COMPOSE_FILE="$COMPOSE_FILE:ci-no-console.yml"
         fi
         up() {
@@ -123,7 +123,7 @@ runs:
           # Starts the data plane, with the bundled ClickHouse, and turns the module on.
           export COMPOSE_PROFILES=observability BUNDLED_CLICKHOUSE=1
         fi
-        # Replaces the list COMPOSE_PROFILES gives acp-api, which reads it
+        # Replaces the list COMPOSE_PROFILES gives acp, which reads it
         # once at boot (docker-compose.yml passes it through).
         if [ -n "$MODULES" ]; then
           export ACP_MODULES="$MODULES"
@@ -148,12 +148,12 @@ runs:
           done
         done
         if [ "$OBSERVABILITY" = "true" ]; then
-          docker compose build acp-api observability-init
+          docker compose build acp observability-init
           up
           # observability-controller connects within seconds of starting.
           healthy=false
           for _ in $(seq 30); do
-            if docker compose exec -T acp-api acp module health observability | grep -Eq '^observability +ok +observability-controller'; then
+            if docker compose exec -T acp acp module health observability | grep -Eq '^observability +ok +observability-controller'; then
               healthy=true
               break
             fi
@@ -161,11 +161,11 @@ runs:
           done
           if [ "$healthy" != true ]; then
             echo "::error::The observability module is not ok after a minute"
-            docker compose exec -T acp-api acp module health observability || true
+            docker compose exec -T acp acp module health observability || true
             exit 1
           fi
         else
-          docker compose build acp-api
+          docker compose build acp
           up
         fi
         docker compose ps -a

@@ -30,7 +30,7 @@ It runs:
 
 ACP runs from the product chart ([`deployments/helm/acp`](../acp/README.md)), with its observability module on. The data plane opens the only connection between the two: observability-controller connects to ACP's internal server with a workload credential. ACP never calls the data plane.
 
-Every name follows the release: a release `acp-observability` creates `acp-observability-controller`, `acp-observability-collector`, `acp-observability-clickhouse` and the Secrets `acp-observability-*`. Another release name, `obs`, gives `obs-acp-observability-*`; `fullnameOverride` replaces the whole prefix.
+Every name follows the release: a release `observability-plane` creates `observability-plane-controller`, `observability-plane-collector`, `observability-plane-clickhouse` and the Secrets `observability-plane-*`. Another release name, `obs`, gives `obs-observability-plane-*`; `fullnameOverride` replaces the whole prefix.
 
 ## Installing
 
@@ -71,7 +71,7 @@ The commands below put ACP's release `acp` in namespace `acp` and the data plane
 4. Install the chart:
 
    ```bash
-   helm install acp-observability oci://ghcr.io/wso2/agent-manager/helm-charts/acp-observability --version <version> \
+   helm install observability-plane oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway-observability-plane --version <version> \
      -n observability \
      --set agentManager.internalUrl=https://acp.acp.svc:9243 \
      --set agentManager.caSecret=acp-ca \
@@ -105,7 +105,7 @@ With ACP in another cluster, `config.controller.core_host` stands for both setti
 | `agentManager.credential.key` | `credential` | Its key. |
 | `config` | | The data plane's settings, nested under their sections as in [`observability.yaml`](../../compose/observability.yaml) (`--set config.controller.keys_url=...`): `controller.keys_url`, `controller.allowed_origins`, `controller.core_host`, `clickhouse.url`, `clickhouse.database`, `clickhouse.ttl_days`, the identity provider's keys, the MCP server's `controller.public_url` and `controller.mcp_authorization_server`, and `controller.judge_hosts` ([Data-plane settings](../../../docs/platform/observability.md#data-plane-settings)). No password goes here. The chart sets the keys only it knows, and refuses them here. |
 | `runner.enabled` | `false` | Run evaluation runners ([The evaluation runner](#the-evaluation-runner)). |
-| `runner.image` | `amp-evaluation-runner:dev`, the release's in a released chart | The runner's image. |
+| `runner.image` | `evaluation-runner:dev`, the release's in a released chart | The runner's image. |
 | `runner.replicas` | `1` | Copies of the runner. Each scores one batch at a time. |
 | `runner.extraEnv` | | More of [the runner's settings](../../../evaluation-job/README.md#settings), as env entries. |
 | `runner.resources` | 1 CPU, `1Gi` | The runner's requests and limits. Keep a memory limit: without one the runner turns custom code off. |
@@ -118,7 +118,7 @@ With ACP in another cluster, `config.controller.core_host` stands for both setti
 | `controller.persistence.size`, `.storageClass` | `1Gi` | observability-controller's SQLite volume, without `controller.database.url`. One copy holds it at a time, so an upgrade stops the old copy before it starts the new one. |
 | `controller.service`, `collector.service` | `ClusterIP` | The Service's type, port and annotations. `collector.service.gatewayPort` (`4319`) is the collector's port for AI gateways. |
 | `controller.ingress`, `collector.ingress` | off | An Ingress with `className`, `annotations`, `host` and `tls`. |
-| `image` | `acp-observability` | The image of observability-controller, the schema Job and the init Job's `init` container. A release pins it to its own published image. |
+| `image` | `observability-plane` | The image of observability-controller, the schema Job and the init Job's `init` container. A release pins it to its own published image. |
 | `collector.image`, `clickhouse.image`, `initJob.image` | | The collector's, ClickHouse's and kubectl's images. |
 | `nodeSelector`, `tolerations`, `affinity`, `podAnnotations` | | For every pod. |
 
@@ -127,7 +127,7 @@ With ACP in another cluster, `config.controller.core_host` stands for both setti
 observability-controller opens one WebSocket to ACP's internal server, `agentManager.internalUrl`, and checks its certificate:
 
 - A publicly trusted certificate needs nothing more.
-- For a private CA, put the CA certificate in a Secret with the key `ca.crt`, in the release namespace, and set `agentManager.caSecret`. The chart adds it to the system's CAs in observability-controller (`SSL_CERT_DIR`). observability-controller reads the CA when it starts, so after changing the Secret, restart it: `kubectl -n observability rollout restart deployment/acp-observability-controller`.
+- For a private CA, put the CA certificate in a Secret with the key `ca.crt`, in the release namespace, and set `agentManager.caSecret`. The chart adds it to the system's CAs in observability-controller (`SSL_CERT_DIR`). observability-controller reads the CA when it starts, so after changing the Secret, restart it: `kubectl -n observability rollout restart deployment/observability-plane-controller`.
 - `agentManager.insecureSkipVerify: true` skips the check. observability-controller logs a warning when it starts.
 
 Until it connects, observability-controller signs no span key, so agents get none, and `acp module health observability` shows `degraded`.
@@ -136,7 +136,7 @@ Until it connects, observability-controller signs no span key, so agents get non
 
 Agents send spans to the collector's Service, `<fullname>-collector`, on port 4318. Browsers and amctl read traces from observability-controller's Service, `<fullname>-controller`, on port 8080; the same port, and so `controller.ingress`, carries the MCP server at `/mcp` ([From an MCP client](../../../docs/platform/observability.md#from-an-mcp-client)). To reach them from outside the cluster, set `collector.ingress` and `controller.ingress` (or a Service of type `LoadBalancer`), with TLS, and give their addresses to ACP's module as `otlpEndpoint` and `queryUrl`. [Before exposing the data plane beyond localhost](../../../docs/platform/observability.md#before-exposing-the-data-plane-beyond-localhost) lists what to check.
 
-AI gateways send their spans over OTLP/gRPC to the collector's Service on port 4319 (`collector.service.gatewayPort`), with a gateway key that observability-controller signs and keeps in its own database, so every copy serves and cancels the same keys. Give that address, as gateways reach it, to ACP's module as `gatewayOtlpEndpoint`: `http://acp-observability-collector.observability.svc:4319` for gateways in the cluster. For a gateway outside it, use a Service of type `LoadBalancer` or a proxy that passes gRPC, with TLS: each export carries the gateway key ([Gateway spans](../../../docs/platform/observability.md#gateway-spans)).
+AI gateways send their spans over OTLP/gRPC to the collector's Service on port 4319 (`collector.service.gatewayPort`), with a gateway key that observability-controller signs and keeps in its own database, so every copy serves and cancels the same keys. Give that address, as gateways reach it, to ACP's module as `gatewayOtlpEndpoint`: `http://observability-plane-collector.observability.svc:4319` for gateways in the cluster. For a gateway outside it, use a Service of type `LoadBalancer` or a proxy that passes gRPC, with TLS: each export carries the gateway key ([Gateway spans](../../../docs/platform/observability.md#gateway-spans)).
 
 ## Your own ClickHouse
 
@@ -165,9 +165,9 @@ kubectl -n observability create secret generic clickhouse-logins \
 Install the chart without `--wait`: observability-controller starts only once the schema is in place, and the schema Job needs the logins. Then print the setup SQL the init Job wrote (password hashes only), apply it once as your ClickHouse's admin, and wait for the pods. The schema Job tries again until the logins work, for `migrate.timeoutSeconds`; after that, `helm upgrade` runs it again.
 
 ```bash
-kubectl -n observability get secret acp-observability-store-files -o jsonpath='{.data.setup\.sql}' | base64 -d > observability-setup.sql
+kubectl -n observability get secret observability-plane-store-files -o jsonpath='{.data.setup\.sql}' | base64 -d > observability-setup.sql
 clickhouse-client --host clickhouse.example.com --secure --user <admin> --ask-password --multiquery < observability-setup.sql
-kubectl -n observability wait --for=condition=available deployment -l app.kubernetes.io/instance=acp-observability --timeout=10m
+kubectl -n observability wait --for=condition=available deployment -l app.kubernetes.io/instance=observability-plane --timeout=10m
 ```
 
 The notes in [Your own ClickHouse](../../../docs/platform/observability.md#your-own-clickhouse) on rerunning the SQL and on the logins' `HOST` apply. To change a password, update the Secret, run `helm upgrade`, apply the SQL again and restart observability-controller and the collector.
@@ -179,7 +179,7 @@ Evaluation runners score monitor runs: each asks observability-controller for a 
 1. Turn the runners on. A released chart names the release's runner image:
 
    ```bash
-   helm upgrade acp-observability <chart> -n observability --reuse-values \
+   helm upgrade observability-plane <chart> -n observability --reuse-values \
      --set runner.enabled=true
    ```
 
@@ -189,11 +189,11 @@ Evaluation runners score monitor runs: each asks observability-controller for a 
 
    ```bash
    make -C evaluation-job docker-build TAG=<tag>
-   docker tag amp-evaluation-runner:<tag> <registry>/amp-evaluation-runner:<tag>
-   docker push <registry>/amp-evaluation-runner:<tag>
-   helm upgrade acp-observability <chart> -n observability --reuse-values \
+   docker tag evaluation-runner:<tag> <registry>/evaluation-runner:<tag>
+   docker push <registry>/evaluation-runner:<tag>
+   helm upgrade observability-plane <chart> -n observability --reuse-values \
      --set runner.enabled=true \
-     --set runner.image.repository=<registry>/amp-evaluation-runner \
+     --set runner.image.repository=<registry>/evaluation-runner \
      --set runner.image.tag=<tag>
    ```
 
@@ -203,7 +203,7 @@ Evaluation runners score monitor runs: each asks observability-controller for a 
    helm upgrade acp <chart> -n acp --reuse-values \
      --set aiGateway.defaultGateway.vhost=http://acp-gateway-runtime.acp.svc:8080 \
      --set gateway.listener.host=acp-gateway-runtime.acp.svc
-   helm upgrade acp-observability <chart> -n observability --reuse-values \
+   helm upgrade observability-plane <chart> -n observability --reuse-values \
      --set config.controller.judge_hosts=acp-gateway-runtime.acp.svc:8080
    ```
 
@@ -215,7 +215,7 @@ What the chart runs, and where it differs from Compose:
 - **Custom code** runs only when the runner's container has a process limit of its own. Compose sets one (`pids_limit`); a pod can't. Where the container runtime sets none, the runner turns custom code off, and built-in evaluators and LLM judges still run. The runner's health says which:
 
   ```bash
-  kubectl -n observability exec deploy/acp-observability-runner -- python -c \
+  kubectl -n observability exec deploy/observability-plane-runner -- python -c \
     "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz').read().decode())"
   ```
 
@@ -225,19 +225,19 @@ What the chart runs, and where it differs from Compose:
 
 ## The data plane's Secrets
 
-The init Job runs before every install, upgrade and rollback. It runs `acp-observability init` with the settings from `config` and writes, in the release namespace:
+The init Job runs before every install, upgrade and rollback. It runs `observability-controller init` with the settings from `config` and writes, in the release namespace:
 
 - `<fullname>-controller-files`, `-migrate-files`, `-collector-files` and `-store-files`: each reader's settings and its own passwords, and the store's user file and setup SQL. Only the pod that reads a Secret mounts it. With the bundled ClickHouse the passwords are made on the first install and kept: the Job reads them back from these Secrets each time. With your own, they come from `clickhouse.existingSecret`. `-query-files` also holds the runner token, made on the first install and kept the same way in both cases.
 - `<fullname>-runner-files`: the runners' copy of the runner token, which only runner pods mount.
 - `<fullname>-signing-key`, the private key observability-controller signs agents' span keys with, and the key it encrypts the stored judge keys with, both made once and never replaced. Back it up, but not to the same place as observability-controller's database: a new signing key makes every span key signed before it fail, and whoever holds the encryption key and the database can read the judge keys.
 
-The Job's ServiceAccount may read and update only the five Secrets of files, read `clickhouse.existingSecret`, and create Secrets. It can't read or change the signing and encryption keys: it creates their Secret, and keeps the one there if it already exists. It runs `acp-observability` for `init` and `docker.io/alpine/k8s` for kubectl; for a private registry, set `initJob.image` as well as the other images.
+The Job's ServiceAccount may read and update only the five Secrets of files, read `clickhouse.existingSecret`, and create Secrets. It can't read or change the signing and encryption keys: it creates their Secret, and keeps the one there if it already exists. It runs `observability-plane` for `init` and `docker.io/alpine/k8s` for kubectl; for a private registry, set `initJob.image` as well as the other images.
 
 The Secrets do not belong to the release: `helm uninstall` leaves them, the bundled ClickHouse's volume and observability-controller's, so a reinstall keeps the passwords, the keys, the traces and the runs. To start fresh, delete them after the uninstall:
 
 ```bash
-kubectl -n observability delete secret -l app.kubernetes.io/name=acp-observability,app.kubernetes.io/instance=acp-observability
-kubectl -n observability delete pvc -l app.kubernetes.io/name=acp-observability,app.kubernetes.io/instance=acp-observability
+kubectl -n observability delete secret -l app.kubernetes.io/name=observability-plane,app.kubernetes.io/instance=observability-plane
+kubectl -n observability delete pvc -l app.kubernetes.io/name=observability-plane,app.kubernetes.io/instance=observability-plane
 ```
 
 ## Upgrading
@@ -252,7 +252,7 @@ The credential does not expire. Make a new one when ACP's database is reset, or 
 kubectl -n acp exec deploy/acp -- sh -c 'f=/tmp/credential; acp module credential observability observability-controller --out "$f" >/dev/null && cat "$f"; s=$?; rm -f "$f"; exit $s' > credential
 kubectl -n observability create secret generic observability-controller-credential --from-file=credential=credential --dry-run=client -o yaml | kubectl -n observability apply -f -
 rm credential
-kubectl -n observability rollout restart deployment/acp-observability-controller
+kubectl -n observability rollout restart deployment/observability-plane-controller
 ```
 
 ## Testing

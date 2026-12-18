@@ -190,7 +190,7 @@ export function ConnectPlane() {
         <Step n={1} title="Download">
           <Text>
             The release&apos;s Docker Compose bundle carries the plane in its observability folder.
-            It pulls the acp-observability and OpenTelemetry collector images. The trace store is
+            It pulls the observability-controller and OpenTelemetry collector images. The trace store is
             your organization&apos;s own ClickHouse.
           </Text>
           <CommandBlock display={shown.download} copyLabel="download command" />

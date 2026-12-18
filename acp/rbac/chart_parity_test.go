@@ -42,7 +42,7 @@ import (
 const (
 	bootstrapDir = "../acpinit/templates/thunder/bootstrap"
 	// The catalog is advertised a second time, as OAUTH_SCOPES_SUPPORTED on the
-	// acp-api service of the Compose stack. It used to live in the
+	// acp service of the Compose stack. It used to live in the
 	// agent-manager Helm chart; the charts went with the OpenChoreo removal and
 	// the Compose stack is now the only place that declares it.
 	composePath = "../../deployments/compose/docker-compose.yml"
@@ -136,10 +136,10 @@ func TestAdvertisedScopesMatchCatalog(t *testing.T) {
 		t.Fatalf("parse %s: %v", composePath, err)
 	}
 
-	advertised := compose.Services["acp-api"].Environment["OAUTH_SCOPES_SUPPORTED"]
+	advertised := compose.Services["acp"].Environment["OAUTH_SCOPES_SUPPORTED"]
 	if strings.TrimSpace(advertised) == "" {
 		// Unset, the API advertises the whole catalog (api.catalogScopes).
-		t.Skipf("%s: acp-api leaves OAUTH_SCOPES_SUPPORTED to the API's default, the catalog", composePath)
+		t.Skipf("%s: acp leaves OAUTH_SCOPES_SUPPORTED to the API's default, the catalog", composePath)
 	}
 
 	chartSide := make(map[Permission]bool)

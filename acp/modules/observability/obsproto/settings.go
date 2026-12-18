@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-// KindSettingChanged, from acp-api, is one evaluation setting as it is when the message is sent, or its deletion; its body is a SettingChanged.
+// KindSettingChanged, from acp, is one evaluation setting as it is when the message is sent, or its deletion; its body is a SettingChanged.
 const KindSettingChanged = "setting.changed"
 
 // CopySettings is the part of the full copy that holds the evaluation settings; it is a Settings.
@@ -41,7 +41,7 @@ type Settings struct {
 	Evaluators []Evaluator       `json:"evaluators"`
 	Monitors   []Monitor         `json:"monitors"`
 	Judges     []JudgeConnection `json:"judges"`
-	// JudgesUnread are the organizations whose judge connection acp-api could not read: the plane keeps the one it holds.
+	// JudgesUnread are the organizations whose judge connection acp could not read: the plane keeps the one it holds.
 	JudgesUnread []string `json:"judgesUnread,omitempty"`
 	// Complete are the organizations whose settings end with this piece.
 	Complete []string `json:"complete,omitempty"`
@@ -54,7 +54,7 @@ type SettingChanged struct {
 	// ID is the evaluator's or the monitor's; an organization has one judge connection, which needs none.
 	ID      string `json:"id,omitempty"`
 	Deleted bool   `json:"deleted,omitempty"`
-	// Unread is set when acp-api could not read the setting: the plane keeps what it holds.
+	// Unread is set when acp could not read the setting: the plane keeps what it holds.
 	Unread    bool             `json:"unread,omitempty"`
 	Evaluator *Evaluator       `json:"evaluator,omitempty"`
 	Monitor   *Monitor         `json:"monitor,omitempty"`

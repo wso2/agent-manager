@@ -104,7 +104,7 @@ for pid, x, w, lbl, fill in PILLS:
 box("cp", 280, 290, 1060, 756, GREEN, fill="#F2FBF7", arc=2)
 text("cp_lbl", 744, 298, 580, 20, "ACP · AI AND AGENT CONTROL PLANE = CORE + MODULES", size=13, color=GREEN, bold=True, valign="middle")
 
-comp("amapi", 300, 330, 1020, 522, GREEN, "The ACP service (acp-api): core + modules",
+comp("amapi", 300, 330, 1020, 522, GREEN, "The ACP service (acp): core + modules",
      "", logos=[IMG["amapi_logo0"]],
      prod="one image, two distributions · acp = core + ai-gateway, ai-hub, observability and shadow-ai-discovery · acp-core = core only",
      prod_color=GREEN)
@@ -147,7 +147,7 @@ MODS = (
      "<i>provides observability.{span,gateway}-keys/v1 · never opens the trace store</i>"),
     ("mod_shadow", 756, "<b>shadow-ai-discovery</b> · on when COMPOSE_PROFILES names it<br/>"
      "finds agents run outside ACP in AI platforms and GitHub repositories and onboards them as "
-     "external agents; an admin runs the source code scan with the <b>acp-agent-discovery-scanner</b> image"),
+     "external agents; an admin runs the source code scan with the <b>agent-discovery-scanner</b> image"),
 )
 for mid, my, mval in MODS:
     mh = 104 if mid == "mod_gw" else 68 if mid == "mod_shadow" else 76
@@ -155,8 +155,8 @@ for mid, my, mval in MODS:
     reg(mid, 882, my, 408, mh)
 
 comp("signin", 300, 896, 1020, 130, RED, "Sign-in and agent identities",
-     "<b>File sign-in</b> (the default): acp-api signs the console's, CLI's and MCP's tokens itself, for the users acp-init writes from config.yaml<br/>"
-     "<b>Your identity provider</b> (AUTH_MODE=idp): acp-api accepts the tokens of the issuer idp.issuer names<br/>"
+     "<b>File sign-in</b> (the default): acp signs the console's, CLI's and MCP's tokens itself, for the users acp-init writes from config.yaml<br/>"
+     "<b>Your identity provider</b> (AUTH_MODE=idp): acp accepts the tokens of the issuer idp.issuer names<br/>"
      "<b>For agents:</b> identities are imported from an identity provider registered in ACP",
      prod="no identity provider in the stack · CI and development add ThunderID with .github/compose/thunder.yml",
      prod_color=RED)
@@ -167,11 +167,11 @@ text("dp_lbl", 1780, 298, 200, 20, "DATA PLANE", size=13, color=INDIGO, bold=Tru
 comp("gw", 1400, 330, 580, 180, INDIGO, "AI Gateway",
      "• inbound: entry point for agent endpoints; checks API keys and OAuth tokens<br/>"
      "• outbound: LLM and MCP proxies, guardrails, token and cost limits<br/>"
-     "• gateway-controller connects to acp-api's internal port (:9243) with the registration token "
+     "• gateway-controller connects to acp's internal port (:9243) with the registration token "
      "and receives its APIs over a WebSocket<br/>"
      "• gateway-runtime (Envoy) serves the traffic on :19080<br/>"
      "• with observability on, gateway-runtime reads gateway-runtime.toml (tracing on) and sends each LLM call's "
-     "span, with the gateway key acp-api writes, to the collector",
+     "span, with the gateway key acp writes, to the collector",
      logos=[IMG["gw_logo0"]],
      prod="the ai-gateway module registers the default gateway at startup · more per org",
      prod_color=INDIGO)
@@ -185,7 +185,7 @@ sub("o_controller", 1400, 650, 280, 120,
     "<b>observability-controller</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here), "
     "with the AI Gateway's spans joined in by trace ID; "
     "signs span and gateway keys and serves their public keys at /keys; "
-    "keeps a WebSocket to acp-api's internal port: told which keys to sign or cancel and whose spans to delete, reports the store's health",
+    "keeps a WebSocket to acp's internal port: told which keys to sign or cancel and whose spans to delete, reports the store's health",
     ORANGE, "#FFFFFF")
 reg("o_controller", 1400, 650, 280, 120)
 sub("o_coll", 1700, 650, 280, 120,
@@ -198,13 +198,13 @@ comp("o_ch", 1400, 800, 580, 74, BLUE, "ClickHouse · trace store",
      "", logos=[DB_ICON], logo_size=22, title_size=13)
 text("o_ch_t", 1640, 808, 330, 60,
      "your own, or bundled for a trial (BUNDLED_CLICKHOUSE=1); "
-     "only on internal networks, never reached by acp-api", size=11, valign="middle")
+     "only on internal networks, never reached by acp", size=11, valign="middle")
 reg("o_ch", 1400, 800, 580, 74)
 text("obs_helpers", 1400, 886, 580, 76,
      "<b>observability-init</b> writes each reader's files · <b>observability-migrate</b> applies the trace store's schema · "
-     "once acp-api is healthy, <b>observability-credential</b> mints observability-controller's workload "
+     "once acp is healthy, <b>observability-credential</b> mints observability-controller's workload "
      "credential; observability-controller makes its signing key on a first start, and with file sign-in "
-     "fetches acp-api's public keys every 5 minutes · it schedules and serves monitor runs from "
+     "fetches acp's public keys every 5 minutes · it schedules and serves monitor runs from "
      "<b>its own database</b> (SQLite in the observability-data volume, or your PostgreSQL) · "
      "with docker-compose.evaluation.yml, <b>evaluation-runner</b> asks its runner port for runs to score, "
      "and observability-controller keeps each score in ClickHouse beside the spans",
@@ -223,14 +223,14 @@ def chip(id, x, y, w, h, value):
 chip("s_init", 300, 1116, 260, 140,
      "<b>acp-init</b> · one-shot, <i>acp init</i><br/>generates the secrets nothing sets; from config.yaml, writes "
      "the file sign-in users and the AI Gateway's registration token")
-chip("s_api", 600, 1116, 260, 66, "<b>acp-api</b><br/>API, console and modules; registers the default gateway")
+chip("s_api", 600, 1116, 260, 66, "<b>acp</b><br/>API, console and modules; registers the default gateway")
 chip("s_gwcfg", 600, 1190, 260, 66,
      "<b>gateway-config</b> · one-shot<br/>renders the gateway's two settings files, keys and certificate, with the token")
 chip("s_ctl", 900, 1116, 250, 66, "<b>gateway-controller</b><br/>connects with the registration token")
 chip("s_rt", 1190, 1116, 250, 66, "<b>gateway-runtime</b><br/>Envoy, :19080")
 text("boot_thunder", 1480, 1116, 500, 140,
      "With .github/compose/thunder.yml, the ThunderID overlay CI and development use, acp-init also writes "
-     "ACP's ThunderID bootstrap resources, and thunder-setup then thunder start between acp-init and acp-api. "
+     "ACP's ThunderID bootstrap resources, and thunder-setup then thunder start between acp-init and acp. "
      "The release bundle does not include it.",
      size=11)
 

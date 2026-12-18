@@ -1,7 +1,7 @@
 # Choreo AI and Agent Management
 
 [![Go Report Card](https://goreportcard.com/badge/github.com/wso2/agent-manager/acp)](https://goreportcard.com/report/github.com/wso2/agent-manager/acp)
-[![Platform Release](https://img.shields.io/github/v/release/wso2/agent-manager?filter=amp/*&label=platform&color=orange)](https://github.com/wso2/agent-manager/releases?q=amp)
+[![Choreo AI Gateway Release](https://img.shields.io/github/v/release/wso2/agent-manager?filter=choreo-ai-gateway/*&label=choreo-ai-gateway&color=orange)](https://github.com/wso2/agent-manager/releases?q=choreo-ai-gateway)
 [![Python Instrumentation](https://img.shields.io/github/v/release/wso2/agent-manager?filter=amp-instrumentation/*&label=python-instrumentation&color=blue)](https://github.com/wso2/agent-manager/releases?q=amp-instrumentation)
 
 An open control plane for enterprises to register, govern and observe AI agents.
@@ -33,8 +33,8 @@ The API is one binary with a module host. It comes in two distributions built fr
 
 | Component | Description |
 |-----------|-------------|
-| **console** ([console](console)) | Web-based management console, built into and served by acp-api |
-| **acp-api** ([acp](acp)) | Backend API, MCP server and module host powering the control plane; built as `acp` or `acp-core` |
+| **console** ([console](console)) | Web-based management console, built into and served by acp |
+| **acp** ([acp](acp)) | Backend API, MCP server and module host powering the control plane; built as `acp` or `acp-core` |
 | **amctl** ([cli](cli)) | Command-line client for the ACP API |
 | **amp-instrumentation** ([libs/amp-instrumentation](libs/amp-instrumentation)) | Python auto-instrumentation package for AI frameworks |
 | **amp-evaluation** ([libs/amp-evaluation](libs/amp-evaluation)) | Python library for scoring agent traces; ACP does not run evaluations, and the library is not released from this branch |

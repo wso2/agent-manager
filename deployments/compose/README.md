@@ -4,16 +4,16 @@ Runs ACP with Docker Compose, with no Kubernetes, Helm or ingress controller ([d
 
 | Service | What it is | Default URL |
 |---|---|---|
-| `acp-api` | ACP API and console | http://localhost:9000 |
-| `acp-api` (internal) | Gateway control plane (WebSocket, self-signed TLS) | https://localhost:9243 |
+| `acp` | ACP API and console | http://localhost:9000 |
+| `acp` (internal) | Gateway control plane (WebSocket, self-signed TLS) | https://localhost:9243 |
 | `gateway-runtime` | AI Gateway (agent traffic) | http://default-default.gateway.localhost:19080 |
 
 Startup, in order:
 
-1. `acp-init` (the `acp-api` image, `acp init ai-gateway … fileauth …`) generates the secrets nothing sets (client secrets, the admin password) into the `acp-secrets` volume and writes the file sign-in accounts from `config.yaml`. On the first run it also creates the gateway's registration token in the `gateway-config` volume, and keeps all of these afterwards.
-2. `acp-api` (`acp serve`) migrates the core's and every module's tables on SQLite (on PostgreSQL it checks the schema instead), starts each module that is on, and, with file sign-in, gives the trial organization (`DEFAULT_ORG_*`) its `default` environment if needed. The `ai-gateway` module, on by default, then registers the default gateway (its `default_gateway_*` settings in `config.yaml`) with the token from step 1 ([how the default gateway registers itself](../../docs/platform/ai-gateway.md#how-the-default-gateway-registers-itself)).
+1. `acp-init` (the `acp` image, `acp init ai-gateway … fileauth …`) generates the secrets nothing sets (client secrets, the admin password) into the `acp-secrets` volume and writes the file sign-in accounts from `config.yaml`. On the first run it also creates the gateway's registration token in the `gateway-config` volume, and keeps all of these afterwards.
+2. `acp` (`acp serve`) migrates the core's and every module's tables on SQLite (on PostgreSQL it checks the schema instead), starts each module that is on, and, with file sign-in, gives the trial organization (`DEFAULT_ORG_*`) its `default` environment if needed. The `ai-gateway` module, on by default, then registers the default gateway (its `default_gateway_*` settings in `config.yaml`) with the token from step 1 ([how the default gateway registers itself](../../docs/platform/ai-gateway.md#how-the-default-gateway-registers-itself)).
 3. `gateway-config` (the `gateway-controller` image, `gateway/render.sh`) renders the gateway's `config.toml` from `gateway/config.toml.tmpl` with that token and its service's environment (`GATEWAY_CONTROLPLANE_URL`, `GATEWAY_CONTROLPLANE_INSECURE`, `GATEWAY_AMP_JWKS_URL`, `GATEWAY_HOST`). On the first run it also creates the gateway's admin password, encryption key and listener certificate, and keeps them afterwards. Every file is the gateway user's (10001), readable by it alone.
-4. `gateway-controller` connects to `acp-api` with that token and receives its APIs.
+4. `gateway-controller` connects to `acp` with that token and receives its APIs.
 
 The stack runs no identity provider; [ThunderID](#thunderid-for-development-and-ci) is an overlay for development and CI.
 
@@ -36,22 +36,22 @@ Copy-Item .env.example .env
 docker compose up -d --wait
 ```
 
-To run the stack on images you build yourself, for example on a Red Hat UBI base, set `ACP_API_IMAGE` (and either of `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE`) in `.env`. [image/](image) has the Dockerfile that builds the `acp` image from a release's `acp` binary, and what any `acp` image must provide.
+To run the stack on images you build yourself, for example on a Red Hat UBI base, set `ACP_IMAGE` (and either of `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE`) in `.env`. [image/](image) has the Dockerfile that builds the `acp` image from a release's `acp` binary, and what any `acp` image must provide.
 
 Each file configures one thing:
 
 | File | Configures | Read by |
 |---|---|---|
-| [`config.yaml`](config.yaml) | ACP (the control plane) and each module's settings | `acp-init`, `acp-api` |
+| [`config.yaml`](config.yaml) | ACP (the control plane) and each module's settings | `acp-init`, `acp` |
 | `.env` (optional, from [`.env.example`](.env.example)) | What Compose runs: the optional modules, the bundled gateway and ClickHouse, images, host ports and host names | Compose |
 | [`observability.yaml`](observability.yaml) | The observability data plane: its trace store, and who may read traces | `observability-init` |
 | [`gateway/`](gateway) | The bundled gateway's own configuration templates | `gateway-config` |
 
-Every key `config.yaml` takes is in the [configuration reference](../../docs/platform/configuration.md); a value can be a `${env:...}` or `${file:...}` reference. Every value in `.env` has a default. `acp-api` gets only `ACP_CONFIG`, `ACP_DATA_DIR`, `ACP_MODULES` and the `STACK_*` values `config.yaml` reads with `${env:STACK_...}`, so most ports and hosts changed in `.env` reach it. The API port also appears in `config.yaml` (`server.public_url`), so change it there too.
+Every key `config.yaml` takes is in the [configuration reference](../../docs/platform/configuration.md); a value can be a `${env:...}` or `${file:...}` reference. Every value in `.env` has a default. `acp` gets only `ACP_CONFIG`, `ACP_DATA_DIR`, `ACP_MODULES` and the `STACK_*` values `config.yaml` reads with `${env:STACK_...}`, so most ports and hosts changed in `.env` reach it. The API port also appears in `config.yaml` (`server.public_url`), so change it there too.
 
 ### Modules and bundled workloads
 
-The AI Gateway is always on. `COMPOSE_PROFILES` in `.env` names the optional modules, comma-separated, and each name both starts that module's containers and turns the module on in `acp-api` (as `ACP_MODULES`):
+The AI Gateway is always on. `COMPOSE_PROFILES` in `.env` names the optional modules, comma-separated, and each name both starts that module's containers and turns the module on in `acp` (as `ACP_MODULES`):
 
 | `COMPOSE_PROFILES` | Adds |
 |---|---|
@@ -72,13 +72,13 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build -
 
 The stack needs Docker Compose v2.26.0 or later, with Docker Engine 26.0 or later: the bundled ClickHouse mounts a volume's `subpath`, which older Compose refuses (v2.24 and before) or ignores (v2.25), and Compose reads it even while observability is off.
 
-Sign in to the console (http://localhost:9000, served by `acp-api`) as `admin` with the password `admin`. To choose your own, set `acp.admin_username` and `acp.admin_password` in `config.yaml` before the first start (a changed username applies to file sign-in only).
+Sign in to the console (http://localhost:9000, served by `acp`) as `admin` with the password `admin`. To choose your own, set `acp.admin_username` and `acp.admin_password` in `config.yaml` before the first start (a changed username applies to file sign-in only).
 
 `acp secret list` names the generated secrets; they live in the `acp-secrets` volume and are kept across restarts. To choose a secret instead, set it in `config.yaml` (for example `acp: {admin_password: ...}`, or a `${file:...}` reference); a set value always wins.
 
 The console's settings are `console:` keys in `config.yaml` (`CONSOLE_<NAME>` fills the `$NAME` of the same name in the console's `config.js`); which of its pages run comes from the modules that are on (`GET /api/v2/config`), and a page of a module that is off shows locked. Behind a reverse proxy, set `server.public_url` to the public origin, and set `CONSOLE_ORIGINS` in `.env` to the console's origin so observability-controller accepts its trace reads (it defaults to `http://localhost:ACP_API_PORT` and the development console, `http://localhost:CONSOLE_PORT`).
 
-An environment variable of a setting's name still wins over `config.yaml`, so a setting given on `acp-api`'s `environment:` in an overlay overrides the file.
+An environment variable of a setting's name still wins over `config.yaml`, so a setting given on `acp`'s `environment:` in an overlay overrides the file.
 
 `auth.mode` decides how sign-in works and ships as `file`: the API checks the password against `/acp/fileauth/users.yaml` (`file.auth_users_path`) and issues its own tokens, with no identity provider involved. `acp-init` regenerates that file on every start from the admin password and `acp.default_users`, so edit `config.yaml` and restart rather than the file itself. Sessions last `file.auth_token_ttl` (8 hours) and are not renewed.
 
@@ -114,7 +114,7 @@ auth:
 idp:
   provider: oidc                               # any OpenID Connect provider; thunderid is the default
   issuer: https://idp.example.com/realms/acp   # exactly as its tokens' iss claim names it
-  audience: acp-api                            # the aud its tokens name for ACP, comma-separated
+  audience: acp                            # the aud its tokens name for ACP, comma-separated
 platform:
   admin_ou_id: 0190a000-0000-7000-8000-0000000000aa   # your platform organization's ouId
 ```
@@ -131,7 +131,7 @@ With `idp.provider: oidc` the console signs in through the provider with the aut
 
 - A public client, `acp-console-client` by default (`CONSOLE_AUTH_CLIENT_ID` changes it), with redirect URI and post-logout redirect URI `<console origin>/login`, such as `http://localhost:9000/login`.
 - The scopes the console requests: `openid profile email` and every `acp:*` permission (`CONSOLE_AUTH_SCOPES` changes the list). Add `offline_access` if your provider needs it to issue refresh tokens; without them the user signs in again when the access token expires.
-- `CONSOLE_AUTH_EXTRA_PARAMS` (query-string form, such as `audience=acp-api`) for a provider that picks the API a token is for from an authorize parameter.
+- `CONSOLE_AUTH_EXTRA_PARAMS` (query-string form, such as `audience=acp`) for a provider that picks the API a token is for from an authorize parameter.
 
 The console shows the pages the access token's `scope` allows, and the organization its `ouHandle` names. Users, groups, roles and profiles are administered in ThunderID, so with `idp.provider: oidc` their pages and routes are off, as are ThunderID agent identities: those work only with a ThunderID (`idp.provider: thunderid`): your own, set up with the clients `acp init thunder` writes, or the overlay below. ACP stops managing ThunderID agent identities once you switch an existing deployment from `thunderid` to `oidc`: deleting an agent afterwards leaves its identity and credential in ThunderID. Before you switch, revoke each such agent's credentials and check that each revocation succeeded, then delete the agents; deleting an agent removes its ThunderID identity only if ThunderID can be reached at that moment, and the agent is deleted even when it cannot. Otherwise, after you switch, remove any agent identities left in ThunderID yourself. Agent identities come from an identity provider an organization registers for them, in the console.
 
@@ -147,9 +147,9 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml -f ../../.githu
 |---|---|---|
 | `thunder` | ThunderID identity provider | http://thunder.acp.localhost:8080 |
 
-With the overlay, `acp-init` also writes ACP's ThunderID bootstrap resources (its clients, users, roles and resource servers) from `config.yaml`: public URLs, client IDs and secrets, default users; scope lists and role grants come from ACP's own permission catalog. `thunder-setup` then renders ThunderID's own configuration from its service's environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, the `CONSOLE_ORIGINS` browsers may call it from; its admin account is the fixed `admin` user, with ACP's admin password), and runs ThunderID's setup when that or acp-init's bootstrap differs from the one last applied. A rerun is additive: it updates ACP's clients, roles and settings and keeps everything else in ThunderID's database. It also sets the admin password to the one in `acp-secrets` again. `acp-api` starts once ThunderID is up, and the bundled gateway also trusts ThunderID's tokens for agent identities.
+With the overlay, `acp-init` also writes ACP's ThunderID bootstrap resources (its clients, users, roles and resource servers) from `config.yaml`: public URLs, client IDs and secrets, default users; scope lists and role grants come from ACP's own permission catalog. `thunder-setup` then renders ThunderID's own configuration from its service's environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, the `CONSOLE_ORIGINS` browsers may call it from; its admin account is the fixed `admin` user, with ACP's admin password), and runs ThunderID's setup when that or acp-init's bootstrap differs from the one last applied. A rerun is additive: it updates ACP's clients, roles and settings and keeps everything else in ThunderID's database. It also sets the admin password to the one in `acp-secrets` again. `acp` starts once ThunderID is up, and the bundled gateway also trusts ThunderID's tokens for agent identities.
 
-ThunderID's public URL, the issuer of its tokens, is `THUNDER_PUBLIC_URL` in `.env` (default `http://THUNDER_HOST:THUNDER_PORT`, `thunder.acp.localhost:8080`); ThunderID, `gateway-config` and `acp-api` (`thunder.base_url` in `config.yaml`, as `STACK_THUNDER_PUBLIC_URL`) all take it from there, and `acp-api` dials it at `thunder.resolve_to_host`. `THUNDER_IMAGE` replaces its image. To sign in through it, set `auth.mode: idp` in `config.yaml`, as [docs/testing.md](../../docs/testing.md#running-the-suites-that-need-a-stack) shows; `.env` doesn't reach `acp-api`. acp-core doesn't run with the overlay.
+ThunderID's public URL, the issuer of its tokens, is `THUNDER_PUBLIC_URL` in `.env` (default `http://THUNDER_HOST:THUNDER_PORT`, `thunder.acp.localhost:8080`); ThunderID, `gateway-config` and `acp` (`thunder.base_url` in `config.yaml`, as `STACK_THUNDER_PUBLIC_URL`) all take it from there, and `acp` dials it at `thunder.resolve_to_host`. `THUNDER_IMAGE` replaces its image. To sign in through it, set `auth.mode: idp` in `config.yaml`, as [docs/testing.md](../../docs/testing.md#running-the-suites-that-need-a-stack) shows; `.env` doesn't reach `acp`. acp-core doesn't run with the overlay.
 
 ### acp-core (no AI Gateway)
 
@@ -161,11 +161,11 @@ docker compose -p acp-core -f docker-compose.yml -f docker-compose.build.yml -f 
 
 ### Smoke test
 
-`make smoke` (or `make smoke-core`) runs `scripts/smoke.sh acp|acp-core` against the running stack: sign-in, the core API, which operations the distribution serves and which answer `501 module_disabled`, the console, its `config.js` and the modules `GET /api/v2/config` lists. `scripts/smoke.sh acp-off` checks the full stack started with `ACP_MODULES=none`. It reads ports from the environment or `.env`, the admin password from `ACP_ADMIN_PASSWORD` or the running `acp-api`, and needs `auth.mode: file`.
+`make smoke` (or `make smoke-core`) runs `scripts/smoke.sh acp|acp-core` against the running stack: sign-in, the core API, which operations the distribution serves and which answer `501 module_disabled`, the console, its `config.js` and the modules `GET /api/v2/config` lists. `scripts/smoke.sh acp-off` checks the full stack started with `ACP_MODULES=none`. It reads ports from the environment or `.env`, the admin password from `ACP_ADMIN_PASSWORD` or the running `acp`, and needs `auth.mode: file`.
 
 ### Traces
 
-Set `COMPOSE_PROFILES=observability` in `.env` (or run `COMPOSE_PROFILES=observability make up`) and start the stack: the observability data plane starts, and the observability module is on. Add `BUNDLED_CLICKHOUSE=1` to `.env` for the bundled ClickHouse, or name your own in `observability.yaml`. Its settings are in [`observability.yaml`](observability.yaml). Agents send spans over OTLP/HTTP to the OTel collector at `http://localhost:4318` (`ACP_OTLP_PORT`), with their span key, which observability-controller signs, as `Authorization: Bearer`, and the console and `amctl` read them from observability-controller at `http://localhost:9098` (`ACP_OBSERVABILITY_CONTROLLER_PORT`) with the user's token; both are published on 127.0.0.1 only, and `acp-api` is in neither path. observability-controller also schedules monitor runs and serves them, from a database of its own: a SQLite file in the `observability-data` volume, or your PostgreSQL (`controller.database_url` in `observability.yaml`). `make smoke-observability` checks it. `make down` and `make reset` stop it with the rest.
+Set `COMPOSE_PROFILES=observability` in `.env` (or run `COMPOSE_PROFILES=observability make up`) and start the stack: the observability data plane starts, and the observability module is on. Add `BUNDLED_CLICKHOUSE=1` to `.env` for the bundled ClickHouse, or name your own in `observability.yaml`. Its settings are in [`observability.yaml`](observability.yaml). Agents send spans over OTLP/HTTP to the OTel collector at `http://localhost:4318` (`ACP_OTLP_PORT`), with their span key, which observability-controller signs, as `Authorization: Bearer`, and the console and `amctl` read them from observability-controller at `http://localhost:9098` (`ACP_OBSERVABILITY_CONTROLLER_PORT`) with the user's token; both are published on 127.0.0.1 only, and `acp` is in neither path. observability-controller also schedules monitor runs and serves them, from a database of its own: a SQLite file in the `observability-data` volume, or your PostgreSQL (`controller.database_url` in `observability.yaml`). `make smoke-observability` checks it. `make down` and `make reset` stop it with the rest.
 
 To use your own ClickHouse, set its URL as `clickhouse.url` in `observability.yaml`, leave `BUNDLED_CLICKHOUSE` unset in `.env`, and apply the setup SQL `make observability-store-setup` prints once. [Traces](../../docs/platform/observability.md) has the steps, and covers reading traces, how the collector checks keys, rotating the signing key and turning it off.
 
@@ -175,7 +175,7 @@ For production, run the data plane in hybrid mode, on its own machine, from [`ob
 
 ### PostgreSQL
 
-SQLite is the default database, and `acp-api` migrates it on start. The stack bundles no PostgreSQL: to use your own, create its tables from [`db/postgres/schema.sql`](db/postgres/schema.sql) and set the `db:` block in `config.yaml` to a login that only reads and writes data. [db/postgres/README.md](db/postgres/README.md) has the steps. ACP never changes a PostgreSQL schema, and refuses to start against one that doesn't match its build. Switching does not copy data between the two.
+SQLite is the default database, and `acp` migrates it on start. The stack bundles no PostgreSQL: to use your own, create its tables from [`db/postgres/schema.sql`](db/postgres/schema.sql) and set the `db:` block in `config.yaml` to a login that only reads and writes data. [db/postgres/README.md](db/postgres/README.md) has the steps. ACP never changes a PostgreSQL schema, and refuses to start against one that doesn't match its build. Switching does not copy data between the two.
 
 On macOS with Colima, keep this folder inside your home folder: Colima shares only that with its VM, and the bind mounts come up empty anywhere else.
 
@@ -188,13 +188,13 @@ Stored secrets are sealed into the database by default. To keep them in a standa
    ```bash
    bao secrets enable -path=secret kv-v2
    # For a custom mount, replace secret/ in all three KV policy paths before installing.
-   bao policy write acp-api openbao-policy.hcl
+   bao policy write acp openbao-policy.hcl
    bao auth enable approle
-   bao write auth/approle/role/acp-api token_policies=acp-api token_ttl=1h token_max_ttl=24h secret_id_num_uses=0
-   bao read -field=role_id auth/approle/role/acp-api/role-id
+   bao write auth/approle/role/acp token_policies=acp token_ttl=1h token_max_ttl=24h secret_id_num_uses=0
+   bao read -field=role_id auth/approle/role/acp/role-id
    ```
 
-2. Put a secret ID in `secrets/openbao-secret-id` next to `config.yaml`. The secret ID lets anyone who reads it log in to OpenBao as ACP, so create the file readable by its owner only (`0600`) from the start, never world-readable. The folder is git-ignored and mounted read-only into `acp-init` and `acp-api` at `/run/secrets`; a read-only mount does not restrict who can read the file on the host.
+2. Put a secret ID in `secrets/openbao-secret-id` next to `config.yaml`. The secret ID lets anyone who reads it log in to OpenBao as ACP, so create the file readable by its owner only (`0600`) from the start, never world-readable. The folder is git-ignored and mounted read-only into `acp-init` and `acp` at `/run/secrets`; a read-only mount does not restrict who can read the file on the host.
 
    ```bash
    write_secret_id() (
@@ -212,7 +212,7 @@ Stored secrets are sealed into the database by default. To keep them in a standa
      tmp=$(mktemp secrets/.secret-id.XXXXXX)
      trap 'rm -f "$tmp"' EXIT
      chmod 0600 "$tmp"
-     "$1" write -f -field=secret_id auth/approle/role/acp-api/secret-id > "$tmp"
+     "$1" write -f -field=secret_id auth/approle/role/acp/secret-id > "$tmp"
      grep -q '[^[:space:]]' "$tmp"
      if [ "$(uname -s)" = Linux ]; then sudo chown 1000:1000 "$tmp"; fi
      mv -f "$tmp" "secrets/$2"
@@ -235,7 +235,7 @@ Stored secrets are sealed into the database by default. To keep them in a standa
      kv_mount: secret
    ```
 
-4. For a new stack, run `docker compose up -d`. If the stack is already running, run `docker compose up -d --force-recreate --no-deps acp-api` after changing the vault settings. The API reads `config.yaml` at startup, and editing the mounted file alone leaves the running API on its previous provider.
+4. For a new stack, run `docker compose up -d`. If the stack is already running, run `docker compose up -d --force-recreate --no-deps acp` after changing the vault settings. The API reads `config.yaml` at startup, and editing the mounted file alone leaves the running API on its previous provider.
 
    Monitor `GET /healthz/vault` separately after startup. The database readiness probe at `/healthz` makes no vault requests, so a vault outage leaves unrelated traffic available. A vault check failure returns 503, for example when the server is sealed, the mount is incompatible, or the active token lacks the tested credential permissions. A 200 response can come from a cached token even after renewal and login fail, until its lease expires. The check does not test `renew-self` or guarantee that the next login will succeed.
 
@@ -244,10 +244,10 @@ Stored secrets are sealed into the database by default. To keep them in a standa
 ACP reads the secret ID file at each AppRole login. Rotate the ID before its TTL or use limit runs out.
 
 1. Keep the old ID or its accessor in secure storage for rollback and revocation. Run `write_secret_id bao openbao-secret-id` from step 2 again. If it fails, stop and keep the old ID active.
-2. Restart `acp-api` to clear its token cache or wait for a fresh AppRole login. Confirm a successful login with the replacement in the vault audit log for each API instance. If login fails, restore the previous file securely and keep the old ID active.
-3. Only after every instance has logged in with the replacement, revoke the old ID using its accessor at `auth/approle/role/acp-api/secret-id-accessor/destroy`.
+2. Restart `acp` to clear its token cache or wait for a fresh AppRole login. Confirm a successful login with the replacement in the vault audit log for each API instance. If login fails, restore the previous file securely and keep the old ID active.
+3. Only after every instance has logged in with the replacement, revoke the old ID using its accessor at `auth/approle/role/acp/secret-id-accessor/destroy`.
 
-For development you can use a fixed token instead: leave out `auth_method` and the `approle_*` keys and set `token: "${file:/run/secrets/openbao-token}"`, creating that file with the same permissions. ACP never renews a fixed token, so when it expires, replace the file and restart `acp-api`. [database-schema.md](../../docs/platform/database-schema.md#standalone-openbao) covers how values are stored and switching back to the local vault.
+For development you can use a fixed token instead: leave out `auth_method` and the `approle_*` keys and set `token: "${file:/run/secrets/openbao-token}"`, creating that file with the same permissions. ACP never renews a fixed token, so when it expires, replace the file and restart `acp`. [database-schema.md](../../docs/platform/database-schema.md#standalone-openbao) covers how values are stored and switching back to the local vault.
 
 ### Store secrets in HashiCorp Vault
 
@@ -258,10 +258,10 @@ HashiCorp Vault works the same way as OpenBao, under its own provider name `hcva
    ```bash
    vault secrets enable -path=secret kv-v2
    # For a custom kv_mount, change the secret/ prefix in all three KV paths first.
-   vault policy write acp-api hcvault-policy.hcl
+   vault policy write acp hcvault-policy.hcl
    vault auth enable approle
-   vault write auth/approle/role/acp-api token_policies=acp-api token_ttl=1h token_max_ttl=24h secret_id_num_uses=0
-   vault read -field=role_id auth/approle/role/acp-api/role-id
+   vault write auth/approle/role/acp token_policies=acp token_ttl=1h token_max_ttl=24h secret_id_num_uses=0
+   vault read -field=role_id auth/approle/role/acp/role-id
    # Define only the write_secret_id function from OpenBao step 2 above.
    write_secret_id vault hcvault-secret-id
    ```
@@ -315,7 +315,7 @@ The bundled gateway keeps what it has counted (budget spend and request costs) i
 
 ## Host names
 
-Browsers resolve `*.localhost` to 127.0.0.1, so the public URLs above work from the host. Inside Docker, curl and some other clients also pin `*.localhost` to loopback, so containers call each other by service name (`acp-api`, `gateway-runtime`).
+Browsers resolve `*.localhost` to 127.0.0.1, so the public URLs above work from the host. Inside Docker, curl and some other clients also pin `*.localhost` to loopback, so containers call each other by service name (`acp`, `gateway-runtime`).
 
 ## Stop and reset
 
@@ -329,7 +329,7 @@ make down / make reset     # the same, whatever COMPOSE_PROFILES says now
 
 - `secrets/` — files `config.yaml` reads by `${file:/run/secrets/...}` reference, such as the OpenBao or HashiCorp Vault token; git-ignored.
 - `docker-compose.yml` — every service: ACP, the bundled gateway, and the optional modules' containers in their profiles.
-- `config.yaml` — ACP's settings, read by `acp-init` and `acp-api`.
+- `config.yaml` — ACP's settings, read by `acp-init` and `acp`.
 - `.env.example` — what Compose runs, images, ports and host names; copy to `.env` to change them.
 - `observability.yaml` — the observability data plane's settings, read by `observability-init`.
 - `observability/` — the observability data plane in hybrid mode, apart from ACP, for production: its `docker-compose.yml` and `.env.example`.

@@ -64,7 +64,7 @@ type Backend struct {
 	SchemaReader func(config func(string) string) (store.Schema, error)
 	// Migrator returns the store's schema, as the login that applies it.
 	Migrator func(config func(string) string) (store.Schema, error)
-	// Init returns what `acp-observability init` writes for the store.
+	// Init returns what `observability-controller init` writes for the store.
 	Init func(config func(string) string) (obsinit.Store, error)
 	// Retention returns how long the store keeps spans and scores, from the
 	// setting that sets it.

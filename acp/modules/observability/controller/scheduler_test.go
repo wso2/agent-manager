@@ -69,7 +69,7 @@ func (c *testClock) add(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
-// newTestScheduler is a scheduler named owner on db, on clock, that acp-api never refuses.
+// newTestScheduler is a scheduler named owner on db, on clock, that acp never refuses.
 func newTestScheduler(db *gorm.DB, owner string, clock *testClock) *Scheduler {
 	return &Scheduler{
 		db: db, queue: runQueue{db: db, now: clock.now}, off: func() bool { return false },
@@ -494,7 +494,7 @@ func newScheduled(t *testing.T, db *gorm.DB) *scheduled {
 	return &scheduled{testSettings: ts, s: newTestScheduler(db, "controller-1", clock), clock: clock}
 }
 
-// put sends the monitor as a change from acp-api.
+// put sends the monitor as a change from acp.
 func (w *scheduled) put(t *testing.T, m obsproto.Monitor) {
 	t.Helper()
 	w.seq++
@@ -509,8 +509,8 @@ func (w *scheduled) tickAfter(t *testing.T, d time.Duration, monitorID string) [
 	return runsOf(t, w.db, monitorID)
 }
 
-// TestScheduleGoesOnWhileAcpAPIIsDown: a started monitor's next runs are made on time from the copy, with acp-api
-// stopped; while acp-api refuses the plane, none is made.
+// TestScheduleGoesOnWhileAcpAPIIsDown: a started monitor's next runs are made on time from the copy, with acp
+// stopped; while acp refuses the plane, none is made.
 func TestScheduleGoesOnWhileAcpAPIIsDown(t *testing.T) {
 	eachDB(t, func(t *testing.T, db *gorm.DB) {
 		w := newScheduled(t, db)
@@ -519,20 +519,20 @@ func TestScheduleGoesOnWhileAcpAPIIsDown(t *testing.T) {
 		m := futureMonitor(orgOne, 60)
 		w.put(t, m)
 		acp.srv.Close()
-		require.Error(t, tryOpen(channel), "acp-api is stopped")
-		require.False(t, channel.Off(), "an acp-api that is down has not refused the plane")
+		require.Error(t, tryOpen(channel), "acp is stopped")
+		require.False(t, channel.Off(), "an acp that is down has not refused the plane")
 
 		first := w.tickAfter(t, time.Second, m.ID)
-		require.Len(t, first, 1, "the first run, with acp-api down")
+		require.Len(t, first, 1, "the first run, with acp down")
 		assert.Empty(t, w.tickAfter(t, 30*time.Minute, m.ID)[1:], "not due again yet")
 		scoreRuns(t, db, m.ID, w.clock.now())
 		runs := w.tickAfter(t, 30*time.Minute, m.ID)
-		require.Len(t, runs, 2, "the next run an interval later, still with acp-api down")
+		require.Len(t, runs, 2, "the next run an interval later, still with acp down")
 		assert.True(t, runs[1].TraceStart.Equal(first[0].TraceEnd))
 
 		w.s.off = func() bool { return true }
 		scoreRuns(t, db, m.ID, w.clock.now())
-		assert.Len(t, w.tickAfter(t, 2*time.Hour, m.ID), 2, "acp-api refuses the plane: the module is off or its credential revoked")
+		assert.Len(t, w.tickAfter(t, 2*time.Hour, m.ID), 2, "acp refuses the plane: the module is off or its credential revoked")
 	})
 }
 
@@ -741,8 +741,8 @@ func TestExpiredWaitingRunFailsTheMonitorsOtherWaitingRuns(t *testing.T) {
 	})
 }
 
-// TestOldRunsAreDeletedWithTheirTotals: once an hour, an ended run acp-api confirmed that was made more than 400 days
-// ago, or the traces' retention if longer, is deleted with its totals. An old run acp-api hasn't confirmed, an old
+// TestOldRunsAreDeletedWithTheirTotals: once an hour, an ended run acp confirmed that was made more than 400 days
+// ago, or the traces' retention if longer, is deleted with its totals. An old run acp hasn't confirmed, an old
 // pending run and a recent run stay. With no retention nothing is deleted.
 func TestOldRunsAreDeletedWithTheirTotals(t *testing.T) {
 	eachDB(t, func(t *testing.T, db *gorm.DB) {

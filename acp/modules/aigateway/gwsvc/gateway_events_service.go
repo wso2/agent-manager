@@ -77,7 +77,7 @@ func (s *GatewayEventsService) BroadcastGatewayTokenRevoked(gatewayID, tokenPref
 	return s.broadcastEvent(gatewayID, websocket.TokenRevokedEvent, "revoke", tokenPrefix, map[string]string{})
 }
 
-// PublishTracingChanged tells the acp-api holding the gateway's WebSocket to
+// PublishTracingChanged tells the acp holding the gateway's WebSocket to
 // send it where its spans go again, with a new key; in tx when it isn't nil.
 // The event carries no key.
 func (s *GatewayEventsService) PublishTracingChanged(ctx context.Context, tx *gorm.DB, gatewayID string) error {

@@ -49,7 +49,7 @@ const defaultRunnerListen = ":8081"
 // defaultOrgsFile keeps the organizations the plane serves unless configured, in a folder the image gives its user.
 const defaultOrgsFile = "/acp/state/plane-orgs.json"
 
-// fileLoginIssuer and fileLoginAudience are in the tokens acp-api gives users
+// fileLoginIssuer and fileLoginAudience are in the tokens acp gives users
 // who sign in with file login.
 const (
 	fileLoginIssuer   = "acp-file-auth"
@@ -73,7 +73,7 @@ const (
 
 // serve runs observability-controller until ctx ends. It refuses to start while
 // the store's schema is behind this build. It makes its signing key on its
-// first start and serves its public keys at once, while acp-api is down too;
+// first start and serves its public keys at once, while acp is down too;
 // reads wait for the keys that check user tokens. While the module is off,
 // the keys URL serves no key and reads are refused.
 func serve(ctx context.Context, config func(string) string, log *slog.Logger) error {
@@ -135,11 +135,11 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return err
 	}
-	// Tokens for the MCP server's address are accepted too, as acp-api accepts its own MCP server's.
+	// Tokens for the MCP server's address are accepted too, as acp accepts its own MCP server's.
 	if publicURL != "" {
 		users.Audiences = append(users.Audiences, publicURL+"/mcp")
 	}
-	// With file login, user tokens are checked with acp-api's keys.
+	// With file login, user tokens are checked with acp's keys.
 	whose, keysURL := "the identity provider", idp.keysURL
 	if idp == (identityProvider{}) {
 		if config("controller.keys_url") == "" {
@@ -148,7 +148,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		if keysURL, err = urlSetting(config, "controller.keys_url"); err != nil {
 			return err
 		}
-		whose = "acp-api"
+		whose = "acp"
 	}
 	sealer, err := controller.LoadSealer(cmp.Or(config("controller.encryption_key_file"), obsinit.EncryptionKeyFile))
 	if err != nil {
@@ -175,7 +175,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		return fmt.Errorf("observability: %s: %w", backends.EnvName("controller.signing_key_file"), err)
 	}
 	signer.RefuseWhileOff(channel)
-	// The organizations the plane serves, kept so a restart knows them before acp-api answers.
+	// The organizations the plane serves, kept so a restart knows them before acp answers.
 	orgs, err := controller.LoadOrgs(cmp.Or(config("controller.orgs_file"), defaultOrgsFile), log)
 	if err != nil {
 		return fmt.Errorf("observability: %w", err)
@@ -236,12 +236,12 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		_ = ln.Close()
 		return fmt.Errorf("observability: the runner port: %w", err)
 	}
-	// acp-api shows an open channel as connected, so it opens once reads get in.
+	// acp shows an open channel as connected, so it opens once reads get in.
 	var deleter *controller.Deleter
 	if cleaner != nil {
 		deleter = controller.NewDeleter(cleaner, log)
 	} else {
-		log.Warn("observability-controller: no cleaner login; deleted agents' spans and scores stay, and their deletes wait in acp-api until one is set")
+		log.Warn("observability-controller: no cleaner login; deleted agents' spans and scores stay, and their deletes wait in acp until one is set")
 	}
 	channel.Handle(obsproto.KindAgentDeleted, controller.AgentDeletes(settings, deleter))
 	controller.NewKeySigner(channel, signer, log).ServeOnly(orgs).Register()
@@ -265,7 +265,7 @@ func newRunners(config func(string) string, log *slog.Logger) (*controller.Runne
 	path := cmp.Or(config("controller.runner_token_file"), obsinit.RunnerTokenFile)
 	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
 	if err != nil {
-		return nil, fmt.Errorf("observability: %s: %w; acp-observability init writes it", backends.EnvName("controller.runner_token_file"), err)
+		return nil, fmt.Errorf("observability: %s: %w; observability-controller init writes it", backends.EnvName("controller.runner_token_file"), err)
 	}
 	runners, err := controller.NewRunners(strings.TrimSpace(string(b)), log)
 	if err != nil {
@@ -344,7 +344,7 @@ func coreAddressNotSet(key string) error {
 // version is reported when the channel opens; the image sets it at build time.
 var version = "dev"
 
-// newChannel is observability-controller's channel to acp-api, built from its settings.
+// newChannel is observability-controller's channel to acp, built from its settings.
 func newChannel(config func(string) string, log *slog.Logger) (*controller.Channel, error) {
 	target := config("controller.channel_url")
 	if target == "" {
@@ -359,7 +359,7 @@ func newChannel(config func(string) string, log *slog.Logger) (*controller.Chann
 		return nil, fmt.Errorf("observability: %s: %w", backends.EnvName("controller.channel_url"), err)
 	}
 	if skipVerify {
-		log.Warn("observability-controller: not checking acp-api's certificate (" + backends.EnvName("controller.core_insecure_skip_verify") + "); give acp-api a real certificate in production")
+		log.Warn("observability-controller: not checking acp's certificate (" + backends.EnvName("controller.core_insecure_skip_verify") + "); give acp a real certificate in production")
 	}
 	credential, err := readCredential(config("controller.credential_file"))
 	if err != nil {
@@ -374,7 +374,7 @@ func newChannel(config func(string) string, log *slog.Logger) (*controller.Chann
 
 // identityProvider is where an identity provider's public keys are: at
 // keysURL, or, when it is empty, where issuer's discovery document says. The
-// zero value is file login, whose keys are acp-api's at controller.keys_url.
+// zero value is file login, whose keys are acp's at controller.keys_url.
 type identityProvider struct {
 	keysURL string
 	issuer  string
@@ -501,7 +501,7 @@ func checkSchema(ctx context.Context, b *backends.Backend, config func(string) s
 		return fmt.Errorf("observability: %w", err)
 	}
 	if len(pending) > 0 {
-		return fmt.Errorf("observability: the %s schema is behind this build (%s not applied); run acp-observability migrate", b.Name, strings.Join(pending, ", "))
+		return fmt.Errorf("observability: the %s schema is behind this build (%s not applied); run observability-controller migrate", b.Name, strings.Join(pending, ", "))
 	}
 	return nil
 }

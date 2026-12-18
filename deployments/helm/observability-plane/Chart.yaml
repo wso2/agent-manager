@@ -1,7 +1,7 @@
 apiVersion: v2
 # The release stamps its version here (.github/scripts/stamp-chart-versions.sh)
 # and packages it at that version and appVersion, beside the product chart.
-name: acp-observability
+name: observability-plane
 description: The observability data plane of Choreo AI and Agent Management on Kubernetes
 type: application
 version: 0.0.0-dev

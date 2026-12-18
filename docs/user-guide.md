@@ -30,7 +30,7 @@ Each release attaches a Compose bundle pinned to that release's images, as a `.t
 Linux and macOS:
 
 ```bash
-curl -fsSLO https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-ai-gateway-<version>.tar.gz
+curl -fsSLO https://github.com/wso2/agent-manager/releases/download/choreo-ai-gateway/v<version>/choreo-ai-gateway-<version>.tar.gz
 tar xzf choreo-ai-gateway-<version>.tar.gz && cd choreo-ai-gateway-<version>
 cp .env.example .env
 docker compose up -d --wait
@@ -39,7 +39,7 @@ docker compose up -d --wait
 Windows, in PowerShell:
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-ai-gateway-<version>.zip -OutFile choreo-ai-gateway-<version>.zip
+Invoke-WebRequest -Uri https://github.com/wso2/agent-manager/releases/download/choreo-ai-gateway/v<version>/choreo-ai-gateway-<version>.zip -OutFile choreo-ai-gateway-<version>.zip
 Expand-Archive choreo-ai-gateway-<version>.zip -DestinationPath .
 Set-Location choreo-ai-gateway-<version>
 Copy-Item .env.example .env
@@ -54,7 +54,7 @@ The first start takes a few minutes while images download. Later starts take und
 
 ### Use your own images
 
-Every image in the bundle can be replaced from `.env`, for example with images built on your own base image: `ACP_API_IMAGE`, `GATEWAY_CONTROLLER_IMAGE` and `GATEWAY_RUNTIME_IMAGE`. The bundle carries the Dockerfile for the `acp` image in `image/`; [its README](../deployments/compose/image/README.md) shows how to build it from the release's `acp` binary on a base such as Red Hat UBI.
+Every image in the bundle can be replaced from `.env`, for example with images built on your own base image: `ACP_IMAGE`, `GATEWAY_CONTROLLER_IMAGE` and `GATEWAY_RUNTIME_IMAGE`. The bundle carries the Dockerfile for the `acp` image in `image/`; [its README](../deployments/compose/image/README.md) shows how to build it from the release's `acp` binary on a base such as Red Hat UBI.
 
 ## Install on Kubernetes
 
@@ -73,7 +73,7 @@ Then sign in at http://localhost:8080 as `admin` with that password. Every name 
 | Task | Command |
 |---|---|
 | Switch on a module | `helm upgrade acp <chart> --version <installed-version> -n acp --reuse-values --set modules.ai-hub.enabled=true` |
-| Use your own `acp` image | `--set image.repository=<registry>/acp-api --set image.tag=<tag>` |
+| Use your own `acp` image | `--set image.repository=<registry>/acp --set image.tag=<tag>` |
 | Expose the console | `--set ingress.enabled=true --set ingress.host=<host> --set publicUrl=https://<host>` |
 | Leave out the bundled gateway once yours connect | `--set gateway.enabled=false` |
 | Upgrade to a new release | `helm get values acp -n acp -o yaml > my-values.yaml`, then `helm upgrade acp oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <new-version> -n acp -f my-values.yaml`; this keeps your settings and takes the new release's defaults, such as its image (`--reuse-values` would keep the old ones) |
@@ -81,17 +81,17 @@ Then sign in at http://localhost:8080 as `admin` with that password. Every name 
 
 Every value and bringing your own gateway are in [the chart's README](../deployments/helm/acp/README.md).
 
-Each release also publishes a chart for the observability module's data plane, `acp-observability`, at `oci://ghcr.io/wso2/agent-manager/helm-charts/acp-observability`. It runs in another namespace or cluster than ACP: you turn the module on in the product chart, make the data plane's credential once with `acp module credential`, and install the chart with ACP's internal address. Its evaluation runner, from the release's image, runs with `runner.enabled=true`. [Its README](../deployments/helm/acp-observability/README.md) shows how.
+Each release also publishes a chart for the observability module's data plane, `<dist>-observability-plane`, such as `oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway-observability-plane`. It runs in another namespace or cluster than ACP: you turn the module on in the product chart, make the data plane's credential once with `acp module credential`, and install the chart with ACP's internal address. Its evaluation runner, from the release's image, runs with `runner.enabled=true`. [Its README](../deployments/helm/observability-plane/README.md) shows how.
 
 ## Settings
 
-ACP's settings are in one file, `config.yaml`, in the bundle's folder, including each module's. The [configuration reference](platform/configuration.md) lists every key, and says what goes elsewhere: the gateway and the observability data plane are configured on their own services, from `.env`, and `ACP_MODULES` in `.env` chooses which modules run. After changing `config.yaml`, restart ACP: `docker compose restart acp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container). After changing `.env`, such as `ACP_MODULES`, run `docker compose up -d`, which recreates the containers whose settings changed; `restart` keeps a container's old environment. For settings `acp-init` writes, such as the file sign-in users, `docker compose up -d --force-recreate acp-init acp-api`.
+ACP's settings are in one file, `config.yaml`, in the bundle's folder, including each module's. The [configuration reference](platform/configuration.md) lists every key, and says what goes elsewhere: the gateway and the observability data plane are configured on their own services, from `.env`, and `ACP_MODULES` in `.env` chooses which modules run. After changing `config.yaml`, restart ACP: `docker compose restart acp` (a mounted file's change doesn't make `docker compose up -d` recreate the container). After changing `.env`, such as `ACP_MODULES`, run `docker compose up -d`, which recreates the containers whose settings changed; `restart` keeps a container's old environment. For settings `acp-init` writes, such as the file sign-in users, `docker compose up -d --force-recreate acp-init acp`.
 
 The admin password defaults to `admin`; other passwords, client secrets and the encryption key are generated on the first start and kept: you don't set them. To choose one yourself, set it in `config.yaml` (for example `acp: {admin_password: ...}`) before the first start; a value you set always wins.
 
 ## Run acp commands
 
-`acp` has commands for secrets and modules (`acp secret show admin-password`, `acp module health ai-gateway`, …). Run them in the API container, from the bundle's folder: `docker compose exec acp-api acp <command>`.
+`acp` has commands for secrets and modules (`acp secret show admin-password`, `acp module health ai-gateway`, …). Run them in the API container, from the bundle's folder: `docker compose exec acp acp <command>`.
 
 ## Choose a database
 
@@ -133,7 +133,7 @@ acp:
 
 Developer covers day-to-day work: full control of projects, agents and LLM proxies. It can read LLM providers, MCP servers and MCP proxies and connect agents to them, but not create them, and it cannot touch organization settings, identity providers, gateways, roles or groups. Admin holds everything.
 
-Apply the change by regenerating the users file: `docker compose up -d --force-recreate acp-init acp-api`.
+Apply the change by regenerating the users file: `docker compose up -d --force-recreate acp-init acp`.
 
 Neither username nor password may contain a comma or a colon. The other two roles the platform defines, AI Lead and Platform Engineer, aren't reachable in file mode, which has no role management; they need `idp`, where you assign them in the console after the user first signs in.
 
@@ -328,7 +328,7 @@ EOT
 
 The samples have no `api-key-auth` policy on the MCP servers, so anyone who can reach the gateway can call them. ACP refuses an item whose handle, or name and version, an MCP proxy created in ACP already holds.
 
-**If the gateway controller or ACP refuses an item,** the gateway still reports it as deployed and serves it, and the console shows nothing. The reason is in the gateway controller's log, in a `DP->CP artifact push attempt failed` line's `error` field: `docker compose logs gateway-controller | grep 'DP->CP artifact push'` shows it. When that reason is only `import failed`, ACP logged the cause, for one item or for the whole push: `docker compose logs acp-api | grep -E 'Failed to import a gateway artifact|Failed to read the gateway'` shows it.
+**If the gateway controller or ACP refuses an item,** the gateway still reports it as deployed and serves it, and the console shows nothing. The reason is in the gateway controller's log, in a `DP->CP artifact push attempt failed` line's `error` field: `docker compose logs gateway-controller | grep 'DP->CP artifact push'` shows it. When that reason is only `import failed`, ACP logged the cause, for one item or for the whole push: `docker compose logs acp | grep -E 'Failed to import a gateway artifact|Failed to read the gateway'` shows it.
 
 To remove an imported LLM provider, LLM proxy or MCP server, delete it on every gateway that runs it first, for example `gw -X DELETE $GWM/mcp-proxies/deepwiki-mcp`, and remove a proxy before the provider it uses. What you can then delete in ACP depends on the kind:
 
@@ -350,7 +350,7 @@ BUNDLED_GATEWAY=0
 
 ```bash
 docker compose up -d --wait        # also stops the bundled gateway's containers
-docker compose exec acp-api acp module health ai-gateway
+docker compose exec acp acp module health ai-gateway
 ```
 
 While it is off, its operations (gateways, a provider's gateway settings, MCP proxies, an agent's LLM and MCP configurations) answer `501 module_disabled`, its console pages show locked, and its data is kept. LLM providers and MCP servers are the core's and still work, and one a gateway proxy uses still can't be deleted. Its scopes stay registered, so roles keep them. To turn it back on, remove both lines from `.env` (or list `ai-gateway` in `ACP_MODULES` and set `BUNDLED_GATEWAY=1`) and run `docker compose up -d --wait`: the bundled gateway starts again, connects and receives its configuration. Without `BUNDLED_GATEWAY=0` the bundled gateway's controller restarts in a loop while the module is off, and the runtime keeps serving its last configuration. `acp module health ai-gateway` lists each gateway and whether it is connected.
@@ -398,7 +398,7 @@ Run these from the bundle's folder:
 |---|---|
 | Stop, keeping data | `docker compose down` |
 | Start again | `docker compose up -d --wait` |
-| Follow logs | `docker compose logs -f` (or name a service, such as `acp-api`) |
+| Follow logs | `docker compose logs -f` (or name a service, such as `acp`) |
 | See what's running | `docker compose ps` |
 | Delete everything, including users and data | `docker compose down -v` (your own PostgreSQL or SQL Server is not touched) |
 
@@ -410,8 +410,8 @@ Download and unpack the new bundle in a new folder, and copy your `config.yaml` 
 
 Stored secrets are sealed with the encryption key, generated on the first start.
 
-1. Find where the key in use comes from. Environment variables on the `acp-api` container win over `config.yaml`, and a `_FILE` setting names a file that holds the value:
-   - **The key in use:** `ENCRYPTION_KEY` or `ENCRYPTION_KEY_FILE` if the container sets one; otherwise `encryption.key` or `encryption.key_file` in `config.yaml`; otherwise the generated key, shown by `docker compose exec acp-api acp secret show encryption-key` (this command shows only the generated key, never one you set).
+1. Find where the key in use comes from. Environment variables on the `acp` container win over `config.yaml`, and a `_FILE` setting names a file that holds the value:
+   - **The key in use:** `ENCRYPTION_KEY` or `ENCRYPTION_KEY_FILE` if the container sets one; otherwise `encryption.key` or `encryption.key_file` in `config.yaml`; otherwise the generated key, shown by `docker compose exec acp acp secret show encryption-key` (this command shows only the generated key, never one you set).
    - **Earlier keys:** `ENCRYPTION_KEY_PREVIOUS` or `ENCRYPTION_KEY_PREVIOUS_FILE` if the container sets one; otherwise `encryption.key_previous` or `encryption.key_previous_file` in `config.yaml`.
 
    Generate a new key with `openssl rand -hex 32`, or in PowerShell 7 on Windows with `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLower()`.
@@ -423,7 +423,7 @@ Stored secrets are sealed with the encryption key, generated on the first start.
      key_previous: <key that was in use>,<keys already listed>
    ```
 
-3. Restart ACP: `docker compose restart acp-api`, or `docker compose up -d acp-api` if you changed its environment, which a restart doesn't pick up.
+3. Restart ACP: `docker compose restart acp`, or `docker compose up -d acp` if you changed its environment, which a restart doesn't pick up.
 
 New secrets are sealed with the new key, and each existing one is resealed the next time it is updated. Keep the old keys in `encryption.key_previous`: a secret sealed with a key that is no longer listed can't be read.
 
