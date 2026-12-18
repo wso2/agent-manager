@@ -137,9 +137,9 @@ func (i *budgetImporter) apply(ctx context.Context, in importInput) importOutcom
 	var out importOutcome
 	err := i.svc.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if refused != nil {
-			// A copy of a version Agent Control Plane can't keep stops counting.
+			// A copy of a version Agent Control Plane can't keep stops counting, as does a console budget's name.
 			out = importOutcome{Err: refused}
-			_, _, err := i.releaseHeld(ctx, tx, in)
+			_, _, err := i.releaseHeld(ctx, tx, in, true)
 			return err
 		}
 		id, err := i.write(ctx, tx, in, pushed)
@@ -175,8 +175,8 @@ func (i *budgetImporter) write(
 		case err != nil:
 			return "", fmt.Errorf("failed to read budget %q: %w", pushed.Name, err)
 		case stored.Origin != gwmodels.BudgetOriginGateway:
-			if err := s.imports.RefuseBudget(ctx, tx, in.OUID, in.Gateway.UUID, pushed.Name); err != nil {
-				return "", fmt.Errorf("failed to record the refusal of budget %q: %w", pushed.Name, err)
+			if err := i.refuse(ctx, tx, in); err != nil {
+				return "", err
 			}
 			return "", newItemError(msgBudgetConsoleName, pushed.Name)
 		default:
@@ -341,9 +341,20 @@ func (i *budgetImporter) release(
 	return nil
 }
 
+// refuse records that the gateway's budget of the item's name was refused for a console budget's, so the gateway's
+// reports for the name stop counting toward it.
+func (i *budgetImporter) refuse(ctx context.Context, tx *gorm.DB, in importInput) error {
+	if err := i.svc.imports.RefuseBudget(ctx, tx, in.OUID, in.Gateway.UUID, in.Handle); err != nil {
+		return fmt.Errorf("failed to record the refusal of budget %q: %w", in.Handle, err)
+	}
+	return nil
+}
+
 // releaseHeld releases this gateway's copy of the gateway budget of the item's name. It returns the budget's id, and
-// false when the gateway has no copy of such a budget.
-func (i *budgetImporter) releaseHeld(ctx context.Context, tx *gorm.DB, in importInput) (string, bool, error) {
+// false when the gateway has no copy of such a budget. With refuseConsole, a console budget's name is refused.
+func (i *budgetImporter) releaseHeld(
+	ctx context.Context, tx *gorm.DB, in importInput, refuseConsole bool,
+) (string, bool, error) {
 	stored, err := i.svc.budgets.GetForUpdate(ctx, tx, in.OUID, in.Handle)
 	if errors.Is(err, gwerr.ErrBudgetNotFound) {
 		return "", false, nil
@@ -352,6 +363,9 @@ func (i *budgetImporter) releaseHeld(ctx context.Context, tx *gorm.DB, in import
 		return "", false, fmt.Errorf("failed to read budget %q: %w", in.Handle, err)
 	}
 	if stored.Origin != gwmodels.BudgetOriginGateway {
+		if refuseConsole {
+			return "", false, i.refuse(ctx, tx, in)
+		}
 		return "", false, nil
 	}
 	h, err := i.holders(ctx, tx, in, stored.ID)
@@ -369,7 +383,7 @@ func (i *budgetImporter) remove(ctx context.Context, in importInput) importOutco
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var held bool
 		var err error
-		if id, held, err = i.releaseHeld(ctx, tx, in); err != nil || held {
+		if id, held, err = i.releaseHeld(ctx, tx, in, false); err != nil || held {
 			return err
 		}
 		if err := s.imports.ClearRefusedBudget(ctx, tx, in.OUID, in.Gateway.UUID, in.Handle); err != nil {

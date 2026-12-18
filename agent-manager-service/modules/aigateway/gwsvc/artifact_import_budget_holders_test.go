@@ -19,6 +19,7 @@
 package gwsvc
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 )
 
 func withOtherBudgetFilter(spec map[string]any) {
@@ -112,4 +115,27 @@ func TestBudgetImportNewestLiveCopyRestoresFields(t *testing.T) {
 	after := f.budget(t, "team-a")
 	assert.Equal(t, "500", after.Configuration.Limit.Amount, "a push older than the copy changes nothing")
 	assert.True(t, restored.UpdatedAt.Equal(after.UpdatedAt), "a second reconnect writes nothing")
+}
+
+func TestBudgetImportInvalidPushForConsoleNameRecordsRefusal(t *testing.T) {
+	ctx := context.Background()
+	f := newBudgetImportFixture(t)
+	console := &gwmodels.Budget{OrgID: f.ouID, Configuration: gwmodels.BudgetConfig{
+		DisplayName: "Team A", Status: budgetStatusActive,
+		Limit:   gwmodels.BudgetLimit{Amount: "1000", Period: "month", Action: budgetActionAllow},
+		Filters: []gwmodels.BudgetFilter{}, Exemptions: []gwmodels.BudgetExemption{},
+	}}
+	require.NoError(t, f.budgets.CreateForControlPlane(ctx, console, "team-a"))
+	before := f.budget(t, "team-a")
+	it := budgetImportItem(t, "team-a", budgetImportTime(), func(spec map[string]any) {
+		spec["filters"] = []any{map[string]any{"type": "environment", "id": "dev"}}
+	})
+
+	msg := requireBudgetFailed(t, f.run(it), it)
+
+	assert.True(t, strings.HasPrefix(msg, "spec.filters[0].type: "), msg)
+	assert.Equal(t, before, f.budget(t, "team-a"), "the console budget is untouched")
+	refused, err := f.imports.RefusedBudgetGateways(ctx, f.ouID, []string{"team-a"})
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{f.gateway.UUID}, refused["team-a"], "the gateway's reports stop counting toward it")
 }
