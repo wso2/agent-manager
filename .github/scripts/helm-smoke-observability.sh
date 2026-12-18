@@ -28,7 +28,9 @@
 # smoke-observability.sh --kubernetes: a span sent through the collector with
 # an agent key and read back through observability-query. Then runs helm
 # upgrade on the data plane's chart, which must run the schema Job again and
-# keep the Secrets its init Job wrote, and smokes again.
+# keep the Secrets its init Job wrote, and smokes again. With the evaluation
+# runner on in the values, it also checks after the install and the upgrade
+# that a runner asked observability-query for work.
 #
 # Usage: helm-smoke-observability.sh [<amp chart> [<observability chart>]]
 # (run from the repo root). The charts default to deployments/helm/amp and
@@ -36,7 +38,8 @@
 #
 # Settings: CLUSTER (k3d cluster, amp-obs-smoke; created unless it exists,
 # deleted afterwards unless KEEP_CLUSTER=1), IMPORT_IMAGES (local images to
-# import into the cluster, space-separated), and the local ends of the
+# import into the cluster, space-separated), OBS_VALUES (the data plane's
+# values file, ci/default-values.yaml), and the local ends of the
 # port-forwards: API_PORT (9000), OTLP_PORT (4318) and QUERY_PORT (9098).
 set -euo pipefail
 
@@ -47,7 +50,7 @@ OBS_NS=observability
 OBS_RELEASE=amp-observability
 AMP_CHART="${1:-deployments/helm/amp}"
 OBS_CHART="${2:-deployments/helm/amp-observability}"
-OBS_VALUES=deployments/helm/amp-observability/ci/default-values.yaml
+OBS_VALUES="${OBS_VALUES:-deployments/helm/amp-observability/ci/default-values.yaml}"
 # Helm's wait for each release, in seconds: both charts' init Jobs have the same deadline.
 HELM_TIMEOUT=600
 API_PORT="${API_PORT:-9000}"
@@ -221,10 +224,30 @@ smoke() {
         bash "$SMOKE" --kubernetes
 }
 
+# runner_asked: with the evaluation runner on, a runner reached
+# observability-query's runner port with the runner token; prints the
+# runner's own health, which says whether custom code can run.
+runner_asked() {
+    local runner="deploy/$OBS_RELEASE-runner"
+    kubectl -n "$OBS_NS" get "$runner" >/dev/null 2>&1 || return 0
+    for _ in $(seq 1 30); do
+        if kubectl -n "$AMP_NS" exec "deploy/$AMP_RELEASE" -- amp module health observability 2>/dev/null |
+            grep -q 'a runner asked for work'; then
+            echo "PASS an evaluation runner asked observability-query for work"
+            kubectl -n "$OBS_NS" exec "$runner" -- python -c \
+                "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5).read().decode())"
+            return 0
+        fi
+        sleep 5
+    done
+    echo "FAIL no evaluation runner asked for work within 150 seconds" >&2
+    return 1
+}
+
 # secrets_state: each Secret the init Job writes, with its uid and data.
 secrets_state() {
     local s
-    for s in query-files migrate-files store-files collector-files signing-key; do
+    for s in query-files migrate-files store-files collector-files runner-files signing-key; do
         kubectl -n "$OBS_NS" get secret "$OBS_RELEASE-$s" -o json |
             jq -r '"\(.metadata.name) \(.metadata.uid) \(.data | tostring | @base64)"'
     done
@@ -240,6 +263,7 @@ helm_release "${obs_args[@]}" || { dump; exit 1; }
 migrated || { dump; exit 1; }
 port_forwards || { dump; exit 1; }
 smoke || { dump; exit 1; }
+runner_asked || { dump; exit 1; }
 before="$(secrets_state)"
 
 echo "== helm upgrade the observability data plane"
@@ -254,4 +278,5 @@ fi
 echo "PASS the upgrade kept the Secrets ($(echo "$after" | wc -l | tr -d ' ') unchanged)"
 port_forwards || { dump; exit 1; }
 smoke || { dump; exit 1; }
+runner_asked || { dump; exit 1; }
 echo "== observability helm smoke: install and upgrade passed"

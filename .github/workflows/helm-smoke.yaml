@@ -129,17 +129,19 @@ jobs:
       - uses: ./.github/actions/setup-helm-k3d
 
       # The images the charts run, built from the checkout; amp without the
-      # console.
+      # console. The evaluation runner's is the one the runner values name.
       - name: Build the images
         run: |
           docker build -t amp-api:dev --build-arg CONSOLE=none \
             --build-context console-src=console agent-manager-service
           docker build -t amp-observability:dev -f agent-manager-service/cmd/amp-observability/Dockerfile \
             agent-manager-service
+          make -C evaluation-job docker-build TAG=dev
         shell: bash
 
       - name: Install, smoke, upgrade, smoke
         env:
-          IMPORT_IMAGES: amp-api:dev amp-observability:dev
+          IMPORT_IMAGES: amp-api:dev amp-observability:dev amp-evaluation-runner:dev
+          OBS_VALUES: deployments/helm/amp-observability/ci/runner-values.yaml
         run: bash .github/scripts/helm-smoke-observability.sh
         shell: bash
