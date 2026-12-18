@@ -11,12 +11,14 @@ Because the request flows through two agents and the underlying model, a single 
 ### Python runtime
 
 Python 3.11, 3.12, or 3.13 is required. The sample pins
-`crewai==1.15.37`, which requires Python below 3.14. Its `pdfplumber` dependency
+`crewai==1.15.52`, which requires Python below 3.14. Its `pdfplumber` dependency
 installs Pillow. The sample requires `pillow>=13.0.0,<14`, which needs Python
 3.11 or later.
 
-The compatibility checks and heavy instrumentation tests cover this sample on
-Python 3.11–3.13. Other samples retain their existing Python 3.10 coverage.
+The compatibility checks cover this sample on Python 3.11–3.13, as they do the
+customer-support sample. The heavy instrumentation tests are configured for the
+same versions but are off until the pinned `amp-instrumentation` releases send
+the agent key as a bearer token.
 
 ### Required API Keys
 
@@ -61,6 +63,6 @@ ACP does not store traces, so open them in the backend behind your collector. Ea
 
 ## Notes
 
-- Pinned to `crewai==1.15.37` for dependency compatibility.
+- Pinned to `crewai==1.15.52` for dependency compatibility.
 - Each request's `session_id` is attached to its trace as `traceloop.association.properties.session_id`, so a trace backend can group and filter a conversation's traces by it. Runs without `amp-instrument` skip this.
 - The app disables CrewAI's hosted tracing and its interactive trace prompt so it runs non-interactively, and it uses the bundled model pricing data to avoid a network fetch on startup.

@@ -66,9 +66,12 @@ Start ACP with `make up` from the repository root
 
 ## Run it
 
+The sample needs Python 3.11 or later. Replace `python3.11` below with
+`python3.12` or `python3.13` if that is the interpreter you have installed.
+
 ```bash
 cd samples/it-helpdesk-agent
-python -m venv env && source env/bin/activate
+python3.11 -m venv env && source env/bin/activate
 pip install -r requirements.txt amp-instrumentation
 
 export AMP_OTEL_ENDPOINT="http://localhost:4318"   # your own OpenTelemetry collector
