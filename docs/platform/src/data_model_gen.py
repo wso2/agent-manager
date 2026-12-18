@@ -368,14 +368,16 @@ cards["status"].y = cards["deploy"].y + cards["deploy"].h + 22
 TY = cards["status"].y + cards["status"].h + 80
 TW = 215
 PW = 250  # wide enough for its title
-card("prov", "gateway", 975, TY, PW, "LLM provider gateway config", "llm_providers, llm_provider_teardowns",
+card("prov", "gateway", 975, TY, PW, "LLM provider gateway config",
+     "llm_providers, llm_provider_teardowns, llm_provider_key_revocations",
      "How gateways serve a core LLM provider: its settings and placement. A deployment adds the provider's upstream when a gateway pulls it.",
      [("provider_id", "the core provider's id"), ("context, vhost", ""), ("policies, security", "JSON")],
-     rel="A teardown holds a deleted provider until its gateways drop it.")
-card("lproxy", "gateway", 1255, TY, TW, "LLM proxy", "llm_proxies, llm_proxy_providers",
+     rel="A teardown holds a deleted provider until its gateways drop it. A key revocation holds a deleted proxy's key on the provider until it is revoked.")
+card("lproxy", "gateway", 1255, TY, TW, "LLM proxy",
+     "llm_proxies, llm_proxy_providers, llm_proxy_retirements",
      "A project's governed route to a provider. What agents call.",
      [("project_id", "owning project"), ("provider_id", "core LLM provider"), ("configuration", "policies")],
-     rel="llm_proxy_providers lists the extra providers a multi-provider proxy routes to.",
+     rel="llm_proxy_providers lists the extra providers a multi-provider proxy routes to. A retirement holds a proxy an agent stopped using until it is deleted.",
      chips=["secret"])
 card("mproxy", "gateway", 1500, TY, TW, "MCP proxy", "mcp_proxies",
      "Gateway front for a core MCP server, which gives it its upstream and tools.",
