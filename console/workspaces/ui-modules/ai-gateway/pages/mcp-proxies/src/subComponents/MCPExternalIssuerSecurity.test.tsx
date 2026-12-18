@@ -112,10 +112,12 @@ function Harness({
   readonly = false,
   legacy = false,
   toolNames = ["read", "write"],
+  deploymentNote,
 }: {
   readonly?: boolean;
   legacy?: boolean;
   toolNames?: string[];
+  deploymentNote?: string;
 }) {
   const controller = useRef<MCPExternalIssuerController | null>(null);
   const [failure, setFailure] = useState("");
@@ -133,6 +135,7 @@ function Harness({
         controllerRef={controller}
         onDirtyChange={h.dirty}
         onExternalModeChange={() => {}}
+        deploymentNote={deploymentNote}
       />
       <button
         onClick={() =>
@@ -844,6 +847,18 @@ describe("unified OAuth draft", () => {
     click("Save");
     await waitFor(() => expect(h.update).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByTestId("result")).not.toHaveTextContent("failed"));
+    expect(screen.queryByText(/gateway deployment failed/)).not.toBeInTheDocument();
+  });
+  it("loads the saved issuers when it remounts with a warning kept from before", async () => {
+    h.list.data.list = [doc()];
+    render(<Harness deploymentNote="Issuer settings were saved, but gateway deployment failed." />);
+    // Not stuck loading: the issuers are there, with the warning shown above them.
+    expect(await screen.findByRole("checkbox", { name: "Corp" })).toBeChecked();
+    expect(screen.getByText(/gateway deployment failed/)).toBeVisible();
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    // Save re-applies the deployment with one unchanged update, then clears the warning.
+    expect(h.update).toHaveBeenCalledOnce();
     expect(screen.queryByText(/gateway deployment failed/)).not.toBeInTheDocument();
   });
   it("removes a conflicting issuer before updating the one that stays", async () => {

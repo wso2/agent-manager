@@ -235,10 +235,12 @@ export function MCPExternalIssuerSecurity({
   };
   const sourceKey = list.data ? `${snapshot(list.data.list)}:${!!list.data.externalAuthConfigured}` : "";
   useEffect(() => {
-    if (list.data && !list.error && !dirty && !lock.current && !pending)
+    // The first snapshot always loads: a warning kept from before a remount makes the editor dirty
+    // from the start, and without a snapshot there is nothing to protect or to save.
+    if (list.data && !list.error && (!dirty || saved === null) && !lock.current && !pending)
       adopt(list.data.list, !!list.data.externalAuthConfigured);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- adopt only clean server snapshots
-  }, [sourceKey, list.error, dirty, pending, legacyAvailable]);
+  }, [sourceKey, list.error, dirty, pending, legacyAvailable, saved === null]);
   const trustNames = [
     ...new Set([
       ...gatewayNames,
