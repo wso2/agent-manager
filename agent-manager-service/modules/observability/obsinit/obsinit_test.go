@@ -477,7 +477,7 @@ func TestCollectorGatewayIntake(t *testing.T) {
 	assert.Equal(t, []any{map[string]any{
 		"issuer_url": obsproto.KeyIssuer, "audience": obsproto.AgentKeyAudience, "jwks_url": cfg.KeysURL,
 	}}, dig(t, c, "extensions", "oidc", "providers"))
-	assert.NotEqual(t, obsproto.KeyIssuer, obsproto.KeyIssuer)
+	assert.NotEqual(t, obsproto.AgentKeyAudience, obsproto.GatewayKeyAudience)
 	assert.Equal(t, map[string]any{"authenticator": "oidc"}, dig(t, c, "receivers", "otlp", "protocols", "http", "auth"))
 
 	protocols := dig(t, c, "receivers", "otlp/gateway", "protocols").(map[string]any)
