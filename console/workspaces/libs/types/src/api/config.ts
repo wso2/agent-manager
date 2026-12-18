@@ -17,7 +17,7 @@
  */
 
 // Response for the unauthenticated runtime discovery endpoint served by
-// agent-manager: GET /api/v1/config.
+// agent-manager: GET /api/v2/config.
 export interface ConfigResponse {
   /**
    * Whether this deployment accepts console usage analytics, from the

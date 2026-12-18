@@ -18,7 +18,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const STORAGE_KEY = "amp.file-auth.session";
+const STORAGE_KEY = "acp.file-auth.session";
 const NOW = 1_700_000_000_000;
 
 async function load(apiBaseUrl?: string) {
@@ -153,7 +153,7 @@ describe("userInfoFromClaims", () => {
         sub: "admin",
         ouId: "ou-1",
         ouHandle: "default",
-        scope: "amp:agent:read amp:agent:create",
+        scope: "acp:agent:read acp:agent:create",
       }),
     ).toEqual({
       sub: "admin",
@@ -162,8 +162,8 @@ describe("userInfoFromClaims", () => {
       orgId: "ou-1",
       orgHandle: "default",
       orgName: "default",
-      scope: "amp:agent:read amp:agent:create",
-      allowedScopes: "amp:agent:read amp:agent:create",
+      scope: "acp:agent:read acp:agent:create",
+      allowedScopes: "acp:agent:read acp:agent:create",
     });
   });
 

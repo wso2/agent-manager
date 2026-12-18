@@ -134,12 +134,12 @@ function planeRows(plane: ObservabilityPlane): PlaneDetailRow[] {
 
 /** The status chip and line of a plane. */
 function PlaneStatus({ plane }: { plane: ObservabilityPlane }) {
-  let line = "Its channel to Agent Manager is open.";
+  let line = "Its channel to ACP is open.";
   if (!plane.serving)
     line = "It hasn't connected yet. Start it with the credential shown when it was connected.";
   else if (!plane.connected)
     line =
-      "Its channel to Agent Manager is closed. Check that observability-controller runs with the current credential.";
+      "Its channel to ACP is closed. Check that observability-controller runs with the current credential.";
   return (
     <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
       <Chip
@@ -326,7 +326,7 @@ function ConnectedPlane({ plane }: { plane: ObservabilityPlane }) {
           }
         >
           <Text>
-            The plane connects to Agent Manager with a credential. Make a new one if the old one may
+            The plane connects to ACP with a credential. Make a new one if the old one may
             have leaked.
           </Text>
           {credential && <NewPlaneCredential credential={credential} />}
@@ -435,7 +435,7 @@ export function PlaneOverview() {
         icon={AlertTriangle}
         tone="error"
         title="Couldn't load the observability plane"
-        description="Agent Manager didn't answer. Try again in a moment."
+        description="ACP didn't answer. Try again in a moment."
         actions={
           <Button
             variant="contained"
@@ -468,7 +468,7 @@ export function PlaneOverview() {
           }
           description={
             (shared
-              ? "Agent Manager's shared observability plane keeps your organization's traces."
+              ? "ACP's shared observability plane keeps your organization's traces."
               : `Traces are off until your organization connects a plane of its own${sharing ? ", or joins one" : ""}.`) +
             (canManage
               ? " Connect your own to keep them on your machines and your ClickHouse."

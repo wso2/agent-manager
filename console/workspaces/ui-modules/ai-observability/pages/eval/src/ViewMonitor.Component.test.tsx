@@ -212,7 +212,7 @@ describe("ViewMonitorComponent", () => {
     expect(vi.mocked(useMonitorScores).mock.lastCall?.[2]).toEqual({ enabled: false });
   });
 
-  it("says why the last run failed, from the monitor Agent Manager returns", () => {
+  it("says why the last run failed, from the monitor ACP returns", () => {
     setUp({ scores: true, evaluators: EVALUATORS, failure: "judge refused" });
     renderPage();
     expect(screen.getByText("The latest run failed: judge refused")).toBeInTheDocument();
@@ -344,7 +344,7 @@ describe("ViewMonitorComponent", () => {
     expect(screen.queryByText("The observability data plane isn't answering")).not.toBeInTheDocument();
   });
 
-  // A monitor whose Accuracy has a rule; its last run is held by Agent Manager.
+  // A monitor whose Accuracy has a rule; its last run is held by ACP.
   const ALERTING = {
     id: "m-1",
     agentId: "a-1",

@@ -18,7 +18,7 @@ apiVersion: v2
 # The release stamps its version here (helm package --version); appVersion is
 # the gateway image tag the chart runs by default.
 name: gateway
-description: The AI Gateway for the Choreo AI Management Platform
+description: The AI Gateway for Choreo AI and Agent Management
 type: application
 version: 0.0.0-dev
 appVersion: "latest"

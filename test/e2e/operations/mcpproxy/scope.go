@@ -28,14 +28,14 @@ import (
 
 // CreateScope adds a tool scope to an MCP proxy. The action naming the scope is the
 // document's metadata.name; spec carries its description and tool bindings.
-func CreateScope(ctx context.Context, g Gomega, client *framework.AMPClient, proxyID, action string, spec framework.MCPProxyScopeSpec) framework.MCPProxyScopeDocument {
+func CreateScope(ctx context.Context, g Gomega, client *framework.ACPClient, proxyID, action string, spec framework.MCPProxyScopeSpec) framework.MCPProxyScopeDocument {
 	doc := framework.MCPProxyScopeDocument{
 		APIVersion: framework.MCPProxyAPIVersion,
 		Kind:       framework.MCPProxyScopeKind,
 		Metadata:   framework.DocumentMetadata{Name: action},
 		Spec:       spec,
 	}
-	path := fmt.Sprintf("/api/v1/mcp-proxies/%s/scopes", proxyID)
+	path := fmt.Sprintf("/api/v2/mcp-proxies/%s/scopes", proxyID)
 	response, err := client.PostWithContext(ctx, path, doc)
 	g.Expect(err).NotTo(HaveOccurred(), "create MCP scope request failed")
 	defer response.Body.Close()

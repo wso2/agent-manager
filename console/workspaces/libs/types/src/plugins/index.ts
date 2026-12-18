@@ -120,7 +120,7 @@ export interface PluginNavRoute {
 /**
  * What a nav item's feature needs before it can be used.
  *
- * - "config-module": a server module turned on in the server's configuration (amp.yaml or
+ * - "config-module": a server module turned on in the server's configuration (config.yaml or
  *   the environment), e.g. Agent Identity. The item opens a dialog saying so.
  * - "ui-module": a console UI module that isn't installed. The item opens a dialog saying
  *   so. The shell sets this on the items of a plugin whose module is not installed.
@@ -573,7 +573,7 @@ export interface UIModuleManifest {
   /**
    * The server module whose operations the pages call ("ai-gateway",
    * "observability"): the pages run while it is listed in GET
-   * /api/v1/config's modules, and show locked otherwise. Omit for a core
+   * /api/v2/config's modules, and show locked otherwise. Omit for a core
    * module.
    */
   serverModule?: string;
@@ -599,7 +599,7 @@ export type UIModuleInstallPhase = UIModuleInstallState | "checking";
 export interface UIModuleInstallation {
   /**
    * React hook, written by the module, that detects whether the backend is
-   * installed (for example from the service's /api/v1/config). Return
+   * installed (for example from the service's /api/v2/config). Return
    * undefined while checking. Without it the module counts as installed.
    */
   useDetect?: () => UIModuleInstallState | undefined;

@@ -1,7 +1,7 @@
 {
   "name": "@agent-management-platform/ui-module-shadow-ai-discovery",
   "version": "1.0.0",
-  "description": "Shadow AI Discovery UI module: find the agents an organization runs on AI platforms and in code, outside Agent Manager.",
+  "description": "Shadow AI Discovery UI module: find the agents an organization runs on AI platforms and in code, outside ACP.",
   "type": "module",
   "types": "dist/index.d.ts",
   "exports": {

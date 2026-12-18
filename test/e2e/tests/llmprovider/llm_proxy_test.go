@@ -61,7 +61,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 			if proxyID != "" {
 				framework.Send(Default, Client, http.MethodDelete, px("/%s", proxyID), nil)
 			}
-			framework.Send(Default, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil)
+			framework.Send(Default, Client, http.MethodDelete, "/api/v2/llm-providers/"+providerName, nil)
 		})
 	})
 
@@ -94,7 +94,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 			g.Expect(statuses).To(ContainElement("DEPLOYED"), "%s: not deployed on the gateway", path)
 		}
 		Eventually(func(g Gomega) {
-			deployed(g, "/api/v1/llm-providers/"+providerID+"/deployments")
+			deployed(g, "/api/v2/llm-providers/"+providerID+"/deployments")
 			deployed(g, px("/%s/deployments", providerName))
 		}).WithTimeout(2 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
 
@@ -197,7 +197,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 		agentProxy := cfg.Status.ProxyUuid
 		Expect(agentProxy).NotTo(BeEmpty())
 
-		consumers := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/llm-providers/"+providerID+"/consumers", nil, http.StatusOK)
+		consumers := framework.CallObj(Default, Client, http.MethodGet, "/api/v2/llm-providers/"+providerID+"/consumers", nil, http.StatusOK)
 		Expect(consumers["total"]).To(BeNumerically(">=", 1))
 		Expect(cliagent.ListAgentLLM(Default, H, H.Org(), proj, agentName).Names()).To(ContainElement(configName))
 
@@ -217,7 +217,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 	})
 
 	It("refuses to delete the provider while proxies front it, naming them, and keeps it", func() {
-		refused := framework.Call(Default, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil, http.StatusConflict)
+		refused := framework.Call(Default, Client, http.MethodDelete, "/api/v2/llm-providers/"+providerName, nil, http.StatusConflict)
 		Expect(string(refused)).To(ContainSubstring(proxyID))
 		Expect(llmproviderop.GetLLMProvider(Default, Client, providerName).Metadata.UID).To(Equal(providerID))
 	})
@@ -230,7 +230,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 		framework.CallError(Default, Client, http.MethodGet, px("/%s", proxyID), nil, http.StatusNotFound)
 		proxyID = ""
 		Eventually(func(g Gomega) {
-			framework.Call(g, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil, http.StatusNoContent)
+			framework.Call(g, Client, http.MethodDelete, "/api/v2/llm-providers/"+providerName, nil, http.StatusNoContent)
 		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 	})
 })

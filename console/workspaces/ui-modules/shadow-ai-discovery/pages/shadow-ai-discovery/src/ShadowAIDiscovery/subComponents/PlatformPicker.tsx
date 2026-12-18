@@ -127,7 +127,7 @@ export function PlatformPicker({
     {
       title: "Source code repositories",
       description:
-        "Finds agents in your code with a command you run. No token is stored in Agent Manager.",
+        "Finds agents in your code with a command you run. No token is stored in ACP.",
       list: offered.filter((p) => p.sourceHost),
     },
   ].filter((g) => g.list.length > 0);

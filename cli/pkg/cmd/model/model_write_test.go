@@ -137,3 +137,75 @@ func viaJSON(t *testing.T, v any) any {
 	}
 	return out
 }
+
+// --target replaces the targets but keeps the routing, so a target the Model
+// already has keeps the alias the routing names it by, and a target whose model
+// name is already routed by gets an alias, as `amctl model init` gives one.
+func TestKeepAliases(t *testing.T) {
+	alias := func(s string) *string { return &s }
+	old := []amsvc.ModelTarget{
+		{Provider: "openai-main", Name: "gpt-4o", Alias: alias("primary")},
+		{Provider: "azure", Name: "gpt-4o", Alias: alias("backup")},
+	}
+	aliases := func(ts []amsvc.ModelTarget) []string {
+		var out []string
+		for _, tg := range ts {
+			a := ""
+			if tg.Alias != nil {
+				a = *tg.Alias
+			}
+			out = append(out, tg.Provider+":"+tg.Name+"="+a)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name    string
+		targets []amsvc.ModelTarget
+		want    []string
+	}{
+		{"kept targets keep their aliases; a new name needs none",
+			[]amsvc.ModelTarget{{Provider: "openai-main", Name: "gpt-4o"}, {Provider: "azure", Name: "gpt-4o"}, {Provider: "openai-main", Name: "gpt-4o-mini"}},
+			[]string{"openai-main:gpt-4o=primary", "azure:gpt-4o=backup", "openai-main:gpt-4o-mini="}},
+		{"a new target whose name is taken gets one",
+			[]amsvc.ModelTarget{{Provider: "openai-main", Name: "gpt-4o"}, {Provider: "my.vertex", Name: "gpt-4o"}, {Provider: "q", Name: "gpt-4o"}},
+			[]string{"openai-main:gpt-4o=primary", "my.vertex:gpt-4o=", "q:gpt-4o=q-gpt-4o"}},
+		{"a new target named like a kept alias gets one",
+			[]amsvc.ModelTarget{{Provider: "x", Name: "primary"}, {Provider: "openai-main", Name: "gpt-4o"}},
+			[]string{"x:primary=x-primary", "openai-main:gpt-4o=primary"}},
+		{"no aliases on the Model leaves distinct names alone",
+			[]amsvc.ModelTarget{{Provider: "a", Name: "m"}, {Provider: "b", Name: "n"}},
+			[]string{"a:m=", "b:n="}},
+	} {
+		if got := aliases(keepAliases(old, tc.targets, nil)); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	if got := aliases(keepAliases(nil, []amsvc.ModelTarget{{Provider: "a", Name: "m"}, {Provider: "b.c", Name: "m"}}, nil)); !reflect.DeepEqual(got, []string{"a:m=", "b.c:m=b-c-m"}) {
+		t.Errorf("no old targets: %v", got)
+	}
+	// A kept target routed by its bare name keeps it, even when a new target
+	// with the same model name comes first: the new one gets the alias.
+	bareOld := []amsvc.ModelTarget{{Provider: "openai-main", Name: "gpt-4o"}, {Provider: "azure", Name: "gpt-4o", Alias: alias("backup")}}
+	newFirst := []amsvc.ModelTarget{{Provider: "vertex", Name: "gpt-4o"}, {Provider: "openai-main", Name: "gpt-4o"}, {Provider: "azure", Name: "gpt-4o"}}
+	if got := aliases(keepAliases(bareOld, newFirst, nil)); !reflect.DeepEqual(got,
+		[]string{"vertex:gpt-4o=vertex-gpt-4o", "openai-main:gpt-4o=", "azure:gpt-4o=backup"}) {
+		t.Errorf("kept bare target: %v", got)
+	}
+	// Routing that names a removed target's alias keeps naming nothing: a new
+	// target's generated alias steps around it, so the server refuses the stale
+	// reference instead of routing it to the new target.
+	removedOld := []amsvc.ModelTarget{{Provider: "a", Name: "m", Alias: alias("x-m")}, {Provider: "b", Name: "n", Alias: alias("primary")}}
+	params := map[string]any{"targets": []any{map[string]any{"model": "x-m"}, map[string]any{"model": "primary"}}}
+	reserved := routingNames(&amsvc.ModelRouting{Params: &params})
+	if !reflect.DeepEqual(reserved, map[string]bool{"x-m": true, "primary": true}) {
+		t.Errorf("routingNames: %v", reserved)
+	}
+	readded := []amsvc.ModelTarget{{Provider: "q", Name: "m"}, {Provider: "x", Name: "m"}, {Provider: "b", Name: "n"}}
+	if got := aliases(keepAliases(removedOld, readded, reserved)); !reflect.DeepEqual(got,
+		[]string{"q:m=", "x:m=x-m-2", "b:n=primary"}) {
+		t.Errorf("removed target's alias: %v", got)
+	}
+	if len(routingNames(nil)) != 0 {
+		t.Error("routingNames(nil) is not empty")
+	}
+}

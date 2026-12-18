@@ -49,9 +49,9 @@ import { useFeatureAccess } from "@agent-management-platform/feature-management"
 import type { MonitorReadParams } from "@agent-management-platform/types";
 import MonitorRunList from "./MonitorRunList";
 
-// The monitor as its runs are read: by the IDs Agent Manager's monitor carries.
+// The monitor as its runs are read: by the IDs ACP's monitor carries.
 const MONITOR = { orgName: "default", projName: "shop", agentId: "a-1", monitorId: "m-1" };
-// The same monitor by name, as Agent Manager reruns its runs.
+// The same monitor by name, as ACP reruns its runs.
 const MONITOR_PATH = { orgName: "default", projName: "shop", agentName: "bot", monitorName: "tone" };
 const rerun = vi.fn();
 const refetch = vi.fn();
@@ -129,7 +129,7 @@ describe("MonitorRunList", () => {
     expect(screen.getByRole("button", { name: "Refresh monitor runs" })).toBeDisabled();
   });
 
-  it("reruns a run through Agent Manager, by the monitor's name", () => {
+  it("reruns a run through ACP, by the monitor's name", () => {
     setUp();
     renderList();
     fireEvent.click(screen.getByRole("button", { name: "Re-run this evaluation" }));

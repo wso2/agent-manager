@@ -2,7 +2,7 @@
 
 ## Factory
 
-`cmdutil.Factory` (`cmdutil/factory.go`) is the single source of truth for shared deps: `IOStreams`, `Config`, `Prompter`, `HTTPClient`, `AgentManager`, `AIGateway` (the same API client, for the AI Gateway module's operations, which are under `/api/v1` like the core's), `Traces` (observability-controller, for one agent's traces) and `Token`. `make amctl-gen-client` regenerates the API client from the one spec.
+`cmdutil.Factory` (`cmdutil/factory.go`) is the single source of truth for shared deps: `IOStreams`, `Config`, `Prompter`, `HTTPClient`, `AgentManager`, `AIGateway` (the same API client, for the AI Gateway module's operations, which are under `/api/v2` like the core's), `Traces` (observability-controller, for one agent's traces) and `Token`. `make amctl-gen-client` regenerates the API client from the one spec.
 
 - Commands take deps off `*cmdutil.Factory` in `NewXxxCmd(f)` and inject into `XxxOptions`
 - Do NOT call `iostreams.System()`, `prompter.New(...)`, `config.Load(...)`, or build clients directly — bypasses test seams and token refresh
@@ -65,7 +65,7 @@ Doc comments explain **why** something exists and when to use it — the code al
 
 Cloud-only knowledge lives in `pkg/cloud` — keep it out of the instance-agnostic `login` / `auth` code.
 
-- `amctl login --cloud` builds the instance URL from `cloud.APIURL` (gateway in `AMCTL_CLOUD_URL`, production by default, plus the API path) and sends the RFC 8707 resource indicator `cloud.Resource` (`urn:wso2:amp`). The cloud IdP is shared across Choreo Cloud products and does not default to the Agent Manager resource server, so without it the token has no `amp:*` scopes
+- `amctl login --cloud` builds the instance URL from `cloud.APIURL` (gateway in `AMCTL_CLOUD_URL`, production by default, plus the API path) and sends the RFC 8707 resource indicator `cloud.Resource` (`urn:wso2:acp`). The cloud IdP is shared across Choreo Cloud products and does not default to the ACP resource server, so without it the token has no `acp:*` scopes
 - The resource indicator is cloud-only and deliberately not a flag; re-login restores it from the stored instance (`auth.resource` in `~/.amctl/config`)
 - Scopes always come from discovery (`/.well-known/oauth-protected-resource` → `scopes_supported`); don't add a client-side scope list
 - Authorization-server metadata (`clients/discovery.go`) is tried at the RFC 8414 §3.1 path-inserted URL, then OpenID Connect discovery, and used only when its `issuer` equals the advertised one; keep both locations so issuers with a path (Keycloak realms, Entra tenants) and OIDC-only providers work

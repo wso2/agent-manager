@@ -49,7 +49,7 @@ describe("listCatalogLLMProviders", () => {
       ),
     ).resolves.toEqual({ entries: [{ id: "p1" }], total: 7, limit: 10, offset: 5 });
 
-    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/catalog", {
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v2/catalog", {
       token: "tok",
       searchParams: {
         kind: "LlmProvider",
@@ -64,7 +64,7 @@ describe("listCatalogLLMProviders", () => {
   it("sends only the kind without filters", async () => {
     http.httpGET.mockResolvedValue(json({}));
     await listCatalogLLMProviders({ orgName: "o" });
-    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/catalog", {
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v2/catalog", {
       token: undefined,
       searchParams: { kind: "LlmProvider" },
     });
@@ -95,7 +95,7 @@ describe("listAllCatalogLLMProviders", () => {
     expect(all.entries[149]).toEqual({ id: "p149" });
     expect(all.total).toBe(150);
     expect(http.httpGET).toHaveBeenCalledTimes(2);
-    expect(http.httpGET).toHaveBeenLastCalledWith("/api/v1/catalog", {
+    expect(http.httpGET).toHaveBeenLastCalledWith("/api/v2/catalog", {
       token: "tok",
       searchParams: { kind: "LlmProvider", limit: "100", offset: "100", environmentId: "env-1" },
     });

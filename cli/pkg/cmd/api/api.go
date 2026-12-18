@@ -17,7 +17,7 @@
 // Package api implements `amctl api`, a low-level passthrough to the Agent
 // Manager HTTP API — the escape hatch for endpoints that do not yet have a
 // dedicated command. Output and error bodies are streamed verbatim; the
-// endpoint path is resolved relative to the instance's /api/v1 base.
+// endpoint path is resolved relative to the instance's /api/v2 base.
 package api
 
 import (
@@ -42,10 +42,10 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
-const apiBasePath = "api/v1"
+const apiBasePath = "api/v2"
 
 // NewAPICmd builds the `amctl api` command — a low-level authenticated
-// passthrough to the Agent Manager HTTP API.
+// passthrough to the ACP HTTP API.
 func NewAPICmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &APIOptions{
 		IO:         f.IOStreams,
@@ -66,13 +66,13 @@ func NewAPICmd(f *cmdutil.Factory) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "api <endpoint>",
-		Short: "Make an authenticated request to the Agent Manager API",
+		Short: "Make an authenticated request to the ACP API",
 		Long: heredoc(`
-			Make an authenticated HTTP request to the Agent Manager API and print
+			Make an authenticated HTTP request to the ACP API and print
 			the response verbatim.
 
 			The endpoint is resolved relative to the current instance's API base, so
-			"/api/v1" may be omitted: "amctl api /projects" and "amctl api /api/v1/projects"
+			"/api/v2" may be omitted: "amctl api /projects" and "amctl api /api/v2/projects"
 			are equivalent, for the core's operations and every module's. The current
 			instance's access token is attached automatically.
 
@@ -371,8 +371,8 @@ func supportedPlaceholders(vals map[string]string) string {
 }
 
 // resolveURL joins the instance base URL with a user-supplied endpoint,
-// prefixing /api/v1 unless the endpoint already carries it. Modules' operations
-// are under /api/v1 too.
+// prefixing /api/v2 unless the endpoint already carries it. Modules' operations
+// are under /api/v2 too.
 func resolveURL(baseURL, endpoint string) (string, error) {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if base == "" {

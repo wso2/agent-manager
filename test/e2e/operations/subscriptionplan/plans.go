@@ -28,10 +28,10 @@ import (
 )
 
 // PlansPath is the plans API; the organization comes from the caller's token.
-const PlansPath = "/api/v1/subscription-plans"
+const PlansPath = "/api/v2/subscription-plans"
 
 // CreatePlan creates a subscription plan and expects 201.
-func CreatePlan(g Gomega, client *framework.AMPClient, req framework.SubscriptionPlanRequest) framework.SubscriptionPlanResponse {
+func CreatePlan(g Gomega, client *framework.ACPClient, req framework.SubscriptionPlanRequest) framework.SubscriptionPlanResponse {
 	resp, err := client.Post(PlansPath, req)
 	g.Expect(err).NotTo(HaveOccurred(), "create subscription plan request failed")
 	defer resp.Body.Close()
@@ -39,7 +39,7 @@ func CreatePlan(g Gomega, client *framework.AMPClient, req framework.Subscriptio
 }
 
 // CreatePlanExpectError creates a plan that must be refused with the status and error code.
-func CreatePlanExpectError(g Gomega, client *framework.AMPClient, req framework.SubscriptionPlanRequest, status int, code string) {
+func CreatePlanExpectError(g Gomega, client *framework.ACPClient, req framework.SubscriptionPlanRequest, status int, code string) {
 	resp, err := client.Post(PlansPath, req)
 	g.Expect(err).NotTo(HaveOccurred(), "create subscription plan request failed")
 	defer resp.Body.Close()
@@ -48,7 +48,7 @@ func CreatePlanExpectError(g Gomega, client *framework.AMPClient, req framework.
 }
 
 // GetPlan reads a subscription plan and expects 200.
-func GetPlan(g Gomega, client *framework.AMPClient, id string) framework.SubscriptionPlanResponse {
+func GetPlan(g Gomega, client *framework.ACPClient, id string) framework.SubscriptionPlanResponse {
 	resp, err := client.Get(PlansPath + "/" + url.PathEscape(id))
 	g.Expect(err).NotTo(HaveOccurred(), "get subscription plan request failed")
 	defer resp.Body.Close()
@@ -56,7 +56,7 @@ func GetPlan(g Gomega, client *framework.AMPClient, id string) framework.Subscri
 }
 
 // GetPlanExpectStatus reads a subscription plan and asserts only the status.
-func GetPlanExpectStatus(g Gomega, client *framework.AMPClient, id string, status int) {
+func GetPlanExpectStatus(g Gomega, client *framework.ACPClient, id string, status int) {
 	resp, err := client.Get(PlansPath + "/" + url.PathEscape(id))
 	g.Expect(err).NotTo(HaveOccurred(), "get subscription plan request failed")
 	defer resp.Body.Close()
@@ -64,7 +64,7 @@ func GetPlanExpectStatus(g Gomega, client *framework.AMPClient, id string, statu
 }
 
 // ListPlans lists subscription plans matching query (name or description).
-func ListPlans(g Gomega, client *framework.AMPClient, query string) framework.SubscriptionPlanListResponse {
+func ListPlans(g Gomega, client *framework.ACPClient, query string) framework.SubscriptionPlanListResponse {
 	resp, err := client.Get(fmt.Sprintf("%s?limit=100&query=%s", PlansPath, url.QueryEscape(query)))
 	g.Expect(err).NotTo(HaveOccurred(), "list subscription plans request failed")
 	defer resp.Body.Close()
@@ -72,7 +72,7 @@ func ListPlans(g Gomega, client *framework.AMPClient, query string) framework.Su
 }
 
 // UpdatePlan updates a subscription plan and expects 200. The document's metadata.name is the plan's id.
-func UpdatePlan(g Gomega, client *framework.AMPClient, id string, req framework.SubscriptionPlanRequest) framework.SubscriptionPlanResponse {
+func UpdatePlan(g Gomega, client *framework.ACPClient, id string, req framework.SubscriptionPlanRequest) framework.SubscriptionPlanResponse {
 	req.ID = id
 	resp, err := client.Put(PlansPath+"/"+url.PathEscape(id), req)
 	g.Expect(err).NotTo(HaveOccurred(), "update subscription plan request failed")
@@ -81,7 +81,7 @@ func UpdatePlan(g Gomega, client *framework.AMPClient, id string, req framework.
 }
 
 // DeprecatePlan deprecates a subscription plan (POST /subscription-plans/deprecate) and returns it.
-func DeprecatePlan(g Gomega, client *framework.AMPClient, id string) framework.SubscriptionPlanResponse {
+func DeprecatePlan(g Gomega, client *framework.ACPClient, id string) framework.SubscriptionPlanResponse {
 	resp, err := client.Post(PlansPath+"/deprecate", map[string]string{"id": id})
 	g.Expect(err).NotTo(HaveOccurred(), "deprecate subscription plan request failed")
 	defer resp.Body.Close()
@@ -89,7 +89,7 @@ func DeprecatePlan(g Gomega, client *framework.AMPClient, id string) framework.S
 }
 
 // DeletePlan deletes a subscription plan nothing uses and expects 204.
-func DeletePlan(g Gomega, client *framework.AMPClient, id string) {
+func DeletePlan(g Gomega, client *framework.ACPClient, id string) {
 	resp, err := client.Delete(PlansPath + "/" + url.PathEscape(id))
 	g.Expect(err).NotTo(HaveOccurred(), "delete subscription plan request failed")
 	defer resp.Body.Close()
@@ -98,7 +98,7 @@ func DeletePlan(g Gomega, client *framework.AMPClient, id string) {
 
 // RemovePlanBestEffort removes a plan in cleanup, whatever state an earlier failure left it in: it deletes the
 // plan, and deprecates it when something still uses it.
-func RemovePlanBestEffort(client *framework.AMPClient, id string) {
+func RemovePlanBestEffort(client *framework.ACPClient, id string) {
 	resp, err := client.Delete(PlansPath + "/" + url.PathEscape(id))
 	if err != nil {
 		return

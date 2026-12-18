@@ -42,7 +42,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpDELETE: vi.fn(),
 }));
 
-const BASE = "/api/v1/llm-providers";
+const BASE = "/api/v2/llm-providers";
 const getToken = async () => "jwt";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 

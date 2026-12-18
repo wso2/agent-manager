@@ -1,14 +1,14 @@
 """Heavy-tier driver.
 
 Picks the heavy-tier subset and, per cell, registers an external agent with
-the live Agent Manager stack, runs the cell's sample locally under the cell's
+the live ACP stack, runs the cell's sample locally under the cell's
 pinned amp-instrumentation release and Python (heavy/local_agent.py), invokes
 it, polls observability-controller for the resulting spans, validates them against
 the contract, and writes a per-cell report. Failures fall into the same
 taxonomy the emission tier uses (categorize.FailureCategory).
 
-The heavy CI job brings up Agent Manager with Docker Compose from the working
-tree (.github/actions/amp-dev-stack), with file sign-in and the observability
+The heavy CI job brings up ACP with Docker Compose from the working
+tree (.github/actions/acp-dev-stack), with file sign-in and the observability
 profile, so the PR's collector and observability module changes are
 exercised, then runs this driver. It signs in as the stack's admin, as
 observability-controller reads traces only with a user's token, and asks Agent
@@ -30,7 +30,7 @@ from harness.heavy_subset import filter_shard, select_heavy_run
 from harness.manifest import Cell, load_manifest
 from harness.reports import CellResult, write_cell_report
 from harness.validator import ContractValidator
-from heavy.amp_client import AmpClient, DeployedAgent, UserCredentials, _safe_name
+from heavy.acp_client import AcpClient, DeployedAgent, UserCredentials, _safe_name
 from heavy.local_agent import CellSkipped, run_local_agent
 from heavy.diagnostics import classify_no_spans, collect_failure_evidence
 from heavy.traces import TraceScope, poll_traces
@@ -46,14 +46,14 @@ def _is_systemic(category: str | None) -> bool:
 
 HERE = Path(__file__).resolve().parent.parent
 
-# Agent Manager's URL and the admin's sign-in default to the CI stack's
+# ACP's URL and the admin's sign-in default to the CI stack's
 # (.github/scripts/compose-ci-settings.sh fixes the admin password). They're
 # env-overridable but never required as secrets — the only real secrets are the
 # LLM keys, which are passed to the local agent.
 _DEFAULTS = {
-    "AMP_API_BASE_URL": "http://localhost:9000",
-    "AMP_ADMIN_USERNAME": "admin",
-    "AMP_ADMIN_PASSWORD": "admin",
+    "ACP_API_BASE_URL": "http://localhost:9000",
+    "ACP_ADMIN_USERNAME": "admin",
+    "ACP_ADMIN_PASSWORD": "admin",
 }
 
 # Secrets the sample agent needs to start and make real calls: the LLM
@@ -115,11 +115,11 @@ def main() -> int:
         )
         return 1
 
-    client = AmpClient(
-        base_url=_env("AMP_API_BASE_URL"),
+    client = AcpClient(
+        base_url=_env("ACP_API_BASE_URL"),
         credentials=UserCredentials(
-            username=_env("AMP_ADMIN_USERNAME"),
-            password=_env("AMP_ADMIN_PASSWORD"),
+            username=_env("ACP_ADMIN_USERNAME"),
+            password=_env("ACP_ADMIN_PASSWORD"),
         ),
     )
     otlp_endpoint, query_url = client.observability_setup()
@@ -135,7 +135,7 @@ def main() -> int:
         try:
             result = _run_cell(cell, client, otlp_endpoint, query_url, agent_env, reports_dir)
         except Exception as e:  # noqa: BLE001 - one cell's failure must not abort the rest
-            # deploy/invoke/poll raise (AmpError, TimeoutError, transport) —
+            # deploy/invoke/poll raise (AcpError, TimeoutError, transport) —
             # record the cell as a pipeline failure and keep going so the
             # remaining cells still run and report.
             result = CellResult(
@@ -180,7 +180,7 @@ def main() -> int:
 
 
 def _run_cell(
-    cell: Cell, client: AmpClient, otlp_endpoint: str, query_url: str,
+    cell: Cell, client: AcpClient, otlp_endpoint: str, query_url: str,
     agent_env: dict[str, str], reports_dir: Path,
 ) -> CellResult:
     expected = _expected_kinds(cell)

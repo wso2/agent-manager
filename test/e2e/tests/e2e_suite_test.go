@@ -28,7 +28,7 @@ import (
 
 func TestE2E(t *testing.T) {
 	RegisterFailHandler(Fail)
-	RunSpecs(t, "AMP E2E Root Suite")
+	RunSpecs(t, "ACP E2E Root Suite")
 }
 
 var _ = Describe("Stale E2E resource cleanup", Label("cleanup"), func() {
@@ -39,7 +39,7 @@ var _ = Describe("Stale E2E resource cleanup", Label("cleanup"), func() {
 		framework.WaitForAPIReady(cfg)
 
 		By("Creating API client")
-		client, err := framework.NewAMPClient(cfg)
+		client, err := framework.NewACPClient(cfg)
 		Expect(err).NotTo(HaveOccurred(), "failed to create API client")
 
 		By("Verifying default organization")

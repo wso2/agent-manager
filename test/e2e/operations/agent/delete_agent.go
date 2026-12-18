@@ -24,7 +24,7 @@ import (
 )
 
 // DeleteAgent deletes an agent by name.
-func DeleteAgent(g Gomega, client *framework.AMPClient, orgName, projName, agentName string) {
+func DeleteAgent(g Gomega, client *framework.ACPClient, orgName, projName, agentName string) {
 	path := AgentPath(projName, agentName)
 
 	resp, err := client.Delete(path)
@@ -37,7 +37,7 @@ func DeleteAgent(g Gomega, client *framework.AMPClient, orgName, projName, agent
 // outcome. Intended for AfterAll teardown to free cluster CPU between suites: it
 // never fails the spec, since a wedged deployment can make the delete return a
 // non-204 status.
-func DeleteAgentBestEffort(client *framework.AMPClient, orgName, projName, agentName string) {
+func DeleteAgentBestEffort(client *framework.ACPClient, orgName, projName, agentName string) {
 	path := AgentPath(projName, agentName)
 	resp, err := client.Delete(path)
 	if err != nil {

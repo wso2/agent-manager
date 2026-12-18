@@ -64,7 +64,7 @@ jobs:
     # GitHub-hosted: the job runs the Docker Compose stack and the cell agents.
     runs-on: ubuntu-latest
     needs: [full-emission-matrix, resolve-heavy-shards]
-    # Off unless the AMP_MATRIX_HEAVY_TIER repository variable is "true": the
+    # Off unless the ACP_MATRIX_HEAVY_TIER repository variable is "true": the
     # collector takes the agent key only as a bearer token, and every released
     # amp-instrumentation the heavy subset pins sends it only as x-amp-api-key.
     # Turn it on once the pins name a release that sends the bearer token.
@@ -79,12 +79,12 @@ jobs:
         traceloop: ${{ fromJSON(needs.resolve-heavy-shards.outputs.versions) }}
     steps:
       - uses: actions/checkout@v6
-      # Agent Manager on Docker Compose, built from this branch (NOT released
+      # ACP on Docker Compose, built from this branch (NOT released
       # images — the matrix must exercise the PR's collector and observability
       # module changes), with the observability data plane. File sign-in, as
       # observability-controller reads traces only with a user's token. Each
       # cell's agent then runs on this runner.
-      - uses: ./.github/actions/amp-dev-stack
+      - uses: ./.github/actions/acp-dev-stack
         with:
           auth_mode: file
           observability: "true"
@@ -97,7 +97,7 @@ jobs:
             3.12
             3.13
             3.11
-      # requests: heavy/driver.py + amp_client/traces use it for the AMP REST
+      # requests: heavy/driver.py + acp_client/traces use it for the ACP REST
       # and observability-controller calls (the emission tier never makes live calls).
       # jsonschema: harness.validator validates spans against the contract.
       - run: pip install nox pyyaml requests jsonschema
@@ -119,7 +119,7 @@ jobs:
         run: |
           set +e
           docker compose ps -a
-          for service in amp-api otel-collector observability-controller clickhouse; do
+          for service in acp-api otel-collector observability-controller clickhouse; do
             echo "=== $service ==="
             docker compose logs --no-color --tail 150 "$service"
           done

@@ -1,6 +1,6 @@
 name: Go License Headers
 
-# agent-manager-service checks headers in its own lint job; this covers the
+# acp checks headers in its own lint job; this covers the
 # Go modules that have no lint job.
 on:
   pull_request:
@@ -8,7 +8,7 @@ on:
     paths:
       - "cli/**"
       - "test/e2e/**"
-      - "agent-manager-service/.github/copyright_header.tmpl"
+      - "acp/.github/copyright_header.tmpl"
       - ".github/workflows/go-license-headers.yaml"
 
 # A new push to the pull request supersedes the run in progress.

@@ -17,7 +17,7 @@
  */
 
 import {
-  AMP_AGENT_ANNOTATION,
+  ACP_AGENT_ANNOTATION,
   agentAnnotations,
   projectOf,
   type BatchTimeSeriesResponse,
@@ -99,7 +99,7 @@ export function monitorFromDocument(doc: MonitorDocument): MonitorResponse {
     description: spec.description,
     type: spec.type,
     projectName: projectOf(metadata),
-    agentName: metadata.annotations?.[AMP_AGENT_ANNOTATION] ?? "",
+    agentName: metadata.annotations?.[ACP_AGENT_ANNOTATION] ?? "",
     agentId: status?.agentId ?? "",
     evaluators: spec.evaluators,
     intervalMinutes: spec.intervalMinutes,
@@ -214,7 +214,7 @@ function runsPath(monitorId: string, suffix = ""): string {
   return `/monitors/${encodeRequired(monitorId, "monitorId")}/runs${suffix}`;
 }
 
-// observability-controller answers 404 for a monitor whose copy from Agent Manager hasn't arrived
+// observability-controller answers 404 for a monitor whose copy from ACP hasn't arrived
 // yet, so the run list and the scores read that as nothing yet.
 
 /** The window an empty score answer reports. */
@@ -251,7 +251,7 @@ export async function getMonitorRun(
   return res.json();
 }
 
-/** Asks Agent Manager for a new run over the window of runId. */
+/** Asks ACP for a new run over the window of runId. */
 export async function rerunMonitor(
   params: RerunMonitorPathParams,
   getToken?: () => Promise<string>

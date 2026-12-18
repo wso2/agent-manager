@@ -151,7 +151,7 @@ describe("observability-controller calls", () => {
     expect(isControllerUnreachable(undefined)).toBe(false);
   });
 
-  it("not take an Agent Manager lookup's gateway status for observability-controller's", async () => {
+  it("not take an ACP lookup's gateway status for observability-controller's", async () => {
     const lookup = Object.assign(new Error("HTTP error! status: 503"), { status: 503 });
     const err = await getTraceList(BASE, () => Promise.reject(lookup)).catch((e: unknown) => e);
     expect(err).toBe(lookup);

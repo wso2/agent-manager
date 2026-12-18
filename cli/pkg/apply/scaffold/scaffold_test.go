@@ -354,3 +354,15 @@ func TestScaffoldModelAliasesCollidingTargetNames(t *testing.T) {
 		t.Errorf("distinct names: aliases = %v", got)
 	}
 }
+
+// A provider and name made only of what an alias may not hold still get a
+// nonempty alias, kept unique by the suffix.
+func TestTargetAliasNeverEmpty(t *testing.T) {
+	used := map[string]bool{}
+	if got := TargetAlias("..", "//", used); got != "target" {
+		t.Errorf("first alias: %q, want target", got)
+	}
+	if got := TargetAlias(".", "@", used); got != "target-2" {
+		t.Errorf("second alias: %q, want target-2", got)
+	}
+}

@@ -6,7 +6,7 @@ Choreo AI gateway's native Converse route. The default remains OpenAI.
 
 ## Configure the provider
 
-1. In Agent Manager, add an LLM service provider using the Amazon Bedrock
+1. In ACP, add an LLM service provider using the Amazon Bedrock
    template, the regional runtime endpoint, and an upstream Bedrock API key.
    Generate a short-term key in the Amazon Bedrock console under **API keys**.
    Keep it in the provider and renew it before expiry; never put it in the agent image.
@@ -101,7 +101,7 @@ See the [policy definition](https://github.com/wso2/gateway-controllers/blob/634
 ## Verify and clean up
 
 Send a synthetic policy-list request to `/chat`, confirm the three fixture
-policy IDs, and inspect the `list_policies` tool call in Agent Manager traces.
+policy IDs, and inspect the `list_policies` tool call in ACP traces.
 Test gateway policies separately: configuring the provider does not enable
 Amazon Bedrock Guardrails or establish evaluation quality.
 

@@ -1,4 +1,4 @@
-# Connect the insurance agent on Amazon ECS to Agent Manager
+# Connect the insurance agent on Amazon ECS to ACP
 
 Use an existing ECS cluster and VPC to deploy a Linux/x86-64 Fargate agent task
 with the Bedrock gateway adapter. The optional MCP service adds tool authorization.
@@ -10,7 +10,7 @@ Registration does not deploy the application or secure its inbound endpoint.
   ECR images, register/run/stop ECS tasks, manage services, and pass the execution role.
   Commands below assume the standard `aws` partition.
 - Existing ECS cluster and private subnets with outbound HTTPS through NAT.
-  The tasks must reach your Agent Manager AI Gateway and identity endpoints; AWS VPC endpoints
+  The tasks must reach your ACP AI Gateway and identity endpoints; AWS VPC endpoints
   do not replace that egress.
 - A test client with private connectivity (VPN or an existing instance in the VPC).
   Permit inbound TCP 8000 to the agent task only from that client/security group.
@@ -20,7 +20,7 @@ Registration does not deploy the application or secure its inbound endpoint.
   Create this in IAM using the **Elastic Container Service Task** use case if needed.
   The deployer needs `iam:PassRole` for this role. No application `taskRoleArn`
   is needed: the agent uses a gateway key, not AWS inference credentials.
-- Agent Manager organization and project permissions, and Bedrock
+- ACP organization and project permissions, and Bedrock
   model access. Follow [BEDROCK-GATEWAY.md](BEDROCK-GATEWAY.md) for provider setup.
 
 Both images use Python 3.11. The agent pins Strands Agents 1.58.0,
@@ -36,7 +36,7 @@ cd agent-manager/samples/insurance-support-agent
 
 ## 2. Register and store credentials
 
-1. In Agent Manager, open your project, choose **Add Agent**, select
+1. In ACP, open your project, choose **Add Agent**, select
    **Externally-Hosted Agent**, and register **Insurance Support Agent**.
 2. In **Configure instrumentation**, select a token duration, choose **Generate**, and copy
    the telemetry token and `AMP_OTEL_ENDPOINT`.
@@ -218,7 +218,7 @@ For new traffic, create a **Future Traces** monitor with a five-minute interval.
    group in your VPC using HTTP port 8001, health path `/health`, and HTTP 200.
    ECS registers target IPs; do not register them manually.
 4. Create an internet-facing Application Load Balancer in two public subnets
-   in separate Availability Zones. Permit inbound HTTPS 443 from the Agent Manager AI
+   in separate Availability Zones. Permit inbound HTTPS 443 from the ACP AI
    Gateway's egress addresses if available; otherwise permit internet HTTPS for this
    synthetic example and authenticate with the upstream secret. The MCP task
    security group permits TCP 8001 **only from the ALB security group**. Permit
@@ -237,7 +237,7 @@ For new traffic, create a **Future Traces** monitor with a five-minute interval.
    [MCP-TOOLS.md](MCP-TOOLS.md) to register the upstream, configure scopes/roles,
    and attach the proxy. `/health` is public and returns only static status.
 8. Set `USE_MCP=true` and the MCP/AgentID variables from that guide on the agent.
-   Add `AMP_AGENTID_CLIENT_SECRET` to its JSON secret and task-definition `secrets`.
+   Add `ACP_AGENTID_CLIENT_SECRET` to its JSON secret and task-definition `secrets`.
    Register a new revision and replace the task. Verify allowed and denied access.
    Failed MCP authorization can prevent startup; inspect logs instead of bypassing it.
 
@@ -253,7 +253,7 @@ preserve shared certificates and networking. Remove test images/repositories,
 log groups, secrets according to your recovery policy, and dedicated IAM resources.
 Deregister task definitions and delete eligible revisions.
 
-Remove Agent Manager bindings, roles/scopes, proxy, dedicated provider, and agent;
+Remove ACP bindings, roles/scopes, proxy, dedicated provider, and agent;
 revoke dedicated credentials and apply trace retention. Deleting monitors removes
 their run history/scores: retain needed evidence first. Check for retained ALBs,
 NAT gateways, public IPv4 addresses, and storage that can still incur charges.
@@ -264,5 +264,5 @@ NAT gateways, public IPv4 addresses, and storage that can still incur charges.
 - [Secrets Manager values in ECS](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/secrets-envvar-secrets-manager.html)
 - [Application Load Balancers with ECS](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/alb.html)
 
-These templates require your AWS and Agent Manager values. Offline sample tests
+These templates require your AWS and ACP values. Offline sample tests
 do not establish a successful deployment in either service.

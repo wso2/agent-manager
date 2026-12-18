@@ -33,7 +33,7 @@ import (
 //
 // For each route the suite mints deny and allow tokens from the same IDP client:
 //
-//	deny  = every amp: scope except one required scope -> must be 403
+//	deny  = every acp: scope except one required scope -> must be 403
 //	allow = the minimum complete required scope set    -> must NOT be 401/403
 //
 // The deny case catches an unguarded route. The allow case is the control that
@@ -80,7 +80,7 @@ type scopeCase struct {
 
 // denyCases returns the least-privileged token sets that must be rejected. For
 // an AND route, each case removes exactly one required scope while retaining
-// every other AMP scope, proving that every axis is independently enforced.
+// every other ACP scope, proving that every axis is independently enforced.
 func (r guardedRoute) denyCases() []scopeCase {
 	if len(r.Scopes) > 1 {
 		cases := make([]scopeCase, 0, len(r.Scopes))
@@ -114,95 +114,95 @@ func (r guardedRoute) allowCases() []scopeCase {
 // permission family, favouring the destructive and privilege-granting routes.
 //
 // It is deliberately NOT exhaustive. Exhaustiveness is enforced statically by
-// TestEveryRouteIsAuthorized in agent-manager-service/api, which fails when a
+// TestEveryRouteIsAuthorized in acp/api, which fails when a
 // route is registered without an authz-bearing registrar method. This matrix
 // checks the complementary property that the wiring actually behaves at
 // runtime, on the routes where being wrong is most expensive.
 func guardedRoutes(org string) []guardedRoute {
-	agentBase := "/api/v1/agents"
+	agentBase := "/api/v2/agents"
 	inProject := "?project=" + absentName
-	identityBase := "/api/v1/identities"
-	eventsBase := "/api/v1/events"
-	// The AI Gateway module's operations, under /api/v1 like the core's; they take
+	identityBase := "/api/v2/identities"
+	eventsBase := "/api/v2/events"
+	// The AI Gateway module's operations, under /api/v2 like the core's; they take
 	// the org from the token.
-	gwBase := "/api/v1"
+	gwBase := "/api/v2"
 
 	return []guardedRoute{
 		// --- Agent lifecycle -------------------------------------------------
-		{http.MethodGet, agentBase + inProject, []string{"amp:agent:read"}},
-		{http.MethodPost, agentBase, []string{"amp:agent:create"}},
-		{http.MethodGet, agentBase + "/" + absentName + inProject, []string{"amp:agent:read"}},
-		{http.MethodPut, agentBase + "/" + absentName + inProject, []string{"amp:agent:update"}},
-		{http.MethodDelete, agentBase + "/" + absentName + inProject, []string{"amp:agent:delete"}},
+		{http.MethodGet, agentBase + inProject, []string{"acp:agent:read"}},
+		{http.MethodPost, agentBase, []string{"acp:agent:create"}},
+		{http.MethodGet, agentBase + "/" + absentName + inProject, []string{"acp:agent:read"}},
+		{http.MethodPut, agentBase + "/" + absentName + inProject, []string{"acp:agent:update"}},
+		{http.MethodDelete, agentBase + "/" + absentName + inProject, []string{"acp:agent:delete"}},
 		{
 			http.MethodPost, gwBase + "/agents/" + absentName + "/api-keys" + inProject,
-			[]string{"amp:ai_gateway:agent_api_key:manage"},
+			[]string{"acp:ai_gateway:agent_api_key:manage"},
 		},
 
 		// --- Projects --------------------------------------------------------
-		{http.MethodPost, "/api/v1/projects", []string{"amp:project:create"}},
-		{http.MethodPut, "/api/v1/projects/" + absentName, []string{"amp:project:update"}},
-		{http.MethodDelete, "/api/v1/projects/" + absentName, []string{"amp:project:delete"}},
+		{http.MethodPost, "/api/v2/projects", []string{"acp:project:create"}},
+		{http.MethodPut, "/api/v2/projects/" + absentName, []string{"acp:project:update"}},
+		{http.MethodDelete, "/api/v2/projects/" + absentName, []string{"acp:project:delete"}},
 
 		// --- Identity — privilege granting -----------------------------------
-		{http.MethodPost, identityBase + "/users/invite", []string{"amp:org:invite_member"}},
-		{http.MethodDelete, identityBase + "/users/" + absentName, []string{"amp:org:remove_member"}},
-		{http.MethodPost, identityBase + "/roles", []string{"amp:role:create"}},
-		{http.MethodPut, identityBase + "/roles/" + absentName, []string{"amp:role:update"}},
-		{http.MethodDelete, identityBase + "/roles/" + absentName, []string{"amp:role:delete"}},
-		{http.MethodPost, identityBase + "/roles/" + absentName + "/permissions/add", []string{"amp:role:update"}},
-		{http.MethodPost, identityBase + "/roles/" + absentName + "/assignees/add", []string{"amp:role:update"}},
-		{http.MethodPost, identityBase + "/groups", []string{"amp:group:create"}},
-		{http.MethodDelete, identityBase + "/groups/" + absentName, []string{"amp:group:delete"}},
+		{http.MethodPost, identityBase + "/users/invite", []string{"acp:org:invite_member"}},
+		{http.MethodDelete, identityBase + "/users/" + absentName, []string{"acp:org:remove_member"}},
+		{http.MethodPost, identityBase + "/roles", []string{"acp:role:create"}},
+		{http.MethodPut, identityBase + "/roles/" + absentName, []string{"acp:role:update"}},
+		{http.MethodDelete, identityBase + "/roles/" + absentName, []string{"acp:role:delete"}},
+		{http.MethodPost, identityBase + "/roles/" + absentName + "/permissions/add", []string{"acp:role:update"}},
+		{http.MethodPost, identityBase + "/roles/" + absentName + "/assignees/add", []string{"acp:role:update"}},
+		{http.MethodPost, identityBase + "/groups", []string{"acp:group:create"}},
+		{http.MethodDelete, identityBase + "/groups/" + absentName, []string{"acp:group:delete"}},
 
 		// --- Gateways --------------------------------------------------------
-		{http.MethodPost, gwBase + "/gateways", []string{"amp:ai_gateway:gateway:create"}},
-		{http.MethodPut, gwBase + "/gateways/" + absentName, []string{"amp:ai_gateway:gateway:update"}},
-		{http.MethodDelete, gwBase + "/gateways/" + absentName, []string{"amp:ai_gateway:gateway:delete"}},
-		{http.MethodPost, gwBase + "/gateways/" + absentName + "/tokens", []string{"amp:ai_gateway:gateway:token_manage"}},
+		{http.MethodPost, gwBase + "/gateways", []string{"acp:ai_gateway:gateway:create"}},
+		{http.MethodPut, gwBase + "/gateways/" + absentName, []string{"acp:ai_gateway:gateway:update"}},
+		{http.MethodDelete, gwBase + "/gateways/" + absentName, []string{"acp:ai_gateway:gateway:delete"}},
+		{http.MethodPost, gwBase + "/gateways/" + absentName + "/tokens", []string{"acp:ai_gateway:gateway:token_manage"}},
 
 		// --- Events: delivery to external endpoints and their secrets ---------
-		{http.MethodDelete, eventsBase + "/destinations/" + absentName, []string{"amp:events:manage"}},
-		{http.MethodPost, eventsBase + "/destinations/" + absentName + "/rotate-secret", []string{"amp:events:manage"}},
-		{http.MethodDelete, eventsBase + "/subscriptions/" + absentName, []string{"amp:events:manage"}},
+		{http.MethodDelete, eventsBase + "/destinations/" + absentName, []string{"acp:events:manage"}},
+		{http.MethodPost, eventsBase + "/destinations/" + absentName + "/rotate-secret", []string{"acp:events:manage"}},
+		{http.MethodDelete, eventsBase + "/subscriptions/" + absentName, []string{"acp:events:manage"}},
 
 		// --- LLM and MCP catalog: removal and key revocation ------------------
-		{http.MethodDelete, "/api/v1/llm-provider-templates/" + absentName, []string{"amp:llm_provider_template:delete"}},
-		{http.MethodDelete, "/api/v1/llm-providers/" + absentName, []string{"amp:llm_provider:delete"}},
-		{http.MethodDelete, "/api/v1/mcp-servers/" + absentName, []string{"amp:mcp_server:delete"}},
-		{http.MethodDelete, gwBase + "/llm-providers/" + absentName + "/api-keys/" + absentName, []string{"amp:ai_gateway:llm_provider_gateway:api_key_manage"}},
-		{http.MethodDelete, gwBase + "/llm-proxies/" + absentName + inProject, []string{"amp:ai_gateway:llm_proxy:delete"}},
-		{http.MethodDelete, gwBase + "/mcp-proxies/" + absentName, []string{"amp:ai_gateway:mcp_proxy:delete"}},
+		{http.MethodDelete, "/api/v2/llm-provider-templates/" + absentName, []string{"acp:llm_provider_template:delete"}},
+		{http.MethodDelete, "/api/v2/llm-providers/" + absentName, []string{"acp:llm_provider:delete"}},
+		{http.MethodDelete, "/api/v2/mcp-servers/" + absentName, []string{"acp:mcp_server:delete"}},
+		{http.MethodDelete, gwBase + "/llm-providers/" + absentName + "/api-keys/" + absentName, []string{"acp:ai_gateway:llm_provider_gateway:api_key_manage"}},
+		{http.MethodDelete, gwBase + "/llm-proxies/" + absentName + inProject, []string{"acp:ai_gateway:llm_proxy:delete"}},
+		{http.MethodDelete, gwBase + "/mcp-proxies/" + absentName, []string{"acp:ai_gateway:mcp_proxy:delete"}},
 
 		// --- Cost management: reading costs and budgets, a budget's creation and import, its removal, and its change (it can be switched off) ---
-		{http.MethodGet, gwBase + "/budgets", []string{"amp:ai_gateway:cost:read"}},
-		{http.MethodGet, gwBase + "/budgets/" + absentName, []string{"amp:ai_gateway:cost:read"}},
-		{http.MethodGet, gwBase + "/budgets/" + absentName + "/usage", []string{"amp:ai_gateway:cost:read"}},
-		{http.MethodGet, gwBase + "/costs", []string{"amp:ai_gateway:cost:read"}},
-		{http.MethodGet, gwBase + "/pricing", []string{"amp:ai_gateway:cost:read"}},
-		{http.MethodPost, gwBase + "/budgets", []string{"amp:ai_gateway:budget:create"}},
+		{http.MethodGet, gwBase + "/budgets", []string{"acp:ai_gateway:cost:read"}},
+		{http.MethodGet, gwBase + "/budgets/" + absentName, []string{"acp:ai_gateway:cost:read"}},
+		{http.MethodGet, gwBase + "/budgets/" + absentName + "/usage", []string{"acp:ai_gateway:cost:read"}},
+		{http.MethodGet, gwBase + "/costs", []string{"acp:ai_gateway:cost:read"}},
+		{http.MethodGet, gwBase + "/pricing", []string{"acp:ai_gateway:cost:read"}},
+		{http.MethodPost, gwBase + "/budgets", []string{"acp:ai_gateway:budget:create"}},
 		// An import can update a budget that exists, so it needs create and update together.
-		{http.MethodPost, gwBase + "/budgets/import", []string{"amp:ai_gateway:budget:create", "amp:ai_gateway:budget:update"}},
-		{http.MethodPut, gwBase + "/budgets/" + absentName, []string{"amp:ai_gateway:budget:update"}},
-		{http.MethodDelete, gwBase + "/budgets/" + absentName, []string{"amp:ai_gateway:budget:delete"}},
+		{http.MethodPost, gwBase + "/budgets/import", []string{"acp:ai_gateway:budget:create", "acp:ai_gateway:budget:update"}},
+		{http.MethodPut, gwBase + "/budgets/" + absentName, []string{"acp:ai_gateway:budget:update"}},
+		{http.MethodDelete, gwBase + "/budgets/" + absentName, []string{"acp:ai_gateway:budget:delete"}},
 
 		// --- Agent identity roles ---------------------------------------------
-		{http.MethodDelete, gwBase + "/agent-identities/roles/" + absentName, []string{"amp:ai_gateway:agent_identity:delete"}},
+		{http.MethodDelete, gwBase + "/agent-identities/roles/" + absentName, []string{"acp:ai_gateway:agent_identity:delete"}},
 
 		// --- Identity providers — where client registration credentials are kept --------
-		{http.MethodGet, "/api/v1/identity-providers", []string{"amp:identity_provider:read"}},
-		{http.MethodPost, "/api/v1/identity-providers", []string{"amp:identity_provider:create"}},
-		{http.MethodPut, "/api/v1/identity-providers/" + absentName, []string{"amp:identity_provider:update"}},
-		{http.MethodDelete, "/api/v1/identity-providers/" + absentName, []string{"amp:identity_provider:delete"}},
-		{http.MethodGet, "/api/v1/oauth2-keys", []string{"amp:oauth2_key:read"}},
-		{http.MethodPost, "/api/v1/oauth2-keys", []string{"amp:oauth2_key:create"}},
-		{http.MethodPut, "/api/v1/oauth2-keys/" + absentName, []string{"amp:oauth2_key:update"}},
-		{http.MethodDelete, "/api/v1/oauth2-keys/" + absentName, []string{"amp:oauth2_key:delete"}},
+		{http.MethodGet, "/api/v2/identity-providers", []string{"acp:identity_provider:read"}},
+		{http.MethodPost, "/api/v2/identity-providers", []string{"acp:identity_provider:create"}},
+		{http.MethodPut, "/api/v2/identity-providers/" + absentName, []string{"acp:identity_provider:update"}},
+		{http.MethodDelete, "/api/v2/identity-providers/" + absentName, []string{"acp:identity_provider:delete"}},
+		{http.MethodGet, "/api/v2/oauth2-keys", []string{"acp:oauth2_key:read"}},
+		{http.MethodPost, "/api/v2/oauth2-keys", []string{"acp:oauth2_key:create"}},
+		{http.MethodPut, "/api/v2/oauth2-keys/" + absentName, []string{"acp:oauth2_key:update"}},
+		{http.MethodDelete, "/api/v2/oauth2-keys/" + absentName, []string{"acp:oauth2_key:delete"}},
 		// Issues an access token with the client's consumer secret: its own permission since the review.
-		{http.MethodPost, "/api/v1/oauth2-keys/" + absentName + "/token", []string{"amp:oauth2_key:token_manage"}},
+		{http.MethodPost, "/api/v2/oauth2-keys/" + absentName + "/token", []string{"acp:oauth2_key:token_manage"}},
 
 		// --- Catalog ----------------------------------------------------------
-		{http.MethodGet, gwBase + "/catalog", []string{"amp:ai_gateway:catalog:read"}},
+		{http.MethodGet, gwBase + "/catalog", []string{"acp:ai_gateway:catalog:read"}},
 	}
 }
 
@@ -237,7 +237,7 @@ var _ = Describe("SEC-AUTHZ-001: scope matrix", Label("security"), func() {
 
 // send issues the route's request. POST/PUT deliberately carry no body so the
 // handler rejects them at JSON decode, before any state is touched.
-func send(ctx SpecContext, client *framework.AMPClient, route guardedRoute) *http.Response {
+func send(ctx SpecContext, client *framework.ACPClient, route guardedRoute) *http.Response {
 	resp, err := client.DoWithContext(ctx, route.Method, route.Path, nil)
 	Expect(err).NotTo(HaveOccurred(), "request failed: %s", route)
 	return resp
@@ -250,11 +250,11 @@ var (
 	tokenCache sync.Map
 )
 
-func clientWithScopes(ctx SpecContext, scopes []string) *framework.AMPClient {
+func clientWithScopes(ctx SpecContext, scopes []string) *framework.ACPClient {
 	key := strings.Join(scopes, " ")
 
 	if cached, ok := tokenCache.Load(key); ok {
-		return cached.(*framework.AMPClient)
+		return cached.(*framework.ACPClient)
 	}
 
 	token, err := framework.FetchTokenWithScopes(ctx, Cfg, scopes)
@@ -276,7 +276,7 @@ func clientWithScopes(ctx SpecContext, scopes []string) *framework.AMPClient {
 		}
 	}
 
-	c := framework.NewAMPClientWithToken(Cfg, token)
+	c := framework.NewACPClientWithToken(Cfg, token)
 	actual, _ := tokenCache.LoadOrStore(key, c)
-	return actual.(*framework.AMPClient)
+	return actual.(*framework.ACPClient)
 }

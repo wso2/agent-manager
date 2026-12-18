@@ -10,7 +10,7 @@ import { adminPassword, adminUser, authMode, oidcURL, orgName } from '../support
 // session). The form is file sign-in's; with an identity provider the console
 // sends people to it instead (below).
 test.describe('sign-in', () => {
-  test.skip(authMode !== 'file', 'the sign-in form is file sign-in (AMP_AUTH_MODE=file)');
+  test.skip(authMode !== 'file', 'the sign-in form is file sign-in (ACP_AUTH_MODE=file)');
 
   test('a wrong password is refused and the form stays', async ({ page }) => {
     const login = new LoginPage(page);
@@ -46,7 +46,7 @@ test.describe('sign-in', () => {
 
 // Signs in through ThunderID, the identity provider, starting signed out.
 test.describe('sign-in through the identity provider', () => {
-  test.skip(authMode !== 'idp', 'needs an identity provider (AMP_AUTH_MODE=idp)');
+  test.skip(authMode !== 'idp', 'needs an identity provider (ACP_AUTH_MODE=idp)');
 
   test('a deep link while signed out goes to the identity provider and back', async ({ page }) => {
     await page.goto(`/org/${orgName}/projects`);
@@ -77,7 +77,7 @@ test.describe('sign-in through the identity provider', () => {
 // Signs in through the mock OpenID Connect provider, an identity provider that
 // isn't ThunderID, starting signed out.
 test.describe('sign-in through another OpenID Connect provider', () => {
-  test.skip(authMode !== 'oidc', 'needs the mock OpenID Connect provider (AMP_AUTH_MODE=oidc)');
+  test.skip(authMode !== 'oidc', 'needs the mock OpenID Connect provider (ACP_AUTH_MODE=oidc)');
 
   test('deep link survives the provider round trip', async ({ page }) => {
     await page.goto(`/org/${orgName}/projects`);

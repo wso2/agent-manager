@@ -1,0 +1,104 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package middleware
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/wso2/agent-manager/acp/audit"
+	"github.com/wso2/agent-manager/acp/rbac"
+)
+
+// ModuleRoutePolicy is what a module route declares besides its permission:
+// its audit policy. Its webhook event, like a core route's, comes from the
+// API spec.
+type ModuleRoutePolicy struct {
+	Audit audit.RoutePolicy
+	// AlsoRequires are needed besides the route's permission; AnyOf admits a
+	// caller holding any of them instead. PlatformAdmin admits only the
+	// platform-admin organization.
+	AlsoRequires  []rbac.Permission
+	AnyOf         []rbac.Permission
+	PlatformAdmin bool
+	// OrgOverride, when set (ApplyOrgOverride), runs after org resolution
+	// and before the permission check.
+	OrgOverride func(http.HandlerFunc) http.HandlerFunc
+}
+
+// HandleModuleRoute registers a module's route with the same middleware as a
+// core route. Module routes are always scoped to the caller's organization,
+// taken from the token, whether or not the pattern names one. An empty perm
+// lets any signed-in member of the organization in; the module host allows
+// that only on reads, so every audited route still names its action.
+func (rr *RouteRegistrar) HandleModuleRoute(pattern string, perm rbac.Permission, policy ModuleRoutePolicy, handler http.HandlerFunc) {
+	var perms []rbac.Permission
+	var authz func(http.HandlerFunc) http.HandlerFunc
+	switch {
+	case len(policy.AnyOf) > 0:
+		perms = policy.AnyOf
+		authz = RequireAnyPermission(perms...)
+	case perm != "" && len(policy.AlsoRequires) > 0:
+		perms = append([]rbac.Permission{perm}, policy.AlsoRequires...)
+		authz = RequireAllPermissions(perms...)
+	case perm != "":
+		perms = []rbac.Permission{perm}
+		authz = RequirePermission(perm)
+	}
+	if policy.PlatformAdmin {
+		if strings.Contains(pattern, orgNamePlaceholder) {
+			panic("middleware: a platform-admin route must not be org-scoped: " + pattern)
+		}
+		inner := authz
+		authz = func(next http.HandlerFunc) http.HandlerFunc {
+			if inner != nil {
+				next = inner(next)
+			}
+			return RequirePlatformAdminOU()(next)
+		}
+	}
+	if policy.Audit.Action == "" && perm != "" {
+		// The route's own permission names it, whatever else it requires.
+		policy.Audit.Action = audit.Action(perm)
+	}
+	params := extractPathParams(pattern)
+	meta := audit.NewRouteMetaWithPolicy(pattern, params, perms, rr.surface, policy.Audit)
+	handler = WithDefaultEnvironment(handler)
+	handler = WithEvents(rr.events, meta)(handler)
+	if len(params) > 0 {
+		handler = WithPathParamValidation(handler, params...)
+	}
+	if authz != nil {
+		handler = authz(handler)
+	}
+	if policy.OrgOverride != nil {
+		handler = policy.OrgOverride(handler)
+	}
+	handler = resolveOrgFromToken(true)(handler)
+	if strings.Contains(pattern, orgNamePlaceholder) {
+		handler = RequireOrgMatch(rr.orgResolver)(handler)
+	}
+	rr.install(pattern, meta, handler)
+}
+
+// HandleModuleInternalRoute registers a module's route on the internal server
+// that authenticates its callers itself (HandleInternalAt, HandleWebhook), so
+// only the audit wrapper applies.
+func (rr *RouteRegistrar) HandleModuleInternalRoute(pattern string, policy ModuleRoutePolicy, handler http.HandlerFunc) {
+	meta := audit.NewRouteMetaWithPolicy(pattern, extractPathParams(pattern), nil, rr.surface, policy.Audit)
+	rr.install(pattern, meta, handler)
+}

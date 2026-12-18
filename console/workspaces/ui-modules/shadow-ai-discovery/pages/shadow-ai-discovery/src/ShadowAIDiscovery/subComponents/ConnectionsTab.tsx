@@ -164,7 +164,7 @@ const SOURCE_TYPE_TEXT: Record<
     label: "Source code",
     noun: "source code repositories",
     emptyDescription:
-      "Add a GitHub organization, and a command you run on your machine scans its repositories. No token is stored in Agent Manager.",
+      "Add a GitHub organization, and a command you run on your machine scans its repositories. No token is stored in ACP.",
     illustration: <FolderGit2 size={48} />,
   },
 };
@@ -310,7 +310,7 @@ interface ConnectionsTabProps {
 
 /**
  * The sources, one kind per sub-tab (kept in the URL as `type`): the AI platforms
- * Agent Manager scans (how their last test went, and a Scan action to scan one on
+ * ACP scans (how their last test went, and a Scan action to scan one on
  * its own), the source code repositories a scan command scans on the customer's
  * machine, and the Inventory, where files that list your agents are uploaded. The AI
  * platforms and repositories sub-tabs count the sources the search matches. The sub-tabs
@@ -436,10 +436,10 @@ export function ConnectionsTab({ orgName, access, onAdd, onEdit }: ConnectionsTa
     addConfirmation({
       title: `Delete ${c.name}?`,
       description: SOURCE_HOSTS.includes(c.provider)
-        ? "Every agent found in these repositories is deleted from Agent Manager. The repositories are not changed."
+        ? "Every agent found in these repositories is deleted from ACP. The repositories are not changed."
         : FILE_UPLOAD_SOURCES.includes(c.provider)
-          ? "Every agent from its uploaded files is deleted from Agent Manager."
-          : "The stored credential and every agent this connector found are deleted from Agent Manager. The platform account is not changed.",
+          ? "Every agent from its uploaded files is deleted from ACP."
+          : "The stored credential and every agent this connector found are deleted from ACP. The platform account is not changed.",
       confirmButtonText: "Delete",
       confirmButtonColor: "error",
       onConfirm: () => remove.mutate(c.id),
@@ -717,7 +717,7 @@ export function ConnectionsTab({ orgName, access, onAdd, onEdit }: ConnectionsTa
           {type === "ai" && aiPlatforms.length > 0 && (
             <Stack spacing={1.5}>
               <SectionHeading
-                description="Agent Manager reads their agent listings with a read-only credential when you run a scan."
+                description="ACP reads their agent listings with a read-only credential when you run a scan."
                 action={runScan}
               />
               {cloudTable(aiPage.rows)}
@@ -727,7 +727,7 @@ export function ConnectionsTab({ orgName, access, onAdd, onEdit }: ConnectionsTa
           {type === "code" && sourceHosts.length > 0 && (
             <Stack spacing={1.5}>
               <SectionHeading
-                description="Scanned by a command you run on your machine. No token is stored in Agent Manager."
+                description="Scanned by a command you run on your machine. No token is stored in ACP."
               />
               <ListingTable>
                 <ListingTable.Head>

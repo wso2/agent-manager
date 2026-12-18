@@ -93,7 +93,7 @@ def local_smoke(python, reports):
                 thread = threading.Thread(target=model.serve_forever, daemon=True); thread.start()
                 endpoint = f'http://127.0.0.1:{port}'
                 model_url = f'http://127.0.0.1:{model.server_port}'
-                env = {k: v for k, v in os.environ.items() if not k.startswith(('OPENAI_', 'OTEL_', 'AMP_', 'LANGSMITH_', 'LANGCHAIN_', 'PYTHONPATH', 'PYTHONHOME', 'AGENT_PUBLIC_BASE_URL'))}
+                env = {k: v for k, v in os.environ.items() if not k.startswith(('OPENAI_', 'OTEL_', 'ACP_', 'LANGSMITH_', 'LANGCHAIN_', 'PYTHONPATH', 'PYTHONHOME', 'AGENT_PUBLIC_BASE_URL'))}
                 env.update(OPENAI_API_KEY='smoke-only', OPENAI_BASE_URL=model_url + '/v1', AGENT_PUBLIC_BASE_URL=endpoint)
                 proc = None
                 try:

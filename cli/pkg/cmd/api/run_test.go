@@ -86,8 +86,8 @@ func TestRunAPI_GETPassthrough(t *testing.T) {
 	if captured.method != "GET" {
 		t.Errorf("method = %q, want GET", captured.method)
 	}
-	if captured.path != "/api/v1/agents" {
-		t.Errorf("path = %q, want /api/v1/agents", captured.path)
+	if captured.path != "/api/v2/agents" {
+		t.Errorf("path = %q, want /api/v2/agents", captured.path)
 	}
 	if got := captured.headers.Get("Authorization"); got != "Bearer test-token" {
 		t.Errorf("Authorization = %q, want Bearer test-token", got)
@@ -213,8 +213,8 @@ func TestRunAPI_SubstitutesPlaceholders(t *testing.T) {
 	if err := runAPI(context.Background(), o); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if captured.path != "/api/v1/orgs/acme/projects/bot/agents" {
-		t.Errorf("path = %q, want /api/v1/orgs/acme/projects/bot/agents", captured.path)
+	if captured.path != "/api/v2/orgs/acme/projects/bot/agents" {
+		t.Errorf("path = %q, want /api/v2/orgs/acme/projects/bot/agents", captured.path)
 	}
 }
 
@@ -231,8 +231,8 @@ func TestRunAPI_LiteralPathSkipsScope(t *testing.T) {
 	if err := runAPI(context.Background(), o); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if captured.path != "/api/v1/projects" {
-		t.Errorf("path = %q, want /api/v1/projects", captured.path)
+	if captured.path != "/api/v2/projects" {
+		t.Errorf("path = %q, want /api/v2/projects", captured.path)
 	}
 }
 

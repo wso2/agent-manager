@@ -45,7 +45,7 @@ import {
 } from "@agent-management-platform/types";
 import { formatCount, SCAN_STATUS_LABELS } from "../shadowUi";
 
-/** The largest results Agent Manager accepts (as the upload endpoint), as sent. */
+/** The largest results ACP accepts (as the upload endpoint), as sent. */
 export const MAX_RESULTS_BYTES = 8 * 1024 * 1024;
 
 /**
@@ -84,7 +84,7 @@ export function parseResultsFile(text: string): ParsedResultsFile {
   if (data.version !== 1) {
     return {
       ok: false,
-      error: "This results file has a version Agent Manager cannot read. Update the scan " +
+      error: "This results file has a version ACP cannot read. Update the scan " +
         "command and scan again.",
     };
   }
@@ -94,7 +94,7 @@ export function parseResultsFile(text: string): ParsedResultsFile {
   if (new TextEncoder().encode(JSON.stringify(data.results)).length > MAX_RESULTS_BYTES) {
     return {
       ok: false,
-      error: "The results in this file are larger than 8 MiB, the most Agent Manager accepts.",
+      error: "The results in this file are larger than 8 MiB, the most ACP accepts.",
     };
   }
   return { ok: true, file: data as unknown as ShadowScanResultsFile };
@@ -103,7 +103,7 @@ export function parseResultsFile(text: string): ParsedResultsFile {
 /** A readable message for a failed upload. */
 export function uploadErrorMessage(e: unknown): string {
   if (isRequestTooLargeError(e)) {
-    return "The results are larger than this Agent Manager accepts from the console.";
+    return "The results are larger than this ACP accepts from the console.";
   }
   const status = (e as { status?: number } | null)?.status;
   const message = (e as { message?: string } | null)?.message ?? "";
@@ -114,11 +114,11 @@ export function uploadErrorMessage(e: unknown): string {
             "of date. Run a new scan."
         : "This scan is no longer waiting for results.";
     case 413:
-      return "The results are larger than Agent Manager accepts.";
+      return "The results are larger than ACP accepts.";
     case 400:
       return message && !message.startsWith("HTTP error")
-        ? `Agent Manager rejected the results: ${message}`
-        : "Agent Manager rejected the results. Scan again and upload the new file.";
+        ? `ACP rejected the results: ${message}`
+        : "ACP rejected the results. Scan again and upload the new file.";
     case 404:
       return "The scan was not found. It may have been cleared.";
     default:

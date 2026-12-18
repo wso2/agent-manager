@@ -133,7 +133,7 @@ export interface ThunderPermission {
   resourceName: string;
 }
 
-export interface AMPPermissionsResponse {
+export interface ACPPermissionsResponse {
   permissions: ThunderPermission[];
   resourceServerId: string;
 }

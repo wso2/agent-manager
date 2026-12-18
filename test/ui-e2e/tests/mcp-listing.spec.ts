@@ -32,7 +32,7 @@ const sharedKey = process.env.PORTAL_SHARED_KEY;
 const portalHandle = uniqueName('portal');
 const portalName = `UI e2e ${portalHandle}`;
 // The organization comes from the token, not the path.
-const hub = '/api/v1';
+const hub = '/api/v2';
 const listing = `${hub}/ai-hubs/${portalHandle}/mcp-proxies/${proxyId}`;
 
 /** This portal's card on the Publish tab. */

@@ -7,7 +7,7 @@ on:
     # api-breaking-change label updates the result without a new push.
     types: [opened, synchronize, reopened, labeled, unlabeled]
     paths:
-      - "agent-manager-service/docs/api_v1_openapi.yaml"
+      - "acp/docs/api_v1_openapi.yaml"
       - "tools.mk"
       - ".github/workflows/api-spec-breaking-changes.yaml"
 
@@ -27,7 +27,7 @@ jobs:
     runs-on:
       - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
     env:
-      SPEC: agent-manager-service/docs/api_v1_openapi.yaml
+      SPEC: acp/docs/api_v1_openapi.yaml
       BASE_REF: ${{ github.event.pull_request.base.ref }}
       DELIBERATE: ${{ contains(github.event.pull_request.labels.*.name, 'api-breaking-change') }}
     steps:

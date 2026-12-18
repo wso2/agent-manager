@@ -146,7 +146,7 @@ const partitionEvaluators = (evaluators?: MonitorRunResponse["evaluators"]) => {
 interface MonitorRunListProps {
   /** The monitor, by the IDs its runs are read with. */
   monitor: MonitorReadParams;
-  /** The monitor by name, as Agent Manager reruns its runs. */
+  /** The monitor by name, as ACP reruns its runs. */
   monitorPath: MonitorPathParams;
 }
 

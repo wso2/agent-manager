@@ -97,11 +97,11 @@ func (i *fakeIdP) forms() []url.Values {
 }
 
 func TestLogin_ClientCredentials_Discovery(t *testing.T) {
-	idp := newFakeIdP(t, []string{"amp:read", "amp:write"})
+	idp := newFakeIdP(t, []string{"acp:read", "acp:write"})
 	io, _, _, _ := iostreams.Test()
 
 	inst, err := Login(context.Background(), LoginOptions{
-		URL: idp.URL, ClientID: "svc", ClientSecret: "s3cret", Resource: "urn:wso2:amp", IO: io,
+		URL: idp.URL, ClientID: "svc", ClientSecret: "s3cret", Resource: "urn:wso2:acp", IO: io,
 	})
 	if err != nil {
 		t.Fatalf("Login: %v", err)
@@ -116,10 +116,10 @@ func TestLogin_ClientCredentials_Discovery(t *testing.T) {
 	if inst.TokenURL != idp.URL+"/oauth2/token" {
 		t.Errorf("TokenURL = %q", inst.TokenURL)
 	}
-	if got := strings.Join(inst.Auth.Scopes, " "); got != "amp:read amp:write" {
+	if got := strings.Join(inst.Auth.Scopes, " "); got != "acp:read acp:write" {
 		t.Errorf("scopes come from discovery, got %q", got)
 	}
-	if inst.Auth.Resource != "urn:wso2:amp" {
+	if inst.Auth.Resource != "urn:wso2:acp" {
 		t.Errorf("resource not persisted: %q", inst.Auth.Resource)
 	}
 	if time.Until(inst.Auth.ExpiresAt) < 55*time.Minute {
@@ -134,10 +134,10 @@ func TestLogin_ClientCredentials_Discovery(t *testing.T) {
 	if f.Get("grant_type") != "client_credentials" {
 		t.Errorf("grant_type = %q", f.Get("grant_type"))
 	}
-	if f.Get("resource") != "urn:wso2:amp" {
+	if f.Get("resource") != "urn:wso2:acp" {
 		t.Errorf("RFC 8707 resource indicator not sent: %q", f.Get("resource"))
 	}
-	if f.Get("scope") != "amp:read amp:write" {
+	if f.Get("scope") != "acp:read acp:write" {
 		t.Errorf("scope = %q", f.Get("scope"))
 	}
 }
@@ -277,7 +277,7 @@ func browserDriver(t *testing.T, authURL *url.URL, callback func(redirect, state
 }
 
 func TestLogin_PKCE_Success(t *testing.T) {
-	idp := newFakeIdP(t, []string{"amp:read"})
+	idp := newFakeIdP(t, []string{"acp:read"})
 	io, _, _, errOut := iostreams.Test()
 
 	var authURL url.URL
@@ -286,7 +286,7 @@ func TestLogin_PKCE_Success(t *testing.T) {
 	})
 
 	inst, err := Login(context.Background(), LoginOptions{
-		URL: idp.URL, Resource: "urn:wso2:amp", IO: io, OpenBrowser: open,
+		URL: idp.URL, Resource: "urn:wso2:acp", IO: io, OpenBrowser: open,
 	})
 	if err != nil {
 		t.Fatalf("Login: %v", err)
@@ -306,10 +306,10 @@ func TestLogin_PKCE_Success(t *testing.T) {
 	if aq.Get("code_challenge_method") != "S256" || aq.Get("code_challenge") == "" {
 		t.Errorf("PKCE challenge missing from auth URL: %v", aq)
 	}
-	if aq.Get("resource") != "urn:wso2:amp" {
+	if aq.Get("resource") != "urn:wso2:acp" {
 		t.Errorf("resource missing from auth URL: %v", aq)
 	}
-	if aq.Get("response_type") != "code" || aq.Get("scope") != "amp:read" {
+	if aq.Get("response_type") != "code" || aq.Get("scope") != "acp:read" {
 		t.Errorf("auth URL = %v", aq)
 	}
 	if !strings.HasPrefix(aq.Get("redirect_uri"), "http://127.0.0.1:") {

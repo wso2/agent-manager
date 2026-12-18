@@ -25,7 +25,7 @@ import (
 // file-mode path (strict decode, envelope check, build-union strictness)
 // into the generated request type. If an OpenAPI regen renames or removes a
 // field the template mentions, this test fails — keeping the template in
-// lockstep with agent-manager-service/docs/api_v1_openapi.yaml via the
+// lockstep with acp/docs/api_v1_openapi.yaml via the
 // cli-codegen-check workflow.
 func TestAgentTemplate_RoundTrip(t *testing.T) {
 	path := writeManifest(t, agentTemplate)

@@ -1,0 +1,220 @@
+//go:build integration
+
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package tests
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/acp/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/acp/pkg/httpx"
+	"github.com/wso2/agent-manager/acp/repositories"
+	"github.com/wso2/agent-manager/acp/repositories/repomocks"
+	"github.com/wso2/agent-manager/acp/tests/apitestutils"
+	"github.com/wso2/agent-manager/acp/wiring"
+)
+
+var (
+	testDeleteOrgName     = fmt.Sprintf("test-org-%s", uuid.New().String()[:5])
+	testDeleteProjName    = fmt.Sprintf("test-project-%s", uuid.New().String()[:5])
+	testDeleteAgentName   = fmt.Sprintf("test-agent-%s", uuid.New().String()[:5])
+	testExternalAgentName = fmt.Sprintf("test-external-%s", uuid.New().String()[:5])
+	testFailingAgentName  = fmt.Sprintf("failing-agent-%s", uuid.New().String()[:5])
+)
+
+func TestDeleteAgent(t *testing.T) {
+	authMiddleware := jwtassertion.NewMockMiddleware(t)
+
+	t.Run("Deleting an internal agent should return 204", func(t *testing.T) {
+		platformRepo := apitestutils.CreateMockPlatformRepository()
+		agentID := uuid.New()
+		platformRepo.CheckDeleteAgentFunc = func(context.Context, string, string, string) (repositories.AgentDeleteTarget, error) {
+			return repositories.AgentDeleteTarget{ID: agentID}, nil
+		}
+		secretMgmtClient := apitestutils.CreateMockSecretManagementClient()
+		testClients := wiring.TestClients{
+			PlatformRepository: platformRepo,
+			SecretMgmtClient:   secretMgmtClient,
+		}
+
+		app := apitestutils.MakeAppClientWithDeps(t, testClients, authMiddleware)
+
+		// Send the delete request
+		url := fmt.Sprintf("/api/v2/agents/%s?project=%s", testDeleteAgentName, testDeleteProjName)
+		req := httptest.NewRequest(http.MethodDelete, url, nil)
+
+		rr := httptest.NewRecorder()
+		app.ServeHTTP(rr, req)
+
+		// Assert response
+		require.Equal(t, http.StatusNoContent, rr.Code)
+
+		// Validate service calls
+		require.Len(t, platformRepo.DeleteMarkedAgentCalls(), 1)
+
+		// Validate call parameters
+		deleteCall := platformRepo.DeleteMarkedAgentCalls()[0]
+		require.Equal(t, testDeleteProjName, deleteCall.ProjectName)
+		require.Equal(t, agentID, deleteCall.Target.ID)
+		require.Equal(t, testDeleteAgentName, platformRepo.CheckDeleteAgentCalls()[0].AgentName)
+	})
+
+	t.Run("Deleting an external agent should return 204", func(t *testing.T) {
+		platformRepo := apitestutils.CreateMockPlatformRepository()
+		secretMgmtClient := apitestutils.CreateMockSecretManagementClient()
+		testClients := wiring.TestClients{
+			PlatformRepository: platformRepo,
+			SecretMgmtClient:   secretMgmtClient,
+		}
+
+		app := apitestutils.MakeAppClientWithDeps(t, testClients, authMiddleware)
+
+		// Send the delete request
+		url := fmt.Sprintf("/api/v2/agents/%s?project=%s", testExternalAgentName, testDeleteProjName)
+		req := httptest.NewRequest(http.MethodDelete, url, nil)
+
+		rr := httptest.NewRecorder()
+		app.ServeHTTP(rr, req)
+
+		// Assert response
+		require.Equal(t, http.StatusNoContent, rr.Code)
+
+		// External agents use the same ID-bound delete path.
+		require.Len(t, platformRepo.DeleteMarkedAgentCalls(), 1)
+	})
+
+	validationTests := []struct {
+		name           string
+		authMiddleware jwtassertion.Middleware
+		wantStatus     int
+		wantErrMsg     string
+		url            string
+		setupMock      func() *repomocks.PlatformRepositoryMock
+	}{
+		{
+			name:           "return 404 on project not found",
+			authMiddleware: authMiddleware,
+			wantStatus:     404,
+			wantErrMsg:     "Project not found",
+			url:            fmt.Sprintf("/api/v2/agents/%s?project=nonexistent-project", testDeleteAgentName),
+			setupMock:      apitestutils.CreateMockPlatformRepository,
+		},
+		{
+			name: "return 401 on missing authentication",
+			authMiddleware: func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					httpx.WriteErrorResponse(w, http.StatusUnauthorized, "missing header: Authorization")
+				})
+			},
+			wantStatus: 401,
+			wantErrMsg: "missing header: Authorization",
+			url:        fmt.Sprintf("/api/v2/agents/%s?project=%s", testDeleteAgentName, testDeleteProjName),
+			setupMock: func() *repomocks.PlatformRepositoryMock {
+				return apitestutils.CreateMockPlatformRepository()
+			},
+		},
+		{
+			name:           "return 500 on repository delete failure for internal agent",
+			authMiddleware: authMiddleware,
+			wantStatus:     500,
+			wantErrMsg:     "Failed to delete agent",
+			url:            fmt.Sprintf("/api/v2/agents/%s?project=%s", testFailingAgentName, testDeleteProjName),
+			setupMock: func() *repomocks.PlatformRepositoryMock {
+				mock := apitestutils.CreateMockPlatformRepository()
+				mock.DeleteMarkedAgentFunc = func(context.Context, string, string, repositories.AgentDeleteTarget) error {
+					return fmt.Errorf("repository error")
+				}
+				return mock
+			},
+		},
+	}
+
+	for _, tt := range validationTests {
+		t.Run(tt.name, func(t *testing.T) {
+			platformRepo := tt.setupMock()
+			secretMgmtClient := apitestutils.CreateMockSecretManagementClient()
+			testClients := wiring.TestClients{
+				PlatformRepository: platformRepo,
+				SecretMgmtClient:   secretMgmtClient,
+			}
+
+			app := apitestutils.MakeAppClientWithDeps(t, testClients, tt.authMiddleware)
+
+			// Send the delete request
+			req := httptest.NewRequest(http.MethodDelete, tt.url, nil)
+
+			rr := httptest.NewRecorder()
+			app.ServeHTTP(rr, req)
+
+			// Assert response
+			require.Equal(t, tt.wantStatus, rr.Code)
+
+			// Check error message for error responses
+			if tt.wantStatus >= 400 {
+				body := rr.Body.String()
+				require.Contains(t, body, tt.wantErrMsg)
+			}
+		})
+	}
+}
+
+func TestDeleteAgentIdempotency(t *testing.T) {
+	authMiddleware := jwtassertion.NewMockMiddleware(t)
+
+	t.Run("Multiple deletes of same agent should be handled gracefully", func(t *testing.T) {
+		platformRepo := apitestutils.CreateMockPlatformRepository()
+		secretMgmtClient := apitestutils.CreateMockSecretManagementClient()
+		testClients := wiring.TestClients{
+			PlatformRepository: platformRepo,
+			SecretMgmtClient:   secretMgmtClient,
+		}
+
+		app := apitestutils.MakeAppClientWithDeps(t, testClients, authMiddleware)
+
+		// Create an agent to delete
+		agentName := fmt.Sprintf("new-agent-%s", uuid.New().String()[:7])
+
+		// Make multiple delete requests
+		numRequests := 2
+		responses := make([]*httptest.ResponseRecorder, numRequests)
+
+		for i := 0; i < numRequests; i++ {
+			responses[i] = httptest.NewRecorder()
+			url := fmt.Sprintf("/api/v2/agents/%s?project=%s", agentName, testDeleteProjName)
+			req := httptest.NewRequest(http.MethodDelete, url, nil)
+
+			// Execute request
+			app.ServeHTTP(responses[i], req)
+		}
+
+		// All responses should be successful (204 No Content) due to idempotent nature
+		for i, rr := range responses {
+			require.Equal(t, http.StatusNoContent, rr.Code, "Request %d should succeed", i)
+		}
+
+		// Repository delete should be called at least once (but may be called multiple times due to race conditions)
+		require.GreaterOrEqual(t, len(platformRepo.DeleteMarkedAgentCalls()), 1)
+	})
+}

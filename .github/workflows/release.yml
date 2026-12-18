@@ -1,4 +1,4 @@
-name: Choreo AI Management Platform Release
+name: Choreo AI and Agent Management Release
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ on:
         default: "main"
         type: string
       product:
-        description: "Product to release (agent-manager-service/config/products.yaml)"
+        description: "Product to release (acp/config/products.yaml)"
         required: true
         default: "ai-gateway"
         type: choice
@@ -438,13 +438,13 @@ jobs:
     permissions:
       contents: read
       packages: read
-    # amp is the product as it ships; observability adds the data plane from
-    # the released amp-observability image and the evaluation runner from the
+    # acp is the product as it ships; observability adds the data plane from
+    # the released acp-observability image and the evaluation runner from the
     # released amp-evaluation-runner image, which nothing else starts.
     strategy:
       fail-fast: false
       matrix:
-        smoke: [amp, observability]
+        smoke: [acp, observability]
     steps:
       - name: Checkout the release
         uses: actions/checkout@v6
@@ -479,12 +479,12 @@ jobs:
         shell: bash
 
       - name: Smoke checks
-        if: matrix.smoke == 'amp'
-        run: deployments/compose/scripts/smoke.sh amp
+        if: matrix.smoke == 'acp'
+        run: deployments/compose/scripts/smoke.sh acp
         shell: bash
 
       - name: Standalone gateway smoke
-        if: matrix.smoke == 'amp'
+        if: matrix.smoke == 'acp'
         run: deployments/compose/scripts/smoke-gateway-standalone.sh
         shell: bash
 
@@ -529,7 +529,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        chart: [amp, observability]
+        chart: [acp, observability]
     steps:
       - name: Checkout the release
         uses: actions/checkout@v6
@@ -557,17 +557,17 @@ jobs:
       # imported into the cluster: a fork's packages start private.
       - name: Install, smoke, upgrade, smoke
         run: |
-          images="${REGISTRY}/${REGISTRY_ORG}/amp-api:v${VERSION}"
-          product="$(find "$RUNNER_TEMP/chart" -name '*.tgz' ! -name 'amp-observability-*')"
+          images="${REGISTRY}/${REGISTRY_ORG}/acp-api:v${VERSION}"
+          product="$(find "$RUNNER_TEMP/chart" -name '*.tgz' ! -name 'acp-observability-*')"
           if [ "$CHART" = observability ]; then
-            images="$images ${REGISTRY}/${REGISTRY_ORG}/amp-observability:v${VERSION}"
+            images="$images ${REGISTRY}/${REGISTRY_ORG}/acp-observability:v${VERSION}"
             images="$images ${REGISTRY}/${REGISTRY_ORG}/amp-evaluation-runner:v${VERSION}"
-            plane="$(find "$RUNNER_TEMP/chart" -name 'amp-observability-*.tgz')"
-            [ -n "$plane" ] || { echo "no packaged amp-observability chart" >&2; exit 1; }
+            plane="$(find "$RUNNER_TEMP/chart" -name 'acp-observability-*.tgz')"
+            [ -n "$plane" ] || { echo "no packaged acp-observability chart" >&2; exit 1; }
           fi
           for image in $images; do docker pull -q "$image"; done
           if [ "$CHART" = observability ]; then
-            IMPORT_IMAGES="$images" OBS_VALUES=deployments/helm/amp-observability/ci/runner-values.yaml \
+            IMPORT_IMAGES="$images" OBS_VALUES=deployments/helm/acp-observability/ci/runner-values.yaml \
               bash .github/scripts/helm-smoke-observability.sh "$product" "$plane"
           else
             IMPORT_IMAGES="$images" bash .github/scripts/helm-smoke.sh "$product"
@@ -625,7 +625,7 @@ jobs:
       # oci://<registry>/<org>/agent-manager/helm-charts/<dist>:<version>. It
       # bundles the gateway chart; its mode gateway runs gateways of your own.
       # Beside it the observability data plane's, at
-      # .../helm-charts/amp-observability:<version>, pinned the same way.
+      # .../helm-charts/acp-observability:<version>, pinned the same way.
       # A re-run pushes them again over the same version.
       - name: Package and push the Helm chart
         run: |
@@ -647,13 +647,13 @@ jobs:
       # release cut from a ref older than the archives has no script: by now its
       # tag and images are published, so it gets a release without binaries
       # rather than none.
-      - name: Build the amp archives
+      - name: Build the acp archives
         run: |
-          if [ ! -f .github/scripts/build-amp-archives.sh ]; then
-            echo "::notice::This ref predates the amp archives; the release has none."
+          if [ ! -f .github/scripts/build-acp-archives.sh ]; then
+            echo "::notice::This ref predates the acp archives; the release has none."
             exit 0
           fi
-          bash .github/scripts/build-amp-archives.sh \
+          bash .github/scripts/build-acp-archives.sh \
             --version "$TARGET_RELEASE" \
             --output-dir dist/
         env:

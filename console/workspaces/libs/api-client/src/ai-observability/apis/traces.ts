@@ -39,7 +39,7 @@ const UNAVAILABLE = new Set([502, 503, 504]);
 
 /**
  * Whether observability-controller itself didn't answer: no response came back, or a 502, 503
- * or 504. A failed Agent Manager lookup before the call is not this.
+ * or 504. A failed ACP lookup before the call is not this.
  */
 export function isControllerUnreachable(error: unknown): boolean {
   return (error as { unreachable?: unknown } | null | undefined)?.unreachable === true;

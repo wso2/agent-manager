@@ -59,3 +59,5 @@ c8186be04d89871e3c9f4d19b5f36a18fa7277c6:deployments/compose/db/sqlserver/schema
 e2c9b042815955e10739e1bb5616a7ef9c1ee483:agent-manager-service/modules/shadowaidiscovery/shadowagents/framework_test.go:aws-access-token:407
 e2c9b042815955e10739e1bb5616a7ef9c1ee483:agent-manager-service/modules/shadowaidiscovery/shadowagents/framework_test.go:aws-access-token:409
 e2c9b042815955e10739e1bb5616a7ef9c1ee483:agent-manager-service/modules/shadowaidiscovery/shadowagents/framework_test.go:generic-api-key:562
+# The same throwaway SQL Server sa password, renamed with the workflow to acp-pr-checks.yaml, not a credential.
+f41edd06d3eb96a8f25291a90b0a1d79d46dccd6:.github/workflows/acp-pr-checks.yaml:generic-api-key:127

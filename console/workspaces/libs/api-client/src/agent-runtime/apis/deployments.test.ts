@@ -43,7 +43,7 @@ const mocks = {
 } as unknown as HttpMocks;
 
 const agent = { orgName: "acme corp", projName: "p/1", agentName: "my bot" };
-const AGENT = "/api/v1/agents/my%20bot";
+const AGENT = "/api/v2/agents/my%20bot";
 const IN_PROJECT = { project: "p/1" };
 const settings = { environmentName: "dev", enableAutoDeploy: true };
 
@@ -62,7 +62,7 @@ describeHttpCases("deployments API", mocks, [
   {
     name: "listAgentDeployments uses the default project",
     call: () => listAgentDeployments({ agentName: "a" } as never, getToken),
-    method: "GET", url: "/api/v1/agents/a/deployments", searchParams: { project: "default" },
+    method: "GET", url: "/api/v2/agents/a/deployments", searchParams: { project: "default" },
   },
   {
     name: "getAgentConfigurations reads the default environment whatever is asked",
@@ -72,12 +72,12 @@ describeHttpCases("deployments API", mocks, [
   {
     name: "listEnvironments reads from the core API",
     call: () => listEnvironments({ orgName: "acme corp" }, getToken),
-    method: "GET", url: "/api/v1/environments",
+    method: "GET", url: "/api/v2/environments",
   },
   {
     name: "getEnvironment",
     call: () => getEnvironment({ orgName: "acme corp", envName: "dev 1" }, getToken),
-    method: "GET", url: "/api/v1/environments/dev%201",
+    method: "GET", url: "/api/v2/environments/dev%201",
   },
 ]);
 

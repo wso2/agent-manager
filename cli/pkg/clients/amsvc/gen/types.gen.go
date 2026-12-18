@@ -4662,7 +4662,7 @@ type ConfigResponse struct {
 // ConsoleAction One thing a user did in the console UI.
 type ConsoleAction struct {
 	// Action Action name from the console taxonomy, e.g.
-	// "amp.console.navigation.page-view". Validated against a
+	// "acp.console.navigation.page-view". Validated against a
 	// server-side allowlist; an unrecognized name is dropped.
 	Action string `json:"action"`
 
@@ -5574,7 +5574,7 @@ type GatewayKeyInfo struct {
 	// Id Gateway key ID
 	Id string `json:"id"`
 
-	// SentOverConnection True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
+	// SentOverConnection True for a key acp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
 	SentOverConnection bool `json:"sentOverConnection"`
 }
 
@@ -7765,7 +7765,7 @@ type OAuthConfig struct {
 // ObservabilityPlaneCredential defines model for ObservabilityPlaneCredential.
 type ObservabilityPlaneCredential struct {
 	// Credential The credential the plane's observability-controller opens its channel with. Shown only
-	// now; amp-api keeps only its hash.
+	// now; acp-api keeps only its hash.
 	Credential string `json:"credential"`
 
 	// Plane An observability plane, as a document. metadata.name and metadata.uid are the plane's ID, which the server sets: metadata is left out when connecting one. Never its credential or a join code.
@@ -7793,7 +7793,7 @@ type ObservabilityPlaneDocumentKind string
 
 // ObservabilityPlaneJoinCode defines model for ObservabilityPlaneJoinCode.
 type ObservabilityPlaneJoinCode struct {
-	// Code The join code. Shown only now; amp-api keeps only its hash.
+	// Code The join code. Shown only now; acp-api keeps only its hash.
 	Code      string    `json:"code"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }
@@ -8715,10 +8715,10 @@ type ShadowPermissionSpec struct {
 	// Policy A ready-to-use role or policy document.
 	Policy *string `json:"policy,omitempty"`
 
-	// Reads What Agent Manager reads with it.
+	// Reads What ACP reads with it.
 	Reads *[]string `json:"reads,omitempty"`
 
-	// Summary In one or two plain sentences, what Agent Manager does with this credential or source.
+	// Summary In one or two plain sentences, what ACP does with this credential or source.
 	Summary *string `json:"summary,omitempty"`
 	Title   string  `json:"title"`
 }
@@ -9155,7 +9155,7 @@ type UpdateAgentDeploySettingsRequest struct {
 	// EnableOAuthSecurity Enable OAuth security for the agent endpoint in this environment. Mutually exclusive with enableApiKeySecurity. Omit to keep the current value.
 	EnableOAuthSecurity *bool `json:"enableOAuthSecurity,omitempty"`
 
-	// InstrumentationVersion AMP instrumentation version to pin for this agent. Selects the
+	// InstrumentationVersion ACP instrumentation version to pin for this agent. Selects the
 	// pre-built init-container image
 	// (`amp-python-instrumentation-provider:<version>-python<X.Y>`) and the
 	// `traceloop-sdk` it bundles. Applies only to Python buildpack agents

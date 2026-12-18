@@ -23,7 +23,7 @@ export function deleteAgentConfirmation(name: string, onConfirm: () => void): Co
   return {
     title: `Delete ${name}?`,
     description:
-      "The agent and its evidence are deleted from Agent Manager. Nothing changes on the " +
+      "The agent and its evidence are deleted from ACP. Nothing changes on the " +
       "platform or repository, so a later scan lists the agent again if it is still there.",
     confirmButtonText: "Delete",
     confirmButtonColor: "error",

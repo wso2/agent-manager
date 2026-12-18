@@ -26,7 +26,7 @@ export type ConsoleActionDimensionValue = string | number | boolean;
 /** One console interaction, as reported to the service. */
 export interface ConsoleActionPayload {
   /**
-   * Taxonomy name, e.g. "amp.console.navigation.page-view". Validated against
+   * Taxonomy name, e.g. "acp.console.navigation.page-view". Validated against
    * a server-side allowlist; an unrecognized name is accepted (202) and
    * dropped, so a console ahead of its service degrades quietly.
    */

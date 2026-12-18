@@ -1,6 +1,6 @@
 /*
  * Restyles swagger-ui-react on top of swagger-ui.css/SwaggerDark.css so it reads as
- * part of Agent Manager rather than a generic Swagger explorer. Values are pulled
+ * part of ACP rather than a generic Swagger explorer. Values are pulled
  * from the active Oxygen UI theme's CSS custom properties (falls back to the
  * AcrylicOrangeTheme dark palette) so this tracks theme/color-scheme changes instead
  * of freezing a hex snapshot.

@@ -49,7 +49,7 @@ describe("listOrganizations", () => {
       listOrganizations({ limit: 10, offset: undefined } as never, getToken),
     ).resolves.toEqual({ organizations: [{ name: "acme" }] });
 
-    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/organizations", {
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v2/organizations", {
       searchParams: { limit: "10" },
       token: "tok",
     });
@@ -58,7 +58,7 @@ describe("listOrganizations", () => {
   it("sends no query or token when given none", async () => {
     http.httpGET.mockResolvedValue(json({}));
     await listOrganizations();
-    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/organizations", { searchParams: undefined, token: undefined });
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v2/organizations", { searchParams: undefined, token: undefined });
   });
 
   it("throws the server's error body on a non-OK response", async () => {
@@ -71,7 +71,7 @@ describe("getOrganization", () => {
   it("gets the caller's org", async () => {
     http.httpGET.mockResolvedValue(json({ name: "a b" }));
     await expect(getOrganization({ orgName: "a b" }, getToken)).resolves.toEqual({ name: "a b" });
-    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/organizations/current", { token: "tok" });
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v2/organizations/current", { token: "tok" });
   });
 
   it("throws a non-OK body", async () => {
@@ -87,7 +87,7 @@ describe("generateResourceName", () => {
     await expect(generateResourceName({ orgName: "a/b" }, body, getToken)).resolves.toEqual({
       name: "my-agent",
     });
-    expect(http.httpPOST).toHaveBeenCalledWith("/api/v1/utils/generate-name", body, {
+    expect(http.httpPOST).toHaveBeenCalledWith("/api/v2/utils/generate-name", body, {
       token: "tok",
     });
   });

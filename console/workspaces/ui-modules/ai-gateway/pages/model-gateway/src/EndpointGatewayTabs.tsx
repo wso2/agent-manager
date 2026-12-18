@@ -47,7 +47,7 @@ import { BaseUrlsCard, type EndpointGatewayAction } from "./subComponents/BaseUr
 import { EndpointKeysCard } from "./subComponents/EndpointKeysCard";
 import { TransformersCard } from "./subComponents/TransformersCard";
 
-/** Where clients call the endpoint, with deploy and undeploy for one AMP places. */
+/** Where clients call the endpoint, with deploy and undeploy for one ACP places. */
 export function EndpointDeploymentTab({ orgName, endpointId }: ModelEndpointTabProps) {
   const tab = useEndpointWithGatewayConfig(orgName, endpointId);
   const { canDeploy } = useModelsAccess();
@@ -67,7 +67,7 @@ export function EndpointDeploymentTab({ orgName, endpointId }: ModelEndpointTabP
   if (!endpoint) return <GatewayTabFrame tab={tab}>{null}</GatewayTabFrame>;
 
   const builtIn = isReservedEndpoint(endpoint);
-  // Created on a gateway and reported to AMP: the gateway decides where it runs.
+  // Created on a gateway and reported to ACP: the gateway decides where it runs.
   const managed = !builtIn && isGatewayManaged(endpoint);
   const name = endpoint.metadata.name;
   const where = placementOf(config);
@@ -161,7 +161,7 @@ export function EndpointTransformersTab({ orgName, endpointId }: ModelEndpointTa
   const inEffect = defaultEndpointGateways(tab.config).length > 0;
   return (
     <GatewayTabFrame tab={tab}>
-      {/* Until a gateway reports the default endpoint, AMP doesn't know its transformers. */}
+      {/* Until a gateway reports the default endpoint, ACP doesn't know its transformers. */}
       {builtIn && !inEffect ? (
         <Alert severity="info">
           Its transformers show once a connected gateway reports the default endpoint.
@@ -260,7 +260,7 @@ export function EndpointGatewaySummary({ orgName, endpointId }: ModelEndpointTab
           <AlertTitle>Not in effect yet</AlertTitle>
           No AI gateway has provisioned this endpoint, so clients can&apos;t call it and models
           served on it aren&apos;t reachable. Each gateway provisions it when it starts; it takes
-          effect once a connected gateway reports it to AMP.
+          effect once a connected gateway reports it to ACP.
         </Alert>
       )}
       <FactGrid>

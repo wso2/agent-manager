@@ -38,7 +38,7 @@ import (
 func NewRootCmd(f *cmdutil.Factory) (*cobra.Command, error) {
 	cmd := &cobra.Command{
 		Use:           "amctl",
-		Short:         "Interact with Agent Manager via CLI",
+		Short:         "Interact with ACP via CLI",
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}

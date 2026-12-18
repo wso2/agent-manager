@@ -1,7 +1,7 @@
 {
-  "name": "amp-ui-e2e",
+  "name": "acp-ui-e2e",
   "private": true,
-  "description": "Browser end-to-end tests for the AMP console (Playwright).",
+  "description": "Browser end-to-end tests for the ACP console (Playwright).",
   "scripts": {
     "test": "playwright test",
     "test:headed": "playwright test --headed",

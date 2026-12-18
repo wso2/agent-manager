@@ -271,7 +271,7 @@ func loginPassword(ctx context.Context, opts LoginOptions) (*config.Instance, er
 	case resp.StatusCode == http.StatusNotFound:
 		// No API error body, so nothing serves /auth/login there: a wrong --url (a path
 		// prefix, the console's port, a proxy that does not route it), not an IdP.
-		return nil, fmt.Errorf("login failed: %s answered HTTP 404; check that --url is the Agent Manager API's "+
+		return nil, fmt.Errorf("login failed: %s answered HTTP 404; check that --url is the ACP API's "+
 			"base URL (not the console's, and without a path)", loginURL)
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
 		return nil, fmt.Errorf("login failed: %s answered with a redirect (HTTP %d) to %q, which amctl does not follow "+

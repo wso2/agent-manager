@@ -36,7 +36,7 @@ import (
 const module = "ai-gateway"
 
 func configModules(g Gomega) []string {
-	resp, err := Client.GetUnauthenticated("/api/v1/config")
+	resp, err := Client.GetUnauthenticated("/api/v2/config")
 	g.Expect(err).NotTo(HaveOccurred())
 	defer resp.Body.Close()
 	config := framework.ExpectStatusAndDecode[struct {
@@ -45,21 +45,21 @@ func configModules(g Gomega) []string {
 	return config.Modules
 }
 
-// listed parses `amp module list`: each module's name and whether it is on.
+// listed parses `acp module list`: each module's name and whether it is on.
 var listed = regexp.MustCompile(`(?m)^(\S+)\s+(on|off)\s`)
 
-// The modules that are on are read from amp.yaml once, at boot; turning one on
+// The modules that are on are read from config.yaml once, at boot; turning one on
 // or off takes a restart, which the integration tests cover. Here the running
 // server is checked against its own list.
 var _ = Describe("Modules", Label("modules"), func() {
 	BeforeEach(func() {
 		if framework.APIContainer() == "" {
-			Skip("no local amp-api container to run the amp CLI in")
+			Skip("no local acp-api container to run the acp CLI in")
 		}
 	})
 
-	It("serves the modules amp module list reports as on, and only those", func() {
-		out, err := framework.RunAMP("module", "list")
+	It("serves the modules acp module list reports as on, and only those", func() {
+		out, err := framework.RunACP("module", "list")
 		Expect(err).NotTo(HaveOccurred(), out)
 		on, off := []string{}, []string{}
 		for _, m := range listed.FindAllStringSubmatch(out, -1) {
@@ -72,7 +72,7 @@ var _ = Describe("Modules", Label("modules"), func() {
 		Expect(on).To(ContainElement(module), out)
 
 		listed := configModules(Default)
-		Expect(listed).To(ConsistOf(on), "GET /api/v1/config lists the modules that are on, and only those")
+		Expect(listed).To(ConsistOf(on), "GET /api/v2/config lists the modules that are on, and only those")
 		for _, name := range off {
 			Expect(listed).NotTo(ContainElement(name), "%s is off", name)
 		}

@@ -232,11 +232,11 @@ export const ViewMonitorComponent: React.FC = () => {
   const { error: runsError } = useListMonitorRuns(readParams, { limit: 3 });
   const planeAway = isControllerUnreachable(scoresError) || isControllerUnreachable(runsError);
 
-  // The last ended run, as Agent Manager holds it.
+  // The last ended run, as ACP holds it.
   const latestFailure =
     monitorData?.latestRun?.status === "failed" ? monitorData.latestRun.errorMessage : undefined;
 
-  // Alert rules come from Agent Manager, so they show while observability-controller is away.
+  // Alert rules come from ACP, so they show while observability-controller is away.
   const eventsEnabled = useEventsEnabled();
   const hasAlertRules =
     monitorData?.evaluators?.some((e) => e.alertBelow !== undefined) ?? false;

@@ -133,10 +133,10 @@ func TestResolveFileRootGivenAsFile(t *testing.T) {
 	}
 }
 
-// Once a file has yielded an amp document, a later parse error fails the read
+// Once a file has yielded an acp document, a later parse error fails the read
 // even when the apiVersion was spelled with an escape the raw bytes miss:
 // skipping the file would silently drop the documents before the error.
-func TestReadParseErrorAfterAmpDocument(t *testing.T) {
+func TestReadParseErrorAfterAcpDocument(t *testing.T) {
 	dir := t.TempDir()
 	// "\u0076" is the YAML escape for "v".
 	escaped := strings.Replace(APIVersion, "/v1", "/"+string(rune(92))+"u00761", 1)

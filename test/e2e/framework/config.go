@@ -24,7 +24,7 @@ import (
 
 // Config holds all configuration for the e2e test suite.
 type Config struct {
-	AMPBaseURL                string
+	ACPBaseURL                string
 	IDPTokenURL               string
 	IDPClientID               string
 	IDPClientSecret           string
@@ -52,20 +52,20 @@ type Config struct {
 func LoadConfig() *Config {
 	defaultOrg := envOrDefault("DEFAULT_ORG", "default")
 	defaultEnv := envOrDefault("DEFAULT_ENV", "default")
-	thunderAdminURL := envOrDefault("THUNDER_ADMIN_URL", "http://thunder.amp.localhost:8080")
+	thunderAdminURL := envOrDefault("THUNDER_ADMIN_URL", "http://thunder.acp.localhost:8080")
 
 	return &Config{
-		AMPBaseURL:                envOrDefault("AMP_API_BASE_URL", "http://localhost:9000"),
-		IDPTokenURL:               envOrDefault("IDP_TOKEN_URL", "http://thunder.amp.localhost:8080/oauth2/token"),
-		IDPClientID:               envOrDefault("IDP_CLIENT_ID", "amp-api-client"),
-		IDPClientSecret:           envOrDefault("IDP_CLIENT_SECRET", "amp-api-client-secret"),
+		ACPBaseURL:                envOrDefault("ACP_API_BASE_URL", "http://localhost:9000"),
+		IDPTokenURL:               envOrDefault("IDP_TOKEN_URL", "http://thunder.acp.localhost:8080/oauth2/token"),
+		IDPClientID:               envOrDefault("IDP_CLIENT_ID", "acp-api-client"),
+		IDPClientSecret:           envOrDefault("IDP_CLIENT_SECRET", "acp-api-client-secret"),
 		ThunderAdminURL:           thunderAdminURL,
 		ThunderSystemResource:     envOrDefault("THUNDER_SYSTEM_RESOURCE", strings.TrimRight(thunderAdminURL, "/")+"/mcp"),
-		ThunderSystemClientID:     envOrDefault("THUNDER_SYSTEM_CLIENT_ID", "amp-system-client"),
-		ThunderSystemClientSecret: envOrDefault("THUNDER_SYSTEM_CLIENT_SECRET", "amp-system-client-secret"),
+		ThunderSystemClientID:     envOrDefault("THUNDER_SYSTEM_CLIENT_ID", "acp-system-client"),
+		ThunderSystemClientSecret: envOrDefault("THUNDER_SYSTEM_CLIENT_SECRET", "acp-system-client-secret"),
 		// Environment Thunder hosts use registered opaque handles, not a derivable
 		// org/environment hostname. The agentid suite discovers the URL through
-		// Agent Manager unless a shared/cloud target supplies an explicit override.
+		// ACP unless a shared/cloud target supplies an explicit override.
 		AgentIDTokenURL:         envOrDefault("AGENT_IDP_TOKEN_URL", ""),
 		SecurityProbeRepository: envOrDefault("SECURITY_PROBE_REPOSITORY_URL", "https://github.com/wso2/agent-manager"),
 		SecurityProbeBranch:     envOrDefault("SECURITY_PROBE_REPOSITORY_BRANCH", "main"),

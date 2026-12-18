@@ -45,7 +45,7 @@ type Factory struct {
 	HTTPClient   func() *http.Client
 	AgentManager func(ctx context.Context) (*amsvc.ClientWithResponses, error)
 	// AIGateway is the API client for the AI Gateway module's operations,
-	// under /api/v1 like the core's.
+	// under /api/v2 like the core's.
 	AIGateway func(ctx context.Context) (*amsvc.ClientWithResponses, error)
 	// Traces is observability-controller's client for one agent's traces,
 	// with the signed-in user's token.
@@ -89,7 +89,7 @@ func (f *Factory) currentAccessToken(ctx context.Context) (string, error) {
 }
 
 func (f *Factory) agentManager(ctx context.Context) (*amsvc.ClientWithResponses, error) {
-	serverURL, edit, err := f.apiBase(ctx, "/api/v1")
+	serverURL, edit, err := f.apiBase(ctx, "/api/v2")
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func (f *Factory) agentManager(ctx context.Context) (*amsvc.ClientWithResponses,
 }
 
 // aiGateway is the client for the AI Gateway module's operations: they are
-// part of the one API, under /api/v1.
+// part of the one API, under /api/v2.
 func (f *Factory) aiGateway(ctx context.Context) (*amsvc.ClientWithResponses, error) {
 	return f.agentManager(ctx)
 }

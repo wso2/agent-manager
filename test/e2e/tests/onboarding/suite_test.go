@@ -26,7 +26,7 @@ import (
 )
 
 // Client is the full-privilege API client.
-var Client *framework.AMPClient
+var Client *framework.ACPClient
 
 // Cfg is the shared test configuration.
 var Cfg *framework.Config
@@ -40,6 +40,6 @@ var _ = BeforeSuite(func() {
 	Cfg = framework.LoadConfig()
 	framework.WaitForAPIReady(Cfg)
 	var err error
-	Client, err = framework.NewAMPClient(Cfg)
+	Client, err = framework.NewACPClient(Cfg)
 	Expect(err).NotTo(HaveOccurred(), "failed to create API client")
 })

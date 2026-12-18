@@ -4,7 +4,7 @@ Wires a stdlib OpenTelemetry SDK with InMemorySpanExporter so the cell harness
 can read captured spans synchronously — identical to the manual provider's
 bootstrap. The otel-genai cell constructs OTel-GenAI-native spans directly (no
 LLM/network call), so there is no OTLP delivery path to exercise here; the
-matrix validates the emitted span *shape* against AMP's contract.
+matrix validates the emitted span *shape* against ACP's contract.
 """
 import logging
 

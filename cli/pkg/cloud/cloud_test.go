@@ -28,7 +28,7 @@ func TestIsAPIURL(t *testing.T) {
 		{name: "uppercase host", raw: "https://Development-WSO2Cloud.Gateway.Dev.Cloud.WSO2.com/agent-manager-service-agent-manager-api", want: true},
 		{name: "no scheme", raw: "production-wso2cloud.gateway.cloud.wso2.com/agent-manager-service-agent-manager-api", want: true},
 		{name: "trailing slash", raw: "https://development-wso2cloud.gateway.dev.cloud.wso2.com/agent-manager-service-agent-manager-api/", want: true},
-		{name: "subpath", raw: "https://development-wso2cloud.gateway.dev.cloud.wso2.com/agent-manager-service-agent-manager-api/api/v1/orgs", want: true},
+		{name: "subpath", raw: "https://development-wso2cloud.gateway.dev.cloud.wso2.com/agent-manager-service-agent-manager-api/api/v2/orgs", want: true},
 		{name: "non-cloud host", raw: "http://localhost:9000/agent-manager-service-agent-manager-api", want: false},
 		{name: "lookalike suffix", raw: "https://gateway.cloud.wso2.com.example.com/agent-manager-service-agent-manager-api", want: false},
 		{name: "suffix without a dot", raw: "https://evilcloud.wso2.com/agent-manager-service-agent-manager-api", want: false},

@@ -32,7 +32,7 @@ const api = vi.hoisted(() => {
     "updateGroup", "deleteGroup", "addGroupMembers", "removeGroupMembers", "getGroupMembers",
     "getGroupRoles", "listRoles", "getRole", "createRole", "updateRole", "deleteRole",
     "getRoleAssignments", "addRolePermissions", "removeRolePermissions", "addRoleAssignees",
-    "removeRoleAssignees", "listAMPPermissions", "updateUserProfile",
+    "removeRoleAssignees", "listACPPermissions", "updateUserProfile",
   ] as const;
   return Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<
     (typeof names)[number],
@@ -100,8 +100,8 @@ const queries: QueryRow[] = [
   ["useGetRole", () => hooks.useGetRole(role), "getRole", [role], ["identity-role", role]],
   ["useGetRoleAssignments", () => hooks.useGetRoleAssignments(role), "getRoleAssignments", [role],
     ["identity-role-assignments", role]],
-  ["useListAMPPermissions", () => hooks.useListAMPPermissions(org), "listAMPPermissions", [org],
-    ["amp-permissions", org]],
+  ["useListACPPermissions", () => hooks.useListACPPermissions(org), "listACPPermissions", [org],
+    ["acp-permissions", org]],
 ];
 
 describe.each(queries)("%s", (_name, useHook, fn, args, key) => {
@@ -132,7 +132,7 @@ describe("query gating", () => {
     ["useListRoles", () => hooks.useListRoles({} as never), "listRoles"],
     ["useGetRole", () => hooks.useGetRole({ orgName: "o", roleId: "" }), "getRole"],
     ["useGetRoleAssignments", () => hooks.useGetRoleAssignments({ orgName: "o", roleId: "" }), "getRoleAssignments"],
-    ["useListAMPPermissions", () => hooks.useListAMPPermissions({} as never), "listAMPPermissions"],
+    ["useListACPPermissions", () => hooks.useListACPPermissions({} as never), "listACPPermissions"],
   ] as [string, () => { fetchStatus: string }, Api][])(
     "%s stays idle without its ids",
     async (_name, useHook, fn) => {

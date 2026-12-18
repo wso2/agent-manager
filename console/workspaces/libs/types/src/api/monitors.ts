@@ -72,7 +72,7 @@ export interface MonitorResponse {
   createdAt: string;
 }
 
-/** The last ended run observability-controller reported to Agent Manager, with its totals. */
+/** The last ended run observability-controller reported to ACP, with its totals. */
 export interface MonitorLatestRun {
   id: string;
   traceStart: string;
@@ -173,10 +173,7 @@ export interface RerunMonitorPathParams extends MonitorPathParams {
   runId: string | undefined;
 }
 
-/**
- * A monitor whose runs and scores observability-controller serves, by the IDs Agent Manager
- * gives.
- */
+/** A monitor whose runs and scores observability-controller serves, by the IDs ACP gives. */
 export interface MonitorReadParams {
   orgName: string;
   projName: string;

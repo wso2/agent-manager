@@ -29,7 +29,7 @@ import (
 )
 
 // Client is the shared API client used by all aihub tests.
-var Client *framework.AMPClient
+var Client *framework.ACPClient
 
 // Cfg is the shared test configuration.
 var Cfg *framework.Config
@@ -49,22 +49,22 @@ var _ = BeforeSuite(func() {
 	// The shared scope catalog carries the AI Hub's scopes, as it does every linked module's.
 	token, err := framework.FetchTokenWithScopes(context.Background(), Cfg, framework.AllScopes())
 	Expect(err).NotTo(HaveOccurred(), "failed to fetch a token with the AI Hub scopes")
-	Client = framework.NewAMPClientWithToken(Cfg, token)
+	Client = framework.NewACPClientWithToken(Cfg, token)
 
 	By("Verifying default organization")
 	framework.VerifyDefaultOrg(Client, Cfg.DefaultOrg)
 })
 
 // skipWithoutAIHub skips the calling container's specs on a stack without the AI Hub, an optional module an
-// operator turns on in amp.yaml's modules list.
+// operator turns on in config.yaml's modules list.
 func skipWithoutAIHub() {
-	resp, err := Client.GetUnauthenticated("/api/v1/config")
+	resp, err := Client.GetUnauthenticated("/api/v2/config")
 	Expect(err).NotTo(HaveOccurred())
 	defer resp.Body.Close()
 	config := framework.ExpectStatusAndDecode[struct {
 		Modules []string `json:"modules"`
 	}](Default, resp, http.StatusOK)
 	if !slices.Contains(config.Modules, "ai-hub") {
-		Skip("the AI Hub module is off (list ai-hub in amp.yaml's modules, or AMP_MODULES)")
+		Skip("the AI Hub module is off (list ai-hub in config.yaml's modules, or ACP_MODULES)")
 	}
 }
