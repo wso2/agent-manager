@@ -16,7 +16,7 @@ How an MCP proxy limits its agents with subscription plans, and what has to be i
 The plans API (`/api/v2/subscription-plans`) serves and takes each plan as a document, the shape Kubernetes resources have, so a plan can be kept in a file and applied as well as edited in the console:
 
 ```yaml
-apiVersion: ai-control-plane.choreolabs.com/v1   # the document schema's version, separate from the URL's
+apiVersion: acp.choreolabs.com/v1   # the document schema's version, separate from the URL's
 kind: SubscriptionPlan                           # must match the route
 metadata:
   name: gold                 # the plan's handle; it can't change

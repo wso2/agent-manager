@@ -103,7 +103,7 @@ describe("routing defaults", () => {
   it("keeps a saved Model with several targets and no routing without routing", () => {
     const spec = { ...modelSpecFromForm(filled()), routing: undefined };
     const doc = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Model",
       metadata: { name: "support-router" },
       spec,
@@ -117,7 +117,7 @@ describe("routing defaults", () => {
   });
   it("does not mark a single-target or routed Model as having no routing", () => {
     const routed = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Model",
       metadata: { name: "support-router" },
       spec: modelSpecFromForm(filled()),
@@ -129,7 +129,7 @@ describe("routing defaults", () => {
   });
   it("keeps a custom router's params its own, whatever their shape", () => {
     const routed = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Model",
       metadata: { name: "support-router" },
       spec: {
@@ -160,7 +160,7 @@ describe("routing defaults", () => {
 describe("any routing policy", () => {
   const doc = (routing: unknown) =>
     ({
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Model",
       metadata: { name: "support-router" },
       spec: { ...modelSpecFromForm(filled()), routing },
@@ -230,7 +230,7 @@ describe("modelSpecFromForm", () => {
   });
   it("round-trips a document", () => {
     const doc = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Model",
       metadata: { name: "support-router" },
       spec: modelSpecFromForm(filled()),
@@ -255,7 +255,7 @@ describe("modelGatewayConfigFromForm", () => {
 
   it("reads the policies back from a gateway config", () => {
     const doc = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Model",
       metadata: { name: "support-router" },
       spec: modelSpecFromForm(filled()),
@@ -302,7 +302,7 @@ describe("names the form leaves out", () => {
       weights: { a: "3", b: "1", c: "2" },
     };
     const doc = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Model",
       metadata: { name: "support-router" },
       spec: modelSpecFromForm(v),

@@ -41,7 +41,7 @@ func modelDocument(handle, modelName string, targets [][2]string, extra map[stri
 		spec[k] = v
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Model",
+		"apiVersion": "acp.choreolabs.com/v1", "kind": "Model",
 		"metadata": map[string]any{"name": handle}, "spec": spec,
 	}
 }
@@ -53,7 +53,7 @@ func endpointDocument(handle, context string, extra map[string]any) map[string]a
 		spec[k] = v
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "ModelEndpoint",
+		"apiVersion": "acp.choreolabs.com/v1", "kind": "ModelEndpoint",
 		"metadata": map[string]any{"name": handle}, "spec": spec,
 	}
 }

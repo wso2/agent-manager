@@ -72,7 +72,7 @@ func scopeUpdateTestController(scopeRepo *gwrepomocks.MCPProxyScopeRepositoryMoc
 
 // scopeDoc wraps a spec in the scope document the route takes.
 func scopeDoc(spec string) string {
-	return `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"McpProxyScope",` +
+	return `{"apiVersion":"acp.choreolabs.com/v1","kind":"McpProxyScope",` +
 		`"metadata":{"name":"write-only"},"spec":` + spec + `}`
 }
 

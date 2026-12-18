@@ -37,7 +37,7 @@ import {
 import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 
 const SERVERS = `${SERVICE_BASE}/mcp-servers`;
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const API_VERSION = "acp.choreolabs.com/v1";
 const KIND = "McpServer";
 
 export async function listMCPServers(

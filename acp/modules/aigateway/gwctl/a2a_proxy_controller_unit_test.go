@@ -101,8 +101,8 @@ func a2aProxyBody(upstream string) string {
 	if upstream != "" {
 		spec += `,"upstream":` + upstream
 	}
-	return `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"A2aProxy",` +
-		`"metadata":{"name":"weather","annotations":{"ai-control-plane.choreolabs.com/project-id":"checkout"}},` +
+	return `{"apiVersion":"acp.choreolabs.com/v1","kind":"A2aProxy",` +
+		`"metadata":{"name":"weather","annotations":{"acp.choreolabs.com/project-id":"checkout"}},` +
 		`"spec":{` + spec + `}}`
 }
 
@@ -186,7 +186,7 @@ func TestA2AProxyWritesKeepTheThreeAuthCasesApart(t *testing.T) {
 func TestA2AProxyDocumentIsChecked(t *testing.T) {
 	for name, body := range map[string]string{
 		"wrong kind":        strings.Replace(a2aProxyBody(""), `"A2aProxy"`, `"McpProxy"`, 1),
-		"no project":        strings.Replace(a2aProxyBody(""), `"ai-control-plane.choreolabs.com/project-id":"checkout"`, ``, 1),
+		"no project":        strings.Replace(a2aProxyBody(""), `"acp.choreolabs.com/project-id":"checkout"`, ``, 1),
 		"agent is not name": strings.Replace(a2aProxyBody(""), `"agent":"weather"`, `"agent":"other"`, 1),
 		"unknown protocol":  strings.Replace(a2aProxyBody(""), `"agent":"weather"`, `"agent":"weather","protocol":"mcp"`, 1),
 		"not json":          `{`,

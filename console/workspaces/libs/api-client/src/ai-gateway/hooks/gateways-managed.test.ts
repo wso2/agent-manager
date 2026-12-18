@@ -72,7 +72,7 @@ const gw = { orgName: "o", gatewayId: "g" };
 const query = { type: "EGRESS" as const };
 const env = api.gatewayEnvironment({ id: "e1", name: "default", dataplaneRef: "dp", isProduction: false, createdAt: "t" });
 const doc: GatewayDocument = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Gateway",
+  apiVersion: "acp.choreolabs.com/v1", kind: "Gateway",
   metadata: { name: "edge", uid: "g" }, spec: { displayName: "Edge", hosting: "SELF_HOSTED" },
 };
 

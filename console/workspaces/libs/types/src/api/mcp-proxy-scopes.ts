@@ -59,7 +59,7 @@ export interface MCPProxyScopeSpec {
 }
 
 export interface MCPProxyScopeDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1";
   kind: "McpProxyScope";
   metadata: DocumentMetadata;
   spec: MCPProxyScopeSpec;

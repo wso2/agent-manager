@@ -36,7 +36,7 @@ import {
 } from "./mcp-proxy-issuers";
 import type { MCPProxyIssuerDocument } from "@agent-management-platform/types";
 const body: MCPProxyIssuerDocument = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "MCPProxyIssuer",
   metadata: { name: "id/1" },
   spec: { issuer: "https://idp.example.com", audience: null, tools: [] },

@@ -58,7 +58,7 @@ export interface EvaluatorListResponse {
 
 /** An evaluator as the API reads and writes it; name is its identifier. */
 export interface EvaluatorDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1";
   kind: "Evaluator";
   metadata: DocumentMetadata;
   spec: EvaluatorSpec;

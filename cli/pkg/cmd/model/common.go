@@ -41,7 +41,7 @@ import (
 )
 
 const (
-	apiVersion = "ai-control-plane.choreolabs.com/v1"
+	apiVersion = "acp.choreolabs.com/v1"
 	// defaultVersion is the version the console gives a new Model or endpoint.
 	defaultVersion = "v1.0"
 	// gatewayNameMaxLen mirrors the spec's maxLength on a gateway name.

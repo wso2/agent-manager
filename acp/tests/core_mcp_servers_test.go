@@ -104,7 +104,7 @@ func mcpServerDocument(handle, displayName, url string, auth map[string]any) map
 		upstream["auth"] = auth
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "McpServer",
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{

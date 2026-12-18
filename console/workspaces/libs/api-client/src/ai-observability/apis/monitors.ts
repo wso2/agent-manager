@@ -73,7 +73,7 @@ function monitorPath(params: GetMonitorPathParams, suffix = ""): string {
   return monitorsPath(params, `/${encodeRequired(params.monitorName, "monitorName")}${suffix}`);
 }
 
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const API_VERSION = "acp.choreolabs.com/v1";
 
 /** The most monitors one list page holds. */
 const MONITOR_PAGE = 100;

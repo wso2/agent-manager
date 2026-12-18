@@ -73,7 +73,7 @@ export async function connectObservabilityPlane(
 ): Promise<ObservabilityPlaneCredential> {
   const token = getToken ? await getToken() : undefined;
   const doc: ObservabilityPlaneDocument = {
-    apiVersion: "ai-control-plane.choreolabs.com/v1",
+    apiVersion: "acp.choreolabs.com/v1",
     kind: "ObservabilityPlane",
     spec: body,
   };

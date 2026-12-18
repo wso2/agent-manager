@@ -38,7 +38,7 @@ const params = { orgName: "my org", projName: "p/1" };
 const PROJECTS = "/api/v2/projects";
 const PROJECT = "/api/v2/projects/p%2F1";
 const doc = (name: string, spec: object) => ({
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "Project",
   metadata: { name },
   spec,

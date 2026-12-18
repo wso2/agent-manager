@@ -29,7 +29,7 @@ vi.mock("@agent-management-platform/shared-component", () => ({
   ),
 }));
 const entry: MCPProxyIssuerDocument = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "MCPProxyIssuer",
   metadata: { name: "corp" },
   spec: { issuer: "https://idp.example" },

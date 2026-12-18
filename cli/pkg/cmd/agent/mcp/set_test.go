@@ -50,10 +50,10 @@ func Test_runSet_createsWhenAbsent(t *testing.T) {
 	if err := runSet(context.Background(), opts); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if meta, _ := posted["metadata"].(map[string]any); meta["name"] != "primary" || annotationsOf(meta)["ai-control-plane.choreolabs.com/project-id"] != "triage" {
+	if meta, _ := posted["metadata"].(map[string]any); meta["name"] != "primary" || annotationsOf(meta)["acp.choreolabs.com/project-id"] != "triage" {
 		t.Errorf("posted metadata = %v, want primary in triage", posted["metadata"])
 	}
-	if meta, _ := posted["metadata"].(map[string]any); annotationsOf(meta)["ai-control-plane.choreolabs.com/agent"] != "order-bot" {
+	if meta, _ := posted["metadata"].(map[string]any); annotationsOf(meta)["acp.choreolabs.com/agent"] != "order-bot" {
 		t.Errorf("posted annotations = %v, want the agent annotation set to order-bot", annotationsOf(meta))
 	}
 	if posted["kind"] != "AgentMcpConfig" {
@@ -97,7 +97,7 @@ func Test_runSet_updateKeepsStoredFields(t *testing.T) {
 	if _, ok := put["status"]; ok {
 		t.Errorf("status was sent back: %v", put["status"])
 	}
-	if meta, _ := put["metadata"].(map[string]any); annotationsOf(meta)["ai-control-plane.choreolabs.com/agent"] != "order-bot" {
+	if meta, _ := put["metadata"].(map[string]any); annotationsOf(meta)["acp.choreolabs.com/agent"] != "order-bot" {
 		t.Errorf("put annotations = %v, want the agent annotation set to order-bot", annotationsOf(meta))
 	}
 }

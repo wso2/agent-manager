@@ -116,7 +116,7 @@ func budgetDocumentProperty(verb string) map[string]any {
 	return map[string]any{
 		"type": "object",
 		"description": "Required. The Budget document to " + verb + ", as the REST API takes it: " +
-			`{"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Budget", "metadata": {"name": ..., "labels": [...]}, ` +
+			`{"apiVersion": "acp.choreolabs.com/v1", "kind": "Budget", "metadata": {"name": ..., "labels": [...]}, ` +
 			`"spec": {"displayName": ..., "description": ..., "status": "active"|"inactive", "limit": {"amount": "100.00", "period": "monthly", "action": "block"|"allow", "blockAt": 100, "splitBy": ...}, ` +
 			`"filters": [{"type": "project"|"agent"|"apiKey"|"llmProvider"|"model"|"attribute", "id": ...}], "exemptions": [...], "warnings": {...}}}. ` +
 			"Unknown fields are refused. get_budget returns a budget in this shape.",

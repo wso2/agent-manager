@@ -37,7 +37,7 @@ func coreMCPServerDoc(handle, url string, tools ...string) map[string]any {
 		listed = append(listed, map[string]any{"name": tl})
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "McpServer",
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{
@@ -119,7 +119,7 @@ func (a *intAPI) deploymentsOf(artifact string) int {
 func mcpFrontingProxyDoc(server string, gateways ...string) map[string]any {
 	handle := server
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "McpProxy",
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{

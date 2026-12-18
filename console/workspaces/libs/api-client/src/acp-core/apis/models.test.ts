@@ -218,7 +218,7 @@ describe("listing every page", () => {
 describe("Model documents", () => {
   it("wraps specs in the document envelope", () => {
     expect(doc).toEqual({
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Model",
       metadata: { name: "chat-standard" },
       spec,
