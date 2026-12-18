@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -82,6 +83,10 @@ func NewAgentThunderReconcilerService(
 
 func (s *agentThunderReconcilerService) Start(ctx context.Context) error {
 	s.logger.Info("Initializing agent thunder provisioning reconciler")
+	// Records the reconciler writes on its own name it as the actor, not an anonymous caller.
+	ctx = audit.WithSource(ctx, audit.Source{
+		Surface: audit.SurfaceSystem, ActorType: audit.ActorSystem, ActorID: systemActorAgentThunderReconciler,
+	})
 	// Own goroutine, independent of runLoop's ticker: a large backfill (see its
 	// own doc comment) must never delay the time-sensitive PENDING-binding
 	// retry cycle below.

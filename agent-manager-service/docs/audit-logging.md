@@ -92,7 +92,7 @@ Every record carries these fields where they apply; empty fields are omitted.
 | `surface` | Entry point: `api` · `mcp` · `internal` · `system` · `publisher`. |
 | `sourceIp` | The leftmost `X-Forwarded-For` hop, falling back to `X-Real-IP` and then the peer address (`utils.ClientIP`). Gateway authentication failures carry the address the trusted proxies report instead (`utils.TrustedClientIP`; see [Denials](#denials)). |
 | `userAgent` | Distinguishes the console from `amctl` from a script. |
-| `correlationId` | Ties the record to the request logs; matches the `x-correlation-id` response header. |
+| `correlationId` | Ties the record to the request logs; matches the `x-correlation-id` response header. Shared by every record of one request, so it is what groups an operation: the route's own record, the keys and identities it issued, the build it triggered and the restarts it caused, including work the request hands off to finish after it returns. Taken from the caller's `x-correlation-id` header when one is sent, otherwise generated for each request and MCP call. Records the reconciler writes on its own schedule, such as a retry of agent identity provisioning, have `-`. |
 | `requestMethod` · `requestPath` | HTTP verb and the **route pattern**, never the raw URL. The one exception is `authn:failure` on the REST edge: the token is rejected before route matching, so the record carries the URL path — without its query string. |
 | `ouId` · `orgHandle` | Tenant, taken from the token — never from the URL path. |
 | `resourceType` · `resourceId` · `resourceName` | What was acted on. Names are recorded deliberately, including secret names. |
@@ -313,6 +313,7 @@ The operations below emit a record describing what actually changed, not just th
 | Agent tokens | `agent-token:mint`, `agent-token:regenerate-tracing` | Fail-closed |
 | Agent OAuth identity | `agent-identity:provision` / `:regenerate-secret` / `:revoke-secret` / `:retry-provisioning` | Fail-closed |
 | Agent OAuth identity | `system:agent-identity-provisioned` / `system:agent-identity-exhausted` (reconciler, system actor) | Fail-open |
+| Agent restarts | `agent:restart` (a write to an agent's environment variables that rolls its pods; carries the correlation ID of what caused it) | Fail-open, ancillary |
 | Env identity credential | `service-account:configure` / `:remove` | Fail-closed |
 | Env Thunder URL | `thunder-url:set` / `:delete` | Fail-closed |
 | Privilege | `role:grant-permission` / `:revoke-permission` / `role:assign` / `:unassign` | Fail-closed |
@@ -366,6 +367,7 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `agent:read` | read | 1 info | — |
 | `agent:remove-a2a-proxy` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
 | `agent:remove-card-source` | config | 2 notice | `agentName` |
+| `agent:restart` | deployment | 2 notice | `addedVariables`, `agentName`, `changedVariables`, `environment`, `removedVariables` |
 | `agent:set-a2a-proxy` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
 | `agent:set-card-source` | config | 1 info | `agentName`, `sourceUrl` |
 | `api-key:create` | credential | 4 critical | `expiresAt`, `gatewayConnected`, `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
