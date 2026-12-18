@@ -54,7 +54,7 @@ func TestEnsureFreshToken_ZeroExpiryReturnsCachedToken(t *testing.T) {
 func expiredSessionConfig(t *testing.T, tokenURL string) (*config.Config, *config.Instance) {
 	t.Helper()
 	inst := config.Instance{
-		URL:      "https://amp.example.com",
+		URL:      "https://acp.example.com",
 		TokenURL: tokenURL,
 		Auth: config.AuthConfig{
 			GrantType:    "authorization_code",
@@ -99,21 +99,21 @@ func TestEnsureFreshToken_RefreshFailures(t *testing.T) {
 			name:        "expired refresh token asks to log in again",
 			tokenURL:    rejecting.URL,
 			wantCode:    clierr.AuthTokenExpired,
-			wantMessage: "Your session for 'work' (https://amp.example.com) has expired. Run 'amctl login' to sign in again.",
+			wantMessage: "Your session for 'work' (https://acp.example.com) has expired. Run 'amctl login' to sign in again.",
 			wantCause:   "invalid_grant",
 		},
 		{
 			name:        "authorization server error",
 			tokenURL:    failing.URL,
 			wantCode:    clierr.AuthRefreshFailed,
-			wantMessage: "Could not refresh your session for 'work' (https://amp.example.com). Run 'amctl login' to sign in again.",
+			wantMessage: "Could not refresh your session for 'work' (https://acp.example.com). Run 'amctl login' to sign in again.",
 			wantCause:   "server_error",
 		},
 		{
 			name:        "authorization server unreachable",
 			tokenURL:    unreachable.URL,
 			wantCode:    clierr.AuthRefreshFailed,
-			wantMessage: "Could not reach the authorization server to refresh your session for 'work' (https://amp.example.com).",
+			wantMessage: "Could not reach the authorization server to refresh your session for 'work' (https://acp.example.com).",
 			wantCause:   "connect",
 		},
 	}
@@ -169,7 +169,7 @@ func TestEnsureFreshToken_PasswordLoginUsesTokenUntilExpiry(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg, inst := expiredSessionConfig(t, "https://amp.example.com/auth/login")
+			cfg, inst := expiredSessionConfig(t, "https://acp.example.com/auth/login")
 			inst.Auth.GrantType = auth.GrantPassword
 			inst.Auth.RefreshToken = ""
 			inst.Auth.ClientID = ""
@@ -193,7 +193,7 @@ func TestEnsureFreshToken_PasswordLoginUsesTokenUntilExpiry(t *testing.T) {
 }
 
 func TestEnsureFreshToken_ExpiredPasswordLoginAsksToLogIn(t *testing.T) {
-	cfg, inst := expiredSessionConfig(t, "https://amp.example.com/auth/login")
+	cfg, inst := expiredSessionConfig(t, "https://acp.example.com/auth/login")
 	inst.Auth.GrantType = auth.GrantPassword
 	inst.Auth.RefreshToken = ""
 	inst.Auth.ClientID = ""

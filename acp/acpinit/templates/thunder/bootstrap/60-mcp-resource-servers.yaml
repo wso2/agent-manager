@@ -1,0 +1,49 @@
+resource_type: resource_server
+id: "acp-mcp-resource-srv"
+name: "ACP ACP MCP"
+description: "Resource identifier for the agent-manager MCP endpoint"
+identifier: {{ q (print .ACPPublicURL "/mcp") }}
+ouHandle: default
+delimiter: ":"
+resources:
+  - name: ACP
+    handle: acp
+    description: Top-level namespace for ACP MCP permissions
+  - name: Project
+    handle: project
+    parent: acp
+    description: Project operations exposed by ACP MCP
+    actions:
+      - { name: Create, handle: create, description: "Create a project" }
+      - { name: Read, handle: read, description: "View project details" }
+  - name: Environment
+    handle: environment
+    parent: acp
+    description: Environment operations exposed by ACP MCP
+    actions:
+      - { name: Read, handle: read, description: "View environment details" }
+  - name: Agent
+    handle: agent
+    parent: acp
+    description: Agent operations exposed by ACP MCP
+    actions:
+      - { name: Create, handle: create, description: "Create an agent" }
+      - { name: Read, handle: read, description: "View agent details" }
+      - { name: Build, handle: build, description: "Trigger an agent build" }
+      - { name: Act on Non-Production Environments, handle: env_non_production, description: "Deploy or suspend an agent in a non-production environment" }
+      - { name: Suspend, handle: suspend, description: "Suspend an agent deployment" }
+      - { name: Manage Token, handle: token_manage, description: "Generate agent tokens" }
+      - { name: Update, handle: update, description: "Attach LLM providers and MCP proxies to an agent" }
+  - name: LLM Provider
+    handle: llm_provider
+    parent: acp
+    description: LLM provider operations exposed by ACP MCP
+    actions:
+      - { name: Read, handle: read, description: "View LLM providers" }
+      - { name: Update, handle: update, description: "Change LLM provider guardrails" }
+  - name: MCP Server
+    handle: mcp_server
+    parent: acp
+    description: MCP server operations exposed by ACP MCP
+    actions:
+      - { name: Read, handle: read, description: "View MCP servers" }

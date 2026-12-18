@@ -22,7 +22,7 @@ import { Plus as Add, X as RemoveIcon } from "@wso2/oxygen-ui-icons-react";
 import { TextInput } from "@agent-management-platform/views";
 import { INPUT_LIMITS } from "@agent-management-platform/types";
 
-/** Mirrors the backend label rules (utils/labels.go in agent-manager-service). */
+/** Mirrors the backend label rules (utils/labels.go in acp). */
 export const MAX_LABELS_PER_RESOURCE = 10;
 const LABEL_KEY_REGEX = /^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$/;
 const LABEL_VALUE_REGEX = /^([a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9])?)?$/;

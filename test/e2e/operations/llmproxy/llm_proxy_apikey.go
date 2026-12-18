@@ -23,7 +23,7 @@ import (
 )
 
 // CreateLLMProxyAPIKey creates an API key for an LLM proxy.
-func CreateLLMProxyAPIKey(g Gomega, client *framework.AMPClient, projName, proxyID string, req framework.CreateLLMAPIKeyRequest) framework.CreateLLMAPIKeyResponse {
+func CreateLLMProxyAPIKey(g Gomega, client *framework.ACPClient, projName, proxyID string, req framework.CreateLLMAPIKeyRequest) framework.CreateLLMAPIKeyResponse {
 	path := URL(projName, "/"+proxyID+"/api-keys")
 
 	resp, err := client.Post(path, req)

@@ -43,7 +43,7 @@ export interface MCPPoliciesCatalogResponse
   data: MCPPolicyDefinition[];
 }
 
-/** Maps the agent-manager-service policy catalog response for MCP pickers. */
+/** Maps the acp policy catalog response for MCP pickers. */
 export function toMCPCatalog(
   resp: PolicyCatalogResponse,
 ): MCPPoliciesCatalogResponse {

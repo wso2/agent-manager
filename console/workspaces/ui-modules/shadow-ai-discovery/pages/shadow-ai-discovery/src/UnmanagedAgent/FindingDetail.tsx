@@ -861,7 +861,7 @@ function Sidebar({ f, orgName }: { f: ShadowFindingDetail; orgName: string }) {
 }
 
 /**
- * The danger zone: deletes the agent from Agent Manager, then goes back to where the page was
+ * The danger zone: deletes the agent from ACP, then goes back to where the page was
  * opened from. An onboarded agent has none, as it is managed now.
  */
 function DeleteAgentCard({ f, onDeleted }: { f: ShadowFindingDetail; onDeleted: () => void }) {
@@ -894,7 +894,7 @@ function DeleteAgentCard({ f, onDeleted }: { f: ShadowFindingDetail; onDeleted: 
             Delete this agent
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Deletes the agent and its evidence from Agent Manager. Nothing changes on the
+            Deletes the agent and its evidence from ACP. Nothing changes on the
             platform or repository.
           </Typography>
         </Box>
@@ -971,7 +971,7 @@ export function FindingDetail({
     { orgId: orgName ?? "", findingId: f.id },
   );
 
-  // A code agent is onboarded as an external agent too: Agent Manager here has no
+  // A code agent is onboarded as an external agent too: ACP here has no
   // platform-hosted agents to deploy it as.
   const actions =
     agentPath || canOnboard ? (

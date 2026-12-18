@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # stamp-product.sh — make the Compose bundle a product's distribution.
 #
-# A product (agent-manager-service/config/products.yaml) is the core plus the
+# A product (acp/config/products.yaml) is the core plus the
 # modules on by default. This writes its modules into docker-compose.yml's
 # x-modules default, names its optional modules in .env.example's
 # COMPOSE_PROFILES example, names the Helm chart after the product (Chart.yaml
@@ -24,12 +24,12 @@ MODULES="$(value modules)"
 OPTIONAL="$(value optional)"
 TITLE="$(value title)"
 DIST="$(value dist)"
-CHART_DIR="deployments/helm/amp"
+CHART_DIR="deployments/helm/acp"
 
 tmp="$(mktemp)"
-sed "s#^x-modules: &modules .*#x-modules: \&modules \${AMP_MODULES:-${MODULES},\${COMPOSE_PROFILES:-}}#" "$COMPOSE_FILE" > "$tmp"
+sed "s#^x-modules: &modules .*#x-modules: \&modules \${ACP_MODULES:-${MODULES},\${COMPOSE_PROFILES:-}}#" "$COMPOSE_FILE" > "$tmp"
 mv "$tmp" "$COMPOSE_FILE"
-grep -qF "x-modules: &modules \${AMP_MODULES:-${MODULES},\${COMPOSE_PROFILES:-}}" "$COMPOSE_FILE" \
+grep -qF "x-modules: &modules \${ACP_MODULES:-${MODULES},\${COMPOSE_PROFILES:-}}" "$COMPOSE_FILE" \
     || { echo "failed to set x-modules in $COMPOSE_FILE" >&2; exit 1; }
 
 tmp="$(mktemp)"
@@ -49,7 +49,7 @@ if [ -f "$CHART_DIR/Chart.yaml" ]; then
     # list is an error, so the chart never ships without it.
     tmp="$(mktemp)"
     sed -e "s/^name: .*/name: ${DIST}/" \
-        -e "s/^description: .*/description: ${TITLE}, the Choreo AI Management Platform on Kubernetes/" \
+        -e "s/^description: .*/description: ${TITLE}, the Choreo AI and Agent Management on Kubernetes/" \
         "$CHART_DIR/Chart.yaml" > "$tmp"
     mv "$tmp" "$CHART_DIR/Chart.yaml"
     grep -qx "name: ${DIST}" "$CHART_DIR/Chart.yaml" \

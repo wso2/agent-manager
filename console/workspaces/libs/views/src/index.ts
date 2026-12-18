@@ -16,7 +16,7 @@
  * under the License.
  */
 
-// Export AI Agent Management Platform views
+// Export ACP views
 export * from './component';
 
 // Export agent icons

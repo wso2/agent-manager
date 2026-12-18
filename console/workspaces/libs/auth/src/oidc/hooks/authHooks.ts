@@ -23,7 +23,7 @@ import { userInfoFromUser } from "../claims";
 import { OIDCContext } from "../AuthProvider";
 
 /** Set by a sign-out that only ended the console's session. */
-const REAUTHENTICATE = "amp.oidc.reauthenticate";
+const REAUTHENTICATE = "acp.oidc.reauthenticate";
 
 /** The sign-out URL's parameter that carries the marker when storage refuses it. */
 const REAUTHENTICATE_PARAM = "reauthenticate";

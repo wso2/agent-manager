@@ -1,11 +1,11 @@
 import { test as base } from '@playwright/test';
-import { AmpApi } from './api';
+import { AcpApi } from './api';
 import { uniqueName } from './env';
 import { STORAGE_STATE } from './global-setup';
 
 type WorkerFixtures = {
   /** API client signed in as the admin, for set-up, clean-up and read-back. */
-  api: AmpApi;
+  api: AcpApi;
   /** A project this worker owns, created through the API and removed after. */
   workerProject: string;
 };
@@ -15,7 +15,7 @@ export const test = base.extend<{}, WorkerFixtures>({
 
   api: [
     async ({}, use) => {
-      const api = await AmpApi.signIn();
+      const api = await AcpApi.signIn();
       await use(api);
       await api.dispose();
     },

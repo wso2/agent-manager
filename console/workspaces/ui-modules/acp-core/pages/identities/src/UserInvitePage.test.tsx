@@ -40,7 +40,7 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
 
 import { UserInvitePage } from "./UserInvitePage";
 
-const LINK = "https://amp.example.com/invite/abc";
+const LINK = "https://acp.example.com/invite/abc";
 
 const renderPage = () =>
   renderRoute(

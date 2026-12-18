@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <RootNamespace>AmpDotnetAgent</RootNamespace>
+    <RootNamespace>AcpDotnetAgent</RootNamespace>
     <AssemblyName>dotnet-agent</AssemblyName>
   </PropertyGroup>
 
@@ -15,7 +15,7 @@
     <PackageReference Include="Microsoft.Agents.AI" Version="1.27.0" />
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.11.0" />
     <PackageReference Include="OpenTelemetry.Exporter.Console" Version="1.20.1" />
-    <!-- OTLP/HTTP exporter that ships the gen_ai.* spans to AMP. -->
+    <!-- OTLP/HTTP exporter that ships the gen_ai.* spans to ACP. -->
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.20.1" />
   </ItemGroup>
 

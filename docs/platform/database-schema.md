@@ -1,4 +1,4 @@
-# AMP 2.x database schema
+# ACP database schema
 
 Status: in progress, development preview. Areas are added as they are agreed.
 
@@ -6,21 +6,21 @@ Diagrams: [data model](data-model.png) ([HTML](data-model.html)) and [architectu
 
 ## Intent
 
-AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. Environments stay in the schema but are internal: each org has one `default` environment that users never see. Its own database is the only source of truth for everything the control plane manages.
+ACP is a version of ACP that runs anywhere, with no OpenChoreo. Environments stay in the schema but are internal: each org has one `default` environment that users never see. Its own database is the only source of truth for everything the control plane manages.
 
 ## Decisions that shape the schema
 
-- AMP 2.x only connects external agents. Agent runtime (builds, deployments, env vars, resources, git credentials, agent kinds) are deferred; if they come back, they come as modules with their own tables. Evaluation's settings (evaluators, monitors and the judge connection) are the observability module's tables; its runs and scores are kept by the observability data plane, not in this database. A monitor's alert rules are in the module's tables too, and its alerts go out through the core's notifications.
-- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 40 tables are listed under [Gateway module tables](#gateway-module-tables), the AI Hub's seven under [AI Hub module tables](#ai-hub-module-tables) and the observability module's eleven under [Observability module tables](#observability-module-tables); `amp-core` (no modules) doesn't have them.
+- ACP only connects external agents. Agent runtime (builds, deployments, env vars, resources, git credentials, agent kinds) are deferred; if they come back, they come as modules with their own tables. Evaluation's settings (evaluators, monitors and the judge connection) are the observability module's tables; its runs and scores are kept by the observability data plane, not in this database. A monitor's alert rules are in the module's tables too, and its alerts go out through the core's notifications.
+- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 40 tables are listed under [Gateway module tables](#gateway-module-tables), the AI Hub's seven under [AI Hub module tables](#ai-hub-module-tables) and the observability module's eleven under [Observability module tables](#observability-module-tables); `acp-core` (no modules) doesn't have them.
 - Multi-tenant, with the organization taken from the caller's token. No table holds organizations: every tenant-owned row carries its `org_id`, and an organization exists in the database through its `default` environment, created on its first request.
-- Environments are kept for a later version but hidden in AMP 2.x. Every org gets one `default` environment. AMP 2.x's API and console never show or accept an environment; the service always uses the org's default. Tables that are per-environment today keep an `environment_id`, so adding more environments later needs no table changes. No deployment pipeline or promotion.
+- Environments are kept for a later version but hidden in ACP. Every org gets one `default` environment. ACP's API and console never show or accept an environment; the service always uses the org's default. Tables that are per-environment today keep an `environment_id`, so adding more environments later needs no table changes. No deployment pipeline or promotion.
 - Console login is file-based to start with: a default username and password belong to a trial org (`DEFAULT_ORG_OU_ID`); connecting an identity provider starts in the provider's own org, and the trial org's rows stay behind under its id; a file maps scopes to roles (admin, developer). No users, roles or scopes tables. Tables refer to users by username.
-- Thunder ships with AMP 2.x. With an identity provider (`auth.mode: idp`) it gives every external agent its agent ID; with file sign-in agent identities are not provisioned. Thunder keeps its own separate database; ours stores only IDs returned by Thunder's API.
-- Gateways belong to an org, with no limit per org, and are managed by the `ai-gateway` module. With `amp`, the trial org's bundled gateway is running out of the box; users add more (managed or self-hosted).
+- Thunder ships with ACP. With an identity provider (`auth.mode: idp`) it gives every external agent its agent ID; with file sign-in agent identities are not provisioned. Thunder keeps its own separate database; ours stores only IDs returned by Thunder's API.
+- Gateways belong to an org, with no limit per org, and are managed by the `ai-gateway` module. With `acp`, the trial org's bundled gateway is running out of the box; users add more (managed or self-hosted).
 - Secrets live in our database, encrypted. Production can plug in an external vault.
 - Audit log (console actions) and console usage tracking are stored in our database.
 - Traces are kept by the observability module in its own trace store (ClickHouse), outside this database; this database holds only that module's waiting messages for its data planes, the planes organizations connect, store health reports and evaluation settings (evaluators, monitors and judge connections). Runtime logs, build logs and metrics are not stored.
-- Databases: SQLite ships with AMP 2.x and holds everything. Production uses PostgreSQL 18, or SQL Server 2025 with SQL Server 2022 as the oldest supported version. Oracle is planned (wso2/agent-manager#2906).
+- Databases: SQLite ships with ACP and holds everything. Production uses PostgreSQL 18, or SQL Server 2025 with SQL Server 2022 as the oldest supported version. Oracle is planned (wso2/agent-manager#2906).
 
 ## Database rules
 
@@ -51,7 +51,7 @@ On SQL Server, IDs and text are `NCHAR`/`NVARCHAR` and times `DATETIMEOFFSET`, b
 8. No unique keys on nullable columns (SQL Server allows only one NULL in a unique key).
 9. Comparisons are case-sensitive on every database. On SQL Server every text column uses the binary collation `Latin1_General_100_BIN2`, whatever the database's default; case-insensitive searches lower both sides (`LOWER(col) LIKE LOWER(?)`).
 10. No database-specific SQL in queries: every query is written once and runs unchanged on every database, with no per-database repositories. Upserts are an insert in a savepoint, then an update (or nothing) on a duplicate-key error. Job claims are lease updates: select candidate ids, then `UPDATE … SET claimed_by, claimed_until WHERE id IN (…)` and the lease is free or expired, then read back the claimed rows. A row is locked for a transaction by updating it first. Singleton workers take a lease row in `locks`. Paging is GORM's `Limit` and `Offset`, never raw `LIMIT` (SQL Server has `OFFSET … FETCH`), and search patterns come from `dbx.LikePattern` with `dbx.LikeEscape`, which also escape `[` (a character class in SQL Server's `LIKE`). Only connection setup, DDL (rule 11), error mapping (`pkg/dberr`) and the steps in `pkg/dbx` differ per database: `ReadSnapshot` (one snapshot for several reads; on SQL Server on a connection of its own, as SQL Server keeps a session's isolation level after its transaction), `BoundStatements` (PostgreSQL's `statement_timeout`; SQL Server's `LOCK_TIMEOUT`, which bounds only a lock wait, so a module statement stuck any other way fails the whole operation there), and the savepoint steps (`ReleaseSavepoint`, and `RollbackToSavepoint`, which reports `ErrTxEnded` when SQL Server ended the transaction, as it does for a deadlock victim). `db/portability_test.go` refuses new database-specific SQL. SQLite needs foreign keys switched on per connection and every transaction started as `BEGIN IMMEDIATE`. GORM's own upsert and row-lock clauses are not used: its SQL Server dialect renders `FOR UPDATE` (rejected) and `MERGE`, and SQLite silently drops row locks.
-11. One migration folder per database, same version numbers across all four. SQLite column changes rebuild the table. Agent Manager applies migrations itself only on SQLite. On other databases the operator applies them: `make schema` renders PostgreSQL's into `deployments/compose/db/postgres/schema.sql` and SQL Server's into `deployments/compose/db/sqlserver/schema.sql` (core, then modules in name order, with their history rows, in one transaction), and the server only checks that every migration it carries is recorded. Once released, a migration is never edited; a change is a new one.
+11. One migration folder per database, same version numbers across all four. SQLite column changes rebuild the table. ACP applies migrations itself only on SQLite. On other databases the operator applies them: `make schema` renders PostgreSQL's into `deployments/compose/db/postgres/schema.sql` and SQL Server's into `deployments/compose/db/sqlserver/schema.sql` (core, then modules in name order, with their history rows, in one transaction), and the server only checks that every migration it carries is recorded. Once released, a migration is never edited; a change is a new one.
 12. Time on SQLite: columns are declared `TIMESTAMP` because the pure-Go driver only parses stored text back into a time for columns declared DATE, DATETIME or TIMESTAMP (a TEXT column fails to scan). Values stay ISO 8601 text, always UTC, in the driver's layout `2006-01-02 15:04:05.999999999-07:00` (pinned with `_time_format=sqlite` in the connection string). UTC values end in `+00:00`, and because `+` sorts before `.`, text order is time order even with mixed fractional seconds; a `Z` suffix would break that. Times computed in SQL (`MAX(created_at)`, `COALESCE(...)`) lose the declared type on SQLite and come back as strings: compute them in the app or scan them as text. Reading a TIMESTAMP column into a Go string does not return the stored text (the driver parses it and database/sql formats it as RFC 3339), so never compare times as strings in Go; use `CAST(col AS TEXT)` when the raw stored text is needed.
 
 ### locks
@@ -92,7 +92,7 @@ Unique: (org_id, name); (org_id, id) for child composite keys.
 
 ### Behaviour
 
-- With file sign-in, every start makes sure the trial org (`default.org_ou_id`, `default.org_handle` in `amp.yaml`) has its `default` environment; the core does this before modules start, so it works with or without modules and modules can rely on it. With an identity provider nothing is set up at startup: the provider's org gets its environment on its first request. When the `ai-gateway` module is on, it then seeds at startup the default gateway its `amp.yaml` entry configures (`default_gateway_*`) in the core's default org (`default.org_ou_id`, the trial org by default) with its registration token, attached to that org's default environment, and keeps an existing gateway and token.
+- With file sign-in, every start makes sure the trial org (`default.org_ou_id`, `default.org_handle` in `config.yaml`) has its `default` environment; the core does this before modules start, so it works with or without modules and modules can rely on it. With an identity provider nothing is set up at startup: the provider's org gets its environment on its first request. When the `ai-gateway` module is on, it then seeds at startup the default gateway its `config.yaml` entry configures (`default_gateway_*`) in the core's default org (`default.org_ou_id`, the trial org by default) with its registration token, attached to that org's default environment, and keeps an existing gateway and token.
 - Orgs are never renamed or deleted here; they belong to the identity provider. Connecting one starts in its own org, with no gateway until one is registered; the trial org's rows stay under the trial id and come back if sign-in returns to file.
 - Deleting a project is refused while it still has agents, LLM proxies or MCP proxies; the conflict names what is left, to be deleted first. Its event subscriptions and its entries in event destinations' project lists are removed in the same transaction, before the project row.
 - Dropped from today's API: org `namespace`, project `deploymentPipeline`. There is no pipeline table.
@@ -105,14 +105,14 @@ Unique: (org_id, name); (org_id, id) for child composite keys.
 |---|---|---|---|
 | id | ID | no | PK |
 | org_id | ID | no | The organization's id; no foreign key. |
-| name | short text (63) | no | `default` in AMP 2.x. Same pattern as project `name`. Immutable. |
+| name | short text (63) | no | `default` in ACP. Same pattern as project `name`. Immutable. |
 | display_name | short text (255) | no | |
 | is_production | yes/no | no | `0` for the seeded default. Kept for the full product. |
 | created_at, updated_at | time | no | |
 
 Unique: (org_id, name); (org_id, id) for child composite keys.
 
-- AMP 2.x never creates, renames or deletes environments after seeding. The service looks up the org's `default` environment (cached per org) and uses it wherever a per-environment row is read or written.
+- ACP never creates, renames or deletes environments after seeding. The service looks up the org's `default` environment (cached per org) and uses it wherever a per-environment row is read or written.
 - Per-environment tables point at it through (org_id, environment_id) → environments(org_id, id), no cascade. Their rows are deleted through their owner (agent, gateway, MCP proxy), which keeps one cascade path per table (rule 7).
 - OpenChoreo's data-plane reference, DNS prefix and pipeline fields are not carried over.
 - The full product adds more rows here, plus a pipeline table, without changing the per-environment tables.
@@ -293,7 +293,7 @@ PK (plan_id, condition_id).
 
 ### managed_resources
 
-Which module manages a core row it keeps in sync with an outside system, such as an LLM provider a connected gateway pushes. A row absent here was created in Agent Manager.
+Which module manages a core row it keeps in sync with an outside system, such as an LLM provider a connected gateway pushes. A row absent here was created in ACP.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
@@ -312,7 +312,7 @@ Primary key: (kind, resource_id). Index: (org_id, kind, manager).
 
 ## Agents and secrets
 
-AMP 2.x has external agents only. Runtime tables (build settings, builds, deployments, env vars, resources, health checks, instrumentation) are added later if hosted agents land in AMP 2.x.
+ACP has external agents only. Runtime tables (build settings, builds, deployments, env vars, resources, health checks, instrumentation) are added later if hosted agents land in ACP.
 
 ### agents
 
@@ -323,7 +323,7 @@ AMP 2.x has external agents only. Runtime tables (build settings, builds, deploy
 | name | short text (63) | no | Unique per org (today's behaviour; gateway artifacts key on it). Immutable. |
 | display_name | short text (255) | no | |
 | description | short text (1000) | yes | |
-| provisioning_type | short text (16) | no | CHECK `external` or `internal`. `external` in AMP 2.x; `internal` reserved for the full product. The API's `agentType.type` is derived from it (`external` → `external-agent-api`, `internal` → `agent-api`) rather than stored. |
+| provisioning_type | short text (16) | no | CHECK `external` or `internal`. `external` in ACP; `internal` reserved for the full product. The API's `agentType.type` is derived from it (`external` → `external-agent-api`, `internal` → `agent-api`) rather than stored. |
 | deleting_at | time | yes | Set before external identity cleanup so updates cannot assign a new identity during deletion; a retry may resume cleanup. |
 | created_by | short text (255) | yes | |
 | created_at, updated_at | time | no | |
@@ -343,7 +343,7 @@ PK (agent_id, label_key). Index (org_id, label_key, label_value). At most 10 per
 
 ### agent_identities
 
-One row per agent per environment (one in AMP 2.x): its Thunder identity and the provisioning queue. Replaces `agent_thunder_clients`. PK (agent_id, environment_id).
+One row per agent per environment (one in ACP): its Thunder identity and the provisioning queue. Replaces `agent_thunder_clients`. PK (agent_id, environment_id).
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
@@ -410,15 +410,15 @@ One row per agent per environment, in the `ai-gateway` module (`mod_ai_gateway_a
 
 Index (org_id, owner_kind, owner_id). Core tables reference a secret by its id (FK, no action) and the service deletes it after the owner: event destinations by `secret_id`, identity providers by `credential_ref` and OAuth2 keys by `registration_token_ref`. Modules reach theirs only through `rt.Secrets()` by path: the AI Gateway keeps its LLM provider and LLM proxy upstream auth, MCP endpoint upstream auth and A2A upstream auth there, each written and deleted in its row's transaction, and the row's configuration carries the path as its `secretRef`; its rows hold no secret columns. Module secrets go through the same vault and jobs as core ones.
 
-Values go through a vault (`agent-manager-service/vault`), selected by `SECRET_VAULT_PROVIDER`. The built-in `local` vault encrypts into the row. An external vault is a Go package that implements `vault.ExternalVault` and registers itself with `vault.Register`. It reserves a version-specific reference from the promotion job ID before writing. Retrying the job writes the same value under the same reference. Destroying the reference prevents an interrupted attempt from recreating it. Rows are opened by the vault named in `provider`. The local vault stays loaded, and `SECRET_VAULT_READERS` lists previous external providers still needed for reads and cleanup. `ENCRYPTION_KEY_PREVIOUS` keeps values sealed before a key rotation readable. The Compose file sets it from `AMP_ENCRYPTION_KEY_PREVIOUS`.
+Values go through a vault (`acp/vault`), selected by `SECRET_VAULT_PROVIDER`. The built-in `local` vault encrypts into the row. An external vault is a Go package that implements `vault.ExternalVault` and registers itself with `vault.Register`. It reserves a version-specific reference from the promotion job ID before writing. Retrying the job writes the same value under the same reference. Destroying the reference prevents an interrupted attempt from recreating it. Rows are opened by the vault named in `provider`. The local vault stays loaded, and `SECRET_VAULT_READERS` lists previous external providers still needed for reads and cleanup. `ENCRYPTION_KEY_PREVIOUS` keeps values sealed before a key rotation readable. The Compose file sets it from `ACP_ENCRYPTION_KEY_PREVIOUS`.
 
 During an upgrade or rollback involving a pre-vault binary, keep the local vault, use the same `ENCRYPTION_KEY` on all replicas, and leave `SECRET_VAULT_BIND_LOCAL_ROWS=false` (the default). The local vault writes the legacy AES-GCM format in this mode. After all replicas support the vault and the rollback window has closed, set `SECRET_VAULT_BIND_LOCAL_ROWS=true` to bind newly written local ciphertext to its organization and secret ID. Existing values remain readable and are resealed on update. Enabling row binding, switching to an external vault, or rotating the encryption key can make newly written credentials unreadable by pre-vault replicas. Turning row binding off changes future writes only.
 
 ### Standalone OpenBao
 
-Run OpenBao independently of AMP and enable a dedicated KV v2 mount. Follow the [Compose setup](../../deployments/compose/README.md#store-secrets-in-openbao) to install the policy, create an AppRole and provision its secret ID file. For a custom mount, replace the `secret/` prefix on all three KV policy paths with the mount name followed by `/`. Leave the auth and system paths unchanged.
+Run OpenBao independently of ACP and enable a dedicated KV v2 mount. Follow the [Compose setup](../../deployments/compose/README.md#store-secrets-in-openbao) to install the policy, create an AppRole and provision its secret ID file. For a custom mount, replace the `secret/` prefix on all three KV policy paths with the mount name followed by `/`. Leave the auth and system paths unchanged.
 
-Use AppRole for production. Set `SECRET_VAULT_PROVIDER=openbao`, `OPENBAO_ADDR`, `OPENBAO_AUTH_METHOD=approle`, `OPENBAO_APPROLE_ROLE_ID` and `OPENBAO_APPROLE_SECRET_ID_FILE`. Leave `OPENBAO_TOKEN` unset. The [configuration reference](configuration.md#secrets-and-state) distinguishes the auth mount (`OPENBAO_APPROLE_MOUNT`) from the KV mount (`OPENBAO_KV_MOUNT`). In Compose, set these in `amp.yaml`.
+Use AppRole for production. Set `SECRET_VAULT_PROVIDER=openbao`, `OPENBAO_ADDR`, `OPENBAO_AUTH_METHOD=approle`, `OPENBAO_APPROLE_ROLE_ID` and `OPENBAO_APPROLE_SECRET_ID_FILE`. Leave `OPENBAO_TOKEN` unset. The [configuration reference](configuration.md#secrets-and-state) distinguishes the auth mount (`OPENBAO_APPROLE_MOUNT`) from the KV mount (`OPENBAO_KV_MOUNT`). In Compose, set these in `config.yaml`.
 
 ```yaml
 secret:
@@ -434,18 +434,18 @@ openbao:
 
 For development with a fixed token, omit `auth_method` and all `approle_*` keys and use `token: "${file:/run/secrets/openbao-token}"` instead.
 
-For a server on the host, `OPENBAO_ADDR` must be reachable from inside the API container. The API accepts an `https://` origin, or plain `http://` only on a loopback host (`localhost`, `127.0.0.1`, `[::1]`); certificates are verified and redirects are refused. A dev server on the host reached from the container (for example `http://host.docker.internal:8200`) or on a Docker bridge IP is not loopback: set `OPENBAO_ALLOW_INSECURE_HTTP=true` only for such a disposable development or test server, since it sends the token unencrypted. Use HTTPS and a trusted CA outside local development. The separate `GET /healthz/vault` check creates one nonsecret probe value at `amp/healthz` in the mount and reads it back, and reports unhealthy unless the mount answers as KV v2 and the token may create, read, destroy and delete values under `amp/`. Give the token as a `${file:...}` or `${env:...}` reference rather than writing it into `amp.yaml`, and use a separate mount per AMP deployment.
+For a server on the host, `OPENBAO_ADDR` must be reachable from inside the API container. The API accepts an `https://` origin, or plain `http://` only on a loopback host (`localhost`, `127.0.0.1`, `[::1]`); certificates are verified and redirects are refused. A dev server on the host reached from the container (for example `http://host.docker.internal:8200`) or on a Docker bridge IP is not loopback: set `OPENBAO_ALLOW_INSECURE_HTTP=true` only for such a disposable development or test server, since it sends the token unencrypted. Use HTTPS and a trusted CA outside local development. The separate `GET /healthz/vault` check creates one nonsecret probe value at `acp/healthz` in the mount and reads it back, and reports unhealthy unless the mount answers as KV v2 and the token may create, read, destroy and delete values under `acp/`. Give the token as a `${file:...}` or `${env:...}` reference rather than writing it into `config.yaml`, and use a separate mount per ACP deployment.
 
-For a mount named `secret`, the API token needs this OpenBao policy. It is kept in `agent-manager-service/vault/openbao/policy.hcl`, and the standalone bundle ships a copy as `openbao-policy.hcl`; CI runs the OpenBao tests with tokens limited to it. The last three paths let an AppRole token renew itself, let AMP tell an expired token from a denied operation, and let `/healthz/vault` confirm the token may write and clean up values; tokens otherwise get them from OpenBao's `default` policy:
+For a mount named `secret`, the API token needs this OpenBao policy. It is kept in `acp/vault/openbao/policy.hcl`, and the standalone bundle ships a copy as `openbao-policy.hcl`; CI runs the OpenBao tests with tokens limited to it. The last three paths let an AppRole token renew itself, let ACP tell an expired token from a denied operation, and let `/healthz/vault` confirm the token may write and clean up values; tokens otherwise get them from OpenBao's `default` policy:
 
 ```hcl
-path "secret/data/amp/*" {
+path "secret/data/acp/*" {
   capabilities = ["create", "read"]
 }
-path "secret/destroy/amp/*" {
+path "secret/destroy/acp/*" {
   capabilities = ["update"]
 }
-path "secret/metadata/amp/*" {
+path "secret/metadata/acp/*" {
   capabilities = ["delete"]
 }
 path "auth/token/lookup-self" {
@@ -465,23 +465,23 @@ The API reserves a cleanup job before staging a credential in OpenBao, outside t
 
 Module code writes through `rt.Secrets()`. Under OpenBao, a `Put` inside a transaction (`In(tx)`) needs the context returned by `Prepare` for the same path and value, called before the transaction opens. Hooks run inside the core's transaction, so they can read and delete module secrets but cannot write them under OpenBao.
 
-To test against a disposable standalone server, start `bao server -dev -dev-listen-address=127.0.0.1:8200` in a separate process. Export `OPENBAO_ADDR=http://127.0.0.1:8200` and the dev token as `OPENBAO_TOKEN`, then run `make test-integration` from `agent-manager-service`. The suite runs `TestStandaloneOpenBaoReferenceOnly` and `TestStandaloneOpenBaoAppRole` when the address is set.
+To test against a disposable standalone server, start `bao server -dev -dev-listen-address=127.0.0.1:8200` in a separate process. Export `OPENBAO_ADDR=http://127.0.0.1:8200` and the dev token as `OPENBAO_TOKEN`, then run `make test-integration` from `acp`. The suite runs `TestStandaloneOpenBaoReferenceOnly` and `TestStandaloneOpenBaoAppRole` when the address is set.
 
 
 ### HashiCorp Vault
 
-HashiCorp Vault serves the same KV v2, token and AppRole API as OpenBao, so the `hcvault` provider is the same vault (`agent-manager-service/vault/kvv2`) under its own name: everything above applies, with `SECRET_VAULT_PROVIDER=hcvault`, `HCVAULT_*` settings in place of `OPENBAO_*`, and an `hcvault:` block in `amp.yaml`. Rows it writes record `hcvault` in `provider`, so values written to OpenBao stay readable only while `openbao` is loaded as a reader. On Vault Enterprise or HCP Vault Dedicated, set `HCVAULT_NAMESPACE` (for example `admin`); AMP sends it as `X-Vault-Namespace` on every request, logins included, and the paths below stay relative to it.
+HashiCorp Vault serves the same KV v2, token and AppRole API as OpenBao, so the `hcvault` provider is the same vault (`acp/vault/kvv2`) under its own name: everything above applies, with `SECRET_VAULT_PROVIDER=hcvault`, `HCVAULT_*` settings in place of `OPENBAO_*`, and an `hcvault:` block in `config.yaml`. Rows it writes record `hcvault` in `provider`, so values written to OpenBao stay readable only while `openbao` is loaded as a reader. On Vault Enterprise or HCP Vault Dedicated, set `HCVAULT_NAMESPACE` (for example `admin`); ACP sends it as `X-Vault-Namespace` on every request, logins included, and the paths below stay relative to it.
 
-For a mount named `secret`, the API token needs this Vault policy, the same as OpenBao's. It is kept in `agent-manager-service/vault/hashicorp/policy.hcl`, and the standalone bundle ships a copy as `hcvault-policy.hcl`; CI runs the Vault tests with tokens limited to it:
+For a mount named `secret`, the API token needs this Vault policy, the same as OpenBao's. It is kept in `acp/vault/hashicorp/policy.hcl`, and the standalone bundle ships a copy as `hcvault-policy.hcl`; CI runs the Vault tests with tokens limited to it:
 
 ```hcl
-path "secret/data/amp/*" {
+path "secret/data/acp/*" {
   capabilities = ["create", "read"]
 }
-path "secret/destroy/amp/*" {
+path "secret/destroy/acp/*" {
   capabilities = ["update"]
 }
-path "secret/metadata/amp/*" {
+path "secret/metadata/acp/*" {
   capabilities = ["delete"]
 }
 path "auth/token/lookup-self" {
@@ -531,7 +531,7 @@ Common changes to every existing table here: `ou_id` becomes `org_id`, the organ
 ### Gateways
 
 - `gateways`: org_id, name (unique per org), display_name, description, functionality_type (ingress | egress | both), hosting (managed | self_hosted), vhost, runtime_url, is_critical, is_active, properties (JSON), manifest (JSON). No limit per org: first start seeds one; users add more (managed or self-hosted).
-- `gateway_environments` (was `gateway_environment_mappings`): PK (gateway_id, environment_id), org_id. Cascade from the gateway. A new gateway is attached to the org's default environment automatically; AMP 2.x never asks.
+- `gateway_environments` (was `gateway_environment_mappings`): PK (gateway_id, environment_id), org_id. Cascade from the gateway. A new gateway is attached to the org's default environment automatically; ACP never asks.
 - `environment_default_gateways` (replaces the `org_default_gateways` draft): PK (environment_id, role), org_id, role ingress | egress, gateway_id. FK (gateway_id, environment_id) → gateway_environments, no action: the default must be attached to that environment, and the gateway can't be detached or deleted while it is a default. First start points both roles at the bundled gateway. Anything placed automatically (agent model-config proxies, A2A routes, MCP mappings) goes to the matching default; users can change it or pick a gateway explicitly. A gateway can't be deleted while it is a default. This also replaces today's "at most one ingress per environment" migration checks with a plain key.
 - `gateway_tokens`: + org_id. `token_prefix` plain unique (was unique among active only).
 - `gateway_event_states`, `gateway_events` (were `eventhub_*`): gateway_id becomes a real FK, cascade. event_data is JSON. Index (gateway_id, seq).
@@ -576,9 +576,9 @@ OAuth2 authorization servers that issue tokens for an org's applications (the AP
 - `mcp_proxy_mappings`: unchanged apart from common changes.
 - `mcp_proxy_scopes`: unique (mcp_proxy_id, action), description.
 - `mcp_proxy_scope_tools`: (scope_id, tool_name) PK; replaces the JSON tools list because agent-identity screens look scopes up by tool.
-- `mcp_proxy_endpoints`: cascade from the proxy: an endpoint's gateway settings (resilience, policies, security). The upstream, its credential, the tools and MCP versions are the MCP server's. A project proxy's binding would keep its source component's upstream instead, but nothing in AMP 2.x creates a project proxy (see below). Unique (mcp_proxy_id, id) for the child key below. AMP 2.x creates one endpoint per proxy.
-- `mcp_proxy_endpoint_environments`: PK (endpoint_id, environment_id), mcp_proxy_id, artifact_id (not null, unique, no action), status. One FK (mcp_proxy_id, endpoint_id) → mcp_proxy_endpoints(mcp_proxy_id, id) cascade, so there is one cascade path; deleting the proxy deletes these artifacts in the service. Unique (mcp_proxy_id, environment_id) keeps "one endpoint per environment per proxy". AMP 2.x has one row: the single endpoint in the default environment.
-- A project MCP proxy (`project_id` set, exposing a hosted agent's own MCP endpoint) can be read and listed in AMP 2.x through the org routes, and deleted there with the same teardown as an org proxy once the agent it exposes (`configuration.source.componentName` in its project) is gone, even once its project row is gone (reading it then fails), but nothing in AMP 2.x creates one: the API has no route for it.
+- `mcp_proxy_endpoints`: cascade from the proxy: an endpoint's gateway settings (resilience, policies, security). The upstream, its credential, the tools and MCP versions are the MCP server's. A project proxy's binding would keep its source component's upstream instead, but nothing in ACP creates a project proxy (see below). Unique (mcp_proxy_id, id) for the child key below. ACP creates one endpoint per proxy.
+- `mcp_proxy_endpoint_environments`: PK (endpoint_id, environment_id), mcp_proxy_id, artifact_id (not null, unique, no action), status. One FK (mcp_proxy_id, endpoint_id) → mcp_proxy_endpoints(mcp_proxy_id, id) cascade, so there is one cascade path; deleting the proxy deletes these artifacts in the service. Unique (mcp_proxy_id, environment_id) keeps "one endpoint per environment per proxy". ACP has one row: the single endpoint in the default environment.
+- A project MCP proxy (`project_id` set, exposing a hosted agent's own MCP endpoint) can be read and listed in ACP through the org routes, and deleted there with the same teardown as an org proxy once the agent it exposes (`configuration.source.componentName` in its project) is gone, even once its project row is gone (reading it then fails), but nothing in ACP creates one: the API has no route for it.
 
 ### A2A
 
@@ -590,7 +590,7 @@ One row per agent per environment each, unique (agent_id, environment_id), remov
 
 ### Per-environment Thunder
 
-- `env_thunder_urls` and `env_thunder_system_clients` are not created in AMP 2.x: one Thunder ships per install, so its URL and system client come from config. If the full product gives each environment its own Thunder, these come back keyed by (org_id, environment_id).
+- `env_thunder_urls` and `env_thunder_system_clients` are not created in ACP: one Thunder ships per install, so its URL and system client come from config. If the full product gives each environment its own Thunder, these come back keyed by (org_id, environment_id).
 
 ### Deferred
 
@@ -606,7 +606,7 @@ Today: `event_destinations`, `event_subscriptions`, `event_deliveries`, `event_o
 - `event_destination_projects` (was the `projects` JSON list): PK (destination_id, project_id), org_id. Cascade from the destination; the project FK has no action, so deleting a project removes its rows in the service.
 - `event_subscriptions`: id, org_id, scope (org | project | agent, CHECK), project_id and agent_id (nullable, composite FKs; set to match the scope, CHECK), name, description, destination_id (restrict: a destination in use can't be deleted), enabled, created_by, timestamps. Cascade from the agent; project FK has no action. Index (org_id, scope, project_id, agent_id).
 - `event_subscription_types` (was `event_types` JSON): PK (subscription_id, event_type). Index (event_type).
-- `event_subscription_environments` (was `environments` JSON): PK (subscription_id, environment_id). No rows = all environments. AMP 2.x never writes rows here.
+- `event_subscription_environments` (was `environments` JSON): PK (subscription_id, environment_id). No rows = all environments. ACP never writes rows here.
 - `event_outbox`: id, org_id, body JSON, claimed_by (nullable; was `lease` with `''` for unset), claimed_until (nullable), available_at. Index (available_at, id). Claimed with the same lease update as job claims (rule 10).
 - `event_deliveries`: id, org_id, destination_id (cascade), event_id, event_type, event_scope, project_id, agent_id, environment_id (all nullable, no FK: delivery history outlives deleted projects and agents), status, attempts, response_code, last_error, delivered_at, claimed_by, claimed_until, timestamps. Unique (destination_id, event_id). Indexes (org_id, created_at), (destination_id, created_at).
 - `event_delivery_subscriptions` (was `subscription_ids` JSON + GIN index): PK (delivery_id, subscription_id). Cascade from the delivery; no FK to the subscription.
@@ -614,7 +614,7 @@ Today: `event_destinations`, `event_subscriptions`, `event_deliveries`, `event_o
 
 ### Audit log
 
-Today audit events (`audit.Event`, schema version 1) go only to stdout through `audit.Sink`. AMP 2.x adds a database sink and a read API.
+Today audit events (`audit.Event`, schema version 1) go only to stdout through `audit.Sink`. ACP adds a database sink and a read API.
 
 `audit_events`: one row per event, insert only, never updated.
 
@@ -657,7 +657,7 @@ Today audit events (`audit.Event`, schema version 1) go only to stdout through `
 
 ### Console usage
 
-Today usage events go to Moesif (`middleware/growthanalytics`): server-side feature codes from `Track` wrappers and a fixed allowlist of console events (`amp.console.*`, about 30 codes), each with a few named dimensions plus shared metadata. AMP 2.x stores them instead.
+Today usage events go to Moesif (`middleware/growthanalytics`): server-side feature codes from `Track` wrappers and a fixed allowlist of console events (`acp.console.*`, about 30 codes), each with a few named dimensions plus shared metadata. ACP stores them instead.
 
 `usage_events`: insert only.
 
@@ -667,7 +667,7 @@ Today usage events go to Moesif (`middleware/growthanalytics`): server-side feat
 | org_id | ID | yes | No FK. |
 | occurred_at | time | no | |
 | source | short text (16) | no | api, console |
-| feature_code | short text (128) | no | Taxonomy code or `amp.console.*` action. |
+| feature_code | short text (128) | no | Taxonomy code or `acp.console.*` action. |
 | username | short text (255) | yes | |
 | session_id | short text (64) | yes | Console session. |
 | status_code | whole number | yes | API events only. |
@@ -683,7 +683,7 @@ Today usage events go to Moesif (`middleware/growthanalytics`): server-side feat
 
 ## Modules
 
-Modules are compiled into the binary (`cmd/amp` links them, `cmd/amp-core` links none); which are on comes from `amp.yaml` (or `AMP_MODULES`) at boot, and nothing about it is kept in the database. Each module keeps its schema in `modules/<name>/schema/*.yaml`, rendered per database into `modules/<name>/migrations/{sqlite,postgres,sqlserver}` like the core's; every table it creates must be named `mod_<module>_<table>`, and core tables may not start with `mod_`. Every compiled-in module's tables exist whether it is on or off.
+Modules are compiled into the binary (`cmd/acp` links them, `cmd/acp-core` links none); which are on comes from `config.yaml` (or `ACP_MODULES`) at boot, and nothing about it is kept in the database. Each module keeps its schema in `modules/<name>/schema/*.yaml`, rendered per database into `modules/<name>/migrations/{sqlite,postgres,sqlserver}` like the core's; every table it creates must be named `mod_<module>_<table>`, and core tables may not start with `mod_`. Every compiled-in module's tables exist whether it is on or off.
 
 ### schema_migrations
 
@@ -760,12 +760,12 @@ Its finalize hooks do what the dropped keys did, in the core's delete transactio
 - **`import_claims`:** one row per core row the module applied for a pushed handle (PK org_id, kind, handle; kind `llm_provider_template` | `llm_provider` | `mcp_server` | `model_endpoint` | `model`), with the core row's `core_id`. `detached` keeps later pushes of the handle answering "detached". Index (org_id, kind, core_id).
 - **`import_refused_templates`:** a template a gateway pushed that a user's template of the same handle refused (PK org_id, gateway_id, template_handle). FK (org_id, gateway_id) → `gateways`, cascade.
 
-Organizations are not deleted in AMP 2.x.
+Organizations are not deleted in ACP.
 
 
 ### AI Hub module tables
 
-The `ai-hub` module (`modules/aihub`) creates its seven tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
+The `ai-hub` module (`modules/aihub`) creates its seven tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `acp-core` doesn't have them. In `acp` they are created with every compiled-in module's tables (by `acp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
 
 **mod_ai_hub_subscriptions**: subscriptions to an MCP proxy on a plan, copied in from the developer portal where the subscriber subscribed. One per subscriber and MCP proxy. The subscription key is not in this table: it is in the core's `secrets` table at `subscriptions/<id>/token`, encrypted with the core's key, and gateways get it to hash.
 
@@ -884,20 +884,20 @@ PK (org_id, publication_id, subscription_plan_id).
 
 ### Observability module tables
 
-The `observability` module (`modules/observability`) creates its eleven tables with its own migrations, rendered from `modules/observability/schema/` by `make schema`, as the AI Gateway's are. They hold no span content and no score: traces are in the module's trace store, which observability-query reads and writes outside Agent Manager ([observability](observability.md)). Monitor runs are in [observability-query's own database](observability.md#observability-querys-own-database); here is only each monitor's last run report.
+The `observability` module (`modules/observability`) creates its eleven tables with its own migrations, rendered from `modules/observability/schema/` by `make schema`, as the AI Gateway's are. They hold no span content and no score: traces are in the module's trace store, which observability-query reads and writes outside ACP ([observability](observability.md)). Monitor runs are in [observability-query's own database](observability.md#observability-querys-own-database); here is only each monitor's last run report.
 
 Scores are kept in ClickHouse beside the spans, never here or in observability-query's own database ([where a score is kept](observability.md#where-a-score-is-kept)):
 
-- **Where.** One row per organization, agent, monitor, evaluator, trace and span in the `amp_scores` table; the row of the run made later wins.
+- **Where.** One row per organization, agent, monitor, evaluator, trace and span in the `acp_scores` table; the row of the run made later wins.
 - **The filter by score.** It is a subquery on that table inside the trace list's one ClickHouse query, so a filtered list pages like any other.
-- **Expiry.** The table's TTL deletes a row `clickhouse.ttl_days` after its trace started, as the trace's spans are. Run totals stay with their run, which is deleted 400 days after it was made, or after `clickhouse.ttl_days` if that is longer, once it ended and `amp-api` confirmed its report. The last run report here stays.
+- **Expiry.** The table's TTL deletes a row `clickhouse.ttl_days` after its trace started, as the trace's spans are. Run totals stay with their run, which is deleted 400 days after it was made, or after `clickhouse.ttl_days` if that is longer, once it ended and `acp-api` confirmed its report. The last run report here stays.
 - **When ClickHouse is down.** No run is scored, and trace and score reads answer 500. This database goes on as usual.
 
 - `mod_observability_key_requests`: one row per call that waits for an agent's span key. id (PK, the `key.sign` message's ID), org_id, slot, plane_id, sealed_key (nullable: the signed key, sealed to a one-time key only the waiting call holds), created_at. Unique (org_id, slot), which caps an organization's waiting calls at 20; index (created_at). The waiting call deletes its row and its message when the key is read or the wait ends, and a new call first deletes rows older than a minute.
-- `mod_observability_plane_messages`: one row per message that waits for the data plane to confirm it on [the channel](observability.md#the-channel-to-amp-api). id (PK, the message's ID), plane_id, seq, kind, body JSON, expires_at (nullable), created_at. Index (plane_id, seq). A message is written in the transaction of the change it tells of, or by the handler of the change's event: the `agent.deleted` handler writes one per deleted agent, and the core, which records the event in the delete's transaction, redelivers it up to 10 times and drops a delivery still pending or failed after 7 days ([events](modules.md#events)). Once written, an `agent.deleted` message waits here however long the data plane is away; a `key.sign` message has an expires_at and is dropped unsent after it. The `amp-api` copy the data plane is connected to sends the rows in seq order; a confirmation deletes the row.
-- `mod_observability_plane_states`: one row per data plane, PK plane_id (`shared`, or a connected plane's id): seq, the number of its newest message, raised under the row's lock so numbers follow commit order; seen_at, when a connected `amp-api` copy last saw it (nullable); updated_at.
+- `mod_observability_plane_messages`: one row per message that waits for the data plane to confirm it on [the channel](observability.md#the-channel-to-acp-api). id (PK, the message's ID), plane_id, seq, kind, body JSON, expires_at (nullable), created_at. Index (plane_id, seq). A message is written in the transaction of the change it tells of, or by the handler of the change's event: the `agent.deleted` handler writes one per deleted agent, and the core, which records the event in the delete's transaction, redelivers it up to 10 times and drops a delivery still pending or failed after 7 days ([events](modules.md#events)). Once written, an `agent.deleted` message waits here however long the data plane is away; a `key.sign` message has an expires_at and is dropped unsent after it. The `acp-api` copy the data plane is connected to sends the rows in seq order; a confirmation deletes the row.
+- `mod_observability_plane_states`: one row per data plane, PK plane_id (`shared`, or a connected plane's id): seq, the number of its newest message, raised under the row's lock so numbers follow commit order; seen_at, when a connected `acp-api` copy last saw it (nullable); updated_at.
 - `mod_observability_reports`: the shared plane's observability-query's last report of the trace store's health, PK instance, one row per query instance: store, store_reachable, newest_span, keys_age_seconds, runner_asked_age_seconds (how long ago an evaluation runner last asked for work), runs_waiting, error, reported_at. Health shows the newest. Aggregates only. A connected plane's report is kept on its row in `mod_observability_planes`.
-- `mod_observability_planes`: one row per plane an organization's admin connected from the console. id (PK, the plane's ID), name, owner_org_id (unique: one plane per owner), otlp_endpoint, gateway_otlp_endpoint, query_url, credential_id and subject (unique: the plane's credential, by ID and subject only, never the credential; amp-api finds the plane from the subject when it opens the channel), connected_by, connected_at, first_opened_at (nullable: when its channel first opened, which moves the owner onto it), join_code_hash and join_code_expires_at (nullable: a join code's SHA-256, for one hour, cleared when used), and its observability-query's newest report: store, store_reachable, newest_span, report_error, reported_at. The shared plane has no row.
+- `mod_observability_planes`: one row per plane an organization's admin connected from the console. id (PK, the plane's ID), name, owner_org_id (unique: one plane per owner), otlp_endpoint, gateway_otlp_endpoint, query_url, credential_id and subject (unique: the plane's credential, by ID and subject only, never the credential; acp-api finds the plane from the subject when it opens the channel), connected_by, connected_at, first_opened_at (nullable: when its channel first opened, which moves the owner onto it), join_code_hash and join_code_expires_at (nullable: a join code's SHA-256, for one hour, cleared when used), and its observability-query's newest report: store, store_reachable, newest_span, report_error, reported_at. The shared plane has no row.
 - `mod_observability_plane_orgs`: which connected plane serves an organization, PK org_id: plane_id (foreign key to `mod_observability_planes`, cascade), org_handle (nullable: a joining organization's handle, for the owner's list), joined_at. Index (plane_id). An organization with no row is on the shared plane, or on none when there is no shared plane.
 - `mod_observability_evaluators`: an organization's custom evaluators, an LLM judge's prompt or Python code. id, org_id, identifier (unique per org), display_name, description, version, kind (`code` or `llm_judge`), level (`trace`, `agent` or `llm`), source, config_schema, tags, created_by, created_at, updated_at. Built-in evaluators are compiled in, not stored.
 - `mod_observability_monitors`: a saved choice of evaluators for one agent. id, org_id, project_id, agent_id, name (unique per agent), display_name, description, kind (`future` is for every interval_minutes from now on, `past` for trace_start to trace_end), sampling_ppm, started (false while stopped), alert_channels (the notification channels, by name, its alerts go to), created_by, created_at, updated_at. Deleted in its agent's delete, by the module's finalize hook, also while the module is off.

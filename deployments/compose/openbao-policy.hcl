@@ -14,13 +14,13 @@
 # specific language governing permissions and limitations
 # under the License.
 
-path "secret/data/amp/*" {
+path "secret/data/acp/*" {
   capabilities = ["create", "read"]
 }
-path "secret/destroy/amp/*" {
+path "secret/destroy/acp/*" {
   capabilities = ["update"]
 }
-path "secret/metadata/amp/*" {
+path "secret/metadata/acp/*" {
   capabilities = ["delete"]
 }
 path "auth/token/lookup-self" {

@@ -7,7 +7,7 @@ linters:
   settings:
     goheader:
       # One template for every Go module in the repository.
-      template-path: ../../agent-manager-service/.github/copyright_header.tmpl
+      template-path: ../../acp/.github/copyright_header.tmpl
       values:
         regexp:
           YEAR: "(\\d{4}|\\(\\d{4}-\\d{4}\\))"

@@ -171,7 +171,7 @@ func TestLogin_OAuthFlagsOverrideStoredPasswordInstance(t *testing.T) {
 
 func TestLogin_UsernameSwitchesStoredOAuthInstanceToFileLogin(t *testing.T) {
 	h := newLoginHarness(t, map[string]config.Instance{
-		"work": {URL: "https://amp.example.com", AuthServer: "https://idp.example.com", Auth: config.AuthConfig{
+		"work": {URL: "https://acp.example.com", AuthServer: "https://idp.example.com", Auth: config.AuthConfig{
 			GrantType: "authorization_code", ClientID: "custom-cli", Resource: "urn:x",
 		}},
 	}, "work")

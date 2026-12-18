@@ -13,10 +13,10 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/repo"
 cp -R "$REPO_ROOT/deployments" "$REPO_ROOT/.github" "$work/repo/"
-# A developer's own Compose settings (AMP_MODULES=none, say) would change what
+# A developer's own Compose settings (ACP_MODULES=none, say) would change what
 # Compose renders; the checks are about the shipped files only.
 rm -f "$work/repo/deployments/compose/.env" "$work/repo/deployments/compose/observability/.env"
-ln -s "$REPO_ROOT/agent-manager-service" "$work/repo/agent-manager-service"
+ln -s "$REPO_ROOT/acp" "$work/repo/acp"
 cd "$work/repo"
 fail=0
 check() { # check <description> <command...>
@@ -38,18 +38,18 @@ elif [[ "$out" != *"unknown product 'nope' (known: ai-gateway)"* ]]; then
 fi
 
 bash .github/scripts/stamp-product.sh ai-gateway >/dev/null
-check "x-modules default" grep -qxF 'x-modules: &modules ${AMP_MODULES:-ai-gateway,${COMPOSE_PROFILES:-}}' deployments/compose/docker-compose.yml
+check "x-modules default" grep -qxF 'x-modules: &modules ${ACP_MODULES:-ai-gateway,${COMPOSE_PROFILES:-}}' deployments/compose/docker-compose.yml
 check "COMPOSE_PROFILES example" grep -qxF '#COMPOSE_PROFILES=observability,ai-hub,shadow-ai-discovery' deployments/compose/.env.example
 check "release-product" test "$(cat .github/release-product)" = ai-gateway
 
-check "chart values product" grep -qx 'product: ai-gateway' deployments/helm/amp/values.yaml
+check "chart values product" grep -qx 'product: ai-gateway' deployments/helm/acp/values.yaml
 if command -v helm >/dev/null 2>&1; then
-	chart=deployments/helm/amp
+	chart=deployments/helm/acp
 	check "chart name" test "$(helm show chart "$chart" | sed -n 's/^name: //p')" = choreo-ai-gateway
-	check "chart description" grep -qx 'description: Choreo AI Gateway, the Choreo AI Management Platform on Kubernetes' "$chart/Chart.yaml"
+	check "chart description" grep -qx 'description: Choreo AI Gateway, the Choreo AI and Agent Management on Kubernetes' "$chart/Chart.yaml"
 	helm dependency build "$chart" >/dev/null
-	chart_modules() { # chart_modules [helm args]: the Deployment's AMP_MODULES
-		helm template amp "$chart" "$@" | grep -A1 'name: AMP_MODULES' | sed -n 's/^ *value: "\(.*\)"$/\1/p'
+	chart_modules() { # chart_modules [helm args]: the Deployment's ACP_MODULES
+		helm template acp "$chart" "$@" | grep -A1 'name: ACP_MODULES' | sed -n 's/^ *value: "\(.*\)"$/\1/p'
 	}
 	check "chart modules by default" test "$(chart_modules)" = ai-gateway
 	check "chart modules with observability" test "$(chart_modules -f "$chart/ci/observability-values.yaml")" = ai-gateway,observability
@@ -60,9 +60,9 @@ else
 fi
 
 if docker compose version >/dev/null 2>&1; then
-	modules() { # modules [COMPOSE_PROFILES]: amp-api's AMP_MODULES
-		(cd deployments/compose && env -u AMP_MODULES COMPOSE_PROFILES="${1:-}" docker compose config --format json 2>/dev/null) |
-			python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["amp-api"]["environment"]["AMP_MODULES"])'
+	modules() { # modules [COMPOSE_PROFILES]: acp-api's ACP_MODULES
+		(cd deployments/compose && env -u ACP_MODULES COMPOSE_PROFILES="${1:-}" docker compose config --format json 2>/dev/null) |
+			python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["acp-api"]["environment"]["ACP_MODULES"])'
 	}
 	check "modules with no .env" test "$(modules)" = "ai-gateway,"
 	check "modules with observability" test "$(modules observability)" = "ai-gateway,observability"
@@ -92,7 +92,7 @@ fi
 # Compose stamp and the product.
 mkdir "$work/nochart"
 cp -R "$REPO_ROOT/deployments" "$REPO_ROOT/.github" "$work/nochart/"
-ln -s "$REPO_ROOT/agent-manager-service" "$work/nochart/agent-manager-service"
+ln -s "$REPO_ROOT/acp" "$work/nochart/acp"
 rm -rf "$work/nochart/deployments/helm" "$work/nochart/deployments/compose/.env"
 if out="$(cd "$work/nochart" && bash .github/scripts/stamp-product.sh ai-gateway 2>&1)"; then
 	check "no-chart release-product" test "$(cat "$work/nochart/.github/release-product")" = ai-gateway

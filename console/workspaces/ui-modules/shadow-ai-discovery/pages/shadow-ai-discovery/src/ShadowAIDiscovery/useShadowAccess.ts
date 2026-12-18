@@ -47,7 +47,7 @@ export const NO_WRITE_ACCESS: ShadowWriteAccess = {
 };
 
 /**
- * What the caller may do in Shadow AI Discovery (Agent Manager Admins, by
+ * What the caller may do in Shadow AI Discovery (ACP Admins, by
  * default). Each button shows when the caller has the permission of the route
  * it calls; the service checks that permission again. Every list needs read.
  */

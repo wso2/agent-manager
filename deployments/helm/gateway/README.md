@@ -20,26 +20,26 @@ under the License.
 
 # AI Gateway on Kubernetes
 
-This chart runs one AI Gateway of the Choreo AI Management Platform: a gateway controller that connects to Agent Manager and takes its configuration from there, and a gateway runtime (router and policy engine) that serves agents' traffic. It is not released on its own: the product chart ([`deployments/helm/amp`](../amp/README.md)) carries it, as the bundled gateway in mode `full` and as the only thing installed in mode `gateway`, for gateways of your own in another namespace or cluster. Its values sit under `gateway.` in the product chart.
+This chart runs one AI Gateway of the Choreo AI and Agent Management: a gateway controller that connects to ACP and takes its configuration from there, and a gateway runtime (router and policy engine) that serves agents' traffic. It is not released on its own: the product chart ([`deployments/helm/acp`](../acp/README.md)) carries it, as the bundled gateway in mode `full` and as the only thing installed in mode `gateway`, for gateways of your own in another namespace or cluster. Its values sit under `gateway.` in the product chart.
 
 Every name the chart uses follows the release: a release `edge` creates `edge-gateway-controller`, `edge-gateway-runtime`, the Secrets `edge-gateway-*`, and so on (`fullnameOverride` replaces `edge-gateway`). Several gateways can share a namespace.
 
 ## Installing
 
-Add the gateway in the console, which shows its registration token. Put the token in a Secret, then install the product chart in mode `gateway` with Agent Manager's addresses and the host name agents call the gateway at:
+Add the gateway in the console, which shows its registration token. Put the token in a Secret, then install the product chart in mode `gateway` with ACP's addresses and the host name agents call the gateway at:
 
 ```bash
 kubectl create namespace gateways
 kubectl create secret generic edge-token -n gateways --from-literal=token=<token>
 helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <version> -n gateways \
   --set mode=gateway \
-  --set gateway.controlPlane.url=https://amp.example.com:9243 \
+  --set gateway.controlPlane.url=https://acp.example.com:9243 \
   --set gateway.controlPlane.token.existingSecret=edge-token \
-  --set gateway.amp.jwksUrl=https://amp.example.com/auth/external/jwks.json \
+  --set gateway.acp.jwksUrl=https://acp.example.com/auth/external/jwks.json \
   --set gateway.listener.host=gw.example.com
 ```
 
-`<version>` is the Agent Manager release. The controller connects to `controlPlane.url`, Agent Manager's internal server, over verified TLS: the certificate must be trusted by the system store, or by the CA in `controlPlane.caSecret`.
+`<version>` is the ACP release. The controller connects to `controlPlane.url`, ACP's internal server, over verified TLS: the certificate must be trusted by the system store, or by the CA in `controlPlane.caSecret`.
 
 ## Settings
 
@@ -47,13 +47,13 @@ The first settings in `values.yaml` are the ones a gateway needs; the rest tune 
 
 | Value | Default | Meaning |
 |---|---|---|
-| `controlPlane.url` | | Agent Manager's internal server, `https://<host>:<port>`. Required. |
+| `controlPlane.url` | | ACP's internal server, `https://<host>:<port>`. Required. |
 | `controlPlane.token.existingSecret` | | The Secret holding the registration token. |
 | `controlPlane.token.key` | `token` | Its key. |
 | `controlPlane.token.value` | | The token itself, for a quick start: it is kept in the Helm release record. |
-| `controlPlane.caSecret` | | A Secret (key `ca.crt`) with the CA that signed Agent Manager's certificate, for a private CA. |
-| `controlPlane.insecureSkipVerify` | `false` | Skip verifying Agent Manager's certificates. |
-| `amp.jwksUrl` | | Agent Manager's key set, `<public URL>/auth/external/jwks.json`. Required. |
+| `controlPlane.caSecret` | | A Secret (key `ca.crt`) with the CA that signed ACP's certificate, for a private CA. |
+| `controlPlane.insecureSkipVerify` | `false` | Skip verifying ACP's certificates. |
+| `acp.jwksUrl` | | ACP's key set, `<public URL>/auth/external/jwks.json`. Required. |
 | `thunder.issuer`, `thunder.jwksUrl` | | Also trust a ThunderID's agent tokens. Both or neither. |
 | `listener.host` | | The host name agents call the gateway at. Required. |
 | `listener.tls.existingSecret` | | Your own listener certificate (a `kubernetes.io/tls` Secret). |
@@ -65,17 +65,17 @@ The first settings in `values.yaml` are the ones a gateway needs; the rest tune 
 
 Values that hold a name or a URL are rendered as templates, so a parent chart can set them from its release (`https://{{ .Release.Name }}:9243`).
 
-## Trusting Agent Manager
+## Trusting ACP
 
-The controller connects to `controlPlane.url` over TLS and verifies Agent Manager's certificate; the runtime fetches `amp.jwksUrl` (and `thunder.jwksUrl`) the same way:
+The controller connects to `controlPlane.url` over TLS and verifies ACP's certificate; the runtime fetches `acp.jwksUrl` (and `thunder.jwksUrl`) the same way:
 
 - A publicly trusted certificate needs nothing more: the system's CAs verify it.
 - For a private CA, put the CA certificate in a Secret with the key `ca.crt`, in the release namespace, and set `controlPlane.caSecret` to its name. The chart adds it to the system's CAs in the controller and the runtime (`SSL_CERT_DIR`). A CA Secret always turns verification on.
-- `controlPlane.insecureSkipVerify: true` skips verification, for a self-signed certificate you cannot replace. Agent Manager's own certificate is self-signed for `localhost` until it is given one: see "Gateways outside the cluster" in [the product chart's README](../amp/README.md#gateways-outside-the-cluster).
+- `controlPlane.insecureSkipVerify: true` skips verification, for a self-signed certificate you cannot replace. ACP's own certificate is self-signed for `localhost` until it is given one: see "Gateways outside the cluster" in [the product chart's README](../acp/README.md#gateways-outside-the-cluster).
 
 ## Another namespace or cluster
 
-The gateway needs to reach two addresses of Agent Manager: its internal server (port 9243 of the `<release>` Service in its namespace, or wherever you expose it, for example with the product chart's `ingress.internal`) and its public key set. In the same cluster, use the Service names, for example `https://amp.amp.svc:9243` and `http://amp.amp.svc:8080/auth/external/jwks.json`, with a certificate that names `amp.amp.svc`. From another cluster, use the addresses you exposed.
+The gateway needs to reach two addresses of ACP: its internal server (port 9243 of the `<release>` Service in its namespace, or wherever you expose it, for example with the product chart's `ingress.internal`) and its public key set. In the same cluster, use the Service names, for example `https://acp.acp.svc:9243` and `http://acp.acp.svc:8080/auth/external/jwks.json`, with a certificate that names `acp.acp.svc`. From another cluster, use the addresses you exposed.
 
 ## Exposing the runtime
 

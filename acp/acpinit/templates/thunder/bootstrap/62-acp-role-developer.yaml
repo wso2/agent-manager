@@ -1,0 +1,10 @@
+resource_type: role
+id: acp-role-developer
+name: Developer
+description: "Development access: build and deploy agents within projects"
+ouHandle: default
+permissions:
+  - resourceServerId: acp-resource-server
+    permissions: {{ json (rolePermissions "Developer") }}
+  - resourceServerId: "acp-mcp-resource-srv"
+    permissions: {{ json (rolePermissions "Developer" "acp-mcp-resource-srv") }}

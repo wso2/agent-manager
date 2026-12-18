@@ -65,7 +65,7 @@ export const TokenGenerationStep = ({
 
   // Session-scoped guard so a reopen never silently re-mints (#1140). Scoped per
   // (org, project, agent, environment).
-  const sessionKey = `amp-token-generated:${orgName}:${projName}:${agentName}:${environment ?? ""}`;
+  const sessionKey = `acp-token-generated:${orgName}:${projName}:${agentName}:${environment ?? ""}`;
 
   const { data, isFetching, error, refetch } = useSpanKey(
     { agentName, projName, orgName },

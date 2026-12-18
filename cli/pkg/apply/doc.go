@@ -15,7 +15,7 @@
 // under the License.
 
 // Package apply reads amp-2.x resource documents and applies them to the
-// Agent Manager API for amctl.
+// ACP API for amctl.
 package apply
 
 // APIVersion is the only document apiVersion amctl apply handles; files with

@@ -48,15 +48,15 @@ docs() {
 	fi
 }
 
-expect 2.0.0-m1 "version=2.0.0-m1 base=2.0.0 label=m number=1 prerelease=true major=2 tag=amp/v2.0.0-m1"
+expect 2.0.0-m1 "version=2.0.0-m1 base=2.0.0 label=m number=1 prerelease=true major=2 tag=acp/v2.0.0-m1"
 expect 2.0.0-m12 "label=m number=12 prerelease=true"
-expect 2.0.0-alpha "label=alpha number=1 prerelease=true tag=amp/v2.0.0-alpha"
+expect 2.0.0-alpha "label=alpha number=1 prerelease=true tag=acp/v2.0.0-alpha"
 expect 2.0.0-alpha2 "label=alpha number=2 prerelease=true"
 expect 2.0.0-beta "label=beta number=1 prerelease=true"
 expect 2.0.0-rc "label=rc number=1 prerelease=true"
 expect 2.0.0-rc3 "label=rc number=3"
 expect 2.0.0-rc10 "label=rc number=10"
-expect 2.0.0 "version=2.0.0 base=2.0.0 label= number= prerelease=false major=2 tag=amp/v2.0.0"
+expect 2.0.0 "version=2.0.0 base=2.0.0 label= number= prerelease=false major=2 tag=acp/v2.0.0"
 expect 10.4.12 "base=10.4.12 major=10 prerelease=false"
 
 for v in 2.0.0-m 2.0.0-m0 2.0.0-m01 2.0.0-alpha1 2.0.0-alpha.1 2.0.0-alpha0 2.0.0-rc1 2.0.0-rc.2 \
@@ -81,13 +81,13 @@ git init -q "$work/clone"
 	cd "$work/clone"
 	git -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m init
 	git remote add origin "$work/origin.git"
-	git tag amp/v2.0.0-m1
-	git push -q origin amp/v2.0.0-m1
+	git tag acp/v2.0.0-m1
+	git push -q origin acp/v2.0.0-m1
 )
 if got="$(cd "$work/clone" && bash "$RV" --check-tag 2.0.0-m1 2>&1)"; then
 	echo "FAIL --check-tag accepted an existing tag" >&2
 	fail=1
-elif [[ "$got" != *"tag amp/v2.0.0-m1 already exists on origin"* ]]; then
+elif [[ "$got" != *"tag acp/v2.0.0-m1 already exists on origin"* ]]; then
 	echo "FAIL --check-tag: unexpected message: $got" >&2
 	fail=1
 fi

@@ -77,7 +77,7 @@ type LoginOptions struct {
 	// than --username, so a refusal can say how to sign in without it.
 	usernameFromStore bool
 
-	// Cloud targets Agent Manager on Choreo Cloud instead of URL; Getenv is consulted for
+	// Cloud targets ACP on Choreo Cloud instead of URL; Getenv is consulted for
 	// the gateway override (see the cloud package).
 	Cloud    bool
 	Getenv   func(string) string
@@ -100,7 +100,7 @@ func NewLoginCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "Login to an instance",
-		Long: `Login to an Agent Manager instance.
+		Long: `Login to an ACP instance.
 
 By default amctl signs in through the instance's OAuth identity provider in a
 browser, or with --client-id/--client-secret for a machine client.
@@ -110,23 +110,23 @@ identity provider: log in with --username. The password is asked for on the
 terminal, or read from stdin with --password-stdin. That login issues no refresh
 token, so run 'amctl login' again when the session expires; the username is
 remembered.`,
-		Example: `  amctl login --url https://amp.example.com
+		Example: `  amctl login --url https://acp.example.com
   amctl login --url http://localhost:9000 --username admin
   printf "%s\n" "$PASSWORD" | amctl login --url http://localhost:9000 --username admin --password-stdin
-  amctl login --url https://amp.example.com --client-id bot --client-secret "$SECRET"`,
+  amctl login --url https://acp.example.com --client-id bot --client-secret "$SECRET"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runLogin(cmd.Context(), opts)
 		},
 	}
 
-	cmd.Flags().StringVar(&opts.URL, "url", "", "Agent Manager instance URL (omit to sign in again to a stored instance)")
-	cmd.Flags().StringVar(&opts.Name, "name", "", "Agent Manager instance name (default: the current instance without --url, \"default\" with it)")
+	cmd.Flags().StringVar(&opts.URL, "url", "", "ACP instance URL (omit to sign in again to a stored instance)")
+	cmd.Flags().StringVar(&opts.Name, "name", "", "ACP instance name (default: the current instance without --url, \"default\" with it)")
 	cmd.Flags().StringVar(&opts.ClientID, "client-id", "", "OAuth client ID (default \"amctl\" for interactive login)")
 	cmd.Flags().StringVar(&opts.ClientSecret, "client-secret", "", "OAuth client secret; when set, uses client_credentials grant instead of browser login")
 	cmd.Flags().StringVar(&opts.AuthServer, "auth-server", "", "Authorization server base URL; skips OAuth metadata discovery")
 	cmd.Flags().StringVar(&opts.Username, "username", "", "Sign in with a username and password (instances with file-based login)")
 	cmd.Flags().BoolVar(&opts.PasswordStdin, "password-stdin", false, "Read the password from stdin instead of prompting (with --username)")
-	cmd.Flags().BoolVar(&opts.Cloud, "cloud", false, fmt.Sprintf("Log in to Agent Manager on Choreo Cloud (production, or the gateway in $%s)", cloud.GatewayURLEnv))
+	cmd.Flags().BoolVar(&opts.Cloud, "cloud", false, fmt.Sprintf("Log in to ACP on Choreo Cloud (production, or the gateway in $%s)", cloud.GatewayURLEnv))
 
 	return cmd
 }

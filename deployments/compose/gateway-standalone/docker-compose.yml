@@ -22,10 +22,10 @@
 # writes the gateway's admin password, encryption key and listener
 # certificate on the first run, and config.toml from config.toml.tmpl on
 # every run, so this gateway runs the same configuration as the bundled one.
-name: amp-gateway
+name: acp-gateway
 
 x-ca: &ca
-  # Agent Manager's certificate is checked against the system store plus the
+  # ACP's certificate is checked against the system store plus the
   # CA in GATEWAY_CONTROLPLANE_CA_DIR (a folder with the CA's PEM file).
   SSL_CERT_DIR: /etc/ssl/certs:/etc/gateway/controlplane-ca
 
@@ -34,7 +34,7 @@ services:
     image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:latest}
     # Gives each file to the gateway's user.
     user: "0:0"
-    entrypoint: ["/bin/sh", "/amp/gateway/render.sh"]
+    entrypoint: ["/bin/sh", "/acp/gateway/render.sh"]
     environment:
       GATEWAY_CONTROLPLANE_URL: ${GATEWAY_CONTROLPLANE_URL:?set GATEWAY_CONTROLPLANE_URL in .env}
       GATEWAY_TOKEN: ${GATEWAY_TOKEN:?set GATEWAY_TOKEN in .env}
@@ -45,19 +45,19 @@ services:
       GATEWAY_THUNDER_JWKS_URL: ${GATEWAY_THUNDER_JWKS_URL:-}
       GATEWAY_FILE_OWNER: "10001:10001"
     volumes:
-      - ../gateway:/amp/gateway:ro
-      - gateway-config:/amp/gw
+      - ../gateway:/acp/gateway:ro
+      - gateway-config:/acp/gw
 
   gateway-controller:
     image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:latest}
-    command: ["-config", "/amp/gw/config.toml"]
+    command: ["-config", "/acp/gw/config.toml"]
     environment:
       <<: *ca
       GATEWAY_CONTROLLER_HOST: gateway-controller
     volumes:
-      - gateway-config:/amp/gw:ro
+      - gateway-config:/acp/gw:ro
       - gateway-data:/app/data
-      # The model prices the controller posts to Agent Manager's price catalog after it connects.
+      # The model prices the controller posts to ACP's price catalog after it connects.
       - ../gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
       - ${GATEWAY_CONTROLPLANE_CA_DIR:-controlplane-ca}:/etc/gateway/controlplane-ca:ro
     depends_on:
@@ -71,7 +71,7 @@ services:
 
   gateway-runtime:
     image: ${GATEWAY_RUNTIME_IMAGE:-ghcr.io/wso2/api-platform/gateway-runtime:latest}
-    command: ["--pol.config", "/amp/gw/config.toml"]
+    command: ["--pol.config", "/acp/gw/config.toml"]
     ports:
       - "${GATEWAY_PORT:-19080}:19080"
     environment:
@@ -79,7 +79,7 @@ services:
       GATEWAY_CONTROLLER_HOST: gateway-controller
       ROUTER_ADMIN_ENABLED: "false"
     volumes:
-      - gateway-config:/amp/gw:ro
+      - gateway-config:/acp/gw:ro
       - ../gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
       - ${GATEWAY_CONTROLPLANE_CA_DIR:-controlplane-ca}:/etc/gateway/controlplane-ca:ro
     depends_on:

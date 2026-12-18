@@ -1,4 +1,4 @@
-name: Choreo AI Management Platform Release Promotion
+name: Choreo AI and Agent Management Release Promotion
 
 # Promotes an existing release to a new version without rebuilding it: images are
 # retagged by digest, and the version-stamped Compose bundle is
@@ -12,27 +12,27 @@ name: Choreo AI Management Platform Release Promotion
 #
 # Recovering from a mid-way failure
 # ---------------------------------
-# validate hard-fails when amp/v<target> already exists, and prepare-promotion is
+# validate hard-fails when acp/v<target> already exists, and prepare-promotion is
 # not idempotent (its `git push origin "$TAG"` is rejected against an existing
-# remote tag; "Create release branch" refuses outright when amp-<target> is
+# remote tag; "Create release branch" refuses outright when acp-<target> is
 # already on origin). So a run that failed after prepare-promotion cannot simply
 # be re-dispatched: delete what it created first, from a clone of this repo.
 #
 #   TARGET=1.0.0
 #   MAJOR="${TARGET%%.*}"
-#   git push origin ":refs/tags/amp/v${TARGET}"   # the release tag
-#   git push origin --delete "amp-${TARGET}"      # the release branch
-#   gh release delete "amp/v${TARGET}" --yes      # the draft GitHub release
-#   git ls-remote --tags origin "amp/v${MAJOR}"   # confirm the major tag
+#   git push origin ":refs/tags/acp/v${TARGET}"   # the release tag
+#   git push origin --delete "acp-${TARGET}"      # the release branch
+#   gh release delete "acp/v${TARGET}" --yes      # the draft GitHub release
+#   git ls-remote --tags origin "acp/v${MAJOR}"   # confirm the major tag
 #
-# Check that last one: "Create git tag" deletes and recreates amp/v<major> in a
+# Check that last one: "Create git tag" deletes and recreates acp/v<major> in a
 # single step, so an abort between the two operations leaves it missing. It
 # cannot point at the wrong release — the recreating push has no `|| true` and
 # git refuses to overwrite a tag without --force — but if it is gone, restore it
 # to the previous release's commit before re-running:
 #
-#   git tag -a "amp/v${MAJOR}" <previous-release-commit> -m "Latest release for major version ${MAJOR}"
-#   git push origin "amp/v${MAJOR}"
+#   git tag -a "acp/v${MAJOR}" <previous-release-commit> -m "Latest release for major version ${MAJOR}"
+#   git push origin "acp/v${MAJOR}"
 #
 # Leave the retagged images alone: retagging is idempotent by digest.
 
@@ -53,11 +53,11 @@ on:
         default: false
         type: boolean
 
-run-name: Promote amp/v${{ inputs.source_version }} → amp/v${{ inputs.target_version }}
+run-name: Promote acp/v${{ inputs.source_version }} → acp/v${{ inputs.target_version }}
 
 env:
-  REGISTRY: ${{ vars.AMP_REGISTRY || 'ghcr.io' }}
-  REGISTRY_ORG: ${{ vars.AMP_REGISTRY_ORG || 'wso2' }}
+  REGISTRY: ${{ vars.ACP_REGISTRY || 'ghcr.io' }}
+  REGISTRY_ORG: ${{ vars.ACP_REGISTRY_ORG || 'wso2' }}
 
 # Default token scope is read-only; jobs that publish, push or deploy
 # request the extra scopes they need at job level.
@@ -105,17 +105,17 @@ jobs:
             exit 1
           fi
 
-          if ! git rev-parse -q --verify "refs/tags/amp/v${SOURCE_VERSION}" >/dev/null; then
-            echo "Error: source tag amp/v${SOURCE_VERSION} does not exist"
+          if ! git rev-parse -q --verify "refs/tags/acp/v${SOURCE_VERSION}" >/dev/null; then
+            echo "Error: source tag acp/v${SOURCE_VERSION} does not exist"
             exit 1
           fi
 
-          if git rev-parse -q --verify "refs/tags/amp/v${TARGET_VERSION}" >/dev/null; then
-            echo "Error: target tag amp/v${TARGET_VERSION} already exists"
+          if git rev-parse -q --verify "refs/tags/acp/v${TARGET_VERSION}" >/dev/null; then
+            echo "Error: target tag acp/v${TARGET_VERSION} already exists"
             exit 1
           fi
 
-          echo "✅ Promoting amp/v${SOURCE_VERSION} to amp/v${TARGET_VERSION}"
+          echo "✅ Promoting acp/v${SOURCE_VERSION} to acp/v${TARGET_VERSION}"
         env:
           SOURCE_VERSION: ${{ inputs.source_version }}
           TARGET_VERSION: ${{ inputs.target_version }}
@@ -149,7 +149,7 @@ jobs:
       - name: Verify source images exist
         run: |
           MISSING=0
-          for name in $(git show "amp/v${SOURCE_VERSION}:.github/release-config.json" | jq -r '.images[].name'); do
+          for name in $(git show "acp/v${SOURCE_VERSION}:.github/release-config.json" | jq -r '.images[].name'); do
             REF="${REGISTRY}/${REGISTRY_ORG}/${name}:v${SOURCE_VERSION}"
             if INSPECT_ERR="$(docker buildx imagetools inspect "$REF" 2>&1 >/dev/null)"; then
               echo "✅ $REF"
@@ -186,7 +186,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           persist-credentials: true
           fetch-depth: 0
-          ref: amp/v${{ inputs.source_version }}
+          ref: acp/v${{ inputs.source_version }}
 
       # The source tree may predate this workflow's scripts. Tooling runs from the
       # dispatched commit (no ref: = github.sha) and edits the checkout above.
@@ -221,7 +221,7 @@ jobs:
       - name: Create release branch
         id: create-branch
         run: |
-          BRANCH_NAME="amp-${TARGET_VERSION}"
+          BRANCH_NAME="acp-${TARGET_VERSION}"
 
           if git ls-remote --exit-code --heads origin "$BRANCH_NAME" >/dev/null; then
             echo "Error: branch $BRANCH_NAME already exists on origin, left over from a failed run."
@@ -258,7 +258,7 @@ jobs:
       # products) and stamp it again, so the bundle and the chart keep its name.
       - name: Stamp the product
         run: |
-          PRODUCT="$(git show "amp/v${SOURCE_VERSION}:.github/release-product" 2>/dev/null || echo ai-gateway)"
+          PRODUCT="$(git show "acp/v${SOURCE_VERSION}:.github/release-product" 2>/dev/null || echo ai-gateway)"
           bash .promotion-tools/.github/scripts/stamp-product.sh "$PRODUCT"
         env:
           SOURCE_VERSION: ${{ inputs.source_version }}
@@ -277,7 +277,7 @@ jobs:
 
           echo "Files to be committed:"
           git diff --staged --name-only
-          git commit -m "chore: update versions for release amp/v${TARGET_VERSION}"
+          git commit -m "chore: update versions for release acp/v${TARGET_VERSION}"
           echo "✅ Committed version updates"
         env:
           TARGET_VERSION: ${{ inputs.target_version }}
@@ -289,7 +289,7 @@ jobs:
         run: |
           MAJOR=$(echo "$TARGET_VERSION" | cut -d. -f1)
           MINOR=$(echo "$TARGET_VERSION" | cut -d. -f2)
-          PATCH_BRANCH="amp-patch-${MAJOR}.${MINOR}.x"
+          PATCH_BRANCH="acp-patch-${MAJOR}.${MINOR}.x"
 
           if git ls-remote --exit-code --heads origin "$PATCH_BRANCH" >/dev/null; then
             echo "⏭️ Patch branch $PATCH_BRANCH already exists, skipping creation"
@@ -304,13 +304,13 @@ jobs:
 
       - name: Create git tag
         run: |
-          TAG="amp/v${TARGET_VERSION}"
-          git tag -a "$TAG" -m "Release $TAG promoted from amp/v${SOURCE_VERSION} at commit ${COMMIT_SHA:0:7}"
+          TAG="acp/v${TARGET_VERSION}"
+          git tag -a "$TAG" -m "Release $TAG promoted from acp/v${SOURCE_VERSION} at commit ${COMMIT_SHA:0:7}"
           git push origin "$TAG"
           echo "✅ Created and pushed tag: $TAG"
 
           MAJOR_VERSION=$(echo "$TARGET_VERSION" | cut -d. -f1)
-          MAJOR_TAG="amp/v${MAJOR_VERSION}"
+          MAJOR_TAG="acp/v${MAJOR_VERSION}"
 
           if git rev-parse "$MAJOR_TAG" >/dev/null 2>&1; then
             echo "Major tag $MAJOR_TAG already exists, updating..."
@@ -345,7 +345,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
-          ref: amp/v${{ inputs.target_version }}
+          ref: acp/v${{ inputs.target_version }}
 
       - name: Load configuration and set matrix
         id: set-matrix
@@ -371,7 +371,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
-          ref: amp/v${{ inputs.target_version }}
+          ref: acp/v${{ inputs.target_version }}
 
       # The target tag is built from the source release's base commit, which predates
       # this workflow and so carries no retag-image.sh. Tooling runs from the
@@ -416,7 +416,7 @@ jobs:
       - name: Clone the code
         uses: actions/checkout@v6
         with:
-          ref: amp/v${{ inputs.target_version }}
+          ref: acp/v${{ inputs.target_version }}
 
       - name: Setup Go
         uses: ./.github/actions/setup-go
@@ -529,7 +529,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          ref: amp/v${{ inputs.target_version }}
+          ref: acp/v${{ inputs.target_version }}
 
       - name: Checkout promotion tooling
         uses: actions/checkout@v6
@@ -558,8 +558,8 @@ jobs:
       # source release from before the chart has none.
       - name: Package and push the Helm chart
         run: |
-          if [ ! -d deployments/helm/amp ]; then
-            echo "::notice::amp/v${SOURCE_VERSION} has no Helm chart; the promotion publishes none."
+          if [ ! -d deployments/helm/acp ]; then
+            echo "::notice::acp/v${SOURCE_VERSION} has no Helm chart; the promotion publishes none."
             exit 0
           fi
           bash .promotion-tools/.github/scripts/package-charts.sh "$TARGET_RELEASE" "$RUNNER_TEMP/chart"
@@ -579,18 +579,18 @@ jobs:
       # stops the promotion. checksums.txt comes down on its own too, so a release
       # that lists archives it no longer has fails the promotion instead of
       # passing as one from before archives were published.
-      - name: Carry over the amp archives
+      - name: Carry over the acp archives
         run: |
           set -euo pipefail
           mkdir -p src-archives
-          assets="$(gh release view "amp/v${SOURCE_VERSION}" --json assets -q '.assets[].name')"
+          assets="$(gh release view "acp/v${SOURCE_VERSION}" --json assets -q '.assets[].name')"
           if printf '%s\n' "$assets" | grep -Fxq 'checksums.txt'; then
-            gh release download "amp/v${SOURCE_VERSION}" --pattern checksums.txt --dir src-archives
+            gh release download "acp/v${SOURCE_VERSION}" --pattern checksums.txt --dir src-archives
           fi
-          if printf '%s\n' "$assets" | awk -v p="amp_v${SOURCE_VERSION}_" 'index($0, p) == 1 { found = 1 } END { exit !found }'; then
-            gh release download "amp/v${SOURCE_VERSION}" --pattern "amp_v${SOURCE_VERSION}_*" --dir src-archives
+          if printf '%s\n' "$assets" | awk -v p="acp_v${SOURCE_VERSION}_" 'index($0, p) == 1 { found = 1 } END { exit !found }'; then
+            gh release download "acp/v${SOURCE_VERSION}" --pattern "acp_v${SOURCE_VERSION}_*" --dir src-archives
           fi
-          bash .promotion-tools/.github/scripts/promote-amp-archives.sh \
+          bash .promotion-tools/.github/scripts/promote-acp-archives.sh \
             "$SOURCE_VERSION" "$TARGET_RELEASE" src-archives dist/
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -602,8 +602,8 @@ jobs:
         id: release-body
         run: |
           {
-            echo "Promoted from \`amp/v${SOURCE_VERSION}\`. The container images below are the"
-            echo "same images published for \`amp/v${SOURCE_VERSION}\`, retagged by digest."
+            echo "Promoted from \`acp/v${SOURCE_VERSION}\`. The container images below are the"
+            echo "same images published for \`acp/v${SOURCE_VERSION}\`, retagged by digest."
             echo ""
             bash .promotion-tools/.github/scripts/release-body.sh \
               "$VERSION" "${REGISTRY}/${REGISTRY_ORG}" "$REPO_OWNER" dist/
@@ -628,7 +628,7 @@ jobs:
         id: create-release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: amp/v${{ inputs.target_version }}
+          tag_name: acp/v${{ inputs.target_version }}
           name: ${{ steps.release-body.outputs.name }}
           body: ${{ steps.release-body.outputs.body }}
           draft: true

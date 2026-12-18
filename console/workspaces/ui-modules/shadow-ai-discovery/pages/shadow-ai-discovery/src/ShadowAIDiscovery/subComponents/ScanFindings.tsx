@@ -163,7 +163,7 @@ export function ScanFindings({
               ? {
                   title: "Agents were not recorded for this scan",
                   description:
-                    "This scan ran before Agent Manager recorded each scan's agents, so they cannot be listed here. Progress above has its steps; the next scan lists its agents.",
+                    "This scan ran before ACP recorded each scan's agents, so they cannot be listed here. Progress above has its steps; the next scan lists its agents.",
                 }
               : undefined
           }

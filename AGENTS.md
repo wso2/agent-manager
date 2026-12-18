@@ -1,6 +1,6 @@
 # agent-manager — agent guide
 
-Choreo Agent Manager: an enterprise control plane to register, govern and observe AI agents. This branch is AMP 2.x: no OpenChoreo, external agents only, run with Docker Compose. The API is one binary with a module host, built as `amp` (core and modules, including the AI Gateway) or `amp-core` (core only).
+ACP: an enterprise control plane to register, govern and observe AI agents. This branch is ACP: no OpenChoreo, external agents only, run with Docker Compose. The API is one binary with a module host, built as `acp` (core and modules, including the AI Gateway) or `acp-core` (core only).
 
 This repo is a **multi-aspect monorepo**. Each aspect has its own `AGENTS.md` with the concrete patterns, commands, and gotchas for that stack — **read the aspect guide before working in it**. This root guide is the map and the cross-cutting rules.
 
@@ -8,7 +8,7 @@ This repo is a **multi-aspect monorepo**. Each aspect has its own `AGENTS.md` wi
 
 | Aspect | Dir | Stack | Guide |
 |---|---|---|---|
-| **Control-plane API** | `agent-manager-service/` | Go 1.26, net/http (stdlib), GORM (SQLite or PostgreSQL), wire, oapi-codegen; modules on `modkit` | [`agent-manager-service/AGENTS.md`](agent-manager-service/AGENTS.md) |
+| **Control-plane API** | `acp/` | Go 1.26, net/http (stdlib), GORM (SQLite or PostgreSQL), wire, oapi-codegen; modules on `modkit` | [`acp/AGENTS.md`](acp/AGENTS.md) |
 | **Web console** | `console/` | React 19, TS, Vite, pnpm workspaces, Oxygen UI (MUI 7), TanStack Query | [`console/AGENTS.md`](console/AGENTS.md) |
 | **Oxygen UI library** | `console/.ai/oxygen-ui/` | Choreo Labs React component lib | [`console/.ai/oxygen-ui/AGENTS.md`](console/.ai/oxygen-ui/AGENTS.md) |
 | **CLI (`amctl`)** | `cli/` | Go, cobra-style, factory-injected deps | [`cli/AGENTS.md`](cli/AGENTS.md) |
@@ -25,7 +25,7 @@ Repeatable, error-prone procedures are captured as Claude Code skills in `.claud
 
 | Skill | Use when |
 |---|---|
-| `add-api-resource` | Adding/changing a REST endpoint in `agent-manager-service` (spec-first → codegen → RBAC → layers) |
+| `add-api-resource` | Adding/changing a REST endpoint in `acp` (spec-first → codegen → RBAC → layers) |
 | `add-tests` | Choosing and writing the tests a change needs (unit, integration, e2e, security, smoke, CLI, console) |
 | `add-service-unit-test` | Writing a Go service unit test (mocks, CI lint traps) |
 | `add-audit-event` | Recording a security-critical operation in the audit trail, or fixing a route the audit policy cannot label |
@@ -35,16 +35,16 @@ Repeatable, error-prone procedures are captured as Claude Code skills in `.claud
 ## How the aspects fit together
 
 ```text
-console ──HTTP──▶ agent-manager-service ──▶ SQLite or PostgreSQL / identity provider / AI Gateway
+console ──HTTP──▶ acp ──▶ SQLite or PostgreSQL / identity provider / AI Gateway
                            │
                            └─ registers external agents; their LLM, MCP and A2A calls
                               go through the AI Gateway
-cli (amctl) ──HTTP──▶ agent-manager-service   (same API as the console)
+cli (amctl) ──HTTP──▶ acp   (same API as the console)
 ```
 
-- **`agent-manager-service`** is the hub — the REST and MCP API the console and CLI both call. It also serves the built console on its own port. Its core imports no module; the AI Gateway is the `ai-gateway` module, on by default in `amp`; the modules that are on are chosen at boot from `amp.yaml`, which `AMP_MODULES` overrides (see [Writing a module](docs/platform/modules.md)).
+- **`acp`** is the hub — the REST and MCP API the console and CLI both call. It also serves the built console on its own port. Its core imports no module; the AI Gateway is the `ai-gateway` module, on by default in `acp`; the modules that are on are chosen at boot from `config.yaml`, which `ACP_MODULES` overrides (see [Writing a module](docs/platform/modules.md)).
 - **Traces** are the `observability` module's: with its data plane on (`COMPOSE_PROFILES=observability`), agents instrumented with `libs/amp-instrumentation` send spans to its OTel collector and the console reads them from its query service ([Traces](docs/platform/observability.md)).
-- **Not in the AMP 2.x stack:** no deployment builds or runs the evaluation runner (`evaluation-job`) or `amp-evaluation`; evaluation is not part of AMP 2.x. CI checks the runner and runs the library's tests on pull requests; the library's lint and type check run by hand.
+- **Not in the ACP stack:** no deployment builds or runs the evaluation runner (`evaluation-job`) or `amp-evaluation`; evaluation is not part of ACP. CI checks the runner and runs the library's tests on pull requests; the library's lint and type check run by hand.
 
 ## Local dev environment (from repo root)
 
@@ -55,7 +55,7 @@ make dev-up       # start the Compose stack with the API under air, and the cons
 make dev-down     # stop them
 make dev-logs     # tail the stack's logs
 make up           # the stack as a release runs it; console on the API port :9000
-make up-core      # the same with amp-core (no modules, no AI Gateway)
+make up-core      # the same with acp-core (no modules, no AI Gateway)
 make dev-rebuild  # full image rebuild
 make console      # (re)start the console dev server; BACKGROUND=true to detach
 make stop-console # stop the console dev server
@@ -75,12 +75,12 @@ These apply everywhere; each aspect guide restates the specifics for its stack.
 - **Concurrency** — never hold a lock across I/O; use atomic upserts, not read-then-write; serialize expensive per-key side effects, not globally.
 - **Config** — validate at startup, not first use; check co-dependent values together.
 - **Observability** — log with correlation context (org, resource ID, request ID); hot paths at Debug, rare events at Info, destructive ops at Error.
-- **Audit trail** — in `agent-manager-service`, every mutating route and MCP tool is audited automatically and a test fails the build if one is not. Operations touching credentials, privileges, membership, deployment or deletion additionally record *what changed* — see the `add-audit-event` skill. Never put a request or response body, or any secret value, into a record. Design and open questions: [discussion #1500](https://github.com/wso2/agent-manager/discussions/1500).
+- **Audit trail** — in `acp`, every mutating route and MCP tool is audited automatically and a test fails the build if one is not. Operations touching credentials, privileges, membership, deployment or deletion additionally record *what changed* — see the `add-audit-event` skill. Never put a request or response body, or any secret value, into a record. Design and open questions: [discussion #1500](https://github.com/wso2/agent-manager/discussions/1500).
 - **Generated code is never hand-edited** — regenerate and commit (OpenAPI types + wire + mocks in the Go service; `dist/` in the console). See the aspect guides for the exact commands.
 
 ## Releases
 
-- **Platform** — `.github/workflows/release.yml` (and `release-promote.yml` to promote a pre-release to its final release): for one product of `agent-manager-service/config/products.yaml`, images, the product's Compose bundle and Helm chart, and the `amp` archives, tagged `amp/v<version>` (`X.Y.Z`, or `X.Y.Z-m1`, `-alpha`, `-beta`, `-rc`, numbered from 2; checked by `.github/scripts/release-version.sh`). Runs from a fork with the `AMP_REGISTRY_ORG` variable; see the developer guide's Releases section
+- **Platform** — `.github/workflows/release.yml` (and `release-promote.yml` to promote a pre-release to its final release): for one product of `acp/config/products.yaml`, images, the product's Compose bundle and Helm chart, and the `acp` archives, tagged `acp/v<version>` (`X.Y.Z`, or `X.Y.Z-m1`, `-alpha`, `-beta`, `-rc`, numbered from 2; checked by `.github/scripts/release-version.sh`). Runs from a fork with the `ACP_REGISTRY_ORG` variable; see the developer guide's Releases section
 - **amctl** — its own version line via `.github/workflows/amctl_release.yaml`, tagged `amctl/v<version>`. The platform release does not ship amctl; see [`cli/AGENTS.md`](cli/AGENTS.md#releases-and-updates)
 - **Python libraries** — `amp_instrumentation_release.yaml`
 

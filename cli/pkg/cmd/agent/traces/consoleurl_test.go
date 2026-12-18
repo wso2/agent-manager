@@ -179,7 +179,7 @@ func TestFromURL_FormsReadTheSame(t *testing.T) {
 		append(slices.Clone(listArgs), "--from-url", query),
 		{"traces", "--from-url", "http://localhost:3000" + consolePath + query},
 		{"traces", "--from-url", consolePath + query},
-		{"traces", "--from-url", "https://console.example.com/amp/console" + consolePath + "/" + query + "#top"},
+		{"traces", "--from-url", "https://console.example.com/acp/console" + consolePath + "/" + query + "#top"},
 		{"traces", "--from-url", "https://console.example.com/org/console" + consolePath + query},
 	} {
 		got := mustRun(t, args...)

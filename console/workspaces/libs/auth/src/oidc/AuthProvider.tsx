@@ -110,7 +110,7 @@ const isRefusal = (error: unknown): boolean =>
  */
 function acrossTabs<T>(fn: () => Promise<T>): Promise<T> {
   const locks = (navigator as Navigator & { locks?: LockManager }).locks;
-  return locks ? (locks.request("amp-oidc-renew", fn) as Promise<T>) : fn();
+  return locks ? (locks.request("acp-oidc-renew", fn) as Promise<T>) : fn();
 }
 
 /**

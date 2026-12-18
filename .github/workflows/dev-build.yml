@@ -17,11 +17,11 @@ concurrency:
   group: dev-build
   cancel-in-progress: false
 
-# The registry the Compose bundle pins: ghcr.io/wso2 unless the AMP_REGISTRY and
-# AMP_REGISTRY_ORG repository variables say otherwise (a fork sets its own).
+# The registry the Compose bundle pins: ghcr.io/wso2 unless the ACP_REGISTRY and
+# ACP_REGISTRY_ORG repository variables say otherwise (a fork sets its own).
 env:
-  REGISTRY: ${{ vars.AMP_REGISTRY || 'ghcr.io' }}
-  REGISTRY_ORG: ${{ vars.AMP_REGISTRY_ORG || 'wso2' }}
+  REGISTRY: ${{ vars.ACP_REGISTRY || 'ghcr.io' }}
+  REGISTRY_ORG: ${{ vars.ACP_REGISTRY_ORG || 'wso2' }}
 
 permissions:
   contents: read
@@ -138,7 +138,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         # The version embeds the commit, so an existing tag is a same-day rerun of this commit.
         run: |
-          TAG="amp/v${VERSION}"
+          TAG="acp/v${VERSION}"
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
             echo "Tag $TAG already exists; keeping it."
           else

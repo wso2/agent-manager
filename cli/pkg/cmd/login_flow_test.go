@@ -151,7 +151,7 @@ func TestLogin_StoredResourceAndAuthServerSurviveRelogin(t *testing.T) {
 }
 
 func TestLogin_AuthenticationFailureLeavesConfigAlone(t *testing.T) {
-	h, out := jsonHarness(t, map[string]config.Instance{"work": {URL: "https://amp"}}, "work")
+	h, out := jsonHarness(t, map[string]config.Instance{"work": {URL: "https://acp"}}, "work")
 	h.opts.Authenticate = func(context.Context, auth.LoginOptions) (*config.Instance, error) {
 		return nil, errors.New("authorization error: access_denied")
 	}
@@ -175,7 +175,7 @@ func TestLogin_ConfigErrors(t *testing.T) {
 	}
 
 	h2, out2 := jsonHarness(t, nil, "")
-	h2.opts.URL = "https://amp"
+	h2.opts.URL = "https://acp"
 	h2.cfg.Path = t.TempDir() // a directory: cannot be written
 	if err := runLogin(context.Background(), h2.opts); err == nil || errorCode(t, out2.String()) != clierr.ConfigSaveFailed {
 		t.Fatalf("out = %s", out2.String())
@@ -184,7 +184,7 @@ func TestLogin_ConfigErrors(t *testing.T) {
 
 func TestLogin_SingleOrgIsSelectedAndPersisted(t *testing.T) {
 	h, out := jsonHarness(t, nil, "")
-	h.opts.URL = "https://amp"
+	h.opts.URL = "https://acp"
 	h.opts.AgentManager = orgsClient(t, 200, "acme")
 	if err := runLogin(context.Background(), h.opts); err != nil {
 		t.Fatal(err)
@@ -200,7 +200,7 @@ func TestLogin_SingleOrgIsSelectedAndPersisted(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &env); err != nil {
 		t.Fatal(err)
 	}
-	if env.Instance != "default" || env.Org != "acme" || env.Data.URL != "https://amp" || len(env.Data.OrgsAvailable) != 1 {
+	if env.Instance != "default" || env.Org != "acme" || env.Data.URL != "https://acp" || len(env.Data.OrgsAvailable) != 1 {
 		t.Errorf("envelope = %+v", env)
 	}
 	saved, err := config.Load(h.cfg.Path)
@@ -232,7 +232,7 @@ func TestLogin_OrgWarnings(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _ := jsonHarness(t, nil, "")
-			h.opts.URL = "https://amp"
+			h.opts.URL = "https://acp"
 			h.opts.AgentManager = tc.client(t)
 			if err := runLogin(context.Background(), h.opts); err != nil {
 				t.Fatalf("login must still succeed: %v", err)
@@ -249,13 +249,13 @@ func TestLogin_OrgWarnings(t *testing.T) {
 
 func TestLogin_TextOutput(t *testing.T) {
 	h := newLoginHarness(t, nil, "")
-	h.opts.URL = "https://amp"
+	h.opts.URL = "https://acp"
 	h.opts.Name = "work"
 	h.opts.AgentManager = orgsClient(t, 200, "acme")
 	if err := runLogin(context.Background(), h.opts); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Logged in to https://amp as work", "Organization set to acme"} {
+	for _, want := range []string{"Logged in to https://acp as work", "Organization set to acme"} {
 		if !strings.Contains(h.stderr(), want) {
 			t.Errorf("stderr missing %q: %q", want, h.stderr())
 		}

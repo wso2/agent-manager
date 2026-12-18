@@ -66,7 +66,7 @@ const returning: Row[] = [
   ["updateRole", "httpPUT", () => api.updateRole(role, body, getToken), `${BASE}/roles/r%231`, body],
   ["getRoleAssignments", "httpGET", () => api.getRoleAssignments(role, getToken),
     `${BASE}/roles/r%231/assignments`],
-  ["listAMPPermissions", "httpGET", () => api.listAMPPermissions(org, getToken), `${BASE}/permissions`],
+  ["listACPPermissions", "httpGET", () => api.listACPPermissions(org, getToken), `${BASE}/permissions`],
 ];
 
 describe.each(returning)("%s", (_name, method, call, path, sentBody) => {
@@ -172,7 +172,7 @@ describe.each(lists)("%s", (_name, call, path) => {
 describe("default org", () => {
   it("uses the default org and sends no token when none is given", async () => {
     http.httpGET.mockResolvedValue(json({}));
-    await api.listAMPPermissions({} as never);
+    await api.listACPPermissions({} as never);
     expect(http.httpGET).toHaveBeenCalledWith("/api/v2/identities/permissions", {
       token: undefined,
     });

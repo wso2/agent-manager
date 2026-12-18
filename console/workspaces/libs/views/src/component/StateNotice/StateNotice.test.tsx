@@ -31,12 +31,12 @@ describe('StateNotice', () => {
         description="Create one to get started."
         actions={<button type="button">Create agent</button>}
       >
-        <code>amp agents create</code>
+        <code>acp agents create</code>
       </StateNotice>,
     );
     expect(screen.getByRole('heading', { level: 2, name: 'No agents yet' })).toBeInTheDocument();
     expect(screen.getByText('Create one to get started.')).toBeInTheDocument();
-    expect(screen.getByText('amp agents create')).toBeInTheDocument();
+    expect(screen.getByText('acp agents create')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create agent' })).toBeInTheDocument();
   });
 

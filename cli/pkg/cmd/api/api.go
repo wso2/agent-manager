@@ -45,7 +45,7 @@ import (
 const apiBasePath = "api/v2"
 
 // NewAPICmd builds the `amctl api` command — a low-level authenticated
-// passthrough to the Agent Manager HTTP API.
+// passthrough to the ACP HTTP API.
 func NewAPICmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &APIOptions{
 		IO:         f.IOStreams,
@@ -66,9 +66,9 @@ func NewAPICmd(f *cmdutil.Factory) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "api <endpoint>",
-		Short: "Make an authenticated request to the Agent Manager API",
+		Short: "Make an authenticated request to the ACP API",
 		Long: heredoc(`
-			Make an authenticated HTTP request to the Agent Manager API and print
+			Make an authenticated HTTP request to the ACP API and print
 			the response verbatim.
 
 			The endpoint is resolved relative to the current instance's API base, so

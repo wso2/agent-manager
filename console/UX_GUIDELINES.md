@@ -1,6 +1,6 @@
 # Console UI/UX guidelines
 
-Rules for building pages in the Agent Manager console. They apply to people and to coding agents. When a page breaks one of these rules, fix it in the same change if it's small, or note it.
+Rules for building pages in the ACP console. They apply to people and to coding agents. When a page breaks one of these rules, fix it in the same change if it's small, or note it.
 
 Use Oxygen UI (`@wso2/oxygen-ui`, `@wso2/oxygen-ui-icons-react`) components and theme tokens only. Component docs are in [`.ai/oxygen-ui/`](.ai/oxygen-ui/).
 

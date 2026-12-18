@@ -3,8 +3,8 @@
 Wires a stdlib OpenTelemetry SDK with InMemorySpanExporter so the cell harness
 can read captured spans synchronously. We intentionally do NOT call
 amp_instrumentation.init_otel() here — that function's job is to ship spans
-over OTLP to AMP, which is a separate concern from "does the manual sample
-emit spans that satisfy AMP's contract?" The matrix tests the contract; the
+over OTLP to ACP, which is a separate concern from "does the manual sample
+emit spans that satisfy ACP's contract?" The matrix tests the contract; the
 OTLP path has its own tests in libs/amp-instrumentation.
 
 **Scope reminder for readers:** this verifies attribute-shape parity, not

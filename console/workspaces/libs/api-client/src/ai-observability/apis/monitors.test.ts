@@ -76,7 +76,7 @@ beforeEach(() => {
   vi.mocked(queryGET).mockReset().mockImplementation(async () => ok(PAGE));
 });
 
-describe("monitor calls to amp-api", () => {
+describe("monitor calls to acp-api", () => {
   it("list and create an agent's monitors with the project in the query", async () => {
     await listMonitors(AGENT, getToken);
     expect(httpGET).toHaveBeenCalledWith(BASE, {
@@ -147,7 +147,7 @@ describe("run calls to observability-query", () => {
     expect(queryGET).toHaveBeenCalledWith("/monitors/m-1/runs/r%201", {}, reader);
   });
 
-  it("call nothing on amp-api, and refuse a run with no ID", async () => {
+  it("call nothing on acp-api, and refuse a run with no ID", async () => {
     await expect(getMonitorRun("m-1", "", reader)).rejects.toThrow("runId");
     expect(queryGET).not.toHaveBeenCalled();
     expect(httpGET).not.toHaveBeenCalled();

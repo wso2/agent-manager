@@ -147,10 +147,10 @@ export function OxygenLayout() {
         © {new Date().getFullYear()} Choreo Labs LLC.
       </Footer.Copyright>
       {
-        globalConfig.ampVersion && [
+        globalConfig.acpVersion && [
           <Footer.Divider key="footer-divider" />,
           <Footer.Version key="footer-version">
-            {`${globalConfig.ampVersion}`}
+            {`${globalConfig.acpVersion}`}
           </Footer.Version>,
         ]
       }
@@ -171,7 +171,7 @@ export function OxygenLayout() {
         ))
       }
       {globalConfig.docsUrl && (
-        <Footer.Link href={globalConfig.docsUrl + "/get-started/what-is-amp/"} target="_blank" rel="noopener noreferrer">Documentation</Footer.Link>
+        <Footer.Link href={globalConfig.docsUrl + "/get-started/what-is-acp/"} target="_blank" rel="noopener noreferrer">Documentation</Footer.Link>
       )}
       {globalConfig.footerLinks?.supportUrl && (
         <Footer.Link href={globalConfig.footerLinks.supportUrl} target="_blank" rel="noopener noreferrer">Support</Footer.Link>

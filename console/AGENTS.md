@@ -119,8 +119,8 @@ The console is split into six **UI modules** under `workspaces/ui-modules/`, eac
 | `ai-gateway` | gateways, llm-provider-gateway (an LLM provider's Deployment, Security, Access Control, Rate Limiting, Guardrails, API Keys and Consumers tabs, and its Overview summary; and the Credentials page's API Keys tab), model-gateway (a Model's Policies, Deployments and API Keys tabs, a model endpoint's Deployment, Transformers and API Keys tabs, and their Overview summaries), mcp-proxies (an MCP server served through the gateway), agent-security (credentials), configure-agent (an agent's LLM, MCP and A2A configuration; serves external agents too), ai-cost-management (the Cost menu section: dashboard, budgets and pricing catalog, organization and project; an agent's Cost tab) |
 | `ai-observability` | traces (with the organization's Observability plane page in the Infrastructure menu), logs, metrics, eval |
 | `agent-identity` | env-thunders (Agent ID, groups, roles) |
-| `ai-hub` | api-portals (the AI Hubs registry, an MCP proxy's Publish tab and its listing page). An optional module, off by default: its pages show only while the backend `ai-hub` module is on (listed in `amp.yaml`'s modules) |
-| `shadow-ai-discovery` | shadow-ai-discovery (finds agents that run outside Agent Manager: sources, scans and the unmanaged agents they found). An optional module, off by default: its pages show only while the backend `shadow-ai-discovery` module is on |
+| `ai-hub` | api-portals (the AI Hubs registry, an MCP proxy's Publish tab and its listing page). An optional module, off by default: its pages show only while the backend `ai-hub` module is on (listed in `config.yaml`'s modules) |
+| `shadow-ai-discovery` | shadow-ai-discovery (finds agents that run outside ACP: sources, scans and the unmanaged agents they found). An optional module, off by default: its pages show only while the backend `shadow-ai-discovery` module is on |
 
 ### Pluggable structure: the rules
 
@@ -212,7 +212,7 @@ If a change needs `if (module X is installed)` inside another module's page, sto
 - `false` → Asgardeo OAuth2 (`AsgardeoProvider`, real tokens/scopes).
 - `true` → no-auth stub (`getToken` → empty string, always authenticated) for local dev.
 
-`globalConfig` = `window.__RUNTIME_CONFIG__`, injected by `apps/web-ui/public/config.js` **before React mounts**. It is filled from `config.template.js`: in dev, the Vite server serves it from `apps/web-ui/.env.development` plus the process env (`vite.config.ts`, `runtimeConfig`); in production, agent-manager-service renders it (the console is embedded in its binary; each `$NAME` comes from `CONSOLE_<NAME>` or a default the service derives). To change auth mode you set `DISABLE_AUTH` in that config and reload — it cannot flip at runtime.
+`globalConfig` = `window.__RUNTIME_CONFIG__`, injected by `apps/web-ui/public/config.js` **before React mounts**. It is filled from `config.template.js`: in dev, the Vite server serves it from `apps/web-ui/.env.development` plus the process env (`vite.config.ts`, `runtimeConfig`); in production, acp renders it (the console is embedded in its binary; each `$NAME` comes from `CONSOLE_<NAME>` or a default the service derives). To change auth mode you set `DISABLE_AUTH` in that config and reload — it cannot flip at runtime.
 
 ## Conventions & gotchas
 
@@ -241,6 +241,6 @@ If a change needs `if (module X is installed)` inside another module's page, sto
 - [ ] Query hooks of a non-core module are gated with `useUIModulePresent`; outside callers check `useIsUIModuleInstalled` and treat `undefined` as loading.
 - [ ] `plugin.ts` imports no page components, and no `load` does `import()` of a `libs/` package.
 - [ ] After changing a `plugin.ts` or what a manifest imports: the production build still starts: `make build`, then `pnpm exec vite preview` in `apps/web-ui`, open it, and check the browser console shows no `TypeError` from an `assets/*.js` chunk (a 404 for `config.js` is expected there). The dev server does not catch chunk cycles; in CI only the UI E2E jobs do.
-- [ ] With the module off on the server (not in the `modules` of `/api/v2/config`, e.g. in `amp-core`), its menu items are locked and open the "requires the module" dialog, its URLs show the "requires the module" page, its panels, agent types and resource cards are gone, and the network tab shows no calls to its APIs.
+- [ ] With the module off on the server (not in the `modules` of `/api/v2/config`, e.g. in `acp-core`), its menu items are locked and open the "requires the module" dialog, its URLs show the "requires the module" page, its panels, agent types and resource cards are gone, and the network tab shows no calls to its APIs.
 - [ ] No stand-in menu item or route for another module's page, and no hand-written "module is not enabled" text.
 - [ ] New files have the Choreo Labs license header; changed lines are covered by tests; affected `test/ui-e2e` specs are updated.

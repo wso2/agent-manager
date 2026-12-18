@@ -96,7 +96,7 @@ var _ = Describe("SEC-AGENTID-001: external AgentID credential lifecycle", Label
 		framework.ExpectUnauthorized(Default, resp, "unauthenticated AgentID read")
 	})
 
-	It("denies AgentID read, rotation, and revocation without amp:agent:update", func(ctx SpecContext) {
+	It("denies AgentID read, rotation, and revocation without acp:agent:update", func(ctx SpecContext) {
 		query := "&" + url.Values{"environment": {cfg.DefaultEnv}}.Encode()
 
 		resp, err := reducedClient.GetWithContext(ctx, identityPath+query)

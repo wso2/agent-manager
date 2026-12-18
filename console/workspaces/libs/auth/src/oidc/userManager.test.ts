@@ -22,9 +22,9 @@ import { userManagerSettings } from "./userManager";
 
 const config = {
   authConfig: {
-    baseUrl: "http://oidc.amp.localhost:8090/amp",
-    clientId: "amp-console-client",
-    scopes: ["openid", "profile", "amp:project:read"],
+    baseUrl: "http://oidc.acp.localhost:8090/acp",
+    clientId: "acp-console-client",
+    scopes: ["openid", "profile", "acp:project:read"],
     afterSignInUrl: "http://localhost:9000/login",
     afterSignOutUrl: "http://localhost:9000/login",
   },
@@ -36,11 +36,11 @@ describe("userManagerSettings", () => {
     const settings = userManagerSettings(config);
 
     expect(settings).toMatchObject({
-      authority: "http://oidc.amp.localhost:8090/amp",
-      client_id: "amp-console-client",
+      authority: "http://oidc.acp.localhost:8090/acp",
+      client_id: "acp-console-client",
       redirect_uri: "http://localhost:9000/login",
       post_logout_redirect_uri: "http://localhost:9000/login",
-      scope: "openid profile amp:project:read",
+      scope: "openid profile acp:project:read",
       response_type: "code",
       loadUserInfo: true,
       automaticSilentRenew: false,
@@ -50,8 +50,8 @@ describe("userManagerSettings", () => {
   });
 
   it("adds the extra authorize parameters", () => {
-    const settings = userManagerSettings({ ...config, authExtraParams: "audience=amp&x=1" });
+    const settings = userManagerSettings({ ...config, authExtraParams: "audience=acp&x=1" });
 
-    expect(settings.extraQueryParams).toEqual({ audience: "amp", x: "1" });
+    expect(settings.extraQueryParams).toEqual({ audience: "acp", x: "1" });
   });
 });

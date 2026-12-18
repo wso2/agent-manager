@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { oidcURL } from '../support/env';
 
 // The mock OpenID Connect provider's login form (.github/compose/oidc.yml),
-// where the console sends people with AMP_AUTH_MODE=oidc. It takes any user
+// where the console sends people with ACP_AUTH_MODE=oidc. It takes any user
 // name and no password.
 export class MockOidcSignInPage {
   readonly username: Locator;

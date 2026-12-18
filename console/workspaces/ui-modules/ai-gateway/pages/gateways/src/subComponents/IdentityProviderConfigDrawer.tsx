@@ -114,7 +114,7 @@ export function IdentityProviderConfigDrawer({
     version: getInstalledChartVersion() || "<version>",
     namespace: HELM_NAMESPACE,
   });
-  const bundleDir = composeBundle(globalConfig.ampVersion ?? "").dir;
+  const bundleDir = composeBundle(globalConfig.acpVersion ?? "").dir;
 
   const handleClose = () => {
     setSelectedId("");

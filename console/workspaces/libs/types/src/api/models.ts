@@ -365,7 +365,7 @@ export interface ModelUpdateOptions {
 //   projectName: string;
 //   configurationName: string;
 //   endpointName: string;
-//   /** The Model key AMP issued the configuration. */
+//   /** The Model key ACP issued the configuration. */
 //   apiKeyName?: string;
 // }
 //

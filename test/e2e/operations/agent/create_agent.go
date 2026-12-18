@@ -30,7 +30,7 @@ type CreateAgentParams struct {
 }
 
 // CreateAgent creates an agent and returns the response.
-func CreateAgent(g Gomega, client *framework.AMPClient, params *CreateAgentParams) framework.AgentDocument {
+func CreateAgent(g Gomega, client *framework.ACPClient, params *CreateAgentParams) framework.AgentDocument {
 	resp, err := client.Post("/api/v2/agents", params.Request.Document(params.ProjectName))
 	g.Expect(err).NotTo(HaveOccurred(), "create agent request failed")
 	defer resp.Body.Close()

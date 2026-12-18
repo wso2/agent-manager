@@ -60,7 +60,7 @@ conn_max_idle_time = "5m"
 type = "aesgcm"
 [[controller.encryption.providers.keys]]
 version = "aesgcm256-v1"
-file = "/amp/gw/aesgcm-keys/default-aesgcm256-v1.bin"
+file = "/acp/gw/aesgcm-keys/default-aesgcm256-v1.bin"
 [router]
 gateway_host = "*"
 listener_port = {{GATEWAY_LISTENER_PORT}}
@@ -76,8 +76,8 @@ enabled = true
 format = "json"
 json_fields = {bytesRx = "%BYTES_RECEIVED%", bytesTx = "%BYTES_SENT%", connTrmDtl = "%CONNECTION_TERMINATION_DETAILS%", dur = "%DURATION%", host = "%REQ(:AUTHORITY)%", meth = "%REQ(:METHOD)%", path = "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%", proto = "%PROTOCOL%", reqDur = "%REQUEST_DURATION%", reqId = "%REQ(X-REQUEST-ID)%", reqTxDur = "%REQUEST_TX_DURATION%", respCd = "%RESPONSE_CODE%", respCdDtl = "%RESPONSE_CODE_DETAILS%", respDur = "%RESPONSE_DURATION%", respFlg = "%RESPONSE_FLAGS%", respTxDur = "%RESPONSE_TX_DURATION%", t = "%START_TIME%", ua = "%REQ(USER-AGENT)%", upHost = "%UPSTREAM_HOST%", upPath = "%REQ(:PATH)%", upProto = "%UPSTREAM_PROTOCOL%", upSvcT = "%RESP(X-ENVOY-UPSTREAM-SERVICE-TIME)%", xff = "%REQ(X-FORWARDED-FOR)%" }
 [router.downstream_tls]
-cert_path = "/amp/gw/listener-certs/default-listener.crt"
-key_path = "/amp/gw/listener-certs/default-listener.key"
+cert_path = "/acp/gw/listener-certs/default-listener.crt"
+key_path = "/acp/gw/listener-certs/default-listener.key"
 minimum_protocol_version = "TLS1_2"
 maximum_protocol_version = "TLS1_3"
 ciphers = "ECDHE-ECDSA-AES128-GCM-SHA256,ECDHE-RSA-AES128-GCM-SHA256,ECDHE-ECDSA-AES128-SHA,ECDHE-RSA-AES128-SHA,AES128-GCM-SHA256,AES128-SHA,ECDHE-ECDSA-AES256-GCM-SHA384,ECDHE-RSA-AES256-GCM-SHA384,ECDHE-ECDSA-AES256-SHA,ECDHE-RSA-AES256-SHA,AES256-GCM-SHA384,AES256-SHA"
@@ -133,7 +133,7 @@ format = "json"
 [controller.metrics]
 enabled = false
 port = 9091
-# Spend limits on LLM traffic, and what every LLM request costs, reported to Agent Manager.
+# Spend limits on LLM traffic, and what every LLM request costs, reported to ACP.
 # This gateway runs alone, so the counters stay in the controller's memory; turn on [redis]
 # for spend that survives a restart, or for several gateways that share one total.
 [ai_cost.tracking]
@@ -196,8 +196,8 @@ jwksfetchtimeout = "5s"
 leeway = "30s"
 validateissuer = true
 [[policy_configurations.jwtauth_v1.keymanagers]]
-issuer = "agent-manager-service"
-name = "agent-manager-service"
+issuer = "acp"
+name = "acp"
 [policy_configurations.jwtauth_v1.keymanagers.jwks.remote]
 skipTlsVerify = {{GATEWAY_CONTROLPLANE_INSECURE}}
 uri = {{q GATEWAY_AMP_JWKS_URL}}

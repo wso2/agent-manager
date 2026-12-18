@@ -57,18 +57,18 @@ export interface AppConfig {
    */
   portalControlPlaneUrl?: string;
   /**
-   * Agent Manager release version (e.g. v0.15.0); pins links to files published
-   * from this release (git tag amp/vX.Y.Z).
+   * ACP release version (e.g. v0.15.0); pins links to files published
+   * from this release (git tag acp/vX.Y.Z).
    */
-  ampVersion?: string;
+  acpVersion?: string;
   /**
    * Legacy installation settings read by the Environments page's generated
    * data-plane commands (shared-component gatewayScripts). No longer set by the
    * runtime config template; each falls back to its public default when unset.
    */
   scriptBaseUrl?: string;
-  ampRegistry?: string;
-  ampChartRegistry?: string;
+  acpRegistry?: string;
+  acpChartRegistry?: string;
   bundleUrl?: string;
   chartVersion?: string;
   /**
@@ -98,24 +98,24 @@ export interface AppConfig {
   authProvider?: "thunderid" | "oidc";
   /**
    * Extra parameters for the OIDC client's authorize request, in
-   * query-string form (audience=amp). Empty for none.
+   * query-string form (audience=acp). Empty for none.
    */
   authExtraParams?: string;
   /**
-   * Base URL the API Platform Gateway uses to reach Agent Manager from inside
+   * Base URL the API Platform Gateway uses to reach ACP from inside
    * the cluster. The add-environment.sh script appends /api/v2 and
    * /auth/external/jwks.json to this as needed.
    * Used to render the curl|bash command in the Create Environment drawer.
    */
   agentManagerInternalBaseUrl?: string;
   /**
-   * host:port the API Platform Gateway uses to reach Agent Manager's
+   * host:port the API Platform Gateway uses to reach ACP's
    * internal control-plane channel (port 9243). Used to render the
    * add-environment.sh command in the Create Environment drawer.
    */
   agentManagerInternalCpHost?: string;
   /**
-   * Base domain env-Thunder instances are hosted under (e.g. amp.localhost,
+   * Base domain env-Thunder instances are hosted under (e.g. acp.localhost,
    * or a VM/production deployment's own domain). Mirrors the backend's
    * IDP_HOST_BASE_DOMAIN. Used to render the correct
    * IDP_HOST_BASE_DOMAIN value in the Create Environment drawer's
@@ -138,11 +138,11 @@ export interface AppConfig {
     termsOfUseUrl?: string;
     supportUrl?: string;
   };
-  /** Documentation deep-link paths for AMP instrumentation, appended to docsUrl. */
+  /** Documentation deep-link paths for ACP instrumentation, appended to docsUrl. */
   instrumentationDocLinks?: {
     /** Path to the manual instrumentation contract section. */
     manualInstrumentation?: string;
-    /** Path to the AMP instrumentation version mapping section. */
+    /** Path to the ACP instrumentation version mapping section. */
     versionMapping?: string;
   };
   /** Feature flags, read through @agent-management-platform/feature-management. */

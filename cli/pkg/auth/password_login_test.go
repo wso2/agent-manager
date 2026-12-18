@@ -170,13 +170,13 @@ func TestLogin_Password_DoesNotFollowRedirects(t *testing.T) {
 
 func TestPlainHTTPToRemoteHost(t *testing.T) {
 	cases := map[string]bool{
-		"http://amp.example.com/auth/login":  true,
+		"http://acp.example.com/auth/login":  true,
 		"http://10.0.0.5:9000/auth/login":    true,
-		"HTTP://amp.example.com/auth/login":  true,
-		"https://amp.example.com/auth/login": false,
+		"HTTP://acp.example.com/auth/login":  true,
+		"https://acp.example.com/auth/login": false,
 		"http://localhost:9000/auth/login":   false,
 		"http://LocalHost:9000/auth/login":   false,
-		"http://amp.localhost/auth/login":    false,
+		"http://acp.localhost/auth/login":    false,
 		"http://127.0.0.1:9000/auth/login":   false,
 		"http://127.1.2.3/auth/login":        false,
 		"http://[::1]:9000/auth/login":       false,

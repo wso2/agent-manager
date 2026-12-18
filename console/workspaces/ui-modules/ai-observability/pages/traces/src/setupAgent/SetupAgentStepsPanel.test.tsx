@@ -87,7 +87,7 @@ describe("SetupAgentStepsPanel", () => {
     render(panel());
 
     expect(screen.getByText("Zero-code Instrumentation Guide")).toBeInTheDocument();
-    expect(step("Install AMP Instrumentation Package")).toBe("2Install AMP Instrumentation Package");
+    expect(step("Install ACP Instrumentation Package")).toBe("2Install ACP Instrumentation Package");
     expect(step("Set environment variables")).toBe("3Set environment variables");
     expect(step("Run Agent with Instrumentation Enabled")).toBe("4Run Agent with Instrumentation Enabled");
     expect(text()).toContain("pip install --upgrade amp-instrumentation");
@@ -132,7 +132,7 @@ describe("SetupAgentStepsPanel", () => {
 
   it("shows a skeleton, with nothing to copy, while the trace endpoint loads", () => {
     state.setupLoading = true;
-    render(panel("amp_key_123"));
+    render(panel("acp_key_123"));
     expect(screen.getByTestId("setup-endpoint-loading")).toBeInTheDocument();
     expect(text()).not.toMatch(/AMP_OTEL_ENDPOINT|<trace-endpoint>/);
     chooseLanguage("Other");

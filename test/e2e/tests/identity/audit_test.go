@@ -53,7 +53,7 @@ func awaitAudit(start time.Time, match func(framework.AuditRecord) bool) framewo
 var _ = Describe("Audit trail", Label("identity", "audit"), func() {
 	BeforeEach(func() {
 		if framework.APIContainer() == "" {
-			Skip("no local amp-api container to read the audit trail from")
+			Skip("no local acp-api container to read the audit trail from")
 		}
 	})
 
@@ -68,7 +68,7 @@ var _ = Describe("Audit trail", Label("identity", "audit"), func() {
 
 		start := time.Now()
 		framework.Call(Default, Client, http.MethodPost, framework.API(Cfg, "/identities/roles/%s/permissions/add", roleID),
-			framework.Obj{"resourceServerId": "amp-resource-server", "permissions": []string{"amp:project:read"}}, http.StatusOK)
+			framework.Obj{"resourceServerId": "acp-resource-server", "permissions": []string{"acp:project:read"}}, http.StatusOK)
 
 		rec := awaitAudit(start, func(r framework.AuditRecord) bool {
 			return r.Action == "role:grant-permission" && r.ResourceID == roleID && r.Outcome == "success"
@@ -76,13 +76,13 @@ var _ = Describe("Audit trail", Label("identity", "audit"), func() {
 		Expect(rec.ActorID).To(Equal(Cfg.IDPClientID))
 		Expect(rec.ResourceType).To(Equal("role"))
 		Expect(rec.ResourceName).To(Equal(roleName))
-		Expect(rec.Details).To(HaveKeyWithValue("permissions", ContainElement("amp:project:read")))
+		Expect(rec.Details).To(HaveKeyWithValue("permissions", ContainElement("acp:project:read")))
 		Expect(rec.Raw).NotTo(ContainSubstring(Client.Token()), "the caller's token must not be recorded")
 
 		// A refused change is recorded too, as a failure.
 		start = time.Now()
-		framework.CallError(Default, Client, http.MethodPost, framework.API(Cfg, "/identities/roles/amp-role-admin/permissions/add"),
-			framework.Obj{"resourceServerId": "amp-resource-server", "permissions": []string{"amp:project:read"}}, http.StatusBadRequest)
+		framework.CallError(Default, Client, http.MethodPost, framework.API(Cfg, "/identities/roles/acp-role-admin/permissions/add"),
+			framework.Obj{"resourceServerId": "acp-resource-server", "permissions": []string{"acp:project:read"}}, http.StatusBadRequest)
 		awaitAudit(start, func(r framework.AuditRecord) bool {
 			return r.Action == "role:grant-permission" && r.Outcome == "failure" && r.StatusCode == http.StatusBadRequest
 		})

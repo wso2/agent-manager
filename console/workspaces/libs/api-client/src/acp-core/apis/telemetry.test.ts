@@ -31,7 +31,7 @@ vi.mock("../../shared/utils", () => ({ httpPOST: vi.fn(), SERVICE_BASE: "" }));
 
 import { reportConsoleActionsOnUnload } from "./telemetry";
 
-const actions = [{ action: "amp.console.navigation.page-view" }];
+const actions = [{ action: "acp.console.navigation.page-view" }];
 
 afterEach(() => vi.resetAllMocks());
 

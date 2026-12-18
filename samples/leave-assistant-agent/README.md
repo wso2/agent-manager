@@ -13,7 +13,7 @@ The agent enforces real approval logic itself, not just record-keeping:
 
 The service exposes `POST /chat` on port `8000`.
 
-This is the reference Ballerina sample. Instead of `amp-instrument`, it traces through the `ballerinax/amp` module: one side-effect import plus `observabilityIncluded = true` in `Ballerina.toml`.
+This is the reference Ballerina sample. Instead of `amp-instrument`, it traces through the `ballerinax/acp` module: one side-effect import plus `observabilityIncluded = true` in `Ballerina.toml`.
 
 ## Sample Employees
 
@@ -28,20 +28,20 @@ Two employees are seeded in memory so you can exercise both the happy path and t
 
 - [Ballerina](https://ballerina.io/downloads/) `2201.13.4`, the distribution `Ballerina.toml` declares.
 - An **OpenAI API key** for model inference (the agent uses `gpt-4o`).
-- Agent Manager running. From the repository root, `make up` starts it (see [`deployments/compose`](../../deployments/compose/README.md)).
+- ACP running. From the repository root, `make up` starts it (see [`deployments/compose`](../../deployments/compose/README.md)).
 
-## Register it in Agent Manager
+## Register it in ACP
 
-You run the agent yourself; Agent Manager registers it and issues its API key.
+You run the agent yourself; ACP registers it and issues its API key.
 
-1. Sign in to the console at <http://localhost:9000> (the port is `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password `admin`.
+1. Sign in to the console at <http://localhost:9000> (the port is `ACP_API_PORT` in `deployments/compose/.env`) as `admin` with the password `admin`.
 2. A new install has no projects, so create one first: click **Add project** (**Create project** on the organization overview), enter a **Name** and click **Create**.
 3. Open the project, click **New agent**, enter the name `Leave Assistant` and click **Register**.
 4. The **Configure instrumentation** panel opens with an API key already generated. Copy it as `BAL_CONFIG_VAR_BALLERINAX_AMP_APIKEY`; it is shown only once. To change how long it is valid, pick another **Token Duration** and click **Regenerate**.
 
 ## Run it
 
-Ballerina reads `configurable` values from environment variables named `BAL_CONFIG_VAR_<NAME>`, where `<NAME>` is the configurable's identifier, uppercased, prefixed with its module for imported modules. This agent declares `openAiApiKey`; `ballerinax/amp` declares the trace endpoint and key:
+Ballerina reads `configurable` values from environment variables named `BAL_CONFIG_VAR_<NAME>`, where `<NAME>` is the configurable's identifier, uppercased, prefixed with its module for imported modules. This agent declares `openAiApiKey`; `ballerinax/acp` declares the trace endpoint and key:
 
 ```bash
 cd samples/leave-assistant-agent
@@ -53,7 +53,7 @@ export BAL_CONFIG_VAR_BALLERINAX_AMP_APIKEY="<key-from-the-console>"
 bal run    # serves on http://localhost:8000
 ```
 
-AMP 2.x does not store traces, so the trace endpoint is an OpenTelemetry collector you run; see the [user guide](../../docs/user-guide.md). The Python samples in this repository read a plain `OPENAI_API_KEY` instead. You can also put the values in a git-ignored `Config.toml`; never commit real credentials to it.
+ACP does not store traces, so the trace endpoint is an OpenTelemetry collector you run; see the [user guide](../../docs/user-guide.md). The Python samples in this repository read a plain `OPENAI_API_KEY` instead. You can also put the values in a git-ignored `Config.toml`; never commit real credentials to it.
 
 ## Try it
 
@@ -115,12 +115,12 @@ Approve the pending 5-day leave request for E-3001
 
 ### Observe the traces
 
-AMP 2.x does not store traces, so open them in the backend behind your collector. Open a trace to see which tools were called for each message. `getCurrentDate` should appear before `requestLeave` whenever the message uses a relative date like "tomorrow" or "next Monday"
+ACP does not store traces, so open them in the backend behind your collector. Open a trace to see which tools were called for each message. `getCurrentDate` should appear before `requestLeave` whenever the message uses a relative date like "tomorrow" or "next Monday"
 
 ## Notes
 
-- **The request/response types are hand-written, not `ballerina/ai`'s own `ChatReqMessage`/`ChatRespMessage`.** Those module types use `sessionId`/`message`. Agent Manager's Chat Agent contract sends `session_id` and expects `response` back, matching every Python sample here, plus an unused `context` field. Binding straight to `ai:ChatReqMessage` also requires `ai:Listener`, whose `ChatService` contract locks you into that exact camelCase shape with no way to override it. This sample uses a plain `http:Listener` with its own open `ChatRequest`/closed `ChatResponse` types instead. If you're adapting this pattern for your own Ballerina agent, keep that distinction, or you'll hit the same 400s (`undefined field 'session_id'`, then `undefined field 'context'`) the moment a real chat client calls it instead of a hand-written curl test.
+- **The request/response types are hand-written, not `ballerina/ai`'s own `ChatReqMessage`/`ChatRespMessage`.** Those module types use `sessionId`/`message`. ACP's Chat Agent contract sends `session_id` and expects `response` back, matching every Python sample here, plus an unused `context` field. Binding straight to `ai:ChatReqMessage` also requires `ai:Listener`, whose `ChatService` contract locks you into that exact camelCase shape with no way to override it. This sample uses a plain `http:Listener` with its own open `ChatRequest`/closed `ChatResponse` types instead. If you're adapting this pattern for your own Ballerina agent, keep that distinction, or you'll hit the same 400s (`undefined field 'session_id'`, then `undefined field 'context'`) the moment a real chat client calls it instead of a hand-written curl test.
 - Leave request ids are returned by `requestLeave` and `listMyLeaveRequests`. The system prompt tells the agent to reuse an id from an earlier reply rather than ask the user for one, which is why the test sequence above refers to a request by description and still works. The agent resolves it to an id itself via `listMyLeaveRequests`.
 - `approveLeaveRequest` and `rejectLeaveRequest` aren't gated behind any real authorization in this sample. Anyone in the chat can call them. That's deliberate: the point here is the Ballerina agent and the approval *logic*, not building a role-based access model. A production version would check the caller's role before allowing either.
 - The in-memory employee and leave-request stores reset on every restart. There's no database. That's deliberate too: the point of this sample is the `ai:Agent` / `@ai:AgentTool` pattern, not persistence.
-- `ballerinax/amp` is imported for its side effect only (`import ballerinax/amp as _;`). It wires up AMP's OpenTelemetry auto-instrumentation with no code changes beyond the import.
+- `ballerinax/acp` is imported for its side effect only (`import ballerinax/acp as _;`). It wires up ACP's OpenTelemetry auto-instrumentation with no code changes beyond the import.

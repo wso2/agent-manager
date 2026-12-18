@@ -47,7 +47,7 @@ import {
   removeRolePermissions,
   addRoleAssignees,
   removeRoleAssignees,
-  listAMPPermissions,
+  listACPPermissions,
   updateUserProfile,
 } from "../apis/identities";
 import type {
@@ -56,7 +56,7 @@ import type {
   ThunderGroupListResponse, ThunderGroup, CreateGroupRequest, UpdateGroupRequest,
   ThunderRoleListResponse, ThunderRole, ThunderRoleAssignments,
   CreateRoleRequest, UpdateRoleRequest, RolePermissionRequest, RoleUserGroupRequest,
-  AMPPermissionsResponse,
+  ACPPermissionsResponse,
   IdentityOrgPathParams, UserPathParams, GroupPathParams, RolePathParams,
 } from "@agent-management-platform/types";
 import { authMode, useAuthHooks } from "@agent-management-platform/auth";
@@ -542,11 +542,11 @@ export function useRemoveRoleAssignees() {
 
 // --- Permissions catalog ---
 
-export function useListAMPPermissions(params: IdentityOrgPathParams) {
+export function useListACPPermissions(params: IdentityOrgPathParams) {
   const { getToken } = useAuthHooks();
-  return useApiQuery<AMPPermissionsResponse>({
-    queryKey: ['amp-permissions', params],
-    queryFn: () => listAMPPermissions(params, getToken),
+  return useApiQuery<ACPPermissionsResponse>({
+    queryKey: ['acp-permissions', params],
+    queryFn: () => listACPPermissions(params, getToken),
     enabled: !!params.orgName,
   });
 }

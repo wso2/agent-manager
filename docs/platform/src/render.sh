@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Regenerates the AMP 2.x diagrams (draw.io, HTML and PNG) in docs/platform, and the core
-# ER diagram in agent-manager-service/docs/database-er.md from the schema's 001_baseline.yaml.
+# Regenerates the ACP diagrams (draw.io, HTML and PNG) in docs/platform, and the core
+# ER diagram in acp/docs/database-er.md from the schema's 001_baseline.yaml.
 # Needs python3 and Google Chrome (set CHROME to its binary on non-macOS hosts).
 #
 # render.sh --check needs only python3: it regenerates architecture.drawio,
 # architecture.html and database-er.md into a temporary directory and fails when
 # they differ from the committed files, and fails when the data model misses a
 # table of the core's or a module's schema or shows one no schema has, or when
-# the architecture diagram misses a Compose service or a module linked into amp
+# the architecture diagram misses a Compose service or a module linked into acp
 # or names a service no Compose file has. The PNGs are screenshots and are not
 # compared.
 set -euo pipefail
@@ -16,8 +16,8 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="$(dirname "$SRC")"
 
 REPO="$(cd "$OUT/../.." && pwd)"
-SCHEMA="$REPO/agent-manager-service/db_migrations/schema/001_baseline.yaml"
-ER="$REPO/agent-manager-service/docs/database-er.md"
+SCHEMA="$REPO/acp/db_migrations/schema/001_baseline.yaml"
+ER="$REPO/acp/docs/database-er.md"
 
 if [ "${1:-}" = "--check" ]; then
   TMP="$(mktemp -d)"
@@ -32,7 +32,7 @@ if [ "${1:-}" = "--check" ]; then
     fi
   done
   if ! cmp -s "$TMP/database-er.md" "$ER"; then
-    echo "agent-manager-service/docs/database-er.md is not what src/er_gen.py writes" >&2
+    echo "acp/docs/database-er.md is not what src/er_gen.py writes" >&2
     stale=1
   fi
   if [ "$stale" -ne 0 ]; then

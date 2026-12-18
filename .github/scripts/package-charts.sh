@@ -16,10 +16,10 @@
 # under the License.
 
 # package-charts.sh — packages the Helm charts a release publishes: the
-# product chart (deployments/helm/amp) at the release version, bundling the
+# product chart (deployments/helm/acp) at the release version, bundling the
 # gateway chart (deployments/helm/gateway) stamped to the same version, and
 # beside it the observability data plane's chart
-# (deployments/helm/amp-observability) at that version, where the tree has
+# (deployments/helm/acp-observability) at that version, where the tree has
 # it. The gateway chart is not published on its own: mode gateway of the
 # product chart runs a gateway of your own. The release, the promotion and
 # the Helm smoke all package with it, so what is smoked is what is pushed.
@@ -37,11 +37,11 @@ mkdir -p "$OUT"
 if [ -d deployments/helm/gateway ]; then
     bash "$(dirname "$0")/stamp-chart-versions.sh" "$VERSION"
     # The gateway chart's copy inside the product chart, at this version.
-    helm dependency update deployments/helm/amp
+    helm dependency update deployments/helm/acp
 else
-    helm dependency build deployments/helm/amp
+    helm dependency build deployments/helm/acp
 fi
-helm package deployments/helm/amp --version "$VERSION" --app-version "$VERSION" -d "$OUT"
-if [ -d deployments/helm/amp-observability ]; then
-    helm package deployments/helm/amp-observability --version "$VERSION" --app-version "$VERSION" -d "$OUT"
+helm package deployments/helm/acp --version "$VERSION" --app-version "$VERSION" -d "$OUT"
+if [ -d deployments/helm/acp-observability ]; then
+    helm package deployments/helm/acp-observability --version "$VERSION" --app-version "$VERSION" -d "$OUT"
 fi

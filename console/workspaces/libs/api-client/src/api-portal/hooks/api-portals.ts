@@ -539,7 +539,7 @@ export function useSaveMCPProxyDraftContent() {
 // refreshes them all, as for MCP proxies.
 
 /**
- * Agent Manager's rule for a status the server is still working on (as for the gateway's Agent
+ * ACP's rule for a status the server is still working on (as for the gateway's Agent
  * Card): read again every POLL_INTERVAL while the card is being fetched (NOT_READY), and stop on
  * any other status, with no data, or when a read fails (the page shows the error and its Try
  * again). No cap: a NOT_READY that comes back later is polled again.

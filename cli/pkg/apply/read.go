@@ -32,7 +32,7 @@ import (
 // Read loads every amp-2.x document under paths (files or directories,
 // walked recursively in lexical order). Documents with another apiVersion are
 // skipped, and so is a file that does not parse unless it names our
-// apiVersion or has already yielded an amp document. It fails on malformed amp YAML and on documents whose owner
+// apiVersion or has already yielded an acp document. It fails on malformed acp YAML and on documents whose owner
 // cannot be determined, so nothing is sent to the server on a bad input.
 func Read(paths []string) ([]Doc, error) {
 	var files []string
@@ -91,7 +91,7 @@ func readFile(path string) ([]Doc, error) {
 	var docs []Doc
 	for i := 0; ; i++ {
 		// Decode into any so a file that holds a list or a scalar (a
-		// values file, a CI config) is skipped like any non-amp document;
+		// values file, a CI config) is skipped like any non-acp document;
 		// only malformed YAML is an error.
 		var raw any
 		if err := dec.Decode(&raw); err != nil {
@@ -101,7 +101,7 @@ func readFile(path string) ([]Doc, error) {
 			// A file that does not parse and never names our apiVersion is
 			// someone else's (a Helm template is not YAML until rendered),
 			// so it is skipped rather than failing a walk of the repository.
-			// Once it has yielded an amp document it is ours, however the
+			// Once it has yielded an acp document it is ours, however the
 			// apiVersion was spelled, and skipping it would drop that document.
 			if len(docs) == 0 && !bytes.Contains(data, []byte(APIVersion)) {
 				return nil, nil

@@ -1,11 +1,11 @@
-"""Run a sample as an external agent against a running Agent Manager.
+"""Run a sample as an external agent against a running ACP.
 
 The sample runs on this machine from the checkout, under `amp-instrument` from
 libs/amp-instrumentation (so the PR's instrumentation is what gets exercised),
-against a local model stub. Agent Manager registers it as an external agent and
+against a local model stub. ACP registers it as an external agent and
 issues its API key; the run passes once the model stub has seen this
 invocation's full round trip and the sample has exported spans with that key.
-Agent Manager stores no traces, so the spans go to a local sink that checks the
+ACP stores no traces, so the spans go to a local sink that checks the
 key header and drops them.
 
 Each sample's platform_smoke.py describes how to start it (an ExternalSample)
@@ -35,7 +35,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "test/instrumentation-matrix"))
-from heavy.amp_client import AmpClient, DeployedAgent, IdpCredentials  # noqa: E402
+from heavy.acp_client import AcpClient, DeployedAgent, IdpCredentials  # noqa: E402
 
 INSTRUMENTATION = ROOT / "libs/amp-instrumentation"
 
@@ -45,7 +45,7 @@ class ExternalSample:
     """How to install, start and drive one sample on this machine."""
 
     # Project and agent name prefix; with the 12-character suffix it must stay
-    # within Agent Manager's 25-character project name limit.
+    # within ACP's 25-character project name limit.
     name_prefix: str
     app_dir: Path
     requirements: Path
@@ -148,7 +148,7 @@ def started(command, cwd, env, log_path):
 def without_instrumentation_pin(requirements, work):
     # A sample's own amp-instrumentation pin would conflict with the checkout's copy.
     lines = Path(requirements).read_text().splitlines()
-    kept = [line for line in lines if not re.match(r"\s*amp[-_]instrumentation\b", line, re.I)]
+    kept = [line for line in lines if not re.match(r"\s*acp[-_]instrumentation\b", line, re.I)]
     if kept == lines:
         return Path(requirements)
     filtered = Path(work) / "requirements.txt"
@@ -215,7 +215,7 @@ def run(args, sample: ExternalSample):
     if len(name) > 25:
         raise ValueError(f"name prefix {sample.name_prefix!r} leaves {name!r} over 25 characters")
     marker = sample.marker_prefix + uuid.uuid4().hex
-    client = AmpClient(args.api, IdpCredentials(args.token_url, args.client_id, args.client_secret),
+    client = AcpClient(args.api, IdpCredentials(args.token_url, args.client_id, args.client_secret),
                        org=args.org, environment=args.environment)
     deployed = DeployedAgent(args.org, name, name, args.environment, "", "")
     registered = False
@@ -289,14 +289,14 @@ def parse_args(description):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--reports", type=Path, default=Path(tempfile.mkdtemp(prefix="external-smoke-")))
-    for name, env, default in [("api", "AMP_API_BASE_URL", "http://localhost:9000"),
-                               ("token-url", "IDP_TOKEN_URL", "http://thunder.amp.localhost:8080/oauth2/token"),
-                               ("client-id", "IDP_CLIENT_ID", "amp-api-client"),
+    for name, env, default in [("api", "ACP_API_BASE_URL", "http://localhost:9000"),
+                               ("token-url", "IDP_TOKEN_URL", "http://thunder.acp.localhost:8080/oauth2/token"),
+                               ("client-id", "IDP_CLIENT_ID", "acp-api-client"),
                                ("org", "DEFAULT_ORG", "default"), ("environment", "DEFAULT_ENV", "default")]:
         parser.add_argument("--" + name, default=os.getenv(env, default))
     args = parser.parse_args()
     args.client_secret = os.environ.get("IDP_CLIENT_SECRET", "")
     if not args.client_secret:
-        parser.error("Set IDP_CLIENT_SECRET to the Agent Manager API client secret")
+        parser.error("Set IDP_CLIENT_SECRET to the ACP API client secret")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     return args

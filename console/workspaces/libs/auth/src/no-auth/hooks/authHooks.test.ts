@@ -56,7 +56,7 @@ describe("no-auth mode", () => {
     expect(hooks.userInfo).toMatchObject({
       username: "john.doe",
       orgHandle: "default",
-      allowedScopes: "openid email profile amp:*",
+      allowedScopes: "openid email profile acp:*",
     });
   });
 

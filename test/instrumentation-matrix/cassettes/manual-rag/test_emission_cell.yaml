@@ -1,12 +1,12 @@
 interactions:
 - request:
-    body: '{"input": ["Choreo Agent Manager is a platform to run, govern, observe, and
-      evaluate AI agents at scale.", "AMP captures every agent interaction (LLM calls,
+    body: '{"input": ["ACP is a platform to run, govern, observe, and
+      evaluate AI agents at scale.", "ACP captures every agent interaction (LLM calls,
       tool calls, retrievals) as OpenTelemetry traces stored for analysis.", "Platform-hosted
       Python agents are auto-instrumented by an injected init container; externally-hosted
       agents use the amp-instrument CLI.", "Agents on a framework the Traceloop SDK
-      does not cover emit their own OpenTelemetry GenAI spans against AMP''s published
-      contract.", "AMP runs evaluators over agent traces; LLM-as-judge evaluators
+      does not cover emit their own OpenTelemetry GenAI spans against ACP''s published
+      contract.", "ACP runs evaluators over agent traces; LLM-as-judge evaluators
       need the span input and output to be populated."], "model": "text-embedding-3-small",
       "encoding_format": "base64"}'
     headers:
@@ -56,7 +56,7 @@ interactions:
       code: 200
       message: OK
 - request:
-    body: '{"input": ["What is AMP''s approach to observability?"], "model": "text-embedding-3-small",
+    body: '{"input": ["What is ACP''s approach to observability?"], "model": "text-embedding-3-small",
       "encoding_format": "base64"}'
     headers:
       Accept:
@@ -106,20 +106,20 @@ interactions:
       message: OK
 - request:
     body: '{"messages": [{"role": "system", "content": "You are a concise assistant
-      that answers questions about the Choreo Agent Manager using only the provided
+      that answers questions about the ACP using only the provided
       context. If the context does not cover the question, say so."}, {"role": "user",
-      "content": "Context:\n- What AMP is: Choreo Agent Manager is a platform to run,
+      "content": "Context:\n- What ACP is: ACP is a platform to run,
       govern, observe, and evaluate AI agents at scale.\n- Manual instrumentation:
       Agents on a framework the Traceloop SDK does not cover emit their own OpenTelemetry
-      GenAI spans against AMP''s published contract.\n- Observability: AMP captures
+      GenAI spans against ACP''s published contract.\n- Observability: ACP captures
       every agent interaction (LLM calls, tool calls, retrievals) as OpenTelemetry
-      traces stored for analysis.\n\nQuestion: What is AMP''s approach to observability?"},
+      traces stored for analysis.\n\nQuestion: What is ACP''s approach to observability?"},
       {"role": "assistant", "content": null, "tool_calls": [{"id": "call_8e0e5731",
       "type": "function", "function": {"name": "word_count", "arguments": "{\"text\":
-      \"- What AMP is: Choreo Agent Manager is a platform to run, govern, observe, and
+      \"- What ACP is: ACP is a platform to run, govern, observe, and
       evaluate AI agents at scale.\\n- Manual instrumentation: Agents on a framework
       the Traceloop SDK does not cover emit their own OpenTelemetry GenAI spans against
-      AMP''s published contract.\\n- Observability: AMP captures every agent interaction
+      ACP''s published contract.\\n- Observability: ACP captures every agent interaction
       (LLM calls, tool calls, retrievals) as OpenTelemetry traces stored for analysis.\"}"}}]},
       {"role": "tool", "tool_call_id": "call_8e0e5731", "content": "{\"word_count\":
       61}"}], "model": "gpt-4o-mini", "temperature": 0.3}'
@@ -147,7 +147,7 @@ interactions:
       string: "{\n  \"id\": \"chatcmpl-Dk2e9kasWvOROvDveetzpiDwlvOPS\",\n  \"object\"\
         : \"chat.completion\",\n  \"created\": 1779865633,\n  \"model\": \"gpt-4o-mini-2024-07-18\"\
         ,\n  \"choices\": [\n    {\n      \"index\": 0,\n      \"message\": {\n  \
-        \      \"role\": \"assistant\",\n        \"content\": \"AMP's approach to\
+        \      \"role\": \"assistant\",\n        \"content\": \"ACP's approach to\
         \ observability involves capturing every agent interaction, such as LLM calls,\
         \ tool calls, and retrievals, as OpenTelemetry traces. These traces are then\
         \ stored for analysis, allowing for comprehensive monitoring and evaluation\

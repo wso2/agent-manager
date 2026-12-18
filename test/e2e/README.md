@@ -1,6 +1,6 @@
-# AMP End-to-End Tests
+# ACP End-to-End Tests
 
-End-to-end tests that drive the Agent Management Platform through its public
+End-to-end tests that drive the ACP through its public
 HTTP API. Written in Go with [Ginkgo](https://onsi.github.io/ginkgo/) /
 [Gomega](https://onsi.github.io/gomega/).
 
@@ -14,7 +14,7 @@ make e2e-test FOCUS="Project Deletion Conflict"   # one spec by description
 ```
 
 
-The suites target the full `amp` stack (`make up`). Against `amp-core` (`make up-core`) the `llmprovider` and `mcpproxy` suites, and specs that go through the AI Gateway, fail by design: those routes belong to modules that binary doesn't link.
+The suites target the full `acp` stack (`make up`). Against `acp-core` (`make up-core`) the `llmprovider` and `mcpproxy` suites, and specs that go through the AI Gateway, fail by design: those routes belong to modules that binary doesn't link.
 
 ## Layout
 

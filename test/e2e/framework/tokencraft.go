@@ -158,7 +158,7 @@ func HS256Token(claims map[string]any, key string) (string, error) {
 	return signingInput + "." + sig, nil
 }
 
-// PlausibleClaims returns a claim set shaped like a real AMP token, for use
+// PlausibleClaims returns a claim set shaped like a real ACP token, for use
 // with UnsignedToken / HS256Token. Overrides are applied last, so a spec can
 // set exp in the past or swap the audience.
 func PlausibleClaims(cfg *Config, overrides map[string]any) map[string]any {
@@ -170,8 +170,8 @@ func PlausibleClaims(cfg *Config, overrides map[string]any) map[string]any {
 		"ouHandle": cfg.DefaultOrg,
 		"iat":      now.Unix(),
 		"exp":      now.Add(time.Hour).Unix(),
-		"aud":      []string{"amp"},
-		"iss":      "http://thunder.amp.localhost:8080",
+		"aud":      []string{"acp"},
+		"iss":      "http://thunder.acp.localhost:8080",
 	}
 	for k, v := range overrides {
 		claims[k] = v

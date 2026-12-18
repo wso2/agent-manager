@@ -120,7 +120,7 @@ export interface PluginNavRoute {
 /**
  * What a nav item's feature needs before it can be used.
  *
- * - "config-module": a server module turned on in the server's configuration (amp.yaml or
+ * - "config-module": a server module turned on in the server's configuration (config.yaml or
  *   the environment), e.g. Agent Identity. The item opens a dialog saying so.
  * - "ui-module": a console UI module that isn't installed. The item opens a dialog saying
  *   so. The shell sets this on the items of a plugin whose module is not installed.

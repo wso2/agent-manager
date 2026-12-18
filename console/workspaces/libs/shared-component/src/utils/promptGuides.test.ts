@@ -24,14 +24,14 @@ const config = (window as unknown as { __RUNTIME_CONFIG__: Record<string, string
 
 afterEach(() => {
   delete config.promptsBaseUrl;
-  delete config.ampVersion;
+  delete config.acpVersion;
 });
 
 describe("prompt guide URLs", () => {
   it("defaults to the GitHub raw copy at the release ref", () => {
-    config.ampVersion = "1.4.0";
+    config.acpVersion = "1.4.0";
     expect(getPromptGuideUrl("agent.md")).toBe(
-      "https://raw.githubusercontent.com/wso2/agent-manager/amp/v1.4.0/console/apps/web-ui/public/prompts/agent.md",
+      "https://raw.githubusercontent.com/wso2/agent-manager/acp/v1.4.0/console/apps/web-ui/public/prompts/agent.md",
     );
   });
 

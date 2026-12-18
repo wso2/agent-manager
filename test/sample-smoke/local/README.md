@@ -21,7 +21,7 @@ tool and only returns the final response after validating the tool result.
 Customer Support's database-backed flight/booking tools and Tavily search are
 not exercised; the representative request uses the policy tool. The fixture
 provides FAQ HTTP, OpenAI embeddings/chat (including streaming), and an OTLP sink.
-No paid APIs, model credentials, Agent Manager deployment, or remote trace service
+No paid APIs, model credentials, ACP deployment, or remote trace service
 are needed. Synthetic fixture keys are local test values.
 
 ## Local commands

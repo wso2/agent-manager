@@ -1,6 +1,6 @@
 a2a-sdk[fastapi]==1.4.1
 # FastAPI 0.165.2+ imports opentelemetry.logs when OpenTelemetry 1.46+ is
-# installed, which clashes with the older OpenTelemetry that AMP's
+# installed, which clashes with the older OpenTelemetry that ACP's
 # auto-instrumentation injects. Keep it in step with the other samples.
 fastapi==0.162.0
 openai==3.66.0

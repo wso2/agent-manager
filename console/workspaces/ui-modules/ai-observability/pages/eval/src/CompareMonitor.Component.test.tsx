@@ -26,7 +26,7 @@ import { absoluteRouteMap } from "@agent-management-platform/types";
 // api-client crashes at import time outside a configured app shell.
 vi.mock("@agent-management-platform/api-client", () => ({
   isQueryUnreachable: (e: { unreachable?: boolean } | null) => e?.unreachable === true,
-  // Each monitor as Agent Manager returns it, with its own ID and its agent's.
+  // Each monitor as ACP returns it, with its own ID and its agent's.
   useGetMonitor: (p: { monitorName: string }) => ({
     data: { name: p.monitorName, id: `id-${p.monitorName}`, agentId: "a-1" },
     isLoading: false,

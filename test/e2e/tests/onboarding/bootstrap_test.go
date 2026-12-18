@@ -40,7 +40,7 @@ var _ = Describe("Sign-in and first-org bootstrap", Label("onboarding"), func() 
 
 		forged, err := framework.HS256Token(framework.PlausibleClaims(Cfg, nil), "not-the-signing-key")
 		Expect(err).NotTo(HaveOccurred())
-		resp, err = framework.NewAMPClientWithToken(Cfg, forged).Get("/api/v2/organizations")
+		resp, err = framework.NewACPClientWithToken(Cfg, forged).Get("/api/v2/organizations")
 		Expect(err).NotTo(HaveOccurred())
 		framework.ExpectUnauthorized(Default, resp, "GET /organizations with a forged token")
 		resp.Body.Close()

@@ -279,7 +279,7 @@ class TestEvaluateConsole(ConsoleTree):
             "console/workspaces/libs/fresh/vite.config.ts": {1},
             "console/workspaces/libs/fresh/src/styles.css": {1},
             "console/scripts/build.ts": {1},
-            "agent-manager-service/a.go": {1},
+            "acp/a.go": {1},
         }
         self.assertEqual(self.evaluate(changed), ChangedResult(covered=0, total=0, uncovered={}))
 

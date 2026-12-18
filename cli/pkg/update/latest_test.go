@@ -87,7 +87,7 @@ func TestLatest_SkipsWhatUsersCannotInstall(t *testing.T) {
 	body := "[" + strings.Join([]string{
 		release("amctl/v9.0.0", `"draft":true,"assets":[`+platformAsset("9.0.0")+`]`),
 		release("amctl/v8.0.0-rc.1", `"prerelease":true,"assets":[`+platformAsset("8.0.0-rc.1")+`]`),
-		release("amp/v7.0.0", `"assets":[`+platformAsset("7.0.0")+`]`),                                          // the platform's stream
+		release("acp/v7.0.0", `"assets":[`+platformAsset("7.0.0")+`]`),                                          // the platform's stream
 		release("amctl/v6.0.0", `"assets":[]`),                                                                  // no binaries
 		release("amctl/vNOPE", `"assets":[`+platformAsset("NOPE")+`]`),                                          // not a version
 		release("amctl/v1.0.0", `"assets":[{"name":"amctl_v1.0.0_plan9_mips.zip","browser_download_url":"x"}]`), // other platform only
@@ -106,7 +106,7 @@ func TestLatest_SkipsWhatUsersCannotInstall(t *testing.T) {
 
 func TestLatest_FollowsPagesUntilARelease(t *testing.T) {
 	client, urls := fakeGitHub(
-		page{status: 200, body: "[" + release("amp/v5.0.0", `"assets":[]`) + "]",
+		page{status: 200, body: "[" + release("acp/v5.0.0", `"assets":[]`) + "]",
 			link: `<https://api.github.com/page2>; rel="next", <https://api.github.com/last>; rel="last"`},
 		page{status: 200, body: "[" + release("amctl/v1.1.0", `"assets":[`+platformAsset("1.1.0")+`]`) + "]",
 			link: `<https://api.github.com/page3>; rel="next"`},

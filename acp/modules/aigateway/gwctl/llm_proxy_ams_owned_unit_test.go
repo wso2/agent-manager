@@ -1,0 +1,120 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package gwctl
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/wso2/agent-manager/acp/modkit"
+
+	"github.com/wso2/agent-manager/acp/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/acp/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/acp/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/acp/modules/aigateway/gwutil"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/acp/middleware"
+	"github.com/wso2/agent-manager/acp/modules/aigateway/gwrepo/gwrepomocks"
+	"github.com/wso2/agent-manager/acp/modules/aigateway/gwsvc"
+)
+
+// Every public route that changes an LLM proxy refuses one AMS created for an agent or monitor. The mutating
+// repository functions are left unset, so reaching one panics and fails the test.
+func TestLLMProxyMutatingRoutes_RefuseAgentOrMonitorProxy(t *testing.T) {
+	const (
+		ouID        = "ou-acme"
+		proxyHandle = "agent-llm-proxy"
+	)
+	deploymentQuery := "&deploymentId=00000000-0000-0000-0000-000000000002&gatewayId=00000000-0000-0000-0000-000000000001"
+	tests := []struct {
+		name   string
+		method string
+		query  string
+		body   string
+		call   func(deployments LLMProxyDeploymentController, llm LLMController, w http.ResponseWriter, r *http.Request)
+	}{
+		{
+			name: "restore", method: http.MethodPost, query: deploymentQuery,
+			call: func(d LLMProxyDeploymentController, _ LLMController, w http.ResponseWriter, r *http.Request) {
+				d.RestoreLLMProxyDeployment(w, r)
+			},
+		},
+		{
+			name: "update", method: http.MethodPut,
+			body: `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProxy",` +
+				`"metadata":{"name":"agent-llm-proxy","annotations":{"ai-control-plane.choreolabs.com/project-id":"checkout"}},"spec":{"provider":"p","version":"v1"}}`,
+			call: func(_ LLMProxyDeploymentController, l LLMController, w http.ResponseWriter, r *http.Request) {
+				l.UpdateLLMProxy(w, r)
+			},
+		},
+		{
+			name: "delete", method: http.MethodDelete,
+			call: func(_ LLMProxyDeploymentController, l LLMController, w http.ResponseWriter, r *http.Request) {
+				l.DeleteLLMProxy(w, r)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			proxyRepo := &gwrepomocks.LLMProxyRepositoryMock{
+				GetByIDFunc: func(_, _ string) (*gwmodels.LLMProxy, error) {
+					return &gwmodels.LLMProxy{
+						ProjectUUID: uuid.MustParse("00000000-0000-0000-0000-000000000003"), Handle: proxyHandle,
+					}, nil
+				},
+				IsAgentOrMonitorProxyFunc: func(_ context.Context, handle, org string) (bool, error) {
+					require.Equal(t, proxyHandle, handle)
+					require.Equal(t, ouID, org)
+					return true, nil
+				},
+			}
+			ocClient := &gwtest.Core{
+				GetProjectFunc: func(_ context.Context, _, projectName string) (*modkit.Project, error) {
+					return &modkit.Project{ID: "00000000-0000-0000-0000-000000000003", Name: projectName}, nil
+				},
+			}
+			proxyDeployments := gwsvc.NewLLMProxyDeploymentService(nil, nil, proxyRepo, nil, nil, nil, nil, nil, nil)
+			deployments := NewLLMProxyDeploymentController(proxyDeployments)
+			llm := NewLLMController(nil, nil, gwsvc.NewLLMProxyService(proxyRepo, nil), nil, proxyDeployments, nil, ocClient, gwsvc.NewPermissions())
+
+			req := httptest.NewRequest(tt.method, "/llm-proxies/"+proxyHandle+"?project=checkout"+tt.query, strings.NewReader(tt.body))
+			req.SetPathValue("id", proxyHandle)
+			req.SetPathValue("deploymentId", "00000000-0000-0000-0000-000000000002")
+			req.SetPathValue(gwutil.PathParamProxyId, proxyHandle)
+			req.SetPathValue(gwutil.PathParamProjName, "checkout")
+			req = req.WithContext(modkit.WithOrgID(middleware.WithResolvedOrg(req.Context(), middleware.ResolvedOrg{OUID: ouID}), ouID))
+			recorder := httptest.NewRecorder()
+
+			tt.call(deployments, llm, recorder, req)
+
+			require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+			var response struct {
+				Message string `json:"message"`
+			}
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+			require.Equal(t, gwerr.ErrLLMProxyManagedByAMS.Error(), response.Message)
+			require.Len(t, proxyRepo.IsAgentOrMonitorProxyCalls(), 1)
+		})
+	}
+}

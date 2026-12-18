@@ -23,7 +23,7 @@ import (
 )
 
 // DeleteProject deletes a project by name.
-func DeleteProject(g Gomega, client *framework.AMPClient, orgName, projName string) {
+func DeleteProject(g Gomega, client *framework.ACPClient, orgName, projName string) {
 	path := "/api/v2/projects/" + projName
 
 	resp, err := client.Delete(path)

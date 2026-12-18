@@ -36,16 +36,16 @@ type RuntimeConfig = Record<string, string | undefined>;
 const runtimeConfig = (window as unknown as { __RUNTIME_CONFIG__: RuntimeConfig })
   .__RUNTIME_CONFIG__;
 afterEach(() => {
-  delete runtimeConfig.ampChartRegistry;
-  delete runtimeConfig.ampRegistry;
+  delete runtimeConfig.acpChartRegistry;
+  delete runtimeConfig.acpRegistry;
 });
 
 const HELM = {
   gateway: "edge",
   release: "edge",
   namespace: "gateways",
-  cpUrl: "https://amp.example.com:9243",
-  jwksUrl: "https://amp.example.com/auth/external/jwks.json",
+  cpUrl: "https://acp.example.com:9243",
+  jwksUrl: "https://acp.example.com/auth/external/jwks.json",
   host: "gw.example.com",
   token: "tok-123",
   chartRef: "oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway",
@@ -84,10 +84,10 @@ describe("helmCommands", () => {
       "helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version 2.0.0-m1 -n 'gateways'",
     );
     expect(install).toContain("--set mode=gateway");
-    expect(install).toContain("--set gateway.controlPlane.url='https://amp.example.com:9243'");
+    expect(install).toContain("--set gateway.controlPlane.url='https://acp.example.com:9243'");
     expect(install).toContain("--set gateway.controlPlane.token.existingSecret=edge-token");
     expect(install).toContain(
-      "--set gateway.amp.jwksUrl='https://amp.example.com/auth/external/jwks.json'",
+      "--set gateway.acp.jwksUrl='https://acp.example.com/auth/external/jwks.json'",
     );
     expect(install).toContain("--set gateway.listener.host='gw.example.com'");
     expect(install).not.toContain("thunder");
@@ -106,8 +106,8 @@ describe("helmCommands", () => {
 
   it("adds the CA Secret only when given", () => {
     expect(helmCommands(HELM).install).not.toContain("caSecret");
-    expect(helmCommands({ ...HELM, caSecret: "amp-ca" }).install).toContain(
-      "--set gateway.controlPlane.caSecret='amp-ca'",
+    expect(helmCommands({ ...HELM, caSecret: "acp-ca" }).install).toContain(
+      "--set gateway.controlPlane.caSecret='acp-ca'",
     );
   });
 
@@ -127,10 +127,10 @@ describe("helmCommands", () => {
 
 const DOCKER = {
   name: "edge",
-  bundleUrl: "https://github.com/wso2/agent-manager/releases/download/amp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz",
+  bundleUrl: "https://github.com/wso2/agent-manager/releases/download/acp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz",
   dist: "choreo-ai-gateway-2.0.0-m1",
-  cpUrl: "https://amp.example.com:9243",
-  jwksUrl: "https://amp.example.com/auth/external/jwks.json",
+  cpUrl: "https://acp.example.com:9243",
+  jwksUrl: "https://acp.example.com/auth/external/jwks.json",
   host: "gw.example.com",
   token: "tok-123",
 };
@@ -139,25 +139,25 @@ describe("dockerCommands", () => {
   it("downloads the release's Compose bundle into a folder of the gateway's own", () => {
     expect(dockerCommands(DOCKER).download).toBe(
       "mkdir -p 'edge' && cd 'edge'\n" +
-        "curl -fsSL 'https://github.com/wso2/agent-manager/releases/download/amp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz' | tar -xz\n" +
+        "curl -fsSL 'https://github.com/wso2/agent-manager/releases/download/acp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz' | tar -xz\n" +
         "cd choreo-ai-gateway-2.0.0-m1/gateway-standalone",
     );
   });
 
   it("gives each gateway a Compose project of its own", () => {
-    expect(dockerCommands(DOCKER).configure).toContain("COMPOSE_PROJECT_NAME=amp-gateway-edge");
+    expect(dockerCommands(DOCKER).configure).toContain("COMPOSE_PROJECT_NAME=acp-gateway-edge");
     expect(dockerCommands({ ...DOCKER, name: "Edge.West_1" }).configure).toContain(
-      "COMPOSE_PROJECT_NAME=amp-gateway-edge-west_1",
+      "COMPOSE_PROJECT_NAME=acp-gateway-edge-west_1",
     );
   });
 
   it("writes .env with the gateway's settings", () => {
     const { configure } = dockerCommands(DOCKER);
     expect(configure).toContain("cat > .env << 'ENVFILE'");
-    expect(configure).toContain("GATEWAY_CONTROLPLANE_URL=https://amp.example.com:9243");
+    expect(configure).toContain("GATEWAY_CONTROLPLANE_URL=https://acp.example.com:9243");
     expect(configure).toContain("GATEWAY_TOKEN=tok-123");
     expect(configure).toContain(
-      "GATEWAY_AMP_JWKS_URL=https://amp.example.com/auth/external/jwks.json",
+      "GATEWAY_AMP_JWKS_URL=https://acp.example.com/auth/external/jwks.json",
     );
     expect(configure).toContain("GATEWAY_HOST=gw.example.com");
     expect(configure).not.toContain("THUNDER");
@@ -184,7 +184,7 @@ describe("productChartRef", () => {
   });
 
   it("follows a private chart registry", () => {
-    runtimeConfig.ampChartRegistry = "registry.example.com/proj/helm-charts";
+    runtimeConfig.acpChartRegistry = "registry.example.com/proj/helm-charts";
     expect(productChartRef()).toBe("oci://registry.example.com/proj/helm-charts/choreo-ai-gateway");
   });
 });
@@ -213,20 +213,20 @@ describe("helmReleaseName", () => {
 
 describe("withPort", () => {
   it("adds 443 to an https URL without a port", () => {
-    expect(withPort("https://amp-internal.example.com/")).toBe("https://amp-internal.example.com:443");
+    expect(withPort("https://acp-internal.example.com/")).toBe("https://acp-internal.example.com:443");
   });
   it("keeps an explicit 443", () => {
-    expect(withPort("https://amp-internal.example.com:443")).toBe("https://amp-internal.example.com:443");
+    expect(withPort("https://acp-internal.example.com:443")).toBe("https://acp-internal.example.com:443");
   });
   it("keeps a port", () => {
-    expect(withPort("https://amp.example.com:9243")).toBe("https://amp.example.com:9243");
+    expect(withPort("https://acp.example.com:9243")).toBe("https://acp.example.com:9243");
   });
 });
 
 describe("composeBundle", () => {
   it.each(["2.0.0-m1", "v2.0.0-m1"])("is the release's bundle for version %s", (version) => {
     expect(composeBundle(version)).toEqual({
-      url: "https://github.com/wso2/agent-manager/releases/download/amp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz",
+      url: "https://github.com/wso2/agent-manager/releases/download/acp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz",
       dir: "choreo-ai-gateway-2.0.0-m1",
     });
   });

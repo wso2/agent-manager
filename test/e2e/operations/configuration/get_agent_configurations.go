@@ -23,7 +23,7 @@ import (
 )
 
 // GetAgentConfigurations reads an agent's AI Gateway settings and the state of its LLM and MCP bindings.
-func GetAgentConfigurations(g Gomega, client *framework.AMPClient, projName, agentName string) framework.AgentGatewayConfiguration {
+func GetAgentConfigurations(g Gomega, client *framework.ACPClient, projName, agentName string) framework.AgentGatewayConfiguration {
 	resp, err := client.Get(framework.GWAgent(projName, agentName, "/configurations"))
 	g.Expect(err).NotTo(HaveOccurred(), "get agent configurations request failed")
 	defer resp.Body.Close()

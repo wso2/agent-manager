@@ -20,25 +20,25 @@ import { afterEach, describe, expect, it } from "vitest";
 import { getScriptRef } from "./releaseRef";
 
 // globalConfig reads window.__RUNTIME_CONFIG__ (config.js) through the object
-// setupTests.tsx creates, so each case sets ampVersion on that same object.
+// setupTests.tsx creates, so each case sets acpVersion on that same object.
 const config = (window as unknown as { __RUNTIME_CONFIG__: Record<string, string | undefined> })
   .__RUNTIME_CONFIG__;
 
 afterEach(() => {
-  delete config.ampVersion;
+  delete config.acpVersion;
 });
 
 describe("getScriptRef", () => {
-  it("pins a release to its amp/v tag", () => {
-    config.ampVersion = "v1.2.0";
-    expect(getScriptRef()).toBe("amp/v1.2.0");
-    config.ampVersion = "1.2.0";
-    expect(getScriptRef()).toBe("amp/v1.2.0");
+  it("pins a release to its acp/v tag", () => {
+    config.acpVersion = "v1.2.0";
+    expect(getScriptRef()).toBe("acp/v1.2.0");
+    config.acpVersion = "1.2.0";
+    expect(getScriptRef()).toBe("acp/v1.2.0");
   });
 
   it("follows main when no release version is set", () => {
     expect(getScriptRef()).toBe("main");
-    config.ampVersion = "0.0.0-dev";
+    config.acpVersion = "0.0.0-dev";
     expect(getScriptRef()).toBe("main");
   });
 });

@@ -33,63 +33,63 @@ type tokenResponse struct {
 	ExpiresIn   int    `json:"expires_in"`
 }
 
-// ampScopes is the full set of RBAC scopes the e2e suite requests for its
+// acpScopes is the full set of RBAC scopes the e2e suite requests for its
 // client_credentials token. Thunder only includes scopes in a client_credentials
 // token that are EXPLICITLY requested (it returns requested ∩ allowed), so
-// omitting these yields an unscoped token and every guarded route returns 403. Scopes are amp:-prefixed to match what Thunder
+// omitting these yields an unscoped token and every guarded route returns 403. Scopes are acp:-prefixed to match what Thunder
 // (v0.44+) issues and what RBAC checks — i.e. Permission.Scope() in
-// agent-manager-service/rbac/permissions.go and the modules' manifests
+// acp/rbac/permissions.go and the modules' manifests
 // (modules/aigateway/gwperm, modules/observability, modules/aihub); the IDP grants only the ones the
 // client app is actually allowed, so requesting the superset is safe.
-const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:read amp:agent:suspend " +
-	"amp:agent:token_manage amp:agent:update " +
-	"amp:environment:create amp:environment:delete amp:environment:read amp:environment:update " +
-	"amp:identity_provider:create amp:identity_provider:delete amp:identity_provider:read amp:identity_provider:update " +
-	"amp:oauth2_key:create amp:oauth2_key:delete amp:oauth2_key:read amp:oauth2_key:token_manage amp:oauth2_key:update " +
-	"amp:group:create amp:group:delete amp:group:read amp:group:update " +
-	"amp:events:read amp:events:manage " +
-	"amp:llm_provider_template:create amp:llm_provider_template:delete amp:llm_provider_template:read amp:llm_provider_template:update " +
-	"amp:llm_provider:create amp:llm_provider:delete amp:llm_provider:read amp:llm_provider:update " +
-	"amp:mcp_server:create amp:mcp_server:delete amp:mcp_server:read amp:mcp_server:update " +
-	"amp:model:create amp:model:delete amp:model:read amp:model:update " +
-	"amp:model_endpoint:create amp:model_endpoint:delete amp:model_endpoint:read amp:model_endpoint:update " +
-	"amp:catalog_item:read " +
-	"amp:org:assign_role amp:org:invite_member amp:org:manage_idp amp:org:manage_service_account amp:org:modify_settings amp:org:remove_member amp:org:read " +
-	"amp:project:create amp:project:delete amp:project:read amp:project:update " +
-	"amp:role:create amp:role:delete amp:role:read amp:role:update " +
-	"amp:profile:read amp:profile:update_attributes " +
-	"amp:subscription_plan:read amp:subscription_plan:create amp:subscription_plan:update amp:subscription_plan:delete " +
+const acpScopes = "acp:agent:build acp:agent:create acp:agent:delete acp:agent:read acp:agent:suspend " +
+	"acp:agent:token_manage acp:agent:update " +
+	"acp:environment:create acp:environment:delete acp:environment:read acp:environment:update " +
+	"acp:identity_provider:create acp:identity_provider:delete acp:identity_provider:read acp:identity_provider:update " +
+	"acp:oauth2_key:create acp:oauth2_key:delete acp:oauth2_key:read acp:oauth2_key:token_manage acp:oauth2_key:update " +
+	"acp:group:create acp:group:delete acp:group:read acp:group:update " +
+	"acp:events:read acp:events:manage " +
+	"acp:llm_provider_template:create acp:llm_provider_template:delete acp:llm_provider_template:read acp:llm_provider_template:update " +
+	"acp:llm_provider:create acp:llm_provider:delete acp:llm_provider:read acp:llm_provider:update " +
+	"acp:mcp_server:create acp:mcp_server:delete acp:mcp_server:read acp:mcp_server:update " +
+	"acp:model:create acp:model:delete acp:model:read acp:model:update " +
+	"acp:model_endpoint:create acp:model_endpoint:delete acp:model_endpoint:read acp:model_endpoint:update " +
+	"acp:catalog_item:read " +
+	"acp:org:assign_role acp:org:invite_member acp:org:manage_idp acp:org:manage_service_account acp:org:modify_settings acp:org:remove_member acp:org:read " +
+	"acp:project:create acp:project:delete acp:project:read acp:project:update " +
+	"acp:role:create acp:role:delete acp:role:read acp:role:update " +
+	"acp:profile:read acp:profile:update_attributes " +
+	"acp:subscription_plan:read acp:subscription_plan:create acp:subscription_plan:update acp:subscription_plan:delete " +
 	// The AI Gateway module's permissions.
-	"amp:ai_gateway:cost:read amp:ai_gateway:budget:create amp:ai_gateway:budget:update amp:ai_gateway:budget:delete " +
-	"amp:ai_gateway:gateway:create amp:ai_gateway:gateway:read amp:ai_gateway:gateway:update amp:ai_gateway:gateway:delete amp:ai_gateway:gateway:token_manage " +
-	"amp:ai_gateway:llm_provider_gateway:read amp:ai_gateway:llm_provider_gateway:update amp:ai_gateway:llm_provider_gateway:deploy " +
-	"amp:ai_gateway:llm_provider_gateway:api_key_manage amp:ai_gateway:llm_provider_gateway:configure_guardrail amp:ai_gateway:llm_provider_gateway:connect " +
-	"amp:ai_gateway:model_gateway:read amp:ai_gateway:model_gateway:update amp:ai_gateway:model_gateway:deploy amp:ai_gateway:model_gateway:api_key_manage " +
-	"amp:ai_gateway:llm_proxy:create amp:ai_gateway:llm_proxy:read amp:ai_gateway:llm_proxy:update amp:ai_gateway:llm_proxy:delete " +
-	"amp:ai_gateway:llm_proxy:deploy amp:ai_gateway:llm_proxy:api_key_manage " +
-	"amp:ai_gateway:mcp_proxy:create amp:ai_gateway:mcp_proxy:read amp:ai_gateway:mcp_proxy:update amp:ai_gateway:mcp_proxy:delete " +
-	"amp:ai_gateway:a2a_proxy:create amp:ai_gateway:a2a_proxy:read amp:ai_gateway:a2a_proxy:update amp:ai_gateway:a2a_proxy:delete " +
-	"amp:ai_gateway:mcp_proxy:configure_guardrail amp:ai_gateway:mcp_proxy:connect amp:ai_gateway:mcp_proxy:api_key_manage " +
-	"amp:ai_gateway:scope:create amp:ai_gateway:scope:read amp:ai_gateway:scope:update amp:ai_gateway:scope:delete " +
-	"amp:ai_gateway:catalog:read " +
-	"amp:ai_gateway:agent_identity:create amp:ai_gateway:agent_identity:read amp:ai_gateway:agent_identity:update amp:ai_gateway:agent_identity:delete " +
-	"amp:ai_gateway:agent_api_key:manage amp:ai_gateway:deploy:non_production amp:ai_gateway:deploy:production " +
+	"acp:ai_gateway:cost:read acp:ai_gateway:budget:create acp:ai_gateway:budget:update acp:ai_gateway:budget:delete " +
+	"acp:ai_gateway:gateway:create acp:ai_gateway:gateway:read acp:ai_gateway:gateway:update acp:ai_gateway:gateway:delete acp:ai_gateway:gateway:token_manage " +
+	"acp:ai_gateway:llm_provider_gateway:read acp:ai_gateway:llm_provider_gateway:update acp:ai_gateway:llm_provider_gateway:deploy " +
+	"acp:ai_gateway:llm_provider_gateway:api_key_manage acp:ai_gateway:llm_provider_gateway:configure_guardrail acp:ai_gateway:llm_provider_gateway:connect " +
+	"acp:ai_gateway:model_gateway:read acp:ai_gateway:model_gateway:update acp:ai_gateway:model_gateway:deploy acp:ai_gateway:model_gateway:api_key_manage " +
+	"acp:ai_gateway:llm_proxy:create acp:ai_gateway:llm_proxy:read acp:ai_gateway:llm_proxy:update acp:ai_gateway:llm_proxy:delete " +
+	"acp:ai_gateway:llm_proxy:deploy acp:ai_gateway:llm_proxy:api_key_manage " +
+	"acp:ai_gateway:mcp_proxy:create acp:ai_gateway:mcp_proxy:read acp:ai_gateway:mcp_proxy:update acp:ai_gateway:mcp_proxy:delete " +
+	"acp:ai_gateway:a2a_proxy:create acp:ai_gateway:a2a_proxy:read acp:ai_gateway:a2a_proxy:update acp:ai_gateway:a2a_proxy:delete " +
+	"acp:ai_gateway:mcp_proxy:configure_guardrail acp:ai_gateway:mcp_proxy:connect acp:ai_gateway:mcp_proxy:api_key_manage " +
+	"acp:ai_gateway:scope:create acp:ai_gateway:scope:read acp:ai_gateway:scope:update acp:ai_gateway:scope:delete " +
+	"acp:ai_gateway:catalog:read " +
+	"acp:ai_gateway:agent_identity:create acp:ai_gateway:agent_identity:read acp:ai_gateway:agent_identity:update acp:ai_gateway:agent_identity:delete " +
+	"acp:ai_gateway:agent_api_key:manage acp:ai_gateway:deploy:non_production acp:ai_gateway:deploy:production " +
 	// The observability module's permissions.
-	"amp:observability:trace:read " +
-	"amp:observability:evaluator:read amp:observability:evaluator:create amp:observability:evaluator:update " +
-	"amp:observability:evaluator:delete amp:observability:evaluator:write_code " +
-	"amp:observability:monitor:read amp:observability:monitor:create amp:observability:monitor:update " +
-	"amp:observability:monitor:delete amp:observability:monitor:execute amp:observability:score:read amp:observability:judge:manage " +
-	"amp:observability:plane:manage " +
+	"acp:observability:trace:read " +
+	"acp:observability:evaluator:read acp:observability:evaluator:create acp:observability:evaluator:update " +
+	"acp:observability:evaluator:delete acp:observability:evaluator:write_code " +
+	"acp:observability:monitor:read acp:observability:monitor:create acp:observability:monitor:update " +
+	"acp:observability:monitor:delete acp:observability:monitor:execute acp:observability:score:read acp:observability:judge:manage " +
+	"acp:observability:plane:manage " +
 	// The AI Hub module's permissions.
-	"amp:ai_hub:webhook_secret:read amp:ai_hub:webhook_secret:create amp:ai_hub:webhook_secret:rotate amp:ai_hub:webhook_secret:delete " +
-	"amp:ai_hub:api_portal:read amp:ai_hub:api_portal:create amp:ai_hub:api_portal:update amp:ai_hub:api_portal:delete " +
-	"amp:ai_hub:publication:read amp:ai_hub:publication:draft_read amp:ai_hub:publication:draft_update amp:ai_hub:publication:mcp_proxy_publish amp:ai_hub:publication:agent_publish " +
+	"acp:ai_hub:webhook_secret:read acp:ai_hub:webhook_secret:create acp:ai_hub:webhook_secret:rotate acp:ai_hub:webhook_secret:delete " +
+	"acp:ai_hub:api_portal:read acp:ai_hub:api_portal:create acp:ai_hub:api_portal:update acp:ai_hub:api_portal:delete " +
+	"acp:ai_hub:publication:read acp:ai_hub:publication:draft_read acp:ai_hub:publication:draft_update acp:ai_hub:publication:mcp_proxy_publish acp:ai_hub:publication:agent_publish " +
 	// The Shadow AI Discovery module's permissions.
-	"amp:shadow_ai_discovery:finding:read amp:shadow_ai_discovery:finding:create amp:shadow_ai_discovery:finding:update amp:shadow_ai_discovery:finding:delete"
+	"acp:shadow_ai_discovery:finding:read acp:shadow_ai_discovery:finding:create acp:shadow_ai_discovery:finding:update acp:shadow_ai_discovery:finding:delete"
 
 // FetchToken obtains an OAuth2 access token from the Thunder IDP using the
-// client_credentials grant type, carrying the full ampScopes superset. It
+// client_credentials grant type, carrying the full acpScopes superset. It
 // retries on transient errors.
 func FetchToken(cfg *Config) (string, error) {
 	return FetchTokenWithContext(context.Background(), cfg)
@@ -98,7 +98,7 @@ func FetchToken(cfg *Config) (string, error) {
 // FetchTokenWithContext obtains a full-privilege OAuth2 access token and
 // propagates cancellation through token requests and retry delays.
 func FetchTokenWithContext(ctx context.Context, cfg *Config) (string, error) {
-	return fetchTokenWithRetry(ctx, cfg, ampScopes)
+	return fetchTokenWithRetry(ctx, cfg, acpScopes)
 }
 
 // fetchTokenWithRetry fetches a token for the given space-delimited scope
@@ -150,7 +150,7 @@ func fetchTokenOnce(ctx context.Context, cfg *Config, scope string) (string, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	// amp-api-client uses client_secret_basic: credentials in Authorization header.
+	// acp-api-client uses client_secret_basic: credentials in Authorization header.
 	req.SetBasicAuth(cfg.IDPClientID, cfg.IDPClientSecret)
 
 	// Send the token URL's own host so Thunder sees its public name.

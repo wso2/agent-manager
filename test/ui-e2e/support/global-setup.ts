@@ -13,7 +13,7 @@ export const STORAGE_STATE = path.join(__dirname, '..', '.auth', 'admin.json');
 // provider.
 export default async function globalSetup(_config: FullConfig): Promise<void> {
   // Workers inherit the environment set here.
-  process.env.AMP_ADMIN_PASSWORD = resolveAdminPassword();
+  process.env.ACP_ADMIN_PASSWORD = resolveAdminPassword();
 
   const ctx = await request.newContext({ baseURL });
   const health = await ctx.get('/healthz');
@@ -32,14 +32,14 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
 }
 
 // Stores the session the way the console's file sign-in does (localStorage
-// `amp.file-auth.session`).
+// `acp.file-auth.session`).
 async function fileSignIn(): Promise<void> {
   const ctx = await request.newContext({ baseURL });
   const res = await ctx.post('/auth/login', {
-    data: { username: adminUser, password: process.env.AMP_ADMIN_PASSWORD },
+    data: { username: adminUser, password: process.env.ACP_ADMIN_PASSWORD },
   });
   if (res.status() !== 200) {
-    throw new Error(`admin sign-in failed (${res.status()}); the stack must run with file sign-in, or set AMP_AUTH_MODE=idp`);
+    throw new Error(`admin sign-in failed (${res.status()}); the stack must run with file sign-in, or set ACP_AUTH_MODE=idp`);
   }
   const { access_token: accessToken, expires_in: expiresIn } = await res.json();
   await ctx.dispose();
@@ -52,7 +52,7 @@ async function fileSignIn(): Promise<void> {
       origins: [
         {
           origin: new URL(baseURL).origin,
-          localStorage: [{ name: 'amp.file-auth.session', value: JSON.stringify(session) }],
+          localStorage: [{ name: 'acp.file-auth.session', value: JSON.stringify(session) }],
         },
       ],
     }),
@@ -70,9 +70,9 @@ async function idpSignIn(): Promise<void> {
     try {
       await thunder.waitFor();
     } catch {
-      throw new Error(`the console did not send sign-in to ThunderID (at ${page.url()}); the stack must run with auth.mode idp, or unset AMP_AUTH_MODE`);
+      throw new Error(`the console did not send sign-in to ThunderID (at ${page.url()}); the stack must run with auth.mode idp, or unset ACP_AUTH_MODE`);
     }
-    await thunder.signInAs(adminUser, process.env.AMP_ADMIN_PASSWORD!);
+    await thunder.signInAs(adminUser, process.env.ACP_ADMIN_PASSWORD!);
     // Back in the console, signed in, on the organization overview.
     await page.waitForURL(new RegExp(`^${new URL(baseURL).origin}/org/${orgName}$`));
     await page.context().storageState({ path: STORAGE_STATE });
@@ -92,7 +92,7 @@ async function oidcSignIn(): Promise<void> {
     try {
       await provider.waitFor();
     } catch {
-      throw new Error(`the console did not send sign-in to the mock provider (at ${page.url()}); the stack must run with auth.mode idp and idp.provider oidc, or unset AMP_AUTH_MODE`);
+      throw new Error(`the console did not send sign-in to the mock provider (at ${page.url()}); the stack must run with auth.mode idp and idp.provider oidc, or unset ACP_AUTH_MODE`);
     }
     await provider.signInAs(adminUser);
     await page.waitForURL(new RegExp(`^${new URL(baseURL).origin}/org/${orgName}$`));

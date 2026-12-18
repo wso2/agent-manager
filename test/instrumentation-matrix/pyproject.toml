@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "amp-instrumentation-matrix"
 version = "0.0.0"
-description = "Compatibility matrix test suite for AMP instrumentation"
+description = "Compatibility matrix test suite for ACP instrumentation"
 requires-python = ">=3.10"
 
 [tool.setuptools]

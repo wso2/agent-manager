@@ -247,7 +247,7 @@ export function OverviewPanel({
     },
     {
       title: "Test the connector",
-      description: "Check that Agent Manager can read the agent listings.",
+      description: "Check that ACP can read the agent listings.",
       done: false,
       action: connected ? (
         <Button size="small" variant="text" onClick={onOpenPlatforms}>
@@ -291,7 +291,7 @@ export function OverviewPanel({
         <StateNotice
           icon={PlugZap}
           title="Add a source to start"
-          description="Agent Discovery finds agents that run outside Agent Manager."
+          description="Agent Discovery finds agents that run outside ACP."
           actions={
             access.canCreate ? (
               <Button variant="contained" onClick={onConnect}>

@@ -29,7 +29,7 @@ import (
 
 // EnsureProject creates the named project in the default org unless it
 // already exists, and waits until it is visible.
-func EnsureProject(client *framework.AMPClient, cfg *framework.Config, name, displayName, description string) {
+func EnsureProject(client *framework.ACPClient, cfg *framework.Config, name, displayName, description string) {
 	projPath := "/api/v2/projects/" + name
 	if framework.ResourceExists(client, projPath) {
 		return

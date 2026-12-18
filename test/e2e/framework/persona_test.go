@@ -85,7 +85,7 @@ func TestRolePersonaLifecycle(t *testing.T) {
 				return
 			}
 			_, _ = fmt.Fprintf(w, `{"access_token":%q,"expires_in":300}`,
-				unsignedTestJWT("amp:project:create amp:project:read"))
+				unsignedTestJWT("acp:project:create acp:project:read"))
 		case r.Method == http.MethodGet && r.URL.Path == "/organization-units/tree/default":
 			assertBearer(t, r, "system-token")
 			_, _ = fmt.Fprint(w, `{"id":"ou-1"}`)
@@ -96,8 +96,8 @@ func TestRolePersonaLifecycle(t *testing.T) {
 			assertBearer(t, r, "system-token")
 			// Second group's scope must be excluded from RolePermissions.
 			_, _ = fmt.Fprint(w, `{"id":"role-1","ouId":"ou-1","name":"developer","permissions":[`+
-				`{"resourceServerId":"amp-resource-server","permissions":["amp:project:create","amp:project:read"]},`+
-				`{"resourceServerId":"amp-agent-manager-mcp-resource-srv","permissions":["amp:project:read"]}`+
+				`{"resourceServerId":"acp-resource-server","permissions":["acp:project:create","acp:project:read"]},`+
+				`{"resourceServerId":"acp-mcp-resource-srv","permissions":["acp:project:read"]}`+
 				`]}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/applications":
 			assertBearer(t, r, "system-token")

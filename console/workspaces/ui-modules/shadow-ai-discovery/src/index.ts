@@ -30,7 +30,7 @@ export const shadowAIDiscoveryModule: UIModuleManifest = {
   name: "Shadow AI Discovery",
   serverModule: "shadow-ai-discovery",
   description:
-    "Finds the agents your organization runs on AI platforms and in code, outside Agent Manager.",
+    "Finds the agents your organization runs on AI platforms and in code, outside ACP.",
   apiVersion: PLUGIN_API_VERSION,
   plugins: [shadowAIDiscoveryPlugin],
 };

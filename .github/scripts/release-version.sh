@@ -7,7 +7,7 @@
 #
 #   version, base (X.Y.Z), label (m, alpha, beta, rc; empty for a release),
 #   number (1 for an unnumbered alpha, beta or rc; empty for a release),
-#   prerelease (true/false), major, tag (amp/v<version>)
+#   prerelease (true/false), major, tag (acp/v<version>)
 #
 # --check-tag also fails when origin already has the tag, so a re-run with the
 # same version stops before it builds anything.
@@ -46,7 +46,7 @@ if [ -n "$PRE" ]; then
 		NUMBER="${PRE_NUMBER:-1}"
 	fi
 fi
-TAG="amp/v${VERSION}"
+TAG="acp/v${VERSION}"
 
 if [ "$CHECK_TAG" = true ]; then
 	# --exit-code: 0 when the tag exists, 2 when it doesn't; anything else
@@ -55,7 +55,7 @@ if [ "$CHECK_TAG" = true ]; then
 	git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1 || rc=$?
 	case "$rc" in
 	0)
-		echo "tag ${TAG} already exists on origin; delete it, the amp-${VERSION} branch and the draft release before re-running" >&2
+		echo "tag ${TAG} already exists on origin; delete it, the acp-${VERSION} branch and the draft release before re-running" >&2
 		exit 1
 		;;
 	2) ;;

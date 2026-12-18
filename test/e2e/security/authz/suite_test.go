@@ -33,7 +33,7 @@ import (
 )
 
 // Client is the full-privilege API client, used for fixtures and positive controls.
-var Client *framework.AMPClient
+var Client *framework.ACPClient
 
 // Cfg is the shared test configuration.
 var Cfg *framework.Config
@@ -42,7 +42,7 @@ var Cfg *framework.Config
 // single-permission, always-present, side-effect-free GET works; environments
 // is used because it needs no fixtures.
 const (
-	rbacProbeScope = "amp:environment:read"
+	rbacProbeScope = "acp:environment:read"
 	rbacProbePath  = "/api/v2/environments"
 )
 
@@ -60,7 +60,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 
 	By("Creating full-privilege API client")
 	var err error
-	Client, err = framework.NewAMPClientWithContext(ctx, Cfg)
+	Client, err = framework.NewACPClientWithContext(ctx, Cfg)
 	Expect(err).NotTo(HaveOccurred(), "failed to create API client")
 
 	By("Verifying default organization")
@@ -103,10 +103,10 @@ func verifyScopeReductionWorks(ctx SpecContext) {
 	Expect(scopes).NotTo(HaveKey(rbacProbeScope),
 		"ABORTING: the IDP issued %q even though it was excluded from the scope request. "+
 			"Scope reduction is the entire basis of this suite — every negative spec would "+
-			"pass vacuously against a full-privilege token. Check the amp-api-client scope "+
+			"pass vacuously against a full-privilege token. Check the acp-api-client scope "+
 			"policy on Thunder before trusting any result from this suite.", rbacProbeScope)
 
-	Expect(scopes).To(HaveKey("amp:agent:read"),
+	Expect(scopes).To(HaveKey("acp:agent:read"),
 		"the scope-reduced token is missing scopes it should have kept — the reduction "+
 			"removed more than requested, which would make positive controls unreliable")
 }
@@ -120,7 +120,7 @@ func verifyScopeEnforcement(ctx SpecContext) {
 	unscoped, err := framework.FetchTokenWithScopes(ctx, Cfg, nil)
 	Expect(err).NotTo(HaveOccurred(), "failed to fetch an unscoped token")
 
-	resp, err := framework.NewAMPClientWithToken(Cfg, unscoped).
+	resp, err := framework.NewACPClientWithToken(Cfg, unscoped).
 		GetWithContext(ctx, rbacProbePath)
 	Expect(err).NotTo(HaveOccurred(), "RBAC probe request failed")
 	defer resp.Body.Close()

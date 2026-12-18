@@ -160,7 +160,7 @@ export function FindingsTab({
     addConfirmation({
       title: `Delete ${f.displayName}?`,
       description:
-        `The agent and its evidence are deleted from Agent Manager, for every connector that found it (${sourceLabel(f)}). ` +
+        `The agent and its evidence are deleted from ACP, for every connector that found it (${sourceLabel(f)}). ` +
         "Nothing changes on the platform: a later scan lists the agent again if the platform still has it.",
       confirmButtonText: "Delete",
       confirmButtonColor: "error",
@@ -170,7 +170,7 @@ export function FindingsTab({
     addConfirmation({
       title: "Delete all unmanaged agents?",
       description:
-        "Every agent and its evidence is deleted from Agent Manager, for every connector, whatever the filters show, " +
+        "Every agent and its evidence is deleted from ACP, for every connector, whatever the filters show, " +
         "including the agents their platforms no longer list. " +
         "Connectors and scan history are kept, and nothing changes on the platforms: a later scan lists the agents they still have again. " +
         "This can't be undone.",

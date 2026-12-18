@@ -15,9 +15,9 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Report which API routes a test run called, from amp-api's route-hit log.
+"""Report which API routes a test run called, from acp-api's route-hit log.
 
-amp-api, with LOG_ROUTE_HITS=true, logs every route it registers ("route
+acp-api, with LOG_ROUTE_HITS=true, logs every route it registers ("route
 registered") and every request to one ("route hit") as JSON lines carrying
 the route pattern, module, surface and status. This reads those lines, takes
 the registered routes as the table and the hit ones as covered, leaves out
@@ -152,7 +152,7 @@ def main():
 
     registered, hits = read_log(args.logs)
     if not registered:
-        print("No registered routes in the log: was amp-api started with LOG_ROUTE_HITS=true?")
+        print("No registered routes in the log: was acp-api started with LOG_ROUTE_HITS=true?")
         return 1
     exemptions = read_exemptions(args.exemptions) if args.exemptions else []
 
