@@ -573,13 +573,13 @@ func (r ApiListMonitorsRequest) Project(project string) ApiListMonitorsRequest {
 	return r
 }
 
-// How many to return, at most 100.
+// How many to return, from 1 to 100. Outside that, the request answers 400.
 func (r ApiListMonitorsRequest) Limit(limit int32) ApiListMonitorsRequest {
 	r.limit = &limit
 	return r
 }
 
-// How many to skip.
+// How many to skip. Below 0, the request answers 400.
 func (r ApiListMonitorsRequest) Offset(offset int32) ApiListMonitorsRequest {
 	r.offset = &offset
 	return r

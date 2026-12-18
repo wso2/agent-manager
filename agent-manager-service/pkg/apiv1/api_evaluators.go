@@ -506,13 +506,13 @@ type ApiListEvaluatorsRequest struct {
 	source     *string
 }
 
-// How many to return, at most 100.
+// How many to return, from 1 to 100. Outside that, the request answers 400.
 func (r ApiListEvaluatorsRequest) Limit(limit int32) ApiListEvaluatorsRequest {
 	r.limit = &limit
 	return r
 }
 
-// How many to skip.
+// How many to skip. Below 0, the request answers 400.
 func (r ApiListEvaluatorsRequest) Offset(offset int32) ApiListEvaluatorsRequest {
 	r.offset = &offset
 	return r

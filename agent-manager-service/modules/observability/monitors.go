@@ -233,9 +233,8 @@ func (e evaluation) monitor(w http.ResponseWriter, r *http.Request) (monitorTarg
 
 // listMonitors serves GET /agents/{agentName}/monitors?project=: a page of the agent's monitors, newest first.
 func (e evaluation) listMonitors(w http.ResponseWriter, r *http.Request) {
-	limit, offset, ok := page(r)
+	limit, offset, ok := page(w, r)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "limit must be a positive number and offset zero or more")
 		return
 	}
 	t, ok := e.target(w, r)

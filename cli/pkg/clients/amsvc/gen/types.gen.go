@@ -10411,10 +10411,10 @@ type DeleteOAuth2KeyParams struct {
 
 // ListMonitorsParams defines parameters for ListMonitors.
 type ListMonitorsParams struct {
-	// Limit How many to return, at most 100.
+	// Limit How many to return, from 1 to 100. Outside that, the request answers 400.
 	Limit *ObservabilityLimit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Offset How many to skip.
+	// Offset How many to skip. Below 0, the request answers 400.
 	Offset *ObservabilityOffset `form:"offset,omitempty" json:"offset,omitempty"`
 
 	// Project The name of the agent's project.
@@ -10471,10 +10471,10 @@ type CreateSpanKeyParams struct {
 
 // ListEvaluatorsParams defines parameters for ListEvaluators.
 type ListEvaluatorsParams struct {
-	// Limit How many to return, at most 100.
+	// Limit How many to return, from 1 to 100. Outside that, the request answers 400.
 	Limit *ObservabilityLimit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Offset How many to skip.
+	// Offset How many to skip. Below 0, the request answers 400.
 	Offset *ObservabilityOffset `form:"offset,omitempty" json:"offset,omitempty"`
 
 	// Tags Comma-separated tags; an evaluator must have all of them.

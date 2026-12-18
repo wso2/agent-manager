@@ -337,9 +337,9 @@ func TestEvaluatorListHasBuiltInAndCustom(t *testing.T) {
 
 	var page EvaluatorListResponse
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, "/observability/evaluators", nil, &page))
-	assert.Len(t, page.List, 20)
-	assert.Equal(t, 20, page.Count)
-	assert.Equal(t, Pagination{Limit: 20, Offset: 0, Total: len(catalog.All()) + 1}, page.Pagination)
+	assert.Len(t, page.List, len(catalog.All())+1)
+	assert.Equal(t, len(catalog.All())+1, page.Count)
+	assert.Equal(t, Pagination{Limit: 50, Offset: 0, Total: len(catalog.All()) + 1}, page.Pagination)
 
 	for query, want := range map[string]int{
 		"source=custom":              1,
@@ -355,7 +355,7 @@ func TestEvaluatorListHasBuiltInAndCustom(t *testing.T) {
 		assert.Equal(t, want, len(got.List), query)
 		assert.Equal(t, want, got.Count, query)
 	}
-	for _, query := range []string{"source=mine", "limit=0", "offset=-1"} {
+	for _, query := range []string{"source=mine", "limit=0", "limit=101", "offset=-1"} {
 		assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, dev, http.MethodGet, "/observability/evaluators?"+query, nil, nil), query)
 	}
 
@@ -553,7 +553,7 @@ func TestMonitorLifecycle(t *testing.T) {
 	var list MonitorListResponse
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorsURL, nil, &list))
 	assert.Equal(t, 1, list.Count)
-	assert.Equal(t, Pagination{Limit: 20, Offset: 0, Total: 1}, list.Pagination)
+	assert.Equal(t, Pagination{Limit: 50, Offset: 0, Total: 1}, list.Pagination)
 	assert.Equal(t, "quality", list.List[0].Metadata.Name)
 
 	require.Equal(t, http.StatusOK, w.put(t, orgA, dev, monitorURL("quality", ""),

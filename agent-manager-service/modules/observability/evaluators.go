@@ -197,9 +197,8 @@ type EvaluatorListResponse struct {
 // listEvaluators serves GET /evaluators: custom and built-in evaluators, filtered by tags, provider, search and source.
 func (e evaluation) listEvaluators(w http.ResponseWriter, r *http.Request) {
 	ctx, q := r.Context(), r.URL.Query()
-	limit, offset, ok := page(r)
+	limit, offset, ok := page(w, r)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "limit must be a positive number and offset zero or more")
 		return
 	}
 	source, provider, search, tags := q.Get("source"), q.Get("provider"), q.Get("search"), splitList(q.Get("tags"))
