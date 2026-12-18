@@ -56,11 +56,20 @@ func providerFromPush(cfg json.RawMessage) (managedv1.Provider, gwmodels.LLMProv
 	if err != nil {
 		return managedv1.Provider{}, gwmodels.LLMProviderConfig{}, err
 	}
+	if spec.Upstream != nil {
+		main.APIVersion = spec.Upstream.APIVersion // Models send it, as for a provider made in Agent Control Plane
+	}
 	provider.Main = main
 
 	gw := gwmodels.LLMProviderConfig{
 		Name: spec.DisplayName, Handle: provider.Handle, Version: spec.Version, Template: spec.Template,
 		Resilience: spec.Resilience, AccessControl: spec.AccessControl, RateLimiting: spec.RateLimiting,
+		Exposure: spec.Exposure,
+	}
+	switch gw.Exposure {
+	case "", gwmodels.LLMProviderExposureRoute, gwmodels.LLMProviderExposureNone:
+	default:
+		return managedv1.Provider{}, gwmodels.LLMProviderConfig{}, newItemError("spec.exposure must be route or none")
 	}
 	gw.Security, gw.Policies = importedLLMSecurity(spec.Security, spec.Policies)
 	if spec.Context != "" {

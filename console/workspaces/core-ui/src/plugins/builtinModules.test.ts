@@ -27,6 +27,7 @@ describe("builtinModules", () => {
       "ai-observability",
       "agent-identity",
       "ai-hub",
+      "shadow-ai-discovery",
     ]);
   });
 

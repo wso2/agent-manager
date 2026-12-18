@@ -28,11 +28,11 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 )
 
-func serveThroughIdentityGate(t *testing.T, authMode, path string) *httptest.ResponseRecorder {
+func serveThroughIdentityGate(t *testing.T, authMode, provider, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	rec := httptest.NewRecorder()
-	RequireIdentityProvider(authMode)(next).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	RequireIdentityProvider(authMode, provider)(next).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 	return rec
 }
 
@@ -53,8 +53,12 @@ func TestRequireIdentityProviderRefusesIdentityRoutesWithFileSignIn(t *testing.T
 		// The gate runs before routing, so a path no route serves is refused the same way, not 404:
 		// there is no provider to answer it either.
 		"/identities/no-such-thing",
+		// ThunderID's agent roles and groups, and its instances.
+		"/agents/support-bot/roles",
+		"/agents/support-bot/groups",
+		"/thunder-instances",
 	} {
-		rec := serveThroughIdentityGate(t, config.AuthModeFile, path)
+		rec := serveThroughIdentityGate(t, config.AuthModeFile, config.IdentityProviderThunderID, path)
 		require.Equal(t, http.StatusConflict, rec.Code, path)
 		var body struct{ Message, Code string }
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
@@ -63,16 +67,40 @@ func TestRequireIdentityProviderRefusesIdentityRoutesWithFileSignIn(t *testing.T
 	}
 }
 
+// With another OpenID Connect provider there is no ThunderID admin API either, so the same routes are refused,
+// saying why.
+func TestRequireIdentityProviderRefusesThunderRoutesWithOIDC(t *testing.T) {
+	for _, path := range []string{
+		"/identities/users",
+		"/agents/support-bot/identities",
+		"/agents/support-bot/roles",
+		"/agents/support-bot/groups",
+		"/thunder-instances",
+	} {
+		rec := serveThroughIdentityGate(t, config.AuthModeIDP, config.IdentityProviderOIDC, path)
+		require.Equal(t, http.StatusConflict, rec.Code, path)
+		var body struct{ Message, Code string }
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.Equal(t, ErrCodeIdentityProviderRequired, body.Code)
+		assert.Contains(t, body.Message, "idp.provider: oidc")
+	}
+	assert.Equal(t, http.StatusTeapot,
+		serveThroughIdentityGate(t, config.AuthModeIDP, config.IdentityProviderOIDC, "/agents/support-bot").Code)
+}
+
 func TestRequireIdentityProviderPassesEverythingElse(t *testing.T) {
 	for _, c := range []struct{ mode, path string }{
 		{config.AuthModeIDP, "/identities/users"},
 		{config.AuthModeIDP, "/agents/support-bot/identities"},
+		{config.AuthModeIDP, "/agents/support-bot/roles"},
+		{config.AuthModeIDP, "/thunder-instances"},
 		{config.AuthModeFile, "/projects"},
 		{config.AuthModeFile, "/agents"},
 		{config.AuthModeFile, "/agents/identities"},
 		{config.AuthModeFile, "/agents/support-bot/token"},
 		{config.AuthModeFile, "/projects/identities/agents"},
 	} {
-		assert.Equal(t, http.StatusTeapot, serveThroughIdentityGate(t, c.mode, c.path).Code, "%s %s", c.mode, c.path)
+		assert.Equal(t, http.StatusTeapot, serveThroughIdentityGate(t, c.mode, config.IdentityProviderThunderID, c.path).Code,
+			"%s %s", c.mode, c.path)
 	}
 }

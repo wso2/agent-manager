@@ -31,7 +31,7 @@ const modelDoc = {
   apiVersion: "ai-control-plane.choreolabs.com/v1",
   kind: "AgentModelConfig" as const,
   metadata: { name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1" }, uid: "u1", creationTimestamp: "2026-01-01T00:00:00Z" },
-  spec: { description: "d", providerName: "openai", configuration: { policies }, environmentVariables: [{ key: "url", name: "URL" }] },
+  spec: { description: "d", provider: "openai", configuration: { policies }, environmentVariables: [{ key: "url", name: "URL" }] },
   status: {
     url: "https://gw/x", proxyUuid: "px", proxyName: "chat-proxy", providerUuid: "pv",
     authInfo: { type: "api-key", in: "header", name: "X-Key" },
@@ -48,7 +48,7 @@ describe("agentConfigDocumentFromCreateRequest", () => {
       apiVersion: "ai-control-plane.choreolabs.com/v1",
       kind: "AgentModelConfig",
       metadata: { name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1", "ai-control-plane.choreolabs.com/agent": "bot" } },
-      spec: { description: "d", providerName: "openai", configuration: { policies }, environmentVariables: undefined },
+      spec: { description: "d", provider: "openai", configuration: { policies }, environmentVariables: undefined },
     });
   });
 
@@ -59,7 +59,7 @@ describe("agentConfigDocumentFromCreateRequest", () => {
       name: "tools", type: "mcp", envMappings: { only: { ...mapping, configuration: {} } },
     } as never);
     expect(doc.spec.proxyName).toBe("a");
-    expect(doc.spec.providerName).toBeUndefined();
+    expect(doc.spec.provider).toBeUndefined();
   });
 });
 
@@ -76,8 +76,50 @@ describe("agentConfigDocumentFromUpdateRequest", () => {
       name: "chat2", envMappings: { default: { providerName: "anthropic", configuration: {} } },
     } as never, modelDoc);
     expect(doc.metadata.name).toBe("chat2");
-    expect(doc.spec.providerName).toBe("anthropic");
+    expect(doc.spec.provider).toBe("anthropic");
     expect(doc.spec.configuration).toEqual({});
+  });
+});
+
+const routing = {
+  strategy: "weighted" as const,
+  targets: [
+    { providerName: "openai", model: "gpt-4o", weight: 2 },
+    { providerName: "anthropic", model: "claude-sonnet-4-5", weight: 1 },
+  ],
+};
+
+describe("multi-provider routing", () => {
+  it("sends a model config's routing on create", () => {
+    const doc = agentConfigDocumentFromCreateRequest("AgentModelConfig", "p1", "bot", {
+      name: "chat", type: "llm", envMappings: { default: { providerName: "openai", configuration: {}, routing } },
+    });
+    expect(doc.spec.routing).toEqual(routing);
+  });
+
+  it("never sends routing for an MCP config", () => {
+    const doc = agentConfigDocumentFromCreateRequest("AgentMcpConfig", "p1", "bot", {
+      name: "tools", type: "mcp", envMappings: { default: { proxyName: "gh", configuration: {}, routing } },
+    });
+    expect(doc.spec).not.toHaveProperty("routing");
+  });
+
+  it("keeps the current routing when an update leaves it out, and removes it on null", () => {
+    const current = { ...modelDoc, spec: { ...modelDoc.spec, routing } };
+    const kept = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", "bot", {
+      envMappings: { default: { providerName: "openai", configuration: { policies } } },
+    }, current);
+    expect(kept.spec.routing).toEqual(routing);
+
+    const removed = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", "bot", {
+      envMappings: { default: { providerName: "openai", configuration: {}, routing: null } },
+    }, current);
+    expect(removed.spec).not.toHaveProperty("routing");
+  });
+
+  it("reads the routing back into the page shape", () => {
+    const config = agentConfigFromDocument({ ...modelDoc, spec: { ...modelDoc.spec, routing } }, "bot");
+    expect(config.envMappings.default.configuration?.routing).toEqual(routing);
   });
 });
 
@@ -100,7 +142,7 @@ describe("agentConfigFromDocument", () => {
   });
 
   it("has no mapping when status carries only an update timestamp", () => {
-    const unbound = { ...modelDoc, spec: { ...modelDoc.spec, providerName: "" }, status: { updateTimestamp: "2026-01-01T00:00:00Z" } };
+    const unbound = { ...modelDoc, spec: { ...modelDoc.spec, provider: "" }, status: { updateTimestamp: "2026-01-01T00:00:00Z" } };
     const c = agentConfigFromDocument(unbound, "bot");
     expect(c.envMappings).toEqual({});
     expect(c.updatedAt).toBe("2026-01-01T00:00:00Z");

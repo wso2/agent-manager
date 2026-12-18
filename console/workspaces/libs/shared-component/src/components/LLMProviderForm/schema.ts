@@ -23,7 +23,29 @@ import { z } from "zod";
 // user type past validation.
 export const LLM_PROVIDER_NAME_MAX_LENGTH = 120;
 export const LLM_PROVIDER_DESCRIPTION_MAX_LENGTH = 512;
+/** Upper bound for a provider API version such as Azure OpenAI's "2024-10-21". */
+export const LLM_PROVIDER_API_VERSION_MAX_LENGTH = 64;
 
+/** The context every gateway's default model endpoint serves; a provider route can't use it. */
+export const RESERVED_MODEL_CONTEXT = "/openai/v1";
+export const RESERVED_CONTEXT_MESSAGE = "Can't be /openai/v1: the default model endpoint uses it.";
+
+/** Whether a context is the default model endpoint's (case and trailing / ignored). */
+export function isReservedModelContext(context: string | undefined): boolean {
+  if (!context) return false;
+  return context.trim().replace(/\/+$/, "").toLowerCase() === RESERVED_MODEL_CONTEXT;
+}
+
+/** Templates whose upstream needs an API version (spec.upstream.main.apiVersion). */
+const API_VERSION_TEMPLATES = new Set(["azure-openai"]);
+
+/**
+ * Whether a provider template needs an upstream API version: the gateway sends it when it calls
+ * the provider for a Model (Azure OpenAI's api-version).
+ */
+export function templateRequiresApiVersion(template: string | undefined): boolean {
+  return !!template && API_VERSION_TEMPLATES.has(template);
+}
 
 const DURATION_PATTERN = /^\d+(\.\d+)?(ms|s|m|h)$/;
 
@@ -52,6 +74,7 @@ export const addLLMProviderSchema = z.object({
         !v || (v !== "/" && /^\/([a-zA-Z0-9_\-/]*[^/])?$/.test(v)),
       "Context must start with / and have no trailing slash; root path (/) is invalid (e.g., /my-provider)"
     )
+    .refine((v) => !isReservedModelContext(v), RESERVED_CONTEXT_MESSAGE)
     .optional()
     .or(z.literal("")),
   upstreamUrl: z
@@ -80,6 +103,18 @@ export const addLLMProviderSchema = z.object({
     .or(z.literal("")),
   // Gateway handles (metadata.name), sent as spec.gateways.
   gatewayIds: z.array(z.string()).optional(),
+  /** "route" (default): the provider's own API route; "none": Models only. */
+  exposure: z.enum(["route", "none"]).optional(),
+  /** Upstream API version; required for Azure OpenAI (checked on submit). */
+  apiVersion: z
+    .string()
+    .trim()
+    .max(
+      LLM_PROVIDER_API_VERSION_MAX_LENGTH,
+      `API version must be at most ${LLM_PROVIDER_API_VERSION_MAX_LENGTH} characters`,
+    )
+    .optional()
+    .or(z.literal("")),
 });
 
 export type AddLLMProviderFormValues = z.infer<typeof addLLMProviderSchema>;

@@ -65,7 +65,7 @@ kubectl -n amp delete pvc amp-data
 
 ## Sign-in and ThunderID
 
-Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the accounts and issues the tokens. The Compose stack also runs ThunderID, but this chart doesn't. File sign-in never contacts an identity provider, so Agent Manager starts and works without one. What needs one (users, groups, roles and agent identities in the console) answers that an identity provider is required. To use your own OpenID Connect provider, set `auth.mode: idp` and its settings under `config.idp` (the configuration reference lists them); this release's tests cover file sign-in only. Bundling ThunderID's own chart is planned for a later release.
+Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the accounts and issues the tokens. Neither this chart nor the Compose stack runs an identity provider. File sign-in never contacts an identity provider, so Agent Manager starts and works without one. What needs one (users, groups, roles and profiles in the console) answers that an identity provider is required. To use your own OpenID Connect provider, set `auth.mode: idp` and its settings under `config.idp` (the configuration reference lists them); this release's tests cover file sign-in only. Bundling ThunderID's own chart is planned for a later release.
 
 ## Values
 
@@ -77,6 +77,7 @@ Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the
 | `modules.ai-gateway.enabled` | `true` | The AI Gateway module. |
 | `modules.observability.enabled`, `.otlpUrl`, `.queryUrl`, `.gatewayOtlpUrl` | `false` | Traces: see below. |
 | `modules.ai-hub.enabled` | `false` | The API portals MCP proxies are published to, and the subscriptions they send by webhook (subscription plans are core resources, there either way). It runs no workload of its own. |
+| `modules.shadow-ai-discovery.enabled`, `.scannerImage` | `false`, `""` | Finds AI agents the organization runs outside Agent Manager: see below. |
 | `auth.mode` | `file` | `file`, or `idp` with `config.idp`. |
 | `auth.adminUsername`, `auth.adminPassword` | `admin`, generated | The console admin. An empty password generates one on install, kept in `amp-admin`. |
 | `auth.defaultUsersSecret` | `""` | More console users, read on the first start: the name of a Secret of yours whose key `users` holds `name:password[:admin]` entries, comma-separated. It reaches Agent Manager as `AMP_DEFAULT_USERS`. |
@@ -160,6 +161,16 @@ helm upgrade amp <chart> -n amp --reuse-values \
 `modules.observability.gatewayOtlpUrl`, optional, is the collector's OTLP/gRPC port 4319 as AI gateways reach it, such as `https://gateway-otlp.example.com:4319`: `GET /api/v1/observability/setup` shows it, and Agent Manager sends it, with a gateway key, to each gateway whose controller accepts it. With [the data plane's chart](../amp-observability/README.md#exposing-the-data-plane), gateways in the cluster reach `http://amp-observability-collector.observability.svc:4319`.
 
 `observability-query` needs a workload credential. Mint it in the running pod with `kubectl -n amp exec deploy/amp -- amp module credential observability observability-query` and give it to the data plane.
+
+## Switch on Shadow AI Discovery
+
+Shadow AI Discovery finds AI agents your organization runs outside Agent Manager. Its source code scan is a `docker run` command that the console builds and an admin runs on their own machine. The scan saves a results file, and the admin uploads it in the console. `scannerImage` is the image that command runs. No scanner image is released yet, so build one from [`shadow-agent-runner`](../../../shadow-agent-runner) and push it where your admins can pull it. Until it is set, the console refuses to build the command.
+
+```bash
+helm upgrade amp <chart> -n amp --reuse-values \
+  --set modules.shadow-ai-discovery.enabled=true \
+  --set modules.shadow-ai-discovery.scannerImage=registry.example.com/amp-agent-discovery-scanner:1.0.0
+```
 
 ## Testing
 

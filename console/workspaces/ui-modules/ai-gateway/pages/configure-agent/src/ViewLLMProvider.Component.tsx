@@ -52,7 +52,14 @@ import {
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { AlertTriangle, BookOpen, Edit, ExternalLink, Plus } from "@wso2/oxygen-ui-icons-react";
+import {
+  AlertTriangle,
+  BookOpen,
+  Edit,
+  ExternalLink,
+  Plus,
+  Trash,
+} from "@wso2/oxygen-ui-icons-react";
 import {
   Link as RouterLink,
   generatePath,
@@ -60,18 +67,36 @@ import {
   useNavigate,
   useParams,
 } from "react-router-dom";
-import { absoluteRouteMap, type CatalogLLMProviderEntry } from "@agent-management-platform/types";
+import {
+  absoluteRouteMap,
+  type CatalogLLMProviderEntry,
+  type LLMRoutingConfig,
+} from "@agent-management-platform/types";
 import {
   useGetAgent,
   useGetAgentModelConfig,
   useLLMPoliciesCatalog,
-  useListCatalogLLMProviders,
+  useListAllCatalogLLMProviders,
   useListLLMProviderTemplates,
   useUpdateAgentModelConfig,
 } from "@agent-management-platform/api-client";
 import { ProviderDisplay } from "./Configure/subComponents/ProviderDisplay";
 import { ProviderSelectDrawer } from "./ProviderSelectDrawer";
 import { EmptyConfigCard } from "./Configure/subComponents/EmptyConfigCard";
+import { RoutingSection } from "./Configure/subComponents/RoutingSection";
+import { RoutingSummary } from "./Configure/subComponents/RoutingSummary";
+import {
+  addRoutingProvider,
+  canBeRoutingPrimary,
+  canBeRoutingTarget,
+  removeRoutingProvider,
+  routedModelsByProvider,
+  routingChanged,
+  routingForRequest,
+  routingProblem,
+  sharesGateway,
+  swapRoutingProviders,
+} from "./utils/routing";
 import { EnvironmentVariablesGuideDrawer } from "./Configure/subComponents/EnvironmentVariablesGuideDrawer";
 import { LLMProxyAPIKeysSection } from "./Configure/subComponents/LLMProxyAPIKeysSection";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
@@ -305,6 +330,13 @@ export const ViewLLMProviderComponent: React.FC = () => {
   const [providerDrawerOpen, setProviderDrawerOpen] = useState(false);
   // pending provider uuid per env — set when user picks in the drawer, applied on save
   const [pendingProviderByEnv, setPendingProviderByEnv] = useState<Record<string, string>>({});
+  // Routing as edited per env, applied on save: absent while it is the saved one, null when
+  // turned off.
+  const [routingByEnv, setRoutingByEnv] = useState<Record<string, LLMRoutingConfig | null>>({});
+  // The handle of the routed provider whose card's change drawer is open.
+  const [routedDrawerFor, setRoutedDrawerFor] = useState<string | null>(null);
+  // Whether the drawer to add a provider to the routing is open.
+  const [addProviderOpen, setAddProviderOpen] = useState(false);
   // The name as edited; null while it is the saved one. Read-only until unlocked.
   const [editedName, setEditedName] = useState<string | null>(null);
 
@@ -344,10 +376,8 @@ export const ViewLLMProviderComponent: React.FC = () => {
 
   const isExternal = agent?.provisioning?.type === "external";
 
-  const { data: catalogData } = useListCatalogLLMProviders(
-    { orgName: orgId },
-    { limit: 50 },
-  );
+  // Every page: the saved provider, and those a routing may name, can be anywhere in the catalog.
+  const { data: catalogData } = useListAllCatalogLLMProviders({ orgName: orgId });
 
   const { data: templatesData } = useListLLMProviderTemplates({
     orgName: orgId,
@@ -382,6 +412,96 @@ export const ViewLLMProviderComponent: React.FC = () => {
     return pendingUuid ?? providerConfig?.providerUuid ?? catalogProvider?.uuid;
   }, [pendingProviderByEnv, selectedEnvName, providerConfig?.providerUuid, catalogProvider]);
 
+  // The routing as it will be saved: this session's edit, else the stored one.
+  const effectiveRouting = useMemo(
+    () =>
+      selectedEnvName in routingByEnv
+        ? routingByEnv[selectedEnvName]
+        : (providerConfig?.routing ?? null),
+    [providerConfig?.routing, routingByEnv, selectedEnvName],
+  );
+
+  // The routing's primary (the provider the agent calls, as it will be saved) and the providers
+  // its targets may name: those deployed in this environment, whose gateway the proxy runs on.
+  const routingPrimary = useMemo(() => {
+    const pendingUuid = pendingProviderByEnv[selectedEnvName];
+    return pendingUuid
+      ? catalogData?.entries?.find((e) => e.uuid === pendingUuid)
+      : catalogProvider;
+  }, [pendingProviderByEnv, selectedEnvName, catalogData, catalogProvider]);
+  const routingCandidates = useMemo(() => {
+    const env = environments[selectedEnvIndex];
+    const inEnv = (name?: string) => name === env?.name || (!!env?.id && name === env.id);
+    return (catalogData?.entries ?? []).filter(
+      (e) =>
+        (e.deployments ?? []).some((d) => inEnv(d.environmentName)) &&
+        (!routingPrimary || sharesGateway(routingPrimary, e, inEnv)),
+    );
+  }, [catalogData, environments, selectedEnvIndex, routingPrimary]);
+  const routingInvalid = Object.values(routingByEnv).some(
+    (r) => r !== null && routingProblem(r) !== undefined,
+  );
+
+  // The providers a routed provider can be replaced with: any provider a routing can target that
+  // is deployed in this environment (whose gateway the proxy runs on), the main one included,
+  // but not another provider the routing already uses.
+  const routedSwapCandidates = useMemo(() => {
+    if (!routedDrawerFor || !effectiveRouting) return [];
+    const entries = catalogData?.entries ?? [];
+    const primaryHandle = pendingProviderByEnv[selectedEnvName]
+      ? entries.find((e) => e.uuid === pendingProviderByEnv[selectedEnvName])?.handle
+      : providerConfig?.providerName;
+    const otherRouted = new Set(
+      effectiveRouting.targets
+        .map((t) => t.providerName)
+        .filter((handle) => handle !== routedDrawerFor && handle !== primaryHandle),
+    );
+    return routingCandidates
+      .filter((e) => canBeRoutingTarget(e.template))
+      .filter((e) => !otherRouted.has(e.handle))
+      .map((e) => ({
+        uuid: e.uuid,
+        id: e.handle,
+        name: e.name,
+        template: e.template,
+        version: e.version,
+        deployments: e.deployments,
+        security: e.security,
+        rateLimiting: e.rateLimiting,
+        policies: e.policies,
+      }));
+  }, [
+    routedDrawerFor,
+    effectiveRouting,
+    catalogData,
+    selectedEnvName,
+    routingCandidates,
+    pendingProviderByEnv,
+    providerConfig?.providerName,
+  ]);
+
+  // The providers the routing can add: those it can target in this environment that it does not
+  // use yet, the main one aside.
+  const addProviderCandidates = useMemo(() => {
+    const inUse = new Set([
+      ...(effectiveRouting?.targets.map((t) => t.providerName) ?? []),
+      routingPrimary?.handle,
+    ]);
+    return routingCandidates
+      .filter((e) => canBeRoutingTarget(e.template) && !inUse.has(e.handle))
+      .map((e) => ({
+        uuid: e.uuid,
+        id: e.handle,
+        name: e.name,
+        template: e.template,
+        version: e.version,
+        deployments: e.deployments,
+        security: e.security,
+        rateLimiting: e.rateLimiting,
+        policies: e.policies,
+      }));
+  }, [effectiveRouting, routingPrimary, routingCandidates]);
+
   // Friendly-name lookup for guardrails. Same gateway-manifest + hub-enriched
   // catalog the picker uses (react-query dedupes this with the drawer's own
   // fetch), consulted only to label already-saved guardrails — which persist as
@@ -400,6 +520,8 @@ export const ViewLLMProviderComponent: React.FC = () => {
   }, [guardrailCatalog]);
 
   const updateConfig = useUpdateAgentModelConfig();
+  // A save in flight resets the edits when it lands, so nothing edits the routing meanwhile.
+  const saving = updateConfig.isPending;
 
   const templateMap = useMemo(() => {
     const map = new Map<string, { displayName: string; logoUrl?: string }>();
@@ -533,6 +655,11 @@ export const ViewLLMProviderComponent: React.FC = () => {
 
     // Check pending provider changes
     if (Object.keys(pendingProviderByEnv).length > 0) return true;
+    for (const [envName, edited] of Object.entries(routingByEnv)) {
+      if (routingChanged(config.envMappings?.[envName]?.configuration?.routing, edited)) {
+        return true;
+      }
+    }
 
     if (editedName !== null && editedName.trim() !== config.name) return true;
 
@@ -566,7 +693,15 @@ export const ViewLLMProviderComponent: React.FC = () => {
     }
 
     return false;
-  }, [config, envVarNames, guardrailsByEnv, resilienceByEnv, pendingProviderByEnv, editedName]);
+  }, [
+    config,
+    envVarNames,
+    guardrailsByEnv,
+    resilienceByEnv,
+    pendingProviderByEnv,
+    routingByEnv,
+    editedName,
+  ]);
 
   const handleAddGuardrail = useCallback(
     (guardrail: GuardrailSelection) => {
@@ -672,11 +807,14 @@ export const ViewLLMProviderComponent: React.FC = () => {
       setResilienceErrorsByEnv(nextResilienceErrors);
       return;
     }
+    // The routing section shows what is wrong.
+    if (routingInvalid) return;
 
     const envMappings: Record<
       string,
       {
         providerName?: string;
+        routing?: LLMRoutingConfig | null;
         configuration: {
           policies?: {
             name: string;
@@ -774,6 +912,14 @@ export const ViewLLMProviderComponent: React.FC = () => {
           },
         };
       }
+
+      // Edited routing goes with the save (null turns it off); otherwise it stays as stored.
+      if (envName in routingByEnv) {
+        const edited = routingByEnv[envName];
+        if (routingChanged(pConfig?.routing, edited)) {
+          envMappings[envName].routing = edited ? routingForRequest(edited) : null;
+        }
+      }
     }
 
     // A name typed while this save is pending stays a draft.
@@ -799,6 +945,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
       {
         onSuccess: () => {
           setPendingProviderByEnv({});
+          setRoutingByEnv({});
           setEditedName((current) => (current === submittedName ? null : current));
         },
       },
@@ -813,6 +960,8 @@ export const ViewLLMProviderComponent: React.FC = () => {
     resilienceByEnv,
     envVarNames,
     pendingProviderByEnv,
+    routingByEnv,
+    routingInvalid,
     editedName,
     providers,
     environments,
@@ -822,7 +971,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
   if (isLoading) {
     return (
       <PageLayout
-        title="LLM Configuration"
+        title="Model configuration"
         backHref={backHref}
         disableIcon
         backLabel="Back to configure"
@@ -839,7 +988,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
   if (isEnvironmentsError) {
     return (
       <PageLayout
-        title="LLM Configuration"
+        title="Model configuration"
         backHref={backHref}
         disableIcon
         backLabel="Back to configure"
@@ -854,7 +1003,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
   if (isConfigError || !config) {
     return (
       <PageLayout
-        title="LLM Configuration"
+        title="Model configuration"
         backHref={backHref}
         disableIcon
         backLabel="Back to configure"
@@ -1154,7 +1303,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
         onSave={canWrite ? handleSave : undefined}
         isDirty={isDirty}
         isSaving={updateConfig.isPending}
-        hasInvalidNames={hasEmptyEnvVarName || hasEmptyName}
+        hasInvalidNames={hasEmptyEnvVarName || hasEmptyName || routingInvalid}
         error={updateConfig.isError ? updateConfig.error : undefined}
         description={
           "These variable names are injected into the agent at runtime with environment-specific values. Rename them here if your code already uses different names, then save."
@@ -1271,8 +1420,74 @@ export const ViewLLMProviderComponent: React.FC = () => {
           />
           )}
 
+          {canWrite && effectiveRouting && (
+            <ProviderSelectDrawer
+              open={routedDrawerFor !== null}
+              onClose={() => setRoutedDrawerFor(null)}
+              providers={routedSwapCandidates}
+              templateMap={templateMap}
+              selectedUuid={
+                routedDrawerFor
+                  ? catalogData?.entries?.find((e) => e.handle === routedDrawerFor)?.uuid
+                  : undefined
+              }
+              subtitle={
+                "Choose the provider this routing sends these requests to. A provider of "
+                + "another type serves other models: choose them again in the routing below."
+              }
+              onSelect={(uuid) => {
+                const current = routedDrawerFor;
+                const next = catalogData?.entries?.find((e) => e.uuid === uuid)?.handle;
+                if (saving || !selectedEnvName || !current || !next || !effectiveRouting) return;
+                if (next !== current) {
+                  // Another template serves other models: leave them to choose again.
+                  const templateOf = (handle: string) =>
+                    catalogData?.entries?.find((e) => e.handle === handle)?.template;
+                  setRoutingByEnv((prev) => ({
+                    ...prev,
+                    [selectedEnvName]: swapRoutingProviders(
+                      effectiveRouting,
+                      { [current]: next },
+                      templateOf(next) !== templateOf(current),
+                    ),
+                  }));
+                }
+                setRoutedDrawerFor(null);
+              }}
+            />
+          )}
+
+          {canWrite && routingPrimary && (
+            <ProviderSelectDrawer
+              open={addProviderOpen}
+              onClose={() => setAddProviderOpen(false)}
+              providers={addProviderCandidates}
+              templateMap={templateMap}
+              selectedUuid={undefined}
+              subtitle={
+                "Choose a provider to route requests to as well, then choose its model in the "
+                + "routing below."
+              }
+              onSelect={(uuid) => {
+                const next = catalogData?.entries?.find((e) => e.uuid === uuid)?.handle;
+                if (saving || !selectedEnvName || !next) return;
+                setRoutingByEnv((prev) => ({
+                  ...prev,
+                  [selectedEnvName]: addRoutingProvider(
+                    effectiveRouting,
+                    routingPrimary.handle,
+                    next,
+                  ),
+                }));
+                setAddProviderOpen(false);
+              }}
+            />
+          )}
+
           <Box>
-          <Typography variant="subtitle1" sx={{ mb: 1 }}>LLM Service Provider</Typography>
+          <Typography variant="subtitle1" sx={{ mb: 1 }}>
+            {providerConfig?.routing ? "LLM Service Providers" : "LLM Service Provider"}
+          </Typography>
           {(() => {
             const pendingUuid = pendingProviderByEnv[selectedEnvName];
 
@@ -1311,15 +1526,33 @@ export const ViewLLMProviderComponent: React.FC = () => {
                 }
                 : null);
 
-            const providerHref =
-              orgId && displayCatalog?.handle
+            const viewProviderHref = (handle: string | undefined) =>
+              orgId && handle
                 ? generatePath(
                   absoluteRouteMap.children.org.children.llmProviders.children.view.path,
-                  { orgId, providerId: displayCatalog.handle },
+                  { orgId, providerId: handle },
                 )
                 : undefined;
+            const providerHref = viewProviderHref(displayCatalog?.handle);
 
-            return (
+            const routedModels = effectiveRouting
+              ? routedModelsByProvider(effectiveRouting)
+              : undefined;
+            const routedCaption = (handle: string | undefined) => {
+              if (!routedModels) return null;
+              const models = handle ? routedModels.get(handle) : undefined;
+              return (
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+                  {models?.length
+                    ? `Routes ${models
+                      .map((m) => `${m.model.trim() || "a model to choose"} (${m.share}%)`)
+                      .join(", ")}`
+                    : "Receives no requests while routing is on."}
+                </Typography>
+              );
+            };
+
+            const primaryCard = (
               <Card variant="outlined">
                 <CardContent sx={{ position: "relative" }}>
                   <Stack
@@ -1329,14 +1562,17 @@ export const ViewLLMProviderComponent: React.FC = () => {
                   >
                     {canWrite && (
                       <Tooltip title="Change provider" placement="top" arrow>
-                        <IconButton
-                          size="small"
-                          color="primary"
-                          onClick={() => setProviderDrawerOpen(true)}
-                          aria-label="Change provider"
-                        >
-                          <Edit size={16} />
-                        </IconButton>
+                        <span>
+                          <IconButton
+                            size="small"
+                            color="primary"
+                            disabled={saving}
+                            onClick={() => setProviderDrawerOpen(true)}
+                            aria-label="Change provider"
+                          >
+                            <Edit size={16} />
+                          </IconButton>
+                        </span>
                       </Tooltip>
                     )}
                     {providerHref && (
@@ -1373,11 +1609,160 @@ export const ViewLLMProviderComponent: React.FC = () => {
                     hideCheckbox
                     templateInfo={displayTemplate ?? null}
                   />
+                  {routedCaption(displayCatalog?.handle ?? providerConfig?.providerName)}
                 </CardContent>
               </Card>
             );
+
+            // Each other provider the routing sends requests to gets a card of its own.
+            const primaryHandle = displayCatalog?.handle ?? providerConfig?.providerName;
+            const routedHandles = [...(routedModels?.keys() ?? [])].filter(
+              (handle) => handle !== primaryHandle,
+            );
+            // Routing needs an OpenAI-compatible main provider: offer to add one only then.
+            const addProviderButton = canWrite
+              && routingPrimary
+              && canBeRoutingPrimary(routingPrimary.template) ? (
+                <Box>
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    startIcon={<Plus size={16} />}
+                    onClick={() => setAddProviderOpen(true)}
+                    disabled={saving || addProviderCandidates.length === 0}
+                  >
+                    Add provider
+                  </Button>
+                  {addProviderCandidates.length === 0 && (
+                    <Typography variant="caption" color="text.secondary" sx={{ ml: 1.5 }}>
+                      Every provider deployed in this environment is already in use.
+                    </Typography>
+                  )}
+                </Box>
+              ) : null;
+
+            return (
+              <Stack spacing={2}>
+                {primaryCard}
+                {routedHandles.map((handle) => {
+                  const entry = catalogData?.entries?.find((e) => e.handle === handle);
+                  const href = viewProviderHref(handle);
+                  const template = entry?.template
+                    ? (templateMap.get(entry.template) ?? { displayName: entry.template })
+                    : null;
+                  return (
+                    <Card key={handle} variant="outlined">
+                      <CardContent sx={{ position: "relative" }}>
+                        <Stack
+                          direction="row"
+                          spacing={0.5}
+                          sx={{ position: "absolute", top: 8, right: 8 }}
+                        >
+                          {canWrite && (
+                            <Tooltip title="Change provider" placement="top" arrow>
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  color="primary"
+                                  disabled={saving}
+                                  onClick={() => setRoutedDrawerFor(handle)}
+                                  aria-label={`Change routed provider ${entry?.name ?? handle}`}
+                                >
+                                  <Edit size={16} />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          )}
+                          {canWrite && effectiveRouting && (
+                            <Tooltip title="Remove from routing" placement="top" arrow>
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  color="error"
+                                  disabled={saving}
+                                  onClick={() =>
+                                    setRoutingByEnv((prev) => ({
+                                      ...prev,
+                                      [selectedEnvName]: removeRoutingProvider(
+                                        effectiveRouting,
+                                        handle,
+                                      ),
+                                    }))
+                                  }
+                                  aria-label={`Remove ${entry?.name ?? handle} from routing`}
+                                >
+                                  <Trash size={16} />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          )}
+                          {href && (
+                            <Tooltip title="View LLM provider" placement="top" arrow>
+                              <IconButton
+                                size="small"
+                                color="primary"
+                                component={RouterLink}
+                                to={href}
+                                aria-label={`View LLM provider ${entry?.name ?? handle} in the organization`}
+                              >
+                                <ExternalLink size={16} />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                        </Stack>
+                        <ProviderDisplay
+                          provider={
+                            entry
+                              ? {
+                                name: entry.name ?? handle,
+                                template: entry.template,
+                                version: entry.version,
+                                deployments: entry.deployments,
+                                security: entry.security,
+                                rateLimiting: entry.rateLimiting,
+                                policies: entry.policies?.map(
+                                  (name) => guardrailDisplayNames.get(name) ?? name,
+                                ),
+                              }
+                              : { name: handle }
+                          }
+                          isSelected={false}
+                          hideCheckbox
+                          templateInfo={template}
+                        />
+                        {routedCaption(handle)}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+                {addProviderButton}
+              </Stack>
+            );
           })()}
           </Box>
+
+          {canWrite && routingPrimary ? (
+            <RoutingSection
+              orgId={orgId}
+              primary={routingPrimary}
+              candidates={routingCandidates}
+              templateNames={(template) => templateMap.get(template ?? "")?.displayName}
+              value={effectiveRouting}
+              onChange={(next) =>
+                setRoutingByEnv((prev) => ({ ...prev, [selectedEnvName]: next }))
+              }
+              disabled={updateConfig.isPending}
+            />
+          ) : (
+            effectiveRouting && (
+              <RoutingSummary
+                routing={effectiveRouting}
+                providerName={(handle) =>
+                  catalogData?.entries?.find((e) => e.handle === handle)?.name
+                }
+              />
+            )
+          )}
 
           <PolicyListSection
             providerId={selectedProviderUuid}
@@ -1444,6 +1829,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
                 size="small"
                 onClick={() => {
                   setPendingProviderByEnv({});
+                  setRoutingByEnv({});
                   setEditedName(null);
                   allowNavigation(() => navigate(backHref));
                 }}
@@ -1454,7 +1840,9 @@ export const ViewLLMProviderComponent: React.FC = () => {
                 variant="contained"
                 size="small"
                 onClick={handleSave}
-                disabled={updateConfig.isPending || hasEmptyEnvVarName || hasEmptyName}
+                disabled={
+                  updateConfig.isPending || hasEmptyEnvVarName || hasEmptyName || routingInvalid
+                }
               >
                 {updateConfig.isPending ? "Saving…" : "Save"}
               </Button>

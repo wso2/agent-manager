@@ -35,7 +35,7 @@ Repeatable, error-prone procedures are captured as Claude Code skills in `.claud
 ## How the aspects fit together
 
 ```text
-console ──HTTP──▶ agent-manager-service ──▶ SQLite or PostgreSQL / ThunderID / AI Gateway
+console ──HTTP──▶ agent-manager-service ──▶ SQLite or PostgreSQL / identity provider / AI Gateway
                            │
                            └─ registers external agents; their LLM, MCP and A2A calls
                               go through the AI Gateway

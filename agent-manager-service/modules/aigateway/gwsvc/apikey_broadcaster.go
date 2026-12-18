@@ -307,6 +307,9 @@ func (b *apiKeyBroadcaster) broadcastRotateToGateways(gateways []*gwmodels.Gatew
 			UpdatedAt:    nowTime,
 			ExpiresAt:    expiresAt,
 		}
+		if req.DisplayName != nil {
+			storedKey.DisplayName = *req.DisplayName // kept as the gateways get it; none keeps the stored name
+		}
 		if err := b.apiKeyRepo.Upsert(storedKey); err != nil {
 			return nil, fmt.Errorf("failed to persist rotated API key: %w", err)
 		}

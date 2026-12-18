@@ -8,7 +8,6 @@ How to install and run AMP 2.x and register your agents. AMP 2.x is a developmen
 |---|---|---|
 | Agent Manager (`amp`) | Console, REST API and MCP server | http://localhost:9000 |
 | AI Gateway | Agent traffic, LLM and MCP calls | port 19080 |
-| ThunderID | Sign-in through an identity provider, and agent identities | http://thunder.amp.localhost:8080 |
 
 Your agents run wherever you host them. You register them in AMP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. Agents send traces to the observability module's data plane when it runs (`COMPOSE_PROFILES=observability` in `.env`; with `AMP_MODULES` set there, as when the gateway is off, list `observability` in it too), and you read them on the agent's **Traces** page; see [Traces](platform/observability.md).
 
@@ -51,15 +50,15 @@ In Windows PowerShell, `curl` is another name for `Invoke-WebRequest`; to run th
 
 On macOS with Colima, unpack it inside your home folder. Colima shares only your home folder with its VM, so the stack can't read its files from anywhere else, such as `/tmp`.
 
-The first start takes a few minutes while images download and ThunderID is set up. Later starts take under a minute. `.env` pins the release's images, so keep the copy step. If you change a port in `.env`, the API and ThunderID ports also appear in `amp.yaml`, so change them in both. [deployments/compose](../deployments/compose/README.md) covers the stack in detail.
+The first start takes a few minutes while images download. Later starts take under a minute. `.env` pins the release's images, so keep the copy step. If you change the API's port in `.env`, it also appears in `amp.yaml`, so change it in both. [deployments/compose](../deployments/compose/README.md) covers the stack in detail.
 
 ### Use your own images
 
-Every image in the bundle can be replaced from `.env`, for example with images built on your own base image: `AMP_API_IMAGE`, `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE` and `THUNDER_IMAGE`. The bundle carries the Dockerfile for the `amp` image in `image/`; [its README](../deployments/compose/image/README.md) shows how to build it from the release's `amp` binary on a base such as Red Hat UBI.
+Every image in the bundle can be replaced from `.env`, for example with images built on your own base image: `AMP_API_IMAGE`, `GATEWAY_CONTROLLER_IMAGE` and `GATEWAY_RUNTIME_IMAGE`. The bundle carries the Dockerfile for the `amp` image in `image/`; [its README](../deployments/compose/image/README.md) shows how to build it from the release's `amp` binary on a base such as Red Hat UBI.
 
 ## Install on Kubernetes
 
-Each release also publishes a Helm chart for the product, pinned to that release's images. It runs Agent Manager (one replica, on SQLite, with its data on a PersistentVolumeClaim) and the bundled AI Gateway. It doesn't run ThunderID: operators use file sign-in, and features that need an identity provider (users, groups, roles and agent identities in the console) answer that one is required until you set `auth.mode: idp`.
+Each release also publishes a Helm chart for the product, pinned to that release's images. It runs Agent Manager (one replica, on SQLite, with its data on a PersistentVolumeClaim) and the bundled AI Gateway. Like the Compose bundle, it runs no identity provider: operators use file sign-in, and features that need one (users, groups, roles and profiles in the console) answer that one is required until you set `auth.mode: idp`.
 
 Requirements: Kubernetes 1.27 or later with a default StorageClass, Helm 3.8 or later, and `kubectl`.
 
@@ -86,7 +85,7 @@ Each release also publishes a chart for the observability module's data plane, `
 
 ## Settings
 
-AMP's settings are in one file, `amp.yaml`, in the bundle's folder, including each module's. The [configuration reference](platform/configuration.md) lists every key, and says what goes elsewhere: ThunderID, the gateway and the observability data plane are configured on their own services, from `.env`, and `AMP_MODULES` in `.env` chooses which modules run. After changing `amp.yaml`, restart AMP: `docker compose restart amp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container). After changing `.env`, such as `AMP_MODULES`, run `docker compose up -d`, which recreates the containers whose settings changed; `restart` keeps a container's old environment. For settings `amp-init` writes into ThunderID, such as users and public URLs, `docker compose up -d --force-recreate amp-init amp-api`.
+AMP's settings are in one file, `amp.yaml`, in the bundle's folder, including each module's. The [configuration reference](platform/configuration.md) lists every key, and says what goes elsewhere: the gateway and the observability data plane are configured on their own services, from `.env`, and `AMP_MODULES` in `.env` chooses which modules run. After changing `amp.yaml`, restart AMP: `docker compose restart amp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container). After changing `.env`, such as `AMP_MODULES`, run `docker compose up -d`, which recreates the containers whose settings changed; `restart` keeps a container's old environment. For settings `amp-init` writes, such as the file sign-in users, `docker compose up -d --force-recreate amp-init amp-api`.
 
 The admin password defaults to `admin`; other passwords, client secrets and the encryption key are generated on the first start and kept: you don't set them. To choose one yourself, set it in `amp.yaml` (for example `amp: {admin_password: ...}`) before the first start; a value you set always wins.
 
@@ -140,7 +139,7 @@ Neither username nor password may contain a comma or a colon. The other two role
 
 **`idp`.** Sign-in goes to an identity provider, which is what a shared or production deployment should use: accounts, sessions and password policy are then the identity provider's rather than a file on the host. File mode is aimed at local and single-operator installs.
 
-Set `auth.mode: idp` to sign in through the bundled ThunderID; the key set the API checks tokens against follows the mode. `amctl` and MCP clients work in both modes; see [Connecting amctl and MCP clients](#connecting-amctl-and-mcp-clients). In file mode `amctl` signs in with a username and password instead of a browser:
+Set `auth.mode: idp` and `idp.issuer` to sign in through an identity provider; the key set the API checks tokens against follows the mode. The bundle runs no identity provider of its own. For any OpenID Connect provider other than ThunderID, also set `idp.provider: oidc`: the console then signs in with a standard OpenID Connect client, and the users, groups, roles, profile and ThunderID agent-identity pages are off, as they need ThunderID's admin API. See [Connecting an identity provider](../deployments/compose/README.md#connecting-an-identity-provider) for what to register in the provider. `amctl` and MCP clients work in both modes; see [Connecting amctl and MCP clients](#connecting-amctl-and-mcp-clients). In file mode `amctl` signs in with a username and password instead of a browser:
 
 ```bash
 amctl login --url http://localhost:9000 --name local --username admin
@@ -159,7 +158,9 @@ claude mcp add --transport http agent-manager http://localhost:9000/mcp \
   --client-id am-mcp --callback-port 33418
 ```
 
-`--client-id` and `--callback-port` are not free choices: they match the `am-mcp` OAuth client and the redirect URI that `amp-init` registers in ThunderID.
+`--client-id` and `--callback-port` are not free choices: they match the `am-mcp` OAuth client and the redirect URI in the ThunderID bootstrap files `amp init thunder` writes. Those files register nothing by themselves: apply them with ThunderID's setup (the overlay's `thunder-setup` does this) or register the client by hand before you sign in. With another identity provider, register a client with that id and redirect URI there.
+
+`amctl login` follows the same metadata, so it works with any OpenID Connect provider (Keycloak, Microsoft Entra ID, Okta and the like), not only ThunderID. It takes the first entry of `authorization_servers` as the issuer and looks for the provider's metadata first at the RFC 8414 location, which puts `/.well-known/oauth-authorization-server` between the host and the issuer's path (`https://idp.example.com/.well-known/oauth-authorization-server/realms/amp` for the issuer `https://idp.example.com/realms/amp`), then at the OpenID Connect location `<issuer>/.well-known/openid-configuration`. It uses a document only when its `issuer` is exactly the advertised issuer, so set `idp.issuer` to the value your provider puts in its metadata, trailing slash included.
 
 In **file** mode there is no authorization server to discover: the API issues the tokens it accepts, so its metadata endpoint answers `503` with a JSON error whose `code` is `IDENTITY_PROVIDER_REQUIRED`, rather than send the client to a sign-in whose token would then be refused. (A plain-text `503 protected resource metadata not configured` is a different case: an `idp` deployment with no authorization server set.) Sign in with `POST /auth/login` and give the client the token:
 
@@ -175,7 +176,7 @@ claude mcp add --transport http agent-manager http://localhost:9000/mcp \
 
 The token carries the signed-in user's role, so the tools it can call are that user's. It lasts `FILE_AUTH_TOKEN_TTL` (8 hours) and nothing renews it: when the MCP client starts getting `401`, sign in again, run `claude mcp remove agent-manager` (the existing registration keeps the expired token, and `claude mcp add` will not replace it), then run the `claude mcp add` command again with the new token. Use `idp` mode if you would rather not.
 
-To sign the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. Permissions are scopes: `amp:<resource>:<action>` for the core's and `amp:<module>:<resource>:<action>` (or `amp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`. See [Connecting another identity provider](../deployments/compose/README.md#connecting-another-identity-provider).
+To sign the console, the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.provider: oidc`, `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. Permissions are scopes: `amp:<resource>:<action>` for the core's and `amp:<module>:<resource>:<action>` (or `amp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`. See [Connecting an identity provider](../deployments/compose/README.md#connecting-an-identity-provider).
 
 ## Register an agent
 
@@ -428,13 +429,13 @@ New secrets are sealed with the new key, and each existing one is resealed the n
 
 ### Back up
 
-Stop AMP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `amp`): the AMP database (SQLite, or your PostgreSQL or SQL Server), `amp-secrets`, ThunderID's database and the gateway's state, and your `amp.yaml`. With the observability module, also back up `observability-data` and `observability-signing`, but not to the same place: observability-query's own database, which alone holds the monitor runs, and its keys, one of which opens the judge keys stored in that database ([observability-query's own database](platform/observability.md#observability-querys-own-database)).
+Stop AMP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `amp`): the AMP database (SQLite, or your PostgreSQL or SQL Server), `amp-secrets` and the gateway's state, and your `amp.yaml`. With the observability module, also back up `observability-data` and `observability-signing`, but not to the same place: observability-query's own database, which alone holds the monitor runs, and its keys, one of which opens the judge keys stored in that database ([observability-query's own database](platform/observability.md#observability-querys-own-database)).
 
 ## Troubleshooting
 
-- **A port is already in use:** change the matching `*_PORT` setting in `.env` (and in `amp.yaml` for the API and ThunderID ports).
-- **`thunder-setup` fails with `can't open '/amp/thunder/entrypoint.sh'`:** Docker can't see the bundle's folder. On macOS with Colima, move the bundle's folder inside your home folder.
-- **`thunder.amp.localhost` or `*.gateway.localhost` doesn't resolve:** browsers resolve `*.localhost` to 127.0.0.1 themselves, but some command-line tools and agent runtimes don't. Add the names to `/etc/hosts`, or call `localhost:19080` with a `Host: default-default.gateway.localhost` header.
+- **A port is already in use:** change the matching `*_PORT` setting in `.env` (and in `amp.yaml` for the API's port).
+- **A container fails to read a file mounted from the bundle's folder** (`amp.yaml`, `gateway/`): Docker can't see the folder. On macOS with Colima, move the bundle's folder inside your home folder.
+- **`*.gateway.localhost` doesn't resolve:** browsers resolve `*.localhost` to 127.0.0.1 themselves, but some command-line tools and agent runtimes don't. Add the names to `/etc/hosts`, or call `localhost:19080` with a `Host: default-default.gateway.localhost` header.
 
 ## Limits of this preview
 

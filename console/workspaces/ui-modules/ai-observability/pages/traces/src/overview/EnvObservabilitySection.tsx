@@ -21,14 +21,12 @@ import {
   getDonutColorForPercent,
   OverviewCardHeader,
   OverviewCardLoading,
-  useAgentSetupState,
 } from "@agent-management-platform/shared-component";
 import { Box, Typography, useTheme } from "@wso2/oxygen-ui";
 import { Workflow } from "@wso2/oxygen-ui-icons-react";
 import { AreaChart } from "@wso2/oxygen-ui-charts-react";
 import {
   useListAgentDeployments,
-  useRuntimeConfig,
   useTraceList,
 } from "@agent-management-platform/api-client";
 import {
@@ -289,17 +287,6 @@ export const EnvObservabilitySection: React.FC<
   );
 
   const traces = useMemo(() => traceList?.traces ?? [], [traceList]);
-  const { status: setupStatus } = useAgentSetupState(
-    orgId,
-    projectId,
-    agentId,
-    envId,
-  );
-  // The setup checklist is an AI Gateway panel; without the module it never shows.
-  const { data: runtimeConfig } = useRuntimeConfig();
-  const hasChecklist = Boolean(runtimeConfig?.modules?.includes("ai-gateway"));
-  // Still may show: the empty-traces notice waits, so it doesn't flash and give way.
-  const checklistMayShow = hasChecklist && setupStatus !== "done";
 
   const latencyPoints = useMemo(
     () =>
@@ -367,11 +354,6 @@ export const EnvObservabilitySection: React.FC<
   }
 
   if (!isTracesLoading && traces.length === 0) {
-    // While the agent still shows its setup checklist, the checklist is the next step:
-    // waiting for a request it can't serve yet would only add noise.
-    if (checklistMayShow) {
-      return null;
-    }
     // A failed request is not an empty window; traces already on screen stay through
     // a failed refresh.
     return isTracesError ? (

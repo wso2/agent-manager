@@ -24,10 +24,12 @@ inputs:
     default: "false"
   auth_mode:
     description: >
-      Sign-in mode for the stack: "idp" (ThunderID) or "file". Defaults to idp
-      because the jobs that use this action authenticate as machine clients,
-      with client_credentials against ThunderID. The stack's own default is
-      file; a job that wants to exercise that passes it here.
+      Sign-in mode for the stack: "idp" (ThunderID, from
+      .github/compose/thunder.yml), "oidc" (idp sign-in through the mock
+      OpenID Connect provider of .github/compose/oidc.yml) or "file". Defaults to idp because the jobs
+      that use this action authenticate as machine clients, with
+      client_credentials against ThunderID. The stack's own default is file,
+      without ThunderID; a job that wants to exercise that passes it here.
     required: false
     default: "idp"
   log_route_hits:
@@ -92,6 +94,18 @@ runs:
           amp) ;;
           amp-core) COMPOSE_FILE="$COMPOSE_FILE:docker-compose.core.yml" ;;
           *) echo "::error::unknown distribution: $DISTRIBUTION"; exit 1 ;;
+        esac
+        # The stack runs no identity provider; idp sign-in adds ThunderID and
+        # oidc the mock OpenID Connect provider. amp-core runs neither, as the
+        # ThunderID overlay's amp-init writes the AI Gateway's token, which
+        # amp-core refuses, and only the full stack's lanes use either.
+        if [ "$AUTH_MODE" != file ] && [ "$DISTRIBUTION" = amp-core ]; then
+          echo "::error::amp-core runs only with auth_mode: file (the identity provider overlays need the AI Gateway)"
+          exit 1
+        fi
+        case "$AUTH_MODE" in
+          idp) COMPOSE_FILE="$COMPOSE_FILE:../../.github/compose/thunder.yml" ;;
+          oidc) COMPOSE_FILE="$COMPOSE_FILE:../../.github/compose/oidc.yml" ;;
         esac
         if [ "$WITH_CONSOLE" != "true" ]; then
           # Skip the console build: amp-api then serves a placeholder page.

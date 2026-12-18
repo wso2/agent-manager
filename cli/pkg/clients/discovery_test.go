@@ -111,6 +111,7 @@ func TestDiscoverAuthorizationServerMetadataErrors(t *testing.T) {
 					_ = json.NewEncoder(w).Encode(ProtectedResourceMetadata{AuthorizationServers: []string{server.URL}})
 					return
 				}
+				as.Issuer = server.URL
 				_ = json.NewEncoder(w).Encode(as)
 			}))
 			defer server.Close()
@@ -118,5 +119,123 @@ func TestDiscoverAuthorizationServerMetadataErrors(t *testing.T) {
 				t.Fatal("Discover() succeeded with incomplete authorization-server metadata")
 			}
 		})
+	}
+}
+
+// TestDiscoverAuthorizationServerLocations checks that login finds providers
+// that publish RFC 8414 or only OpenID Connect metadata, with or without a
+// path in the issuer.
+func TestDiscoverAuthorizationServerLocations(t *testing.T) {
+	for name, tc := range map[string]struct {
+		issuerPath string
+		// served maps a metadata path, relative to the server, to the issuer
+		// path its document claims.
+		served map[string]string
+	}{
+		"RFC 8414, issuer without a path": {
+			served: map[string]string{"/.well-known/oauth-authorization-server": ""},
+		},
+		"RFC 8414, issuer with a path": {
+			issuerPath: "/realms/amp",
+			served:     map[string]string{"/.well-known/oauth-authorization-server/realms/amp": "/realms/amp"},
+		},
+		"OpenID Connect only, issuer without a path": {
+			served: map[string]string{"/.well-known/openid-configuration": ""},
+		},
+		"OpenID Connect only, issuer with a path": {
+			issuerPath: "/realms/amp",
+			served:     map[string]string{"/realms/amp/.well-known/openid-configuration": "/realms/amp"},
+		},
+		"RFC 8414 document for another issuer falls back to OpenID Connect": {
+			issuerPath: "/realms/amp",
+			served: map[string]string{
+				"/.well-known/oauth-authorization-server/realms/amp": "/realms/other",
+				"/realms/amp/.well-known/openid-configuration":       "/realms/amp",
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var server *httptest.Server
+			server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/.well-known/oauth-protected-resource" {
+					_ = json.NewEncoder(w).Encode(ProtectedResourceMetadata{AuthorizationServers: []string{server.URL + tc.issuerPath}})
+					return
+				}
+				issuerPath, ok := tc.served[r.URL.Path]
+				if !ok {
+					http.NotFound(w, r)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(AuthorizationServerMetadata{
+					Issuer:                server.URL + issuerPath,
+					AuthorizationEndpoint: server.URL + issuerPath + "/authorize",
+					TokenEndpoint:         server.URL + issuerPath + "/token",
+				})
+			}))
+			defer server.Close()
+
+			got, err := Discover(context.Background(), server.URL)
+			if err != nil {
+				t.Fatalf("Discover() error = %v", err)
+			}
+			issuer := server.URL + tc.issuerPath
+			if got.AuthorizationServer != issuer || got.AuthorizationEndpoint != issuer+"/authorize" || got.TokenEndpoint != issuer+"/token" {
+				t.Errorf("Discover() = %+v, want the endpoints of issuer %s", got, issuer)
+			}
+		})
+	}
+}
+
+// TestDiscoverRejectsMetadataForAnotherIssuer checks that a metadata document
+// cannot send the login to endpoints of an issuer AMP did not advertise.
+func TestDiscoverRejectsMetadataForAnotherIssuer(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/.well-known/oauth-protected-resource" {
+			_ = json.NewEncoder(w).Encode(ProtectedResourceMetadata{AuthorizationServers: []string{server.URL}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(AuthorizationServerMetadata{
+			Issuer:                "https://attacker.example",
+			AuthorizationEndpoint: "https://attacker.example/authorize",
+			TokenEndpoint:         "https://attacker.example/token",
+		})
+	}))
+	defer server.Close()
+
+	if _, err := Discover(context.Background(), server.URL); err == nil {
+		t.Fatal("Discover() accepted metadata whose issuer is not the advertised authorization server")
+	}
+}
+
+// TestInsertWellKnown checks the RFC 8414 §3.1 URL layout, and that an
+// encoded segment of the issuer's path stays encoded.
+func TestInsertWellKnown(t *testing.T) {
+	for issuer, want := range map[string]string{
+		"https://idp.example":            "https://idp.example/.well-known/oauth-authorization-server",
+		"https://idp.example/":           "https://idp.example/.well-known/oauth-authorization-server",
+		"https://idp.example/realms/amp": "https://idp.example/.well-known/oauth-authorization-server/realms/amp",
+		"https://idp.example/tenant/v2/": "https://idp.example/.well-known/oauth-authorization-server/tenant/v2",
+		"https://idp.example/a%2Fb":      "https://idp.example/.well-known/oauth-authorization-server/a%2Fb",
+	} {
+		got, err := insertWellKnown(issuer, "oauth-authorization-server")
+		if err != nil {
+			t.Fatalf("insertWellKnown(%q) error = %v", issuer, err)
+		}
+		if got != want {
+			t.Errorf("insertWellKnown(%q) = %q, want %q", issuer, got, want)
+		}
+	}
+}
+
+// TestJoinWellKnownKeepsEscapedPath checks that the OpenID Connect location
+// keeps an encoded segment of the issuer's path encoded.
+func TestJoinWellKnownKeepsEscapedPath(t *testing.T) {
+	got, err := joinWellKnown("https://idp.example/a%2Fb/", "openid-configuration")
+	if err != nil {
+		t.Fatalf("joinWellKnown() error = %v", err)
+	}
+	if want := "https://idp.example/a%2Fb/.well-known/openid-configuration"; got != want {
+		t.Errorf("joinWellKnown() = %q, want %q", got, want)
 	}
 }

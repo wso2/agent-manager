@@ -280,8 +280,7 @@ const Legend: React.FC = () => (
  * The agent's monitors: a section of the overview's side card, above Traces. Their
  * average score over the last seven days, how many fall below the target, and each
  * monitor's score as a bar. Monitors belong to the agent, not to an environment, so
- * every environment shows the same ones. With none, it offers to create one: an agent
- * can send traces before its setup checklist is done.
+ * every environment shows the same ones. With none, it offers to create one.
  */
 export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
     orgId, projectId, agentId, envId,

@@ -29,7 +29,7 @@ import {
 import { Avatar, Box, Chip, IconButton, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
 import { Check, Copy, Cpu, IdCard, Plus, Sparkles, Wrench, X } from "@wso2/oxygen-ui-icons-react";
 import { getAvatarInitials, SecondaryText } from "@agent-management-platform/views";
-import type { AgentMapResource } from "./types";
+import type { AgentMapAvatar } from "./types";
 import {
   AGENT_H,
   AGENT_W,
@@ -287,7 +287,7 @@ export const GroupLabelNode = memo(function GroupLabelNode({ data }: Props<"grou
 });
 
 /** An LLM provider's logo, or an initial (on its colour, if any) when there is none. */
-export function ResourceAvatar({ item, size = 64 }: { item: AgentMapResource; size?: number }) {
+export function ResourceAvatar({ item, size = 64 }: { item: AgentMapAvatar; size?: number }) {
   return (
     <Avatar
       className="agent-map-avatar"
@@ -325,13 +325,26 @@ export const ResourceNode = memo(function ResourceNode({ data }: Props<"resource
       }}
     >
       <Handle type="target" position={Position.Top} isConnectable={false} />
-      <ResourceAvatar item={item} />
+      {item.avatars?.length ? (
+        // Several logos overlapping, each named on hover.
+        <Stack direction="row" sx={{ "& > *:not(:first-of-type)": { ml: -2 } }}>
+          {item.avatars.map((avatar, i) => (
+            <Tooltip key={`${avatar.name}-${i}`} title={avatar.name}>
+              <Box aria-label={avatar.name} sx={{ borderRadius: "50%", zIndex: 10 - i }}>
+                <ResourceAvatar item={avatar} />
+              </Box>
+            </Tooltip>
+          ))}
+        </Stack>
+      ) : (
+        <ResourceAvatar item={item} />
+      )}
       <Box sx={{ textAlign: "center", width: "100%" }}>
         <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
           {item.name}
         </Typography>
         {item.subtitle && (
-          <SecondaryText variant="caption" noWrap component="div">
+          <SecondaryText variant="caption" noWrap component="div" title={item.subtitle}>
             {item.subtitle}
           </SecondaryText>
         )}

@@ -19,6 +19,7 @@ package gwconv
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -57,6 +58,10 @@ func MCPProxyIssuerDocument(v gwmodels.MCPProxyIssuerView) apiv1.McpProxyIssuerD
 		ConnectedAgents:    make([]apiv1.McpProxyIssuerAgent, 0, len(v.ConnectedAgents)),
 		EffectiveAudiences: make([]apiv1.McpProxyIssuerAudience, 0, len(v.EffectiveAudiences)),
 		Tools:              make([]apiv1.McpProxyIssuerToolAccess, 0, len(v.Tools)),
+	}
+	if !v.Issuer.UpdatedAt.IsZero() {
+		revision := v.Issuer.UpdatedAt.UTC().Format(time.RFC3339Nano)
+		status.Revision = &revision
 	}
 	for _, a := range v.ConnectedAgents {
 		project := a.Project

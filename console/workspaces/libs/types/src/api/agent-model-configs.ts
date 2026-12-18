@@ -44,6 +44,27 @@ export interface EnvProviderConfiguration {
   resilience?: Resilience;
 }
 
+export type LLMRoutingStrategy = "roundRobin" | "weighted";
+
+export interface LLMRoutingTarget {
+  /** Handle of the provider that serves this target; may be the primary provider. */
+  providerName: string;
+  model: string;
+  /** Relative share of requests; used only by the weighted strategy. */
+  weight?: number;
+}
+
+/**
+ * Spreads an agent's chat completion requests across models of several
+ * providers. A target that fails with 429 or 5xx is skipped for
+ * suspendDuration seconds.
+ */
+export interface LLMRoutingConfig {
+  strategy: LLMRoutingStrategy;
+  suspendDuration?: number;
+  targets: LLMRoutingTarget[];
+}
+
 export interface EnvModelConfigRequest {
   providerName?: string;
   providerUuid?: string;
@@ -52,6 +73,11 @@ export interface EnvModelConfigRequest {
   mcpProxyName?: string;
   mcpProxyId?: string;
   configuration: EnvProviderConfiguration;
+  /**
+   * Multi-provider routing. On update, undefined keeps the current routing and
+   * null removes it.
+   */
+  routing?: LLMRoutingConfig | null;
 }
 
 export type AgentModelConfigType = "llm" | "mcp" | "other";
@@ -92,6 +118,7 @@ export interface ProviderConfig {
    */
   providerPolicies?: LLMPolicy[];
   resilience?: Resilience;
+  routing?: LLMRoutingConfig;
   status?: string;
 }
 
@@ -156,11 +183,13 @@ export interface AgentModelConfigListResponse {
 
 export type AgentConfigKind = "AgentModelConfig" | "AgentMcpConfig";
 
-/** Spec of a config document; providerName binds a model config, proxyName an MCP one. */
+/** Spec of a config document; provider binds a model config, proxyName an MCP one. */
 export interface AgentConfigSpec {
   description?: string;
-  providerName?: string;
+  provider?: string;
   proxyName?: string;
+  /** Multi-provider routing; model configurations only. */
+  routing?: LLMRoutingConfig;
   configuration?: EnvProviderConfiguration;
   environmentVariables?: EnvironmentVariableConfig[];
 }

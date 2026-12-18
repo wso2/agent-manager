@@ -52,6 +52,8 @@ var controllerConstructors = []any{
 	controllers.NewLLMProviderTemplateController,
 	controllers.NewLLMProviderController,
 	controllers.NewMCPServerController,
+	controllers.NewModelController,
+	controllers.NewCatalogController,
 	controllers.NewSubscriptionPlanController,
 }
 
@@ -60,6 +62,7 @@ var controllerConstructors = []any{
 var gatewayControllerConstructors = []any{
 	gwctl.NewGatewayController,
 	gwctl.NewLLMController,
+	gwctl.NewModelController,
 	gwctl.NewLLMDeploymentController,
 	gwctl.NewLLMProviderAPIKeyController,
 	gwctl.NewLLMProxyAPIKeyController,

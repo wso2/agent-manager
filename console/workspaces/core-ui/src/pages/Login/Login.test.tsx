@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { OxygenUIThemeProvider } from "@wso2/oxygen-ui";
 import { Login } from "./Login";
@@ -25,6 +25,7 @@ import { Login } from "./Login";
 const mocks = vi.hoisted(() => ({
   auth: {} as Record<string, unknown>,
   fileMode: false,
+  mode: "thunder",
 }));
 
 vi.mock("@agent-management-platform/auth", async (importOriginal) => {
@@ -34,6 +35,9 @@ vi.mock("@agent-management-platform/auth", async (importOriginal) => {
     useAuthHooks: () => mocks.auth,
     get isFileAuthMode() {
       return mocks.fileMode;
+    },
+    get authMode() {
+      return mocks.mode;
     },
     LoginForm: () => <div>credential form</div>,
   };
@@ -63,6 +67,7 @@ beforeEach(() => {
   login.mockReset();
   assign.mockReset();
   mocks.fileMode = false;
+  mocks.mode = "thunder";
   mocks.auth = {
     isAuthenticated: false,
     isLoadingIsAuthenticated: false,
@@ -109,6 +114,60 @@ describe("Login", () => {
     });
     renderLogin();
     expect(login).not.toHaveBeenCalled();
+  });
+
+  it("shows why sign-in failed instead of starting it again", () => {
+    mocks.auth = { ...mocks.auth, signInError: "Not assigned" };
+    renderLogin("/org/default/projects");
+    expect(login).not.toHaveBeenCalled();
+    expect(screen.getByText("Not assigned")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(login).toHaveBeenCalledWith("/org/default/projects");
+  });
+
+  it("tries again toward the page the failed sign-in was returning to", () => {
+    mocks.auth = { ...mocks.auth, signInError: "Not assigned", returnPath: "/org/default/agents" };
+    renderLogin();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(login).toHaveBeenCalledWith("/org/default/agents");
+  });
+
+  it("keeps the query and fragment of where the user was going", () => {
+    window.history.replaceState({}, "", "/login");
+    render(
+      <OxygenUIThemeProvider>
+        <MemoryRouter
+          initialEntries={[
+            {
+              pathname: "/login",
+              state: { from: { pathname: "/org/acme/projects", search: "?tab=x", hash: "#item" } },
+            },
+          ]}
+        >
+          <Login />
+        </MemoryRouter>
+      </OxygenUIThemeProvider>,
+    );
+    expect(login).toHaveBeenCalledWith("/org/acme/projects?tab=x#item");
+  });
+
+  it("starts OIDC sign-in for an expired session that still has a profile", () => {
+    mocks.mode = "oidc";
+    mocks.auth = { ...mocks.auth, isAuthenticated: false, userInfo: { sub: "admin" } };
+    renderLogin("/org/default/projects");
+    expect(assign).not.toHaveBeenCalled();
+    expect(login).toHaveBeenCalledWith("/org/default/projects");
+  });
+
+  it("saves where the user was going when it starts sign-in", () => {
+    renderLogin("/org/default/projects");
+    expect(login).toHaveBeenCalledWith("/org/default/projects");
+  });
+
+  it("returns to the page saved in the sign-in state", () => {
+    mocks.auth = { ...mocks.auth, isAuthenticated: true, returnPath: "/org/default/projects" };
+    renderLogin();
+    expect(assign).toHaveBeenCalledWith("/org/default/projects");
   });
 
   it("sends an already signed-in user back to where they were going", () => {

@@ -162,6 +162,61 @@ CREATE TABLE mcp_servers (
     CONSTRAINT fk_mcp_servers_org_id_project_id FOREIGN KEY (org_id, project_id) REFERENCES projects (org_id, id)
 );
 CREATE INDEX idx_mcp_servers_org_id_project_id ON mcp_servers (org_id, project_id);
+CREATE TABLE models (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(63) NOT NULL,
+    display_name VARCHAR(100) NOT NULL,
+    description VARCHAR(1000),
+    version VARCHAR(30) NOT NULL,
+    model_name VARCHAR(256) NOT NULL,
+    routing JSONB,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_models PRIMARY KEY (id),
+    CONSTRAINT uq_models_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_models_org_id_model_name UNIQUE (org_id, model_name),
+    CONSTRAINT uq_models_org_id_id UNIQUE (org_id, id)
+);
+CREATE TABLE model_targets (
+    model_id UUID NOT NULL,
+    position INTEGER NOT NULL,
+    org_id UUID NOT NULL,
+    provider_id UUID NOT NULL,
+    upstream_name VARCHAR(256) NOT NULL,
+    alias VARCHAR(100),
+    CONSTRAINT pk_model_targets PRIMARY KEY (model_id, position),
+    CONSTRAINT fk_model_targets_org_id_model_id FOREIGN KEY (org_id, model_id) REFERENCES models (org_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_model_targets_org_id_provider_id ON model_targets (org_id, provider_id);
+CREATE TABLE model_endpoint_refs (
+    model_id UUID NOT NULL,
+    position INTEGER NOT NULL,
+    org_id UUID NOT NULL,
+    endpoint_handle VARCHAR(63) NOT NULL,
+    CONSTRAINT pk_model_endpoint_refs PRIMARY KEY (model_id, position),
+    CONSTRAINT uq_model_endpoint_refs_model_id_endpoint_handle UNIQUE (model_id, endpoint_handle),
+    CONSTRAINT fk_model_endpoint_refs_org_id_model_id FOREIGN KEY (org_id, model_id) REFERENCES models (org_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_model_endpoint_refs_org_id_endpoint_handle ON model_endpoint_refs (org_id, endpoint_handle);
+CREATE TABLE model_endpoints (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(63) NOT NULL,
+    display_name VARCHAR(100) NOT NULL,
+    description VARCHAR(1000),
+    version VARCHAR(30) NOT NULL,
+    context VARCHAR(200) NOT NULL,
+    inbound_format VARCHAR(20) NOT NULL,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_model_endpoints PRIMARY KEY (id),
+    CONSTRAINT uq_model_endpoints_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_model_endpoints_org_id_context UNIQUE (org_id, context),
+    CONSTRAINT ck_model_endpoints_1 CHECK (inbound_format IN ('openai', 'anthropic', 'gemini'))
+);
 CREATE TABLE subscription_plans (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -635,7 +690,7 @@ CREATE TABLE mod_ai_gateway_artifacts (
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_kind_handle UNIQUE (org_id, kind, handle),
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_kind_name_version UNIQUE (org_id, kind, name, version),
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_id UNIQUE (org_id, id),
-    CONSTRAINT ck_mod_ai_gateway_artifacts_1 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping'))
+    CONSTRAINT ck_mod_ai_gateway_artifacts_1 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping', 'Model', 'ModelEndpoint'))
 );
 CREATE INDEX idx_mod_ai_gateway_artifacts_agent_id ON mod_ai_gateway_artifacts (agent_id);
 CREATE TABLE mod_ai_gateway_artifact_deployments (
@@ -701,6 +756,7 @@ CREATE TABLE mod_ai_gateway_llm_providers (
     rate_limiting JSONB,
     policies JSONB,
     security JSONB,
+    exposure VARCHAR(10),
     created_by VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
@@ -716,6 +772,42 @@ CREATE TABLE mod_ai_gateway_llm_provider_teardowns (
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_llm_provider_teardowns PRIMARY KEY (provider_id)
+);
+CREATE TABLE mod_ai_gateway_models (
+    model_id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    policies JSONB,
+    fault_policies JSONB,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_models PRIMARY KEY (model_id),
+    CONSTRAINT uq_mod_ai_gateway_models_org_id_model_id UNIQUE (org_id, model_id),
+    CONSTRAINT fk_mod_ai_gateway_models_org_id_model_id FOREIGN KEY (org_id, model_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
+);
+CREATE TABLE mod_ai_gateway_model_endpoints (
+    endpoint_id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    security JSONB NOT NULL,
+    transformers JSONB,
+    policies JSONB,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_model_endpoints PRIMARY KEY (endpoint_id),
+    CONSTRAINT uq_mod_ai_gateway_model_endpoints_org_id_endpoint_id UNIQUE (org_id, endpoint_id),
+    CONSTRAINT fk_mod_ai_gateway_model_endpoints_org_id_endpoint_id FOREIGN KEY (org_id, endpoint_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
+);
+CREATE TABLE mod_ai_gateway_model_teardowns (
+    artifact_id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    kind VARCHAR(20) NOT NULL,
+    gateways JSONB NOT NULL,
+    last_error VARCHAR(2000),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_model_teardowns PRIMARY KEY (artifact_id),
+    CONSTRAINT ck_mod_ai_gateway_model_teardowns_1 CHECK (kind IN ('Model', 'ModelEndpoint'))
 );
 CREATE TABLE mod_ai_gateway_llm_proxies (
     id UUID NOT NULL,
@@ -1043,7 +1135,7 @@ CREATE TABLE mod_ai_gateway_imported_artifacts (
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_imported_artifacts PRIMARY KEY (artifact_id),
     CONSTRAINT fk_mod_ai_gateway_imported_artifacts_org_id_artifact_id FOREIGN KEY (org_id, artifact_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_mod_ai_gateway_imported_artifacts_1 CHECK (core_kind IN ('llm_provider', 'mcp_server'))
+    CONSTRAINT ck_mod_ai_gateway_imported_artifacts_1 CHECK (core_kind IN ('llm_provider', 'mcp_server', 'model_endpoint', 'model'))
 );
 CREATE INDEX idx_mod_ai_gateway_imported_artifacts_org_id_core_kind_core_id ON mod_ai_gateway_imported_artifacts (org_id, core_kind, core_id);
 CREATE TABLE mod_ai_gateway_import_claims (
@@ -1054,7 +1146,7 @@ CREATE TABLE mod_ai_gateway_import_claims (
     detached BOOLEAN NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_import_claims PRIMARY KEY (org_id, kind, handle),
-    CONSTRAINT ck_mod_ai_gateway_import_claims_1 CHECK (kind IN ('llm_provider_template', 'llm_provider', 'mcp_server'))
+    CONSTRAINT ck_mod_ai_gateway_import_claims_1 CHECK (kind IN ('llm_provider_template', 'llm_provider', 'mcp_server', 'model_endpoint', 'model'))
 );
 CREATE INDEX idx_mod_ai_gateway_import_claims_org_id_kind_core_id ON mod_ai_gateway_import_claims (org_id, kind, core_id);
 CREATE TABLE mod_ai_gateway_import_refused_templates (
@@ -1091,6 +1183,16 @@ CREATE TABLE mod_ai_gateway_mcp_proxy_tool_rules (
     CONSTRAINT uq_mod_ai_gateway_mcp_proxy_tool_rules_mcp_proxy_issue_e35a7658 UNIQUE (mcp_proxy_issuer_id, tool_name, tool_name_length),
     CONSTRAINT fk_mod_ai_gateway_mcp_proxy_tool_rules_org_id_mcp_prox_e2f6556b FOREIGN KEY (org_id, mcp_proxy_issuer_id) REFERENCES mod_ai_gateway_mcp_proxy_issuers (org_id, id) ON DELETE CASCADE
 );
+CREATE TABLE mod_ai_gateway_llm_proxy_providers (
+    org_id UUID NOT NULL,
+    proxy_id UUID NOT NULL,
+    provider_id UUID NOT NULL,
+    key_name VARCHAR(255),
+    releasing BOOLEAN NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_proxy_providers PRIMARY KEY (proxy_id, provider_id),
+    CONSTRAINT fk_mod_ai_gateway_llm_proxy_providers_org_id_proxy_id FOREIGN KEY (org_id, proxy_id) REFERENCES mod_ai_gateway_llm_proxies (org_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_mod_ai_gateway_llm_proxy_providers_provider_id ON mod_ai_gateway_llm_proxy_providers (provider_id);
 
 -- module ai-gateway 004_mcp_proxy_external_auth
 CREATE TABLE mod_ai_gateway_mcp_proxy_external_auth (
@@ -1387,6 +1489,117 @@ CREATE TABLE mod_observability_plane_orgs (
 );
 CREATE INDEX idx_mod_observability_plane_orgs_plane_id ON mod_observability_plane_orgs (plane_id);
 
+-- module shadow-ai-discovery 001_init
+CREATE TABLE mod_shadow_ai_discovery_connections (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    name_key VARCHAR(255) NOT NULL,
+    provider VARCHAR(32) NOT NULL,
+    config JSONB NOT NULL,
+    secret_hints JSONB NOT NULL,
+    last_tested_at TIMESTAMPTZ,
+    last_test_result JSONB,
+    last_upload_at TIMESTAMPTZ,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_shadow_ai_discovery_connections PRIMARY KEY (id),
+    CONSTRAINT uq_mod_shadow_ai_discovery_connections_org_id_name_key UNIQUE (org_id, name_key),
+    CONSTRAINT uq_mod_shadow_ai_discovery_connections_org_id_id UNIQUE (org_id, id)
+);
+CREATE TABLE mod_shadow_ai_discovery_scans (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    results JSONB NOT NULL,
+    findings_count INTEGER NOT NULL,
+    requested_by VARCHAR(255),
+    claimed_by VARCHAR(255),
+    claimed_until TIMESTAMPTZ,
+    attempts INTEGER NOT NULL,
+    started_at TIMESTAMPTZ,
+    finished_at TIMESTAMPTZ,
+    options JSONB NOT NULL,
+    inventory_upload BOOLEAN NOT NULL,
+    end_reason VARCHAR(20),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_shadow_ai_discovery_scans PRIMARY KEY (id),
+    CONSTRAINT uq_mod_shadow_ai_discovery_scans_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT ck_mod_shadow_ai_discovery_scans_1 CHECK (status IN ('pending', 'queued', 'running', 'succeeded', 'partial', 'failed')),
+    CONSTRAINT ck_mod_shadow_ai_discovery_scans_2 CHECK (end_reason IN ('expired', 'cancelled', 'superseded'))
+);
+CREATE INDEX idx_mod_shadow_ai_discovery_scans_org_id_created_at ON mod_shadow_ai_discovery_scans (org_id, created_at);
+CREATE INDEX idx_mod_shadow_ai_discovery_scans_status_claimed_until ON mod_shadow_ai_discovery_scans (status, claimed_until);
+CREATE TABLE mod_shadow_ai_discovery_findings (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    connection_id UUID NOT NULL,
+    provider VARCHAR(32) NOT NULL,
+    kind VARCHAR(32) NOT NULL,
+    external_id VARCHAR(700) NOT NULL,
+    display_name VARCHAR(512),
+    scope VARCHAR(512),
+    state VARCHAR(64),
+    owner_hint JSONB NOT NULL,
+    attributes JSONB NOT NULL,
+    related JSONB NOT NULL,
+    provider_created_at TIMESTAMPTZ,
+    first_seen_at TIMESTAMPTZ NOT NULL,
+    last_seen_at TIMESTAMPTZ NOT NULL,
+    last_scan_id UUID,
+    present BOOLEAN NOT NULL,
+    linked_agent_id UUID,
+    onboarded_at TIMESTAMPTZ,
+    onboarded_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_shadow_ai_discovery_findings PRIMARY KEY (id),
+    CONSTRAINT uq_mod_shadow_ai_discovery_findings_org_id_connection__88ae4653 UNIQUE (org_id, connection_id, kind, external_id),
+    CONSTRAINT uq_mod_shadow_ai_discovery_findings_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT fk_mod_shadow_ai_discovery_findings_org_id_connection_id FOREIGN KEY (org_id, connection_id) REFERENCES mod_shadow_ai_discovery_connections (org_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_mod_shadow_ai_discovery_findings_org_id_provider_k_959c91e3 ON mod_shadow_ai_discovery_findings (org_id, provider, kind, external_id);
+CREATE INDEX idx_mod_shadow_ai_discovery_findings_org_id_linked_agent_id ON mod_shadow_ai_discovery_findings (org_id, linked_agent_id);
+CREATE TABLE mod_shadow_ai_discovery_finding_signals (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    finding_id UUID NOT NULL,
+    code VARCHAR(128) NOT NULL,
+    source VARCHAR(255) NOT NULL,
+    observed JSONB NOT NULL,
+    scan_id UUID,
+    detected_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_shadow_ai_discovery_finding_signals PRIMARY KEY (id),
+    CONSTRAINT uq_mod_shadow_ai_discovery_finding_signals_finding_id__51a13bbc UNIQUE (finding_id, code, source),
+    CONSTRAINT fk_mod_shadow_ai_discovery_finding_signals_org_id_finding_id FOREIGN KEY (org_id, finding_id) REFERENCES mod_shadow_ai_discovery_findings (org_id, id) ON DELETE CASCADE
+);
+CREATE TABLE mod_shadow_ai_discovery_scan_findings (
+    org_id UUID NOT NULL,
+    scan_id UUID NOT NULL,
+    finding_id UUID NOT NULL,
+    CONSTRAINT pk_mod_shadow_ai_discovery_scan_findings PRIMARY KEY (scan_id, finding_id),
+    CONSTRAINT fk_mod_shadow_ai_discovery_scan_findings_org_id_finding_id FOREIGN KEY (org_id, finding_id) REFERENCES mod_shadow_ai_discovery_findings (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT fk_mod_shadow_ai_discovery_scan_findings_org_id_scan_id FOREIGN KEY (org_id, scan_id) REFERENCES mod_shadow_ai_discovery_scans (org_id, id)
+);
+CREATE INDEX idx_mod_shadow_ai_discovery_scan_findings_finding_id ON mod_shadow_ai_discovery_scan_findings (finding_id);
+CREATE TABLE mod_shadow_ai_discovery_scan_connections (
+    org_id UUID NOT NULL,
+    scan_id UUID NOT NULL,
+    connection_id UUID NOT NULL,
+    position INTEGER NOT NULL,
+    CONSTRAINT pk_mod_shadow_ai_discovery_scan_connections PRIMARY KEY (scan_id, connection_id),
+    CONSTRAINT fk_mod_shadow_ai_discovery_scan_connections_org_id_scan_id FOREIGN KEY (org_id, scan_id) REFERENCES mod_shadow_ai_discovery_scans (org_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_mod_shadow_ai_discovery_scan_connections_connection_id ON mod_shadow_ai_discovery_scan_connections (connection_id);
+CREATE TABLE mod_shadow_ai_discovery_active_scans (
+    org_id UUID NOT NULL,
+    scan_id UUID NOT NULL,
+    CONSTRAINT pk_mod_shadow_ai_discovery_active_scans PRIMARY KEY (org_id),
+    CONSTRAINT fk_mod_shadow_ai_discovery_active_scans_org_id_scan_id FOREIGN KEY (org_id, scan_id) REFERENCES mod_shadow_ai_discovery_scans (org_id, id) ON DELETE CASCADE
+);
+
 -- applied migrations
 CREATE TABLE IF NOT EXISTS schema_migrations (
     component VARCHAR(63) NOT NULL,
@@ -1395,10 +1608,11 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '81ad59eba6c6609fec0991f0a30c991b6d40ba54d3a4514391d8f0eced74cf4d', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'd8afa4cc04753d0bd8d7c674cc0955c550a1aba7c78054aae72c3f2b197f54c0', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '85358c0825dd45f0c1c1f1f340017873774a233b47bfcc5ff0e9c9fa8f9cc72f', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '1a8d76d93191a94a3540a197afde3a1d59c97264d09b07a643ff92de5a5683bb', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '004_mcp_proxy_external_auth', '0df8dd48affae318aeca91ba3a8080bcdc6519a0fbe8604c6368aea4933106bc', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'b4f7c7166a948ce9b28724554a0f6e266083f468b76f642eaaffa2225a89a9db', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('shadow-ai-discovery', '001_init', '7a41beb0738edc9075ff5aca1888e52e42638c981655f811ffc86dd06b91603c', CURRENT_TIMESTAMP);
 
 COMMIT;

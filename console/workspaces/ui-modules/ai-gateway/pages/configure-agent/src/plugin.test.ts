@@ -49,7 +49,6 @@ describe("configureAgentPlugin", () => {
 
   it.each([
     ["agent-identity-access", pages.AgentIdentityAccess],
-    ["overview-setup-checklist", pages.AgentSetupChecklist],
     ["overview-agent-map", pages.EnvAgentMap],
   ])("mounts the %s panel on the agent overview", async (id, component) => {
     const panel = byId(id);

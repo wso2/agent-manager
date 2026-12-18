@@ -1,0 +1,59 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# Mock OpenID Connect provider overlay for deployments/compose: adds
+# navikt/mock-oauth2-server, for signing in through an identity provider that
+# isn't ThunderID (AUTH_MODE=idp with IDP_PROVIDER=oidc) in CI. Test
+# infrastructure, not part of the product or its release bundle. From
+# deployments/compose:
+#
+#   bash ../../.github/scripts/compose-ci-settings.sh oidc > ci-settings.yml
+#   docker compose -f docker-compose.yml -f ../../.github/compose/oidc.yml \
+#     -f ci-settings.yml up -d --wait
+#
+# compose-ci-settings.sh oidc points amp-api at it. Relative paths below
+# resolve against deployments/compose, the project directory.
+#
+# Its issuer is http://oidc.amp.localhost:OIDC_PORT/amp (OIDC_PORT 8090). The
+# mock builds the issuer from the host a request uses, so browsers and amp-api
+# reach it by the same name: published on this machine, and the alias on
+# amp's network. oidc/config.json, beside this file, sets the claims of the
+# tokens it issues (the organization, the audience amp and every scope the
+# console requests); its login form takes any user name.
+
+services:
+  oidc:
+    image: ${OIDC_IMAGE:-ghcr.io/navikt/mock-oauth2-server:8.1.0}
+    environment:
+      SERVER_PORT: ${OIDC_PORT:-8090}
+      JSON_CONFIG_PATH: /amp/oidc/config.json
+    ports:
+      - "${OIDC_PORT:-8090}:${OIDC_PORT:-8090}"
+    volumes:
+      - ../../.github/compose/oidc:/amp/oidc:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:${OIDC_PORT:-8090}/isalive"]
+      interval: 3s
+      retries: 40
+    networks:
+      amp:
+        aliases: ["oidc.amp.localhost"]
+    restart: unless-stopped
+
+  amp-api:
+    depends_on:
+      oidc:
+        condition: service_healthy

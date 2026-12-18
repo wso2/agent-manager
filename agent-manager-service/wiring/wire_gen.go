@@ -96,10 +96,16 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	mcpServerRepository := repositories.NewMCPServerRepo(db, secretStore)
 	mcpServerProbe := services.NewMCPServerProbe()
 	mcpServerService := services.NewMCPServerService(mcpServerRepository, mcpServerProbe)
-	service := managed.NewService(db, llmProviderTemplateService, llmProviderService, mcpServerService, llmProviderTemplateRepository, llmProviderRepository, mcpServerRepository)
+	modelRepository := repositories.NewModelRepo(db)
+	modelEndpointRepository := repositories.NewModelEndpointRepo(db)
+	modelService := services.NewModelService(modelRepository, modelEndpointRepository)
+	service := managed.NewService(db, llmProviderTemplateService, llmProviderService, mcpServerService, llmProviderTemplateRepository, llmProviderRepository, mcpServerRepository, modelService, modelEndpointRepository, modelRepository)
 	llmProviderTemplateController := controllers.NewLLMProviderTemplateController(llmProviderTemplateService, lookup, service)
 	llmProviderController := controllers.NewLLMProviderController(llmProviderService, lookup, service)
+	modelController := controllers.NewModelController(modelService, lookup, service)
 	mcpServerController := controllers.NewMCPServerController(mcpServerService, lookup, service)
+	catalogService := services.NewCatalogService(platformRepository, identityClient, logger)
+	catalogController := controllers.NewCatalogController(catalogService)
 	subscriptionPlanRepository := repositories.NewSubscriptionPlanRepo(db)
 	subscriptionPlanService := services.NewSubscriptionPlanService(subscriptionPlanRepository)
 	subscriptionPlanController := controllers.NewSubscriptionPlanController(subscriptionPlanService)
@@ -143,7 +149,9 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 		EventsController:              eventsController,
 		LLMProviderTemplateController: llmProviderTemplateController,
 		LLMProviderController:         llmProviderController,
+		ModelController:               modelController,
 		MCPServerController:           mcpServerController,
+		CatalogController:             catalogController,
 		SubscriptionPlanController:    subscriptionPlanController,
 		AgentThunderReconciler:        agentThunderReconcilerService,
 		SecretJobWorker:               secretJobWorker,
@@ -238,10 +246,16 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	mcpServerRepository := repositories.NewMCPServerRepo(db, secretStore)
 	mcpServerProbe := ProvideTestMCPServerProbe(testClients)
 	mcpServerService := services.NewMCPServerService(mcpServerRepository, mcpServerProbe)
-	service := managed.NewService(db, llmProviderTemplateService, llmProviderService, mcpServerService, llmProviderTemplateRepository, llmProviderRepository, mcpServerRepository)
+	modelRepository := repositories.NewModelRepo(db)
+	modelEndpointRepository := repositories.NewModelEndpointRepo(db)
+	modelService := services.NewModelService(modelRepository, modelEndpointRepository)
+	service := managed.NewService(db, llmProviderTemplateService, llmProviderService, mcpServerService, llmProviderTemplateRepository, llmProviderRepository, mcpServerRepository, modelService, modelEndpointRepository, modelRepository)
 	llmProviderTemplateController := controllers.NewLLMProviderTemplateController(llmProviderTemplateService, lookup, service)
 	llmProviderController := controllers.NewLLMProviderController(llmProviderService, lookup, service)
+	modelController := controllers.NewModelController(modelService, lookup, service)
 	mcpServerController := controllers.NewMCPServerController(mcpServerService, lookup, service)
+	catalogService := services.NewCatalogService(platformRepository, identityClient, logger)
+	catalogController := controllers.NewCatalogController(catalogService)
 	subscriptionPlanRepository := repositories.NewSubscriptionPlanRepo(db)
 	subscriptionPlanService := services.NewSubscriptionPlanService(subscriptionPlanRepository)
 	subscriptionPlanController := controllers.NewSubscriptionPlanController(subscriptionPlanService)
@@ -277,7 +291,9 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 		EventsController:              eventsController,
 		LLMProviderTemplateController: llmProviderTemplateController,
 		LLMProviderController:         llmProviderController,
+		ModelController:               modelController,
 		MCPServerController:           mcpServerController,
+		CatalogController:             catalogController,
 		SubscriptionPlanController:    subscriptionPlanController,
 		AgentThunderReconciler:        agentThunderReconcilerService,
 		SecretJobWorker:               secretJobWorker,
@@ -325,10 +341,10 @@ var clientProviderSet = wire.NewSet(repositories.NewPlatformRepo, ProvideSecretM
 )
 
 var serviceProviderSet = wire.NewSet(services.NewAgentManagerService, services.NewInfraResourceManager, services.NewAgentTokenManagerService, fileauth.NewService, ProvideThunderConfig, services.NewAgentThunderReconcilerService, services.NewSecretJobWorker, services.NewEnvironmentService, ProvideEventBus,
-	ProvideEventPublisher, repositories.NewEventOutboxRepository, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewIdentityProviderService, services.NewOAuth2KeyService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService, services.NewLLMProviderTemplateService, services.NewLLMProviderService, services.NewMCPServerService, services.NewSubscriptionPlanService, managed.NewService, managed.NewLookup, wire.Bind(new(services.ManagedLookup), new(*managed.Lookup)), wire.Bind(new(services.ManagedDetacher), new(*managed.Service)),
+	ProvideEventPublisher, repositories.NewEventOutboxRepository, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewIdentityProviderService, services.NewOAuth2KeyService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService, services.NewLLMProviderTemplateService, services.NewLLMProviderService, services.NewMCPServerService, services.NewModelService, services.NewCatalogService, services.NewSubscriptionPlanService, managed.NewService, managed.NewLookup, wire.Bind(new(services.ManagedLookup), new(*managed.Lookup)), wire.Bind(new(services.ManagedDetacher), new(*managed.Service)),
 )
 
-var controllerProviderSet = wire.NewSet(controllers.NewAgentController, controllers.NewInfraResourceController, controllers.NewAgentTokenController, controllers.NewEnvironmentController, controllers.NewIdentityProviderController, controllers.NewSettingsController, controllers.NewOAuth2KeyController, controllers.NewIdentityController, controllers.NewEventsController, controllers.NewLLMProviderTemplateController, controllers.NewLLMProviderController, controllers.NewMCPServerController, controllers.NewSubscriptionPlanController)
+var controllerProviderSet = wire.NewSet(controllers.NewAgentController, controllers.NewInfraResourceController, controllers.NewAgentTokenController, controllers.NewEnvironmentController, controllers.NewIdentityProviderController, controllers.NewSettingsController, controllers.NewOAuth2KeyController, controllers.NewIdentityController, controllers.NewEventsController, controllers.NewLLMProviderTemplateController, controllers.NewLLMProviderController, controllers.NewMCPServerController, controllers.NewModelController, controllers.NewCatalogController, controllers.NewSubscriptionPlanController)
 
 var testClientProviderSet = wire.NewSet(
 	ProvideTestPlatformRepository,
@@ -382,7 +398,7 @@ var loggerProviderSet = wire.NewSet(
 )
 
 var repositoryProviderSet = wire.NewSet(
-	ProvideAgentThunderClientRepository, repositories.NewEventRepository, repositories.NewLLMProviderTemplateRepo, repositories.NewLLMProviderRepo, repositories.NewMCPServerRepo, repositories.NewIdentityProviderRepository, repositories.NewOAuth2KeyRepository, repositories.NewSubscriptionPlanRepo,
+	ProvideAgentThunderClientRepository, repositories.NewEventRepository, repositories.NewLLMProviderTemplateRepo, repositories.NewLLMProviderRepo, repositories.NewMCPServerRepo, repositories.NewModelRepo, repositories.NewModelEndpointRepo, repositories.NewIdentityProviderRepository, repositories.NewOAuth2KeyRepository, repositories.NewSubscriptionPlanRepo,
 )
 
 // Test client providers

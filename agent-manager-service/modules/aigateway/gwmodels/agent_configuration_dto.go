@@ -33,6 +33,36 @@ type CreateAgentModelConfigRequest struct {
 type EnvModelConfigRequest struct {
 	ProviderName  string                   `json:"providerName" binding:"required"`
 	Configuration EnvProviderConfiguration `json:"configuration,omitempty"`
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// // ModelID and EndpointID bind a Model (type model); EndpointID defaults to the built-in `openai` endpoint.
+	// ModelID    string `json:"modelId,omitempty"`
+	// EndpointID string `json:"endpointId,omitempty"`
+
+	// Routing spreads requests across models of several providers. Nil sends every
+	// request to ProviderName, the primary provider.
+	Routing *LLMRoutingConfig `json:"routing,omitempty"`
+}
+
+// Routing strategies of an agent's LLM proxy: the gateway policy each renders as.
+const (
+	LLMRoutingStrategyRoundRobin = "roundRobin"
+	LLMRoutingStrategyWeighted   = "weighted"
+)
+
+// LLMRoutingConfig spreads an agent's chat completion requests across models of
+// several providers. A target that fails with 429 or 5xx is skipped for
+// SuspendDuration seconds.
+type LLMRoutingConfig struct {
+	Strategy        string             `json:"strategy"`
+	SuspendDuration *int               `json:"suspendDuration,omitempty"`
+	Targets         []LLMRoutingTarget `json:"targets"`
+}
+
+// LLMRoutingTarget is one model of one provider that requests are routed to.
+type LLMRoutingTarget struct {
+	ProviderName string `json:"providerName"`
+	Model        string `json:"model"`
+	Weight       *int   `json:"weight,omitempty"`
 }
 
 // EnvProviderConfiguration contains provider-specific policies
@@ -79,9 +109,15 @@ type LLMProxyInfo struct {
 	// AuthIn is where AuthHeaderName's credential is carried: "header" or "query".
 	// Reported alongside the name rather than assumed, since a proxy's api-key
 	// security can be configured either way.
-	AuthIn       *string     `json:"authIn,omitempty"`
-	ProxyUUID    *string     `json:"proxyUuid"`
-	ProxyName    *string     `json:"proxyName,omitempty"` // Handle of the LLM proxy (used to manage proxy API keys)
+	AuthIn    *string `json:"authIn,omitempty"`
+	ProxyUUID *string `json:"proxyUuid"`
+	ProxyName *string `json:"proxyName,omitempty"` // Handle of the LLM proxy (used to manage proxy API keys)
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// // ModelID and ModelName describe the bound Model of a type `model` configuration.
+	// ModelID   *string `json:"modelId,omitempty"`
+	// ModelName *string `json:"modelName,omitempty"`
+	// // EndpointName is the model endpoint a type `model` configuration calls.
+	// EndpointName *string     `json:"endpointName,omitempty"`
 	ProviderUUID *string     `json:"providerUuid,omitempty"`
 	ProviderName *string     `json:"providerName"` // Handle/name of the provider
 	Policies     []LLMPolicy `json:"policies,omitempty"`
@@ -91,6 +127,8 @@ type LLMProxyInfo struct {
 	// Resilience is the explicitly stored override, if any. Nil means the
 	// gateway's own default timeout applies.
 	Resilience *Resilience `json:"resilience,omitempty"`
+	// Routing is how the proxy spreads requests across providers, if it does.
+	Routing *LLMRoutingConfig `json:"routing,omitempty"`
 }
 
 // EnvironmentVariableConfig represents the variable name exposed to agent

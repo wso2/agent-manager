@@ -33,3 +33,12 @@ export function useCoreAgentIdentity(): PluginActivationState {
     !legacyInstalled
   );
 }
+
+// The legacy module owns the Agent ID tab until a trusted IdP is configured,
+// but its page still needs a route into core's external identity editor.
+export function useCoreAgentIdentityEdit(): PluginActivationState {
+  const { data: agent, isLoading } = useRouteAgent();
+  if (isLoading) return undefined;
+  return !!agent && (agent.identity?.source === "trusted_idp" ||
+    (!agent.identity && agent.provisioning.type === "external"));
+}

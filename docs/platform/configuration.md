@@ -18,7 +18,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 
 - **`.env`** (optional): what Compose runs. `COMPOSE_PROFILES` names the optional modules (`observability`, `ai-hub`), which both starts their containers and turns them on; the AI Gateway is always on. `BUNDLED_GATEWAY=0` and `BUNDLED_CLICKHOUSE=0` leave out the bundled gateway and ClickHouse when you bring your own. Also images, host ports and host names.
 - **`observability.yaml`**: the observability data plane (collector, query service, trace store), read by `observability-init`. Only `otlp-endpoint`, `query-url` and `gateway-otlp-endpoint` of the observability module are in `amp.yaml`.
-- **ThunderID**: the `thunder` and `thunder-setup` services' environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `THUNDER_CORS_ORIGINS`, `THUNDER_ADMIN_*`), which `thunder/entrypoint.sh` renders into its configuration.
+- **ThunderID**, which the stack runs only with `.github/compose/thunder.yml`, CI's overlay, not part of the release bundle: the `thunder` and `thunder-setup` services' environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `CONSOLE_ORIGINS`; its admin account is the fixed `admin` user, with Agent Manager's admin password), which `thunder/entrypoint.sh` renders into its configuration. The "ThunderID set up by amp init" settings below apply to a ThunderID that `amp init` sets up, as the overlay does.
 - **The bundled gateway**: the `gateway-config` service's environment (`GATEWAY_*`), which `gateway/render.sh` renders into its `config.toml` from `gateway/config.toml.tmpl`.
 
 An environment variable of the same name overrides any key, which is how secrets are set and how Kubernetes configures the server. Under the Compose stack, the server's environment carries only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` (from `COMPOSE_PROFILES`) and the `STACK_*` values that `amp.yaml` reads with `${env:...}`, so set everything else in `amp.yaml`.
@@ -30,7 +30,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
 | `SERVER_PUBLIC_URL` | `server.public_url` |  | Where browsers and clients reach the API and the console. Several defaults are worked out from it. |
-| `THUNDER_BASE_URL` | `thunder.base_url` |  | The bundled ThunderID as browsers see it; the issuer of its tokens, and the identity provider when IDP_ISSUER is unset. |
+| `THUNDER_BASE_URL` | `thunder.base_url` |  | The ThunderID amp init sets up as browsers see it; the issuer of its tokens, and the identity provider when IDP_ISSUER is unset. |
 | `INTERNAL_SERVER_PUBLIC_URL` | `internal.server_public_url` |  | The origin module workloads reach the internal server at; empty means each request's own origin. |
 | `CORS_ALLOWED_ORIGIN` | `cors.allowed_origin` | `http://localhost:3000` | Origin allowed to call the API from a browser (the dev console). |
 
@@ -84,9 +84,9 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `FILE_AUTH_ISSUER` | `file.auth_issuer` | `amp-file-auth` | Issuer of file sign-in tokens. |
 | `FILE_AUTH_AUDIENCE` | `file.auth_audience` | `urn:wso2:amp` | Audience of file sign-in tokens. |
 | `FILE_AUTH_TOKEN_TTL` | `file.auth_token_ttl` | `8h` | How long a file sign-in session lasts; it is not renewed. |
-| `KEY_MANAGER_JWKS_URL` | `key.manager_jwks_url` | `the API's own keys (file); the bundled ThunderID's, or the jwks_uri of IDP_ISSUER's discovery document (idp)` | Key set the API validates sign-in tokens with. |
+| `KEY_MANAGER_JWKS_URL` | `key.manager_jwks_url` | `the API's own keys (file); the key set of the ThunderID amp init sets up, or the jwks_uri of IDP_ISSUER's discovery document (idp)` | Key set the API validates sign-in tokens with. |
 | `KEY_MANAGER_ISSUER` | `key.manager_issuer` | `Agent Management Platform Local and IDP_ISSUER` | Accepted token issuers, comma-separated. |
-| `KEY_MANAGER_AUDIENCE` | `key.manager_audience` | `IDP_AUDIENCE (the bundled ThunderID's clients when unset) and SERVER_PUBLIC_URL/mcp` | Accepted token audiences, comma-separated. |
+| `KEY_MANAGER_AUDIENCE` | `key.manager_audience` | `IDP_AUDIENCE (when unset, the clients of the ThunderID amp init sets up) and SERVER_PUBLIC_URL/mcp` | Accepted token audiences, comma-separated. |
 | `AUTH_HEADER` | `auth.header` | `Authorization` | Header the API reads the bearer token from. |
 | `OAUTH_AUTHORIZATION_SERVERS` | `oauth.authorization_servers` | `IDP_ISSUER` | Authorization servers the MCP endpoint advertises. |
 | `OAUTH_SCOPES_SUPPORTED` | `oauth.scopes_supported` | `the scopes of the active modules` | Scopes the MCP endpoint advertises, comma-separated. |
@@ -103,11 +103,12 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
-| `IDP_ISSUER` | `idp.issuer` | `THUNDER_BASE_URL` | Issuer URL of the OpenID Connect identity provider operators sign in through, exactly as its tokens name it. Its tokens must carry ouId (a UUID) and ouHandle. Unset, it is the bundled ThunderID. |
-| `IDP_AUDIENCE` | `idp.audience` | `the bundled ThunderID's clients` | Audiences the identity provider's tokens name for AMP, comma-separated; required when IDP_ISSUER is another identity provider. |
-| `PLATFORM_ADMIN_OU_ID` | `platform.admin_ou_id` | `DEFAULT_ORG_OU_ID (file), 01900000-0000-7000-8000-000000000001 (the bundled ThunderID), none (another identity provider)` | The platform organization (its tokens' ouId); cross-organization routes accept only its tokens, and none when it is empty. |
+| `IDP_ISSUER` | `idp.issuer` | `THUNDER_BASE_URL` | Issuer URL of the OpenID Connect identity provider operators sign in through, exactly as its tokens name it. Its tokens must carry ouId (a UUID) and ouHandle. Unset, it is the ThunderID THUNDER_BASE_URL names, when that is set; with neither, idp sign-in has no provider. |
+| `IDP_PROVIDER` | `idp.provider` | `thunderid` | What kind of identity provider idp sign-in uses: thunderid (ThunderID, whose admin API holds users, groups, roles and agent identities; the console signs in with its SDK) or oidc (any OpenID Connect provider; the console signs in with a standard OIDC client, and the ThunderID-only features are off). |
+| `IDP_AUDIENCE` | `idp.audience` | `the clients of the ThunderID amp init sets up` | Audiences the identity provider's tokens name for AMP, comma-separated; required when IDP_ISSUER is another identity provider. |
+| `PLATFORM_ADMIN_OU_ID` | `platform.admin_ou_id` | `DEFAULT_ORG_OU_ID (file), 01900000-0000-7000-8000-000000000001 (the ThunderID amp init sets up), none (another identity provider)` | The platform organization (its tokens' ouId); cross-organization routes accept only its tokens, and none when it is empty. |
 
-## Bundled ThunderID
+## ThunderID set up by amp init
 
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
@@ -192,6 +193,8 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_AUTH_CLIENT_ID` | `console.auth_client_id` | `amp-console-client` | The console's client. |
 | `CONSOLE_AUTH_MODE` | `console.auth_mode` | `AUTH_MODE` | file or idp; must match the API. |
 | `CONSOLE_AUTH_SCOPES` | `console.auth_scopes` | `every compiled-in module's scopes, on or off` | Scopes the console asks for. |
+| `CONSOLE_AUTH_PROVIDER` | `console.auth_provider` | `IDP_PROVIDER` | The client the console signs in with under idp sign-in: thunderid or oidc. |
+| `CONSOLE_AUTH_EXTRA_PARAMS` | `console.auth_extra_params` |  | Extra parameters for the OIDC client's authorize request, in query-string form, such as audience=amp for a provider that picks the API from one. |
 | `CONSOLE_AUTH_ORG_HANDLE` | `console.auth_org_handle` |  | Organization the console signs in to. |
 | `CONSOLE_AUTH_RESOURCE` | `console.auth_resource` |  | Resource the console asks tokens for. |
 | `CONSOLE_SIGN_IN_REDIRECT_URL` | `console.sign_in_redirect_url` | `SERVER_PUBLIC_URL/login` | Where sign-in returns. |
@@ -329,3 +332,19 @@ modules:
 | `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` |  | The shared plane's OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. Set it and query-url to have a shared plane, which every organization that connected no plane of its own uses; leave both unset for none. |
 | `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` |  | The shared plane's observability-query URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. Set together with otlp-endpoint. |
 | `gateway-otlp-endpoint` | `MODULE_OBSERVABILITY_GATEWAY_OTLP_ENDPOINT` |  | The shared plane's OTel collector OTLP/gRPC address as AI gateways reach it, its port 4319: http://<host>:<port>, or https:// when TLS is in front of it, with no path, login, query or fragment (GET /api/v1/observability/setup). amp-api sends it, with a gateway key, to each gateway controller that accepts it. Unset, the setup leaves it out and gateways keep their own settings. Needs otlp-endpoint and query-url. |
+
+## Module: shadow-ai-discovery
+
+Set under `config:` in the module's `modules:` entry in `amp.yaml`; `MODULE_SHADOW_AI_DISCOVERY_<KEY>` in the server's environment overrides it:
+
+```yaml
+modules:
+  - name: shadow-ai-discovery
+    config:
+      allow_private_endpoints: ...
+```
+
+| Key | Variable | Default | Description |
+|---|---|---|---|
+| `allow_private_endpoints` | `MODULE_SHADOW_AI_DISCOVERY_ALLOW_PRIVATE_ENDPOINTS` | `false` | true lets AI platform connections reach private, loopback or link-local addresses and use plain http://. Leave it off unless the platforms run on this network. **Advanced.** |
+| `scanner_image` | `MODULE_SHADOW_AI_DISCOVERY_SCANNER_IMAGE` |  | The container image of the source code scan command (GitHub), which runs on the customer's machine; for example, an image built from shadow-agent-runner. Unset, source code scans are refused. |

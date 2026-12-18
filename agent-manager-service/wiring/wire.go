@@ -95,6 +95,8 @@ var serviceProviderSet = wire.NewSet(
 	services.NewLLMProviderTemplateService,
 	services.NewLLMProviderService,
 	services.NewMCPServerService,
+	services.NewModelService,
+	services.NewCatalogService,
 	services.NewSubscriptionPlanService,
 	managed.NewService,
 	managed.NewLookup,
@@ -115,6 +117,8 @@ var controllerProviderSet = wire.NewSet(
 	controllers.NewLLMProviderTemplateController,
 	controllers.NewLLMProviderController,
 	controllers.NewMCPServerController,
+	controllers.NewModelController,
+	controllers.NewCatalogController,
 	controllers.NewSubscriptionPlanController,
 )
 
@@ -181,6 +185,8 @@ var repositoryProviderSet = wire.NewSet(
 	repositories.NewLLMProviderTemplateRepo,
 	repositories.NewLLMProviderRepo,
 	repositories.NewMCPServerRepo,
+	repositories.NewModelRepo,
+	repositories.NewModelEndpointRepo,
 	repositories.NewIdentityProviderRepository,
 	repositories.NewOAuth2KeyRepository,
 	repositories.NewSubscriptionPlanRepo,

@@ -16,8 +16,8 @@
  * under the License.
  */
 
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ResourceSummariesProvider, type ResourceSummaryOption } from "@agent-management-platform/views";
 import type { ResourceSummaryState } from "@agent-management-platform/types";
@@ -59,12 +59,15 @@ const summary = (title: string, state: ResourceSummaryState): ResourceSummaryOpt
     useSummary: () => state,
   }) as unknown as ResourceSummaryOption;
 
+const From = () => <div>{`from ${(useLocation().state as { from?: string } | null)?.from}`}</div>;
+
 const renderPage = (summaries: ResourceSummaryOption[] = []) =>
   render(
     <MemoryRouter initialEntries={["/org/acme"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <ResourceSummariesProvider value={summaries}>
         <Routes>
           <Route path="/org/:orgId" element={<OrganizationOverview />} />
+          <Route path="*" element={<From />} />
         </Routes>
       </ResourceSummariesProvider>
     </MemoryRouter>,
@@ -77,6 +80,12 @@ beforeEach(() => {
 });
 
 describe("OrganizationOverview", () => {
+  it("lets a page a resource card opens return here", () => {
+    renderPage([summary("MCP servers", { count: 1, actionLabel: "Add a server", to: "/org/acme/mcp/add" })]);
+    fireEvent.click(screen.getByRole("link", { name: /Add a server/ }));
+    expect(screen.getByText("from /org/acme")).toBeInTheDocument();
+  });
+
   it("greets the signed-in user by their given name", () => {
     renderPage();
 

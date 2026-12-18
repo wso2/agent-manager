@@ -16,7 +16,14 @@
  * under the License.
  */
 
-import type { DocumentMetadata, ListQuery, ManagedDocumentStatus, ManagedStatus, OrgPathParams } from "./common";
+import type {
+  DocumentMetadata,
+  ListQuery,
+  ManagedDocumentStatus,
+  ManagedStatus,
+  OrgPathParams,
+  OrgProjPathParams,
+} from "./common";
 import type { UpstreamAuth } from "./llm-providers";
 
 // -----------------------------------------------------------------------------
@@ -42,6 +49,8 @@ export interface MCPServer {
   prompts?: Record<string, unknown>[];
   resources?: Record<string, unknown>[];
   serverInfo?: Record<string, unknown>;
+  /** The project the server lives in, fixed once registered. Absent for an org server. */
+  projectName?: string;
   createdBy?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -94,7 +103,13 @@ export interface MCPServerInfoFetchResponse {
 }
 
 export type ListMCPServersPathParams = OrgPathParams;
-export type ListMCPServersQuery = ListQuery;
+export type ListMCPServersQuery = ListQuery & {
+  /** Project name. When set, the list also includes that project's servers. */
+  project?: string;
+  /** Also list every project's servers. The API refuses it along with `project`. */
+  allProjects?: boolean;
+};
+export type ListProjectMCPServersPathParams = OrgProjPathParams;
 export type CreateMCPServerPathParams = OrgPathParams;
 export type FetchMCPServerInfoPathParams = OrgPathParams;
 

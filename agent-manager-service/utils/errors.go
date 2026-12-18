@@ -48,7 +48,21 @@ var (
 	ErrLLMProviderExists        = errors.New("an LLM provider with this handle already exists")
 	ErrMCPServerNotFound        = errors.New("MCP server not found")
 	ErrMCPServerExists          = errors.New("an MCP server with this handle already exists")
-	ErrMCPServerProjectFixed    = errors.New("an MCP server's project-id annotation cannot change")
+	// ErrLLMProviderUsedByModels: a provider a Model targets cannot be deleted.
+	ErrLLMProviderUsedByModels = errors.New("the LLM provider is a target of Models")
+	ErrModelNotFound           = errors.New("model not found")
+	ErrModelExists             = errors.New("a model with this handle already exists")
+	// ErrModelNameInUse: another Model of the organization already has the modelName clients send.
+	ErrModelNameInUse        = errors.New("another model has this modelName")
+	ErrModelEndpointNotFound = errors.New("model endpoint not found")
+	ErrModelEndpointExists   = errors.New("a model endpoint with this handle already exists")
+	// ErrModelEndpointContextTaken: another endpoint of the organization serves at the context.
+	ErrModelEndpointContextTaken = errors.New("another model endpoint has this context")
+	// ErrModelEndpointBuiltIn: the built-in `openai` endpoint cannot be created, changed or deleted.
+	ErrModelEndpointBuiltIn = errors.New("the built-in model endpoint openai is read-only")
+	// ErrModelEndpointInUse: an endpoint Models name cannot be deleted.
+	ErrModelEndpointInUse    = errors.New("the model endpoint is used by Models")
+	ErrMCPServerProjectFixed = errors.New("an MCP server's project-id annotation cannot change")
 	// The answers of an MCP server probe that are the server's, or the probe limit's, not the caller's input.
 	ErrMCPServerUnreachable   = errors.New("MCP server URL is unreachable")
 	ErrMCPServerUnauthorized  = errors.New("MCP server unauthorized")
@@ -168,5 +182,5 @@ const AgentIDInUseMessage = "Agents have an identity from this identity provider
 
 // AgentIDProviderTakenMessage says which identity provider already has AgentID.
 func AgentIDProviderTakenMessage(name string) string {
-	return name + " is already configured to use for AgentID. Only one identity provider can be used for AgentID."
+	return name + " is already used for AgentID. Only one identity provider can be used for AgentID."
 }

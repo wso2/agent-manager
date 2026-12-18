@@ -114,6 +114,22 @@ func (s *GatewayInternalAPIService) GetActiveAgentDeploymentByGateway(ctx contex
 	return s.getActiveArtifactDeploymentByGateway(ctx, agentID, ouID, gatewayID, gwmodels.KindAgent, gwerr.ErrAgentArtifactNotFound)
 }
 
+// GetActiveModelDeploymentByGateway returns the Model's deployment pulled on this gateway, its YAML with secrets
+// resolved, or gwerr.ErrModelNotFound. The gateway fetches it after a model.deployed event.
+func (s *GatewayInternalAPIService) GetActiveModelDeploymentByGateway(ctx context.Context, modelID, ouID, gatewayID string) (map[string]string, error) {
+	return s.getActiveArtifactDeploymentByGateway(ctx, modelID, ouID, gatewayID, gwmodels.KindModel, gwerr.ErrModelNotFound)
+}
+
+// GetActiveModelEndpointDeploymentByGateway returns the model endpoint's deployment pulled on this gateway, its YAML
+// with secrets resolved, or gwerr.ErrModelEndpointNotFound. The gateway fetches it after a modelendpoint.deployed
+// event.
+func (s *GatewayInternalAPIService) GetActiveModelEndpointDeploymentByGateway(
+	ctx context.Context, endpointID, ouID, gatewayID string,
+) (map[string]string, error) {
+	return s.getActiveArtifactDeploymentByGateway(ctx, endpointID, ouID, gatewayID, gwmodels.KindModelEndpoint,
+		gwerr.ErrModelEndpointNotFound)
+}
+
 // getActiveArtifactDeploymentByGateway returns the artifact's deployed YAML with secrets resolved, or notFound.
 func (s *GatewayInternalAPIService) getActiveArtifactDeploymentByGateway(
 	ctx context.Context, artifactID, ouID, gatewayID, gatewayKind string, notFound error,
@@ -306,6 +322,45 @@ func resolveAllSecretsInYAML(yamlContent string, replace secretReplacer) (string
 	}
 	if !changed {
 		return yamlContent, nil
+	}
+	out, err := yaml.Marshal(doc)
+	if err != nil {
+		return "", fmt.Errorf("failed to re-marshal YAML after secret resolution: %w", err)
+	}
+	return string(out), nil
+}
+
+// resolveLLMProxySecretsInYAML resolves an LLM proxy's credentials: its primary provider's at provider.auth and
+// each additional provider's at additionalProviders[].auth. Nothing else in the proxy is touched.
+func resolveLLMProxySecretsInYAML(yamlContent string, replace secretReplacer) (string, error) {
+	resolved, err := resolveSecretsInYAML(yamlContent, "provider.auth", replace)
+	if err != nil {
+		return "", err
+	}
+	var doc map[string]interface{}
+	if err := yaml.Unmarshal([]byte(resolved), &doc); err != nil {
+		return "", fmt.Errorf("failed to parse YAML: %w", err)
+	}
+	spec, _ := doc["spec"].(map[string]interface{})
+	additional, _ := spec["additionalProviders"].([]interface{})
+	changed := false
+	for i, item := range additional {
+		entry, ok := item.(map[string]interface{})
+		if !ok {
+			return "", fmt.Errorf("unexpected type for spec.additionalProviders[%d]: expected map", i)
+		}
+		auth, ok := entry["auth"].(map[string]interface{})
+		if !ok {
+			continue
+		}
+		c, err := replaceSecretRefsIn(auth, replace)
+		if err != nil {
+			return "", err
+		}
+		changed = changed || c
+	}
+	if !changed {
+		return resolved, nil
 	}
 	out, err := yaml.Marshal(doc)
 	if err != nil {

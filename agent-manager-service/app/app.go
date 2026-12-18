@@ -160,9 +160,9 @@ func Run(secretProvider secretmanagersvc.Provider, opts Options) {
 	database := db.GetDB()
 
 	// Deployment-specific AgentID provisioning; nil disables it. Agent
-	// identities live in the identity provider, so file sign-in has none.
+	// identities live in ThunderID, so without its admin API there are none.
 	var agentThunderProvisioning services.AgentThunderProvisioningService
-	if opts.AgentThunderProvisioning != nil && identityProviderConnected(cfg.AuthMode) {
+	if opts.AgentThunderProvisioning != nil && identityProviderConnected(cfg) {
 		encryptionKey, err := wiring.ProvideEncryptionKey(*cfg)
 		if err != nil {
 			slog.Error("failed to load encryption key for AgentID provisioning", "error", err)
@@ -508,18 +508,19 @@ func stopEvents(deps *wiring.AppParams) {
 	deps.EventBus.Close()
 }
 
-// identityProviderConnected reports whether sign-in goes through an identity
-// provider. With file sign-in there is none: users, groups, roles and agent
-// identities, which live in the provider, are not available.
-func identityProviderConnected(authMode string) bool {
-	return authMode != config.AuthModeFile
+// identityProviderConnected reports whether ThunderID's admin API is there:
+// idp sign-in through a ThunderID. With file sign-in, or another OpenID
+// Connect provider (idp.provider: oidc), it isn't, so users, groups, roles
+// and ThunderID agent identities are not available.
+func identityProviderConnected(cfg *config.Config) bool {
+	return cfg.ThunderIDAdmin()
 }
 
-// identityDirectory is the identity.directory/v1 modules get: the identity
-// provider's, or with file sign-in one that has no environment provisioned.
+// identityDirectory is the identity.directory/v1 modules get: ThunderID's,
+// or without ThunderID's admin API one that has no environment provisioned.
 // The capability is offered either way, as modules require it.
 func identityDirectory(deps *wiring.AppParams) identityv1.Directory {
-	if !identityProviderConnected(config.GetConfig().AuthMode) {
+	if !identityProviderConnected(config.GetConfig()) {
 		return services.NoIdentityDirectory()
 	}
 	return services.NewIdentityDirectory(deps.EnvThunderResolver, deps.AgentThunderClientRepository)

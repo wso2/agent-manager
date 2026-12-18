@@ -134,9 +134,25 @@ const (
 	MCPServerRead   Permission = "mcp_server:read"
 	MCPServerUpdate Permission = "mcp_server:update"
 	MCPServerDelete Permission = "mcp_server:delete"
+
+	ModelCreate Permission = "model:create"
+	ModelRead   Permission = "model:read"
+	ModelUpdate Permission = "model:update"
+	ModelDelete Permission = "model:delete"
+
+	ModelEndpointCreate Permission = "model_endpoint:create"
+	ModelEndpointRead   Permission = "model_endpoint:read"
+	ModelEndpointUpdate Permission = "model_endpoint:update"
+	ModelEndpointDelete Permission = "model_endpoint:delete"
 )
 
-// Subscription plan permissions. A plan is never deleted: subscription_plan:delete deprecates it.
+// Catalog permissions. The catalog is the organization's view of its agents
+// across every project. Agent Manager Admin and Developer have it by default.
+const (
+	CatalogItemRead Permission = "catalog_item:read"
+)
+
+// Subscription plan permissions. subscription_plan:delete deletes a plan nothing uses, and deprecates one.
 const (
 	SubscriptionPlanCreate Permission = "subscription_plan:create"
 	SubscriptionPlanRead   Permission = "subscription_plan:read"

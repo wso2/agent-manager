@@ -18,17 +18,19 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
-import type {
-  CreateMCPProxyPathParams,
-  DeleteMCPProxyPathParams,
-  GetMCPProxyPathParams,
-  GetProjectMCPProxyPathParams,
-  ListMCPProxiesPathParams,
-  ListMCPProxiesQuery,
-  MCPProxy,
-  MCPProxyListResponse,
-  ProjectMCPProxy,
-  UpdateMCPProxyPathParams,
+import {
+  projectOf,
+  type CreateMCPProxyPathParams,
+  type DeleteMCPProxyPathParams,
+  type GetMCPProxyPathParams,
+  type GetProjectMCPProxyPathParams,
+  type ListMCPProxiesPathParams,
+  type ListMCPProxiesQuery,
+  type ListProjectMCPProxiesPathParams,
+  type MCPProxy,
+  type MCPProxyListResponse,
+  type ProjectMCPProxy,
+  type UpdateMCPProxyPathParams,
 } from "@agent-management-platform/types";
 import {
   createMCPProxy,
@@ -47,6 +49,7 @@ import { getMCPServer, mcpServerFromDocument } from "../../acp-core/apis/mcp-ser
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
 import { readAllPages } from "../../shared/pagination";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
+import { POLL_INTERVAL, transitionRefetchInterval } from "../../shared/utils";
 
 /** The code the API answers deleting an imported proxy that its gateway still runs. */
 const ARTIFACT_DEPLOYED = "ARTIFACT_DEPLOYED";
@@ -79,6 +82,44 @@ export function useListAllMCPProxies(params: ListMCPProxiesPathParams) {
   });
 }
 
+/**
+ * The MCP proxies a listing page shows: in a project, the organization's and the project's;
+ * without one, the organization's and every project's.
+ */
+export function useListScopedMCPProxies(params: ListProjectMCPProxiesPathParams) {
+  const gatewayPresent = useUIModulePresent("ai-gateway");
+  const { getToken } = useAuthHooks();
+  const scope = params.projName ? { project: params.projName } : { allProjects: true };
+  return useApiQuery<MCPProxyListResponse>({
+    queryKey: ["mcp-proxies", params, "scoped"],
+    queryFn: () =>
+      readAllPages(async (limit, offset) => {
+        const page = await listMCPProxies(params, { limit, offset, ...scope }, getToken);
+        return { items: page.list, total: page.pagination?.total };
+      }).then((list) => proxyListFromDocuments({ list, pagination: { total: list.length } })),
+    enabled: gatewayPresent && !!params.orgName,
+  });
+}
+
+/** A project's own MCP proxies, without the organization's, which the API lists along with them. */
+export function useListProjectMCPProxies(params: ListProjectMCPProxiesPathParams) {
+  const gatewayPresent = useUIModulePresent("ai-gateway");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<MCPProxyListResponse>({
+    queryKey: ["mcp-proxies", params, "project"],
+    queryFn: async () => {
+      const list = await readAllPages(async (limit, offset) => {
+        const query = { limit, offset, project: params.projName };
+        const page = await listMCPProxies(params, query, getToken);
+        return { items: page.list, total: page.pagination?.total };
+      });
+      const own = list.filter((doc) => projectOf(doc.metadata) === params.projName);
+      return proxyListFromDocuments({ list: own, pagination: { total: own.length } });
+    },
+    enabled: gatewayPresent && !!params.orgName && !!params.projName,
+  });
+}
+
 export function useCreateMCPProxy() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
@@ -100,7 +141,11 @@ export function useCreateMCPProxy() {
  * The proxy, each endpoint carrying (read only) the upstream, capabilities and MCP versions of
  * the MCP server it fronts.
  */
-export function useGetMCPProxy(params: GetMCPProxyPathParams) {
+export function useGetMCPProxy(
+  params: GetMCPProxyPathParams,
+  /** Re-read the proxy while a gateway is still deploying it. */
+  options?: { watchPlacement?: boolean },
+) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
   const { getToken } = useAuthHooks();
   return useApiQuery<MCPProxy>({
@@ -121,6 +166,13 @@ export function useGetMCPProxy(params: GetMCPProxyPathParams) {
       }
     },
     enabled: gatewayPresent && !!params.orgName && !!params.proxyId,
+    refetchInterval: (q) =>
+      options?.watchPlacement &&
+      q.state.data?.endpoints?.some((endpoint) =>
+        endpoint.placements?.some((p) => transitionRefetchInterval(p) !== false),
+      )
+        ? POLL_INTERVAL
+        : false,
   });
 }
 

@@ -34,21 +34,24 @@ import { settingsPlugin } from "@agent-management-platform/settings/plugin";
 import { externalAgentPlugin } from "@agent-management-platform/external-agent/plugin";
 import { llmProvidersPlugin } from "@agent-management-platform/llm-providers/plugin";
 import { mcpServersPlugin } from "@agent-management-platform/mcp-servers/plugin";
+import { modelsPlugin } from "@agent-management-platform/models/plugin";
 import { identityProvidersPlugin } from "@agent-management-platform/identity-providers/plugin";
 import { credentialsPlugin } from "@agent-management-platform/credentials/plugin";
+import { catalogPlugin } from "@agent-management-platform/catalog/plugin";
 import { subscriptionPlansPlugin } from "@agent-management-platform/subscription-plans/plugin";
 
 export const acpCoreModule: UIModuleManifest = {
   id: "acp-core",
   name: "ACP Core",
   description:
-    "Overview, project and agent listings, create flows (including externally-hosted " +
+    "Overview, the catalog, project and agent listings, create flows (including externally-hosted " +
     "agents), LLM providers, MCP servers, subscription plans, settings, events, identity providers and credentials.",
   apiVersion: PLUGIN_API_VERSION,
   // Always on: the server's modules list gates the other modules only.
   core: true,
   plugins: [
     overviewPlugin,
+    catalogPlugin,
     resourceListingPlugin,
     addNewProjectPlugin,
     addNewAgentPlugin,
@@ -56,6 +59,7 @@ export const acpCoreModule: UIModuleManifest = {
     externalAgentPlugin,
     llmProvidersPlugin,
     mcpServersPlugin,
+    modelsPlugin,
     identityProvidersPlugin,
     credentialsPlugin,
     subscriptionPlansPlugin,

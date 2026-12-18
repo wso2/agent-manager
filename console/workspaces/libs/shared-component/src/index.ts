@@ -19,6 +19,7 @@
 export * from './components';
 export * from './agentCreation';
 export * from './overview';
+export * from './models';
 export * from './setupAgent';
 export * from './utils/errorHelpers';
 export * from './utils/useOrgEnvironments';
@@ -39,5 +40,7 @@ export * from './utils/mcpScopeBindings';
 export * from './utils/useMCPProxySecurity';
 export * from './utils/useUnsavedChangesGuard';
 export * from './utils/mcpAcl';
+export * from './utils/mcpPaths';
+export * from './utils/useOriginColumn';
 
 export * from "./mcpIssuerRules";

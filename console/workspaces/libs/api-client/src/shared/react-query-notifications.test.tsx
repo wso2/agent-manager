@@ -307,6 +307,29 @@ describe("useApiMutation success", () => {
     expect(onSuccess.mock.calls[0].slice(0, 2)).toEqual(["ok", { name: "n1" }]);
   });
 
+  it("settles only once a promise the caller's onSuccess returns has settled", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const hook = await mutation({ mutationFn: async () => "ok", onSuccess: () => pending });
+    let settled = false;
+    let done!: Promise<unknown>;
+    await act(async () => {
+      done = hook.result.current.mutateAsync({ name: "n1" }).then(() => {
+        settled = true;
+      });
+      // Let the mutation run and reach its onSuccess.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(settled).toBe(false);
+    await act(async () => {
+      release();
+      await done;
+    });
+    expect(settled).toBe(true);
+  });
+
   it("title-cases a multi-word target", async () => {
     const hook = await mutation({
       action: { verb: "rerun", target: "agent identity-provisioning" },
@@ -315,6 +338,17 @@ describe("useApiMutation success", () => {
     await run(hook);
     expect(ui.pushSnackBar.mock.calls[0][0].message).toBe(
       "Agent Identity Provisioning triggered successfully",
+    );
+  });
+
+  it("keeps a target written with its own capitals", async () => {
+    const hook = await mutation({
+      action: { verb: "rotate", target: "model endpoint API key" },
+      mutationFn: async () => "ok",
+    });
+    await run(hook);
+    expect(ui.pushSnackBar.mock.calls[0][0].message).toBe(
+      "Model endpoint API key rotated successfully",
     );
   });
 
@@ -432,6 +466,15 @@ describe("useApiMutation errors", () => {
       operation: "unknown",
       status: 0,
     });
+  });
+
+  it("skips only the errors shouldShowError declines", async () => {
+    const refusal = httpError(409, { body: { message: "In use", code: "MODEL_IN_USE" } });
+    const quietRefusals = {
+      shouldShowError: (e: unknown) => (e as { body?: { code?: string } }).body?.code !== "MODEL_IN_USE",
+    };
+    expect(await failWith(refusal, quietRefusals)).toEqual([]);
+    expect(await failWith(httpError(500), quietRefusals)).toEqual(["Failed to submit agent"]);
   });
 
   it("stays quiet for an abort, for showError false, for 401 and when signed out", async () => {

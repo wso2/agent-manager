@@ -7,4 +7,4 @@ products:
     title: Choreo AI Gateway
     dist: choreo-ai-gateway
     modules: [ai-gateway]
-    optional: [observability, ai-hub]
+    optional: [observability, ai-hub, shadow-ai-discovery]

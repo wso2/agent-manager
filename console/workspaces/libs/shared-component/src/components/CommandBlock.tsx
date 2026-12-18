@@ -39,6 +39,8 @@ export interface CommandBlockProps {
    * never with what was copied.
    */
   analyticsId?: string;
+  /** Shows the Copy button (the default). Hide it while the text cannot be run yet. */
+  showCopyButton?: boolean;
 }
 
 /**
@@ -51,6 +53,7 @@ export function CommandBlock({
   copyLabel,
   language = "bash",
   analyticsId,
+  showCopyButton = true,
 }: CommandBlockProps) {
   const [copied, setCopied] = useState(false);
   const { track } = useTrack();
@@ -87,15 +90,17 @@ export function CommandBlock({
         <Typography variant="caption" sx={{ fontFamily: "monospace" }}>
           {language}
         </Typography>
-        <Button
-          size="small"
-          aria-label={`Copy ${copyLabel}`}
-          onClick={handleCopy}
-          color="inherit"
-          startIcon={copied ? <Check size={14} /> : <Copy size={14} />}
-        >
-          {copied ? "Copied" : "Copy"}
-        </Button>
+        {showCopyButton && (
+          <Button
+            size="small"
+            aria-label={`Copy ${copyLabel}`}
+            onClick={handleCopy}
+            color="inherit"
+            startIcon={copied ? <Check size={14} /> : <Copy size={14} />}
+          >
+            {copied ? "Copied" : "Copy"}
+          </Button>
+        )}
       </Box>
       <Box
         component="pre"

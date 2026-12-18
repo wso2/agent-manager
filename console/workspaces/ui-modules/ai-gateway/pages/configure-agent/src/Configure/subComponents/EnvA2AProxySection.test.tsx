@@ -16,14 +16,13 @@
  * under the License.
  */
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const setProxy = vi.fn();
 const removeProxy = vi.fn();
 const republish = vi.fn();
 const addConfirmation = vi.fn();
-const copyToClipboard = vi.fn().mockResolvedValue(true);
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useSetA2AProxy: () => ({ mutate: setProxy, isPending: false }),
@@ -32,7 +31,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
   useConfirmationDialog: () => ({ addConfirmation }),
-  copyToClipboard: (text: string) => copyToClipboard(text),
+  monospaceInputSx: {},
 }));
 
 vi.mock("./ProxySecurityDrawer", () => ({
@@ -194,11 +193,11 @@ describe("EnvA2AProxySection", () => {
   });
 
   it.each([
-    ["DEPLOYING", "Deploying to gateway"],
-    ["DEPLOYED", "Routed through gateway"],
-    ["UNDEPLOYING", "Removing from gateway"],
-    ["UNDEPLOYED", "Not on gateway"],
-    ["FAILED", "Gateway deploy failed"],
+    ["DEPLOYING", "Deploying"],
+    ["DEPLOYED", "Deployed"],
+    ["UNDEPLOYING", "Undeploying"],
+    ["UNDEPLOYED", "Not deployed"],
+    ["FAILED", "Failed"],
   ] as const)("labels a %s proxy", (status, label) => {
     const proxy = a2aProxy({ ...storedFields, state: status });
     render(<EnvA2AProxySection params={params} cardUrl={cardUrl} proxy={proxy} />);
@@ -207,7 +206,7 @@ describe("EnvA2AProxySection", () => {
 
   it("shows a failed deploy with its reason and offers a retry", () => {
     render(<EnvA2AProxySection params={params} cardUrl={cardUrl} proxy={a2aProxy({ ...storedFields, state: "FAILED", reason: "no JSONRPC interface" })} />);
-    expect(screen.getByText("Gateway deploy failed")).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
     expect(screen.getByText(/no JSONRPC interface/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(republish).toHaveBeenCalledWith(params);
@@ -215,9 +214,9 @@ describe("EnvA2AProxySection", () => {
 
   it("warns that a DEPLOYED proxy serves the previous configuration when its update failed", () => {
     render(<EnvA2AProxySection params={params} cardUrl={cardUrl} proxy={a2aProxy({ ...storedFields, reason: "card fetch failed" })} />);
-    expect(screen.getByText(gatewayUrl)).toBeInTheDocument();
+    expect(screen.getByLabelText("Gateway URL")).toHaveValue(gatewayUrl);
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "serving the previous configuration — last update failed: card fetch failed");
+      "Serving the previous configuration. The last update failed: card fetch failed");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(republish).toHaveBeenCalledWith(params);
   });
@@ -236,12 +235,13 @@ describe("EnvA2AProxySection", () => {
   });
 
   it("shows the gateway URL once deployed and copies it", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     render(<EnvA2AProxySection params={params} cardUrl={cardUrl} proxy={stored} />);
-    expect(screen.getByText(gatewayUrl)).toBeInTheDocument();
+    expect(screen.getByLabelText("Gateway URL")).toHaveValue(gatewayUrl);
     fireEvent.click(screen.getByRole("button", { name: "Copy gateway URL" }));
-    expect(copyToClipboard).toHaveBeenCalledWith(gatewayUrl);
-    fireEvent.mouseOver(screen.getByRole("button", { name: "Copy gateway URL" }));
-    expect(await screen.findByText("Copied!")).toBeInTheDocument();
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(gatewayUrl));
+    vi.unstubAllGlobals();
   });
 
   it("says no ingress gateway is mapped when the environment has none", () => {
@@ -254,8 +254,9 @@ describe("EnvA2AProxySection", () => {
   it("hides the gateway URL until the proxy is deployed and says what a deploy waits for", () => {
     render(<EnvA2AProxySection params={params} cardUrl={cardUrl}
       proxy={a2aProxy({ ...storedFields, state: "DEPLOYING", reason: "the origin's card can't be fetched" })} />);
-    expect(screen.queryByText(gatewayUrl)).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue(gatewayUrl)).not.toBeInTheDocument();
     expect(screen.queryByText(/No ingress gateway is mapped/)).not.toBeInTheDocument();
-    expect(screen.getByText("the origin's card can't be fetched")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Waiting to deploy: the origin's card can't be fetched");
   });
 });

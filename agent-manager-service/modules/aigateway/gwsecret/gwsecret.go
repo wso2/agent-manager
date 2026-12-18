@@ -229,3 +229,8 @@ func Seal(ctx context.Context, s modkit.Secrets, orgID, path string, auth *gwmod
 		return s.Delete(ctx, orgID, path)
 	}
 }
+
+// LLMProxyProvider is where a proxy keeps its key for one of its additional providers.
+func LLMProxyProvider(proxyID uuid.UUID, providerID string) string {
+	return "llm-proxies/" + proxyID.String() + "/providers/" + providerID + "/upstream-auth"
+}

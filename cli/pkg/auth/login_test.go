@@ -61,6 +61,7 @@ func newFakeIdP(t *testing.T, scopes []string) *fakeIdP {
 	})
 	mux.HandleFunc("/.well-known/oauth-authorization-server", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer":                 idp.URL,
 			"authorization_endpoint": idp.URL + "/oauth2/authorize",
 			"token_endpoint":         idp.URL + "/oauth2/token",
 		})

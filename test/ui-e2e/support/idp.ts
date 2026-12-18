@@ -1,5 +1,5 @@
 import { request } from '@playwright/test';
-import { idpClientId, idpClientSecret, thunderURL } from './env';
+import { authMode, idpClientId, idpClientSecret, oidcURL, thunderURL } from './env';
 
 // Every scope the API checks, requested in full: ThunderID puts only the
 // requested scopes it allows into a client_credentials token, and a token
@@ -20,11 +20,16 @@ const ampScopes = [
   'amp:llm_provider_template:update amp:llm_provider_template:delete',
   'amp:llm_provider:create amp:llm_provider:read amp:llm_provider:update amp:llm_provider:delete',
   'amp:mcp_server:create amp:mcp_server:read amp:mcp_server:update amp:mcp_server:delete',
+  'amp:model:create amp:model:read amp:model:update amp:model:delete',
+  'amp:model_endpoint:create amp:model_endpoint:read amp:model_endpoint:update amp:model_endpoint:delete',
+  'amp:catalog_item:read',
   'amp:ai_gateway:gateway:create amp:ai_gateway:gateway:read amp:ai_gateway:gateway:update',
   'amp:ai_gateway:gateway:delete amp:ai_gateway:gateway:token_manage',
   'amp:ai_gateway:llm_provider_gateway:read amp:ai_gateway:llm_provider_gateway:update',
   'amp:ai_gateway:llm_provider_gateway:deploy amp:ai_gateway:llm_provider_gateway:api_key_manage',
   'amp:ai_gateway:llm_provider_gateway:configure_guardrail amp:ai_gateway:llm_provider_gateway:connect',
+  'amp:ai_gateway:model_gateway:read amp:ai_gateway:model_gateway:update',
+  'amp:ai_gateway:model_gateway:deploy amp:ai_gateway:model_gateway:api_key_manage',
   'amp:ai_gateway:llm_proxy:create amp:ai_gateway:llm_proxy:read amp:ai_gateway:llm_proxy:update',
   'amp:ai_gateway:llm_proxy:delete amp:ai_gateway:llm_proxy:deploy amp:ai_gateway:llm_proxy:api_key_manage',
   'amp:ai_gateway:mcp_proxy:create amp:ai_gateway:mcp_proxy:read amp:ai_gateway:mcp_proxy:update',
@@ -58,20 +63,26 @@ const ampScopes = [
   'amp:ai_hub:publication:read amp:ai_hub:publication:draft_read amp:ai_hub:publication:draft_update',
   'amp:ai_hub:publication:mcp_proxy_publish',
   'amp:ai_hub:publication:agent_publish',
+  'amp:shadow_ai_discovery:finding:read amp:shadow_ai_discovery:finding:create',
+  'amp:shadow_ai_discovery:finding:update amp:shadow_ai_discovery:finding:delete',
 ].join(' ');
 
-/** A token for the API's machine client, from ThunderID's client_credentials grant. */
+/**
+ * A token for the API's machine client, from the client_credentials grant of
+ * ThunderID or, with AMP_AUTH_MODE=oidc, of the mock OpenID Connect provider.
+ */
 export async function idpToken(): Promise<string> {
   const ctx = await request.newContext();
+  const tokenURL = authMode === 'oidc' ? `${oidcURL}/token` : `${thunderURL}/oauth2/token`;
   try {
-    const res = await ctx.post(`${thunderURL}/oauth2/token`, {
+    const res = await ctx.post(tokenURL, {
       headers: {
         Authorization: `Basic ${Buffer.from(`${idpClientId}:${idpClientSecret}`).toString('base64')}`,
       },
       form: { grant_type: 'client_credentials', scope: ampScopes },
     });
     if (!res.ok()) {
-      throw new Error(`ThunderID refused the API client's token request (${res.status()}): ${await res.text()}`);
+      throw new Error(`the identity provider refused the API client's token request (${res.status()}): ${await res.text()}`);
     }
     return (await res.json()).access_token;
   } finally {

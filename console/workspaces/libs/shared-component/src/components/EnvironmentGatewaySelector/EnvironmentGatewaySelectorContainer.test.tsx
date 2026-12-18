@@ -104,10 +104,12 @@ describe("EnvironmentGatewaySelector", () => {
   it.each([
     ["environments", () => useListEnvironments.mockReturnValue({ data: undefined, isLoading: true })],
     ["gateways", () => useListGateways.mockReturnValue({ data: undefined, isLoading: true })],
-  ])("shows placeholders while %s load", (_label, setLoading) => {
+  ])("shows a spinner while %s load", (_label, setLoading) => {
     setLoading();
-    const { container } = renderSelector();
+    renderSelector();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(container.querySelectorAll(".MuiSkeleton-root")).toHaveLength(3);
+    expect(
+      screen.getByRole("progressbar", { name: "Loading environments and gateways" }),
+    ).toBeInTheDocument();
   });
 });

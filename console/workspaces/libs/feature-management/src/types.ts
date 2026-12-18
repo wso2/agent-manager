@@ -65,6 +65,18 @@ export interface FeatureAccessConfig {
   oauth2_key_update: boolean;
   oauth2_key_delete: boolean;
   oauth2_key_token_manage: boolean;
+  /** View Models and model endpoints. */
+  model_read: boolean;
+  /** Create, update and delete Models. */
+  model_write: boolean;
+  /** View Models' and model endpoints' gateway settings and where they are deployed. */
+  model_gateway_read: boolean;
+  /** Change Models' and model endpoints' gateway settings (policies, security, transformers). */
+  model_gateway_write: boolean;
+  /** Place Models and model endpoints on gateways. */
+  model_deploy: boolean;
+  /** Create, rotate and revoke model endpoint API keys. */
+  model_api_key_manage: boolean;
   llm_provider_read: boolean;
   llm_provider_write: boolean;
   /** Delete an LLM provider; also needed to release one a module manages. */
@@ -85,6 +97,8 @@ export interface FeatureAccessConfig {
   llm_proxy_write: boolean;
   mcp_server_read: boolean;
   mcp_server_write: boolean;
+  /** The organization's catalog of agents across every project; for organization admins. */
+  catalog_item_read: boolean;
   /** Register MCP servers; also needed to fetch a server's tools (fetch-server-info). */
   mcp_server_create: boolean;
   /** Change a registered MCP server (its URL, credential and tools). */
@@ -112,7 +126,7 @@ export interface FeatureAccessConfig {
   subscription_plan_create: boolean;
   /** Edit subscription plans, including their status. */
   subscription_plan_update: boolean;
-  /** Deprecate subscription plans (a soft delete; the plan-delete scope). */
+  /** Deprecate subscription plans (POST /subscription-plans/deprecate; the plan-delete scope). */
   subscription_plan_delete: boolean;
   /** See the organization's API portals (the AI Hub module). */
   api_portal_read: boolean;
@@ -140,6 +154,14 @@ export interface FeatureAccessConfig {
   webhook_secret_rotate: boolean;
   /** Delete an old version of an API portal's webhook secret. */
   webhook_secret_delete: boolean;
+  /** See Shadow AI Discovery: its sources, scans and the agents they found. */
+  shadow_ai_discovery_finding_read: boolean;
+  /** Add sources, start scans and create source code scan commands. */
+  shadow_ai_discovery_finding_create: boolean;
+  /** Change and test sources, upload scan results and inventory files, cancel scans. */
+  shadow_ai_discovery_finding_update: boolean;
+  /** Delete sources, scans and the agents found. */
+  shadow_ai_discovery_finding_delete: boolean;
   evaluator_read: boolean;
   evaluator_write: boolean;
   monitor_read: boolean;

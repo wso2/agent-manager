@@ -3,7 +3,6 @@
   "area_min": 70,
   "area_exceptions": {
     "pkg/browser": 40.0,
-    "pkg/clients": 69.2,
     "pkg/cmd/agent": 38.9,
     "pkg/cmd/context/org": 52.8,
     "pkg/cmd/skills": 68.0

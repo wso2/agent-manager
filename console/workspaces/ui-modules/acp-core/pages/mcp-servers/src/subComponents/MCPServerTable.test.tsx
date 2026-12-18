@@ -27,7 +27,10 @@ const hoisted = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
-  useListMCPServers: () => hoisted.list,
+  useListScopedMCPServers: () => hoisted.list,
+  useListAllProjects: () => ({
+    data: { list: [{ metadata: { name: "web" }, spec: { displayName: "Web shop" } }] },
+  }),
   useDeleteMCPServer: () => ({ mutate: hoisted.deleteServer }),
 }));
 
@@ -48,6 +51,12 @@ const managed = {
   sourceLabel: "prod-eu",
   editableFields: ["description"],
 };
+
+const renderInProject = () =>
+  renderWithProviders(<MCPServerTable createAction={null} />, {
+    path: "/org/acme/project/web/mcp-servers",
+    route: "/org/:orgId/project/:projectId/mcp-servers",
+  });
 
 const renderTable = (access: Record<string, boolean> = {}) =>
   renderWithProviders(<MCPServerTable createAction={null} />, {
@@ -81,6 +90,7 @@ describe("MCPServerTable", () => {
     renderTable();
     fireEvent.click(within(row("Weather")).getByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Its MCP proxy, if it has one, is deleted with it.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() =>
       expect(hoisted.deleteServer).toHaveBeenCalledWith({ orgName: "acme", mcpServerId: "weather" }),
@@ -94,9 +104,43 @@ describe("MCPServerTable", () => {
     expect(screen.getByText("Weather")).toBeInTheDocument();
   });
 
+  it("shows the project each server is from, and finds servers by it", () => {
+    hoisted.list.data = {
+      servers: [server("orders", "Orders"), { ...server("cart", "Cart"), projectName: "web" }],
+      total: 2,
+    };
+    renderTable();
+    expect(screen.getByRole("columnheader", { name: "Project" })).toBeInTheDocument();
+    expect(within(row("Cart")).getByText("Web shop")).toBeInTheDocument();
+    expect(row("Orders")).not.toHaveTextContent("Organization");
+
+    fireEvent.change(screen.getByPlaceholderText("Search MCP servers"), { target: { value: "web shop" } });
+    expect(screen.getByText("Cart")).toBeInTheDocument();
+    expect(screen.queryByText("Orders")).not.toBeInTheDocument();
+  });
+
+  it("warns that deleting an organization server from a project affects every project", async () => {
+    renderInProject();
+    fireEvent.click(within(row("Weather")).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("every project loses it");
+  });
+
   it("opens a server's page when its row is clicked", () => {
     renderTable();
     fireEvent.click(screen.getByText("Weather"));
     expect(screen.getByText(/at \/org\/acme\/mcp-servers\/view\/weather/)).toBeInTheDocument();
+  });
+
+  it("opens a project's server in its project from the organization's list", () => {
+    hoisted.list.data = { servers: [{ ...server("cart", "Cart"), projectName: "web" }], total: 1 };
+    renderTable();
+    fireEvent.click(screen.getByText("Cart"));
+    expect(screen.getByText("at /org/acme/project/web/mcp-servers/view/cart")).toBeInTheDocument();
+  });
+
+  it("opens an organization server at organization level from a project's list", () => {
+    renderInProject();
+    fireEvent.click(screen.getByText("Weather"));
+    expect(screen.getByText("at /org/acme/mcp-servers/view/weather")).toBeInTheDocument();
   });
 });

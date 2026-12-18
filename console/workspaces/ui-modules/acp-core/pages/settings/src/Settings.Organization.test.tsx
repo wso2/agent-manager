@@ -26,7 +26,7 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock("@agent-management-platform/auth", () => ({
-  get hasIdentityProvider() {
+  get hasIdentityAdmin() {
     return hoisted.idp;
   },
 }));

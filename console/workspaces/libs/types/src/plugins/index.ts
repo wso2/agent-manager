@@ -30,6 +30,7 @@
 import type { ComponentType } from "react";
 import type { LLMProviderTemplateResponse } from "../api/llm-providers";
 import type { MCPProxy } from "../api/mcp-proxies";
+import type { MCPServer } from "../api/mcp-servers";
 import type { IconType } from "../page-metadata";
 
 /** Version of this contract. The shell rejects manifests built for another one. */
@@ -257,10 +258,10 @@ export interface PluginPanelContribution extends PluginContributionBase {
    *   one without a partner takes the full row.
    * - "main" and "side": the two columns of a row, two thirds and one third.
    *   Panels with the same `row` share a row: its "main" panels stack in the
-   *   main column and its "side" panels in the side column. The side column is
-   *   one card, its panels sections of it split by dividers, so a "side" panel
-   *   draws no card of its own. A column with nothing to show gives its width
-   *   to the other.
+   *   main column and its "side" panels in the side column. The page gives each
+   *   "side" panel its card (see `card`), so it draws none of its own. A "main"
+   *   panel can grow (`flex: 1`) to the side column's height. A column with
+   *   nothing to show gives its width to the other.
    */
   width?: PanelWidth;
   /**
@@ -366,9 +367,39 @@ export const PLUGIN_PAGE_TABS = {
   credentials: "credentials",
   /** An organization MCP proxy's page. Props: MCPProxyTabProps. */
   mcpProxy: "mcp-proxy",
+  /** A Model's page. Props: ModelTabProps. */
+  model: "model",
+  /** A model endpoint's page. Props: ModelEndpointTabProps. */
+  modelEndpoint: "model-endpoint",
+  /**
+   * The Catalog's agents, after its own Managed tab, such as the unmanaged agents a
+   * discovery module finds. Props: CatalogAgentsTabProps.
+   */
+  catalogAgents: "catalog-agents",
   /** An LLM provider template's page in Settings. Props: LLMProviderTemplateTabProps. */
   llmProviderTemplate: "llm-provider-template",
+  /** An MCP server's page. Props: MCPServerTabProps. */
+  mcpServer: "mcp-server",
 } as const;
+
+/** What a Model's contributed tabs and Overview panels receive. */
+export interface ModelTabProps {
+  orgName: string;
+  /** The Model's handle (metadata.name). */
+  modelId: string;
+}
+
+/** What a model endpoint's contributed tabs and Overview panels receive. */
+export interface ModelEndpointTabProps {
+  orgName: string;
+  /** The endpoint's handle (metadata.name). */
+  endpointId: string;
+}
+
+/** What the Catalog's contributed agent tabs receive. */
+export interface CatalogAgentsTabProps {
+  orgName: string;
+}
 
 /** What an LLM provider template's contributed tabs receive. */
 export interface LLMProviderTemplateTabProps {
@@ -376,6 +407,12 @@ export interface LLMProviderTemplateTabProps {
   template: LLMProviderTemplateResponse;
   /** Why the template can't be changed (a built-in, or one a module manages); unset when it can. */
   lockReason?: string;
+}
+
+/** What an MCP server's contributed tabs receive. */
+export interface MCPServerTabProps {
+  orgName: string;
+  server: MCPServer;
 }
 
 /** What an organization MCP proxy's contributed tabs receive. */
@@ -412,6 +449,8 @@ export interface MCPServerRegisterExtension {
 /** Props for panels at PLUGIN_MOUNT_POINTS.mcpServerRegister. */
 export interface MCPServerRegisterPanelProps {
   orgId: string;
+  /** The project the server is registered in; absent at organization level. */
+  projectId?: string;
   /** The server's name as entered on the page. */
   serverName: string;
   /** Called with the panel's step, or null when it has nothing to run. */
@@ -435,9 +474,9 @@ export const PLUGIN_MOUNT_POINTS = {
   /** Agent identity access contributions. No props; use route-scoped agent hooks. */
   agentIdentityAccess: "agent-identity-access",
   /**
-   * Buttons in the headers of an externally hosted agent's overview (the agent map's and
-   * the first-run checklist's), in `order`: an action a module offers on the agent, such
-   * as setting up its traces. With none, the headers show no action.
+   * Buttons in the header of an externally hosted agent's map, on its overview, in
+   * `order`: an action a module offers on the agent, such as setting up its traces. With
+   * none, the header shows no action.
    * Props: AgentOverviewActionProps.
    */
   agentOverviewActions: "agent-overview-actions",
@@ -446,6 +485,10 @@ export const PLUGIN_MOUNT_POINTS = {
    * about the provider (e.g. where the gateway serves it). Props: LLMProviderTabProps.
    */
   llmProviderOverview: "llm-provider-overview",
+  /** A Model's Overview tab, below its own facts (e.g. where it runs). Props: ModelTabProps. */
+  modelOverview: "model-overview",
+  /** A model endpoint's Overview tab, below its own facts. Props: ModelEndpointTabProps. */
+  modelEndpointOverview: "model-endpoint-overview",
   /**
    * The Register an MCP Server page's details step, below the server's fields: what a
    * module sets up along with the server (e.g. serving it through the gateway).

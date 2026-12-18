@@ -39,7 +39,7 @@ fi
 
 bash .github/scripts/stamp-product.sh ai-gateway >/dev/null
 check "x-modules default" grep -qxF 'x-modules: &modules ${AMP_MODULES:-ai-gateway,${COMPOSE_PROFILES:-}}' deployments/compose/docker-compose.yml
-check "COMPOSE_PROFILES example" grep -qxF '#COMPOSE_PROFILES=observability,ai-hub' deployments/compose/.env.example
+check "COMPOSE_PROFILES example" grep -qxF '#COMPOSE_PROFILES=observability,ai-hub,shadow-ai-discovery' deployments/compose/.env.example
 check "release-product" test "$(cat .github/release-product)" = ai-gateway
 
 check "chart values product" grep -qx 'product: ai-gateway' deployments/helm/amp/values.yaml

@@ -535,44 +535,91 @@ func TestEachMessageGoesOnlyToThePlaneThatServesItsOrganization(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
 	a := planesOn(t, db, core, true)
+	// A key request takes its key.sign back when its wait ends, so each call waits until its plane has the message.
+	a.keys.wait = time.Minute
 	ctx := context.Background()
 	shared := a.open(t, core.newCredential(QueryWorkload, ""), "q-shared")
 	_, credA := a.connectPlane(t, orgA)
 	_, credB := a.connectPlane(t, orgB)
 	connA, connB := a.open(t, credA, "q-0"), a.open(t, credB, "q-0")
-	drain(shared)
-	drain(connA)
-	drain(connB)
+	assert.Equal(t, obsproto.KindPlaneOrgs, connA.next().Kind)
+	assert.Equal(t, obsproto.KindPlaneOrgs, connB.next().Kind)
+	cancelled := func() string {
+		msg := shared.next()
+		require.Equal(t, obsproto.KindKeyCancel, msg.Kind)
+		var c obsproto.KeyCancel
+		require.NoError(t, json.Unmarshal(msg.Body, &c))
+		return c.OrgID
+	}
+	assert.ElementsMatch(t, []string{orgA, orgB}, []string{cancelled(), cancelled()},
+		"the shared plane cancels the gateway keys of the organizations that opened their own planes")
+
+	type received struct {
+		conn  *testPlane
+		kinds map[string]int
+	}
+	planes := map[string]received{orgA: {connA, map[string]int{}}, orgB: {connB, map[string]int{}}, orgC: {shared, map[string]int{}}}
+	read := func(org string, msg obsproto.Message) {
+		var named struct {
+			OrgID string `json:"orgId"`
+		}
+		require.NoError(t, json.Unmarshal(msg.Body, &named))
+		assert.Equal(t, org, named.OrgID, "a %s about another organization", msg.Kind)
+		planes[org].kinds[msg.Kind]++
+	}
+	// unanswered runs a key call until the organization's plane gets its key.sign, then gives the call up.
+	unanswered := func(org string, call func(context.Context) error) {
+		callCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- call(callCtx) }()
+		for {
+			msg := planes[org].conn.next()
+			read(org, msg)
+			if msg.Kind == obsproto.KindKeySign {
+				break
+			}
+		}
+		cancel()
+		assert.ErrorIs(t, <-done, spankeyv1.ErrNoAnswer)
+	}
 
 	agents := map[string]string{orgA: "bot", orgB: "other", orgC: "bot3"}
 	agentIDs := map[string]string{orgA: agent1, orgB: agent2, orgC: agent3}
 	for _, org := range []string{orgA, orgB, orgC} {
-		_, err := a.keys.AgentKey(ctx, spankeyv1.AgentKeyRequest{OrgID: org, Project: "shop", Agent: agents[org]})
-		assert.ErrorIs(t, err, spankeyv1.ErrNoAnswer)
-		_, err = a.keys.GatewayKey(ctx, spankeyv1.GatewayKeyRequest{OrgID: org, GatewayID: gateway1})
-		assert.ErrorIs(t, err, spankeyv1.ErrNoAnswer)
+		unanswered(org, func(ctx context.Context) error {
+			_, err := a.keys.AgentKey(ctx, spankeyv1.AgentKeyRequest{OrgID: org, Project: "shop", Agent: agents[org]})
+			return err
+		})
+		unanswered(org, func(ctx context.Context) error {
+			_, err := a.keys.GatewayKey(ctx, spankeyv1.GatewayKeyRequest{OrgID: org, GatewayID: gateway1})
+			return err
+		})
 		require.NoError(t, a.keys.CancelGatewayKeys(ctx, nil, spankeyv1.GatewayKeyCancel{OrgID: org, GatewayID: gateway1}))
 		deleted, err := json.Marshal(map[string]string{"id": agentIDs[org], "orgId": org})
 		require.NoError(t, err)
 		require.NoError(t, deletes{db: a.db, copy: settingsCopy{db: a.db, hub: a.hub}, log: a.log}.agentDeleted(ctx, modkit.Event{ID: uuid.NewString(), OrgID: org, Data: deleted}))
 	}
 
-	for _, tc := range []struct {
-		conn *testPlane
-		org  string
-	}{{connA, orgA}, {connB, orgB}, {shared, orgC}} {
-		kinds := map[string]int{}
-		for _, msg := range drain(tc.conn) {
-			var named struct {
-				OrgID string `json:"orgId"`
-			}
-			require.NoError(t, json.Unmarshal(msg.Body, &named))
-			assert.Equal(t, tc.org, named.OrgID, "a %s about another organization", msg.Kind)
-			kinds[msg.Kind]++
+	want := map[string]int{obsproto.KindKeySign: 2, obsproto.KindKeyCancel: 2, obsproto.KindAgentDeleted: 1}
+	for _, org := range []string{orgA, orgB, orgC} {
+		p := planes[org]
+		for sum(p.kinds) < sum(want) {
+			read(org, p.conn.next())
 		}
-		assert.Equal(t, map[string]int{obsproto.KindKeySign: 2, obsproto.KindKeyCancel: 2, obsproto.KindAgentDeleted: 1}, kinds,
-			"the plane of %s gets an agent key, a gateway key, the abandoned gateway key's cancel, a cancel and a delete", tc.org)
+		p.conn.quiet("a message beyond the ones about its organization")
+		assert.Equal(t, want, p.kinds,
+			"the plane of %s gets an agent key, a gateway key, the abandoned gateway key's cancel, a cancel and a delete", org)
 	}
+}
+
+// sum is the number of messages kinds counts.
+func sum(kinds map[string]int) int {
+	n := 0
+	for _, v := range kinds {
+		n += v
+	}
+	return n
 }
 
 // TestJoinCodes: a join code works once, for an hour, after the plane opened, and not for the plane's own organization

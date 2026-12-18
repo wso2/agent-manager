@@ -21,10 +21,10 @@ import {
   Box,
   Checkbox,
   Chip,
+  CircularProgress,
   FormControl,
   MenuItem,
   Select,
-  Skeleton,
   Stack,
   Tooltip,
   Typography,
@@ -340,11 +340,11 @@ export const EnvironmentGatewaySelectorView: React.FC<
 
   if (isLoading) {
     return (
-      <Stack spacing={1}>
-        {[0, 1, 2].map((index) => (
-          <Skeleton key={index} variant="rounded" height={40} />
-        ))}
-      </Stack>
+      <Box
+        sx={{ minHeight: 136, display: "flex", alignItems: "center", justifyContent: "center" }}
+      >
+        <CircularProgress size={28} aria-label="Loading environments and gateways" />
+      </Box>
     );
   }
 

@@ -67,7 +67,7 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 	g := migrated(t)
 	var tables []string
 	require.NoError(t, g.Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mod_ai_gateway_%'`).Scan(&tables).Error)
-	require.Len(t, tables, 43)
+	require.Len(t, tables, 47)
 	cascadesFrom := func(table string) []string {
 		var fks []struct {
 			Table    string `gorm:"column:table"`
@@ -101,7 +101,7 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 			assert.True(t, covered(table, environmentTables), "%s names an environment but the environment finalize hook leaves its rows", table)
 		}
 		if slices.Contains(columns, "provider_id") {
-			assert.Contains(t, []string{"mod_ai_gateway_llm_providers", "mod_ai_gateway_llm_provider_teardowns", "mod_ai_gateway_llm_proxies"},
+			assert.Contains(t, []string{"mod_ai_gateway_llm_providers", "mod_ai_gateway_llm_provider_teardowns", "mod_ai_gateway_llm_proxies", "mod_ai_gateway_llm_proxy_providers"},
 				table, "%s names an LLM provider but the provider's delete hooks neither remove nor guard its rows", table)
 		}
 		if slices.Contains(columns, "mcp_server_id") {
@@ -323,7 +323,7 @@ func deliver(t *testing.T, eventType string, h modkit.EventHandler, data string)
 func TestProviderUpdatedEventFromImportRedeploysNothing(t *testing.T) {
 	rec := &redeployRecorder{}
 	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
-	subscribeLLMProviders(rt, rec)
+	subscribeLLMProviders(rt, rec, nil)
 	h := rt.handlers[modkit.EventLLMProviderUpdated]
 	require.NotNil(t, h)
 
@@ -335,7 +335,7 @@ func TestProviderUpdatedEventFromImportRedeploysNothing(t *testing.T) {
 func TestProviderUpdatedEventFromUserRedeploys(t *testing.T) {
 	rec := &redeployRecorder{}
 	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
-	subscribeLLMProviders(rt, rec)
+	subscribeLLMProviders(rt, rec, nil)
 	h := rt.handlers[modkit.EventLLMProviderUpdated]
 
 	deliver(t, modkit.EventLLMProviderUpdated, h, userData)
@@ -670,4 +670,21 @@ func TestTemplateEventDeliveryFailures(t *testing.T) {
 	ev.Data = json.RawMessage(`not json`)
 	assert.Error(t, h(context.Background(), ev))
 	assert.Empty(t, notices.sent)
+}
+
+// A Model or endpoint a gateway pushed is that gateway's to serve, so its update redeploys nothing; an event that
+// can't be read is returned as an error, to be retried. Neither reaches the gateway service.
+func TestModelEventsSkipPushedRowsAndRefuseUnreadableOnes(t *testing.T) {
+	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
+	subscribeModels(rt, nil)
+	for _, eventType := range []string{modkit.EventModelUpdated, modkit.EventModelEndpointUpdated} {
+		require.NotNil(t, rt.handlers[eventType], eventType)
+		deliver(t, eventType, rt.handlers[eventType], importedData)
+	}
+	for _, eventType := range []string{
+		modkit.EventModelUpdated, modkit.EventModelDeleted, modkit.EventModelEndpointUpdated, modkit.EventModelEndpointDeleted,
+	} {
+		err := rt.handlers[eventType](context.Background(), modkit.Event{Type: eventType, OrgID: "org", Data: json.RawMessage(`"not an object"`)})
+		assert.Error(t, err, eventType)
+	}
 }

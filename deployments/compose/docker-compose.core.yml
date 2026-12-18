@@ -4,7 +4,7 @@
 services:
   amp-init:
     image: ${AMP_CORE_IMAGE:-amp-api:dev-core}
-    command: ["init", "thunder", "/out/thunder", "fileauth", "/out/fileauth"]
+    command: ["init", "fileauth", "/out/fileauth"]
 
   amp-api:
     image: ${AMP_CORE_IMAGE:-amp-api:dev-core}

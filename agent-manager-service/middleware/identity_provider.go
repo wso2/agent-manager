@@ -29,20 +29,23 @@ import (
 // identities made while none is connected.
 const ErrCodeIdentityProviderRequired = "IDENTITY_PROVIDER_REQUIRED"
 
-// RequireIdentityProvider refuses the identity routes when sign-in is from a file: /identities/... (users, groups,
-// roles, profiles) and /agents/{agent}/identities/... (agent identities). They live in the identity provider, and with
-// file sign-in there is none, so the request gets a reason instead of failing against a provider that may not be
-// running. It runs before routing, so a path under them that no route serves gets the same 409, not 404.
-func RequireIdentityProvider(authMode string) func(http.Handler) http.Handler {
+// RequireIdentityProvider refuses the routes ThunderID's admin API serves unless idp sign-in goes through a ThunderID:
+// /identities/... (users, groups, roles, profiles), /agents/{agent}/identities/... (agent identities),
+// /agents/{agent}/roles and /groups, and /thunder-instances. With file sign-in, or another OpenID Connect provider
+// (idp.provider: oidc), there is no ThunderID to answer, so the request gets a reason instead of failing against one
+// that isn't there. It runs before routing, so a path under them that no route serves gets the same 409, not 404.
+func RequireIdentityProvider(authMode, provider string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
-		if authMode != config.AuthModeFile {
+		if authMode == config.AuthModeIDP && provider == config.IdentityProviderThunderID {
 			return next
+		}
+		message := "Users, groups, roles and agent identities need an identity provider; this deployment signs in from a file (auth.mode: file)."
+		if authMode == config.AuthModeIDP {
+			message = "Users, groups, roles and agent identities are kept in ThunderID; this deployment signs in through another identity provider (idp.provider: oidc)."
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if isIdentityRoute(r.URL) {
-				httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
-					"Users, groups, roles and agent identities need an identity provider; this deployment signs in from a file (auth.mode: file).",
-					"", ErrCodeIdentityProviderRequired)
+				httpx.WriteErrorResponseWithReason(w, http.StatusConflict, message, "", ErrCodeIdentityProviderRequired)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -50,8 +53,8 @@ func RequireIdentityProvider(authMode string) func(http.Handler) http.Handler {
 	}
 }
 
-// isIdentityRoute reports whether u is under /identities (users, groups, roles, profiles) or is an agent's
-// identity (/agents/{agent}/identities and below). It splits the escaped path, as the router matches segments, so an
+// isIdentityRoute reports whether u is under /identities (users, groups, roles, profiles), is an agent's
+// identity (/agents/{agent}/identities and below), roles or groups, or is /thunder-instances. It splits the escaped path, as the router matches segments, so an
 // encoded slash stays inside its segment; each segment is unescaped before comparing. A segment that does not unescape
 // counts as an identity route, so it is refused rather than passed on.
 func isIdentityRoute(u *url.URL) bool {
@@ -65,9 +68,9 @@ func isIdentityRoute(u *url.URL) bool {
 		seg[i] = s
 	}
 	switch {
-	case len(seg) >= 1 && seg[0] == "identities":
+	case len(seg) >= 1 && (seg[0] == "identities" || seg[0] == "thunder-instances"):
 		return true
-	case len(seg) >= 3 && seg[0] == "agents" && seg[2] == "identities":
+	case len(seg) >= 3 && seg[0] == "agents" && (seg[2] == "identities" || seg[2] == "roles" || seg[2] == "groups"):
 		return true
 	}
 	return false

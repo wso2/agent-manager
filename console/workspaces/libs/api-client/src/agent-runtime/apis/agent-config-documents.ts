@@ -52,7 +52,7 @@ function isMcp(kind: AgentConfigKind): boolean {
 
 // withTarget puts the bound resource under the key the kind uses.
 function withTarget(kind: AgentConfigKind, target: string | undefined) {
-  return isMcp(kind) ? { proxyName: target } : { providerName: target };
+  return isMcp(kind) ? { proxyName: target } : { provider: target };
 }
 
 // agentConfigDocumentFromCreateRequest turns a create request into the document a POST takes.
@@ -71,6 +71,7 @@ export function agentConfigDocumentFromCreateRequest(
     spec: {
       description: body.description,
       ...withTarget(kind, targetOf(mapping)),
+      ...(!isMcp(kind) && mapping?.routing ? { routing: mapping.routing } : {}),
       configuration: mapping?.configuration,
       environmentVariables: body.environmentVariables,
     },
@@ -90,9 +91,12 @@ export function agentConfigDocumentFromUpdateRequest(
   const spec = { ...current.spec };
   if (body.description !== undefined) spec.description = body.description;
   if (mapping) {
-    const bound = isMcp(kind) ? spec.proxyName : spec.providerName;
+    const bound = isMcp(kind) ? spec.proxyName : spec.provider;
     Object.assign(spec, withTarget(kind, targetOf(mapping) ?? bound));
     spec.configuration = mapping.configuration;
+    // The PUT replaces the routing: undefined keeps the current one, null removes it.
+    if (mapping.routing === null) delete spec.routing;
+    else if (mapping.routing !== undefined) spec.routing = mapping.routing;
   }
   if (body.environmentVariables !== undefined) {
     spec.environmentVariables = body.environmentVariables;
@@ -114,7 +118,7 @@ export function agentConfigFromDocument(
   agentName: string,
 ): AgentModelConfigResponse {
   const mcp = isMcp(doc.kind);
-  const target = mcp ? doc.spec.proxyName : doc.spec.providerName;
+  const target = mcp ? doc.spec.proxyName : doc.spec.provider;
   const status = doc.status;
   const configuration: ProviderConfig = {
     providerName: target,
@@ -126,6 +130,7 @@ export function agentConfigFromDocument(
     policies: doc.spec.configuration?.policies,
     providerPolicies: status?.providerPolicies,
     resilience: doc.spec.configuration?.resilience,
+    routing: mcp ? undefined : doc.spec.routing,
     status: "active",
     ...(mcp ? { proxyId: target, mcpProxyName: target, mcpProxyId: target } : {}),
   };

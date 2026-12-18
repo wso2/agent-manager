@@ -147,17 +147,60 @@ func TestPruneRulesForServerKeepsRulesSavedAfterNotAfter(t *testing.T) {
 	n, err := repo.PruneRulesForServer(ctx, ou, uuid.NewString(), []string{"kept"}, notAfter)
 	require.NoError(t, err)
 	assert.Zero(t, n)
+	before, err := repo.Get(ctx, ou, proxy.UUID, issuer.UUID)
+	require.NoError(t, err)
+	assert.True(t, issuer.UpdatedAt.Equal(before.UpdatedAt), "a no-op prune keeps the revision")
 
 	n, err = repo.PruneRulesForServer(ctx, ou, serverID, []string{"kept"}, notAfter)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, n, "only the older rule of the tool missing from keep is removed")
 	got, err := repo.Get(ctx, ou, proxy.UUID, issuer.UUID)
 	require.NoError(t, err)
+	assert.True(t, got.UpdatedAt.After(before.UpdatedAt), "pruning changes the issuer revision")
 	var tools []string
 	for _, r := range got.Rules {
 		tools = append(tools, r.ToolName)
 	}
 	assert.Equal(t, []string{"kept", "saved_during_prune"}, tools)
+	n, err = repo.PruneRulesForServer(ctx, ou, serverID, []string{"kept"}, notAfter)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	unchanged, err := repo.Get(ctx, ou, proxy.UUID, issuer.UUID)
+	require.NoError(t, err)
+	assert.True(t, got.UpdatedAt.Equal(unchanged.UpdatedAt), "a repeated no-op prune keeps the revision")
+}
+
+// A prune whose transaction fails before it commits reports no deletions: the rules are still there.
+func TestPruneRulesForServerCountsOnlyCommittedDeletions(t *testing.T) {
+	ou, proxy := issuerFixtureProxy(t, "issuer-prune-rollback")
+	serverID := uuid.NewString()
+	require.NoError(t, db.GetDB().Exec("UPDATE mod_ai_gateway_mcp_proxies SET mcp_server_id = ? WHERE org_id = ? AND id = ?",
+		serverID, ou, proxy.UUID).Error)
+	repo := NewMCPProxyIssuerRepository(db.GetDB())
+	issuer := &gwmodels.MCPProxyIssuer{
+		OrgID: ou, MCPProxyUUID: proxy.UUID, Issuer: "https://one.example.com",
+		Rules: []gwmodels.MCPProxyToolRule{issuerRule("kept"), issuerRule("stale")},
+	}
+	require.NoError(t, repo.Create(context.Background(), issuer))
+
+	// Failing the prune's last statement, after the rules are deleted, rolls the transaction back. An error, not a
+	// cancelled context: SQL Server's driver hands a connection back to the pool while it still reads the reply to a
+	// rollback the cancellation started, and the next query on it races that read.
+	errInjected := errors.New("injected failure after the revision advance")
+	const cbName = "test:fail_after_revision_advance"
+	require.NoError(t, db.GetDB().Callback().Update().After("gorm:update").Register(cbName, func(tx *gorm.DB) {
+		if tx.Statement.Table == (gwmodels.MCPProxyIssuer{}).TableName() {
+			_ = tx.AddError(errInjected)
+		}
+	}))
+	defer func() { _ = db.GetDB().Callback().Update().Remove(cbName) }()
+
+	n, err := repo.PruneRulesForServer(context.Background(), ou, serverID, []string{"kept"}, time.Now().UTC().Add(time.Minute))
+	require.ErrorIs(t, err, errInjected)
+	assert.Zero(t, n, "rolled-back deletions are not counted")
+	got, err := repo.Get(context.Background(), ou, proxy.UUID, issuer.UUID)
+	require.NoError(t, err)
+	assert.Len(t, got.Rules, 2, "the rollback keeps the rules")
 }
 
 // WithProxyLock serializes the callers of one proxy: no two run fn at once. Methods called with fn's ctx use its

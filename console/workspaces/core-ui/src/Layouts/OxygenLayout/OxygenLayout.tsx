@@ -28,10 +28,10 @@ import {
 import { generatePath, Outlet, useNavigate, useParams } from "react-router-dom";
 import { LogOut, Settings } from "@wso2/oxygen-ui-icons-react";
 import { ProfileDrawer } from "./ProfileDrawer";
-import { hasIdentityProvider, useAuthHooks } from "@agent-management-platform/auth";
+import { hasIdentityAdmin, useAuthHooks } from "@agent-management-platform/auth";
 import { AgentFrameProvider, Logo, PageFooterProvider, useExternalComponentModules } from "@agent-management-platform/views";
 import { globalConfig, absoluteRouteMap } from "@agent-management-platform/types";
-import { LeftNavigation, combineNavItems, flattenWithChildren } from "./LeftNavigation";
+import { LeftNavigation, combineNavItems, flattenWithChildren, navItemId } from "./LeftNavigation";
 import { useAgentTabs, useNavigationItems } from "./navigationItems";
 import { AgentFrameHeader, AgentTabsContext } from "./AgentFrame";
 import { TopNavigation } from "./TopNavigation";
@@ -111,7 +111,8 @@ export function OxygenLayout() {
 
   const activeItem = useMemo(() => {
     const flattenedItems = flattenWithChildren(combineNavItems(mainItems, groupedItems));
-    return flattenedItems.find((item) => item.isActive)?.label ?? "";
+    const active = flattenedItems.find((item) => item.isActive);
+    return active ? navItemId(active) : "";
   }, [mainItems, groupedItems]);
 
   const handleLogout = async () => {
@@ -241,7 +242,7 @@ export function OxygenLayout() {
                   avatar={avatar}
                 />
                 <UserMenu.Divider />
-                {orgId && hasIdentityProvider && (
+                {orgId && hasIdentityAdmin && (
                   <UserMenu.Item
                     icon={<Settings />}
                     label="Profile settings"

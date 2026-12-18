@@ -1188,7 +1188,7 @@ func TestIdentityProviderAgentIDIsOnOnlyOneProvider(t *testing.T) {
 		spec.AgentId = &apiv1.IdentityProviderAgentID{Enabled: true, Claims: []string{"sub"}}
 		_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "plain", spec)
 		require.ErrorIs(t, err, utils.ErrIdentityProviderImmutable)
-		assert.Contains(t, err.Error(), "Entra is already configured to use for AgentID")
+		assert.Contains(t, err.Error(), "Entra is already used for AgentID")
 		assert.Empty(t, repo.UpdateCalls())
 
 		// Creating one is refused the same way.
@@ -1196,7 +1196,7 @@ func TestIdentityProviderAgentIDIsOnOnlyOneProvider(t *testing.T) {
 		created := agentIDSpec("https://other.example.com", "sub")
 		_, err = newIdentityProviderTestService(repo, true).Create(auditableCtx(t), identityProviderTestOU, "second", created)
 		require.ErrorIs(t, err, utils.ErrIdentityProviderImmutable)
-		assert.Contains(t, err.Error(), "Entra is already configured to use for AgentID")
+		assert.Contains(t, err.Error(), "Entra is already used for AgentID")
 		assert.Empty(t, repo.CreateCalls())
 	})
 

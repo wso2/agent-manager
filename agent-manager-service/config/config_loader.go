@@ -214,7 +214,17 @@ func loadSettings(strict bool) {
 	// about.
 	idpIssuer := strings.TrimSpace(r.readOptionalString("IDP_ISSUER", ""))
 	idpAudience := strings.TrimSpace(r.readOptionalString("IDP_AUDIENCE", ""))
-	config.IdentityProvider = IdentityProviderConfig{Issuer: d.idpIssuer, Bundled: d.bundledIdP}
+	idpProvider := strings.TrimSpace(r.readOptionalString("IDP_PROVIDER", IdentityProviderThunderID))
+	config.IdentityProvider = IdentityProviderConfig{Issuer: d.idpIssuer, Bundled: d.bundledIdP, Provider: idpProvider}
+	if err := idpProviderError(config.AuthMode, idpProvider, idpIssuer); err != nil {
+		r.errors = append(r.errors, err)
+	}
+	if err := consoleAuthProviderError(strings.TrimSpace(r.readOptionalString("CONSOLE_AUTH_PROVIDER", ""))); err != nil {
+		r.errors = append(r.errors, err)
+	}
+	if identityProviderMissing(config.AuthMode, d.idpIssuer, config.KeyManagerConfigurations.JWKSUrl) {
+		slog.Warn("AUTH_MODE is idp but none of IDP_ISSUER, THUNDER_BASE_URL or KEY_MANAGER_JWKS_URL is set: there is no key set to check sign-in tokens against, so every one will be refused; set idp.issuer, or use AUTH_MODE=file")
+	}
 	if config.AuthMode == AuthModeIDP && !d.bundledIdP {
 		// Another provider's key set is found through its discovery document,
 		// unless KEY_MANAGER_JWKS_URL names it.
@@ -530,6 +540,41 @@ func validateOAuthAuthorizationServers(cfg *Config, r *configReader) {
 			r.errors = append(r.errors, fmt.Errorf("OAUTH_AUTHORIZATION_SERVERS entry %q must have a non-empty host", raw))
 		}
 	}
+}
+
+// idpProviderError checks IDP_PROVIDER: thunderid or oidc, and with idp
+// sign-in an oidc provider must be named by IDP_ISSUER, as nothing else
+// says where it is.
+func idpProviderError(authMode, provider, issuer string) error {
+	switch provider {
+	case IdentityProviderThunderID:
+		return nil
+	case IdentityProviderOIDC:
+		if authMode == AuthModeIDP && issuer == "" {
+			return fmt.Errorf("IDP_PROVIDER is oidc but IDP_ISSUER is unset: name the identity provider's issuer")
+		}
+		return nil
+	}
+	return fmt.Errorf("IDP_PROVIDER must be %q or %q, got %q", IdentityProviderThunderID, IdentityProviderOIDC, provider)
+}
+
+// consoleAuthProviderError checks CONSOLE_AUTH_PROVIDER, which overrides the
+// client the console signs in with: empty follows idp.provider, and anything
+// else must name a client, as the console treats an unknown one as ThunderID.
+func consoleAuthProviderError(provider string) error {
+	switch provider {
+	case "", IdentityProviderThunderID, IdentityProviderOIDC:
+		return nil
+	}
+	return fmt.Errorf("CONSOLE_AUTH_PROVIDER must be %q or %q, got %q", IdentityProviderThunderID, IdentityProviderOIDC, provider)
+}
+
+// identityProviderMissing reports idp sign-in with no key set to check tokens
+// against: no IDP_ISSUER, no ThunderID (THUNDER_BASE_URL) and no
+// KEY_MANAGER_JWKS_URL. Warned about rather than refused, as idp is the
+// built-in default.
+func identityProviderMissing(authMode, issuer, jwksURL string) bool {
+	return authMode == AuthModeIDP && issuer == "" && strings.TrimSpace(jwksURL) == ""
 }
 
 func validateThunderConfig(cfg *Config, r *configReader) {

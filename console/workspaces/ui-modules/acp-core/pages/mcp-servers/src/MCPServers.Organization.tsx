@@ -21,32 +21,39 @@ import { Plus } from "@wso2/oxygen-ui-icons-react";
 import {
   McpServerAnimation,
   PageLayout,
+  returnToState,
   SecondaryText,
 } from "@agent-management-platform/views";
-import { useListMCPServers } from "@agent-management-platform/api-client";
+import { useListScopedMCPServers } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
-import { absoluteRouteMap } from "@agent-management-platform/types";
-import { generatePath, Link, Navigate, Route, Routes, useParams } from "react-router-dom";
+import { mcpServerPaths } from "@agent-management-platform/shared-component";
+import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { MCPServerTable } from "./subComponents/MCPServerTable";
 import { RegisterMCPServer } from "./subComponents/RegisterMCPServer";
 import { EditMCPServer } from "./subComponents/EditMCPServer";
 import { ViewMCPServer } from "./subComponents/ViewMCPServer";
 
+/** The MCP servers pages: the organization's, or a project's when the URL names one. */
 export function MCPServersOrganization() {
-  const { orgId = "" } = useParams<{ orgId: string }>();
+  const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
+  const location = useLocation();
   const { canWrite } = useResourceAccess("mcp_server");
   // Same query as the table (deduped); the header CTA only shows once the list has items.
-  const { data, isLoading, error } = useListMCPServers({ orgName: orgId }, { limit: 100 });
+  const { data, isLoading, error } = useListScopedMCPServers({
+    orgName: orgId,
+    projName: projectId,
+  });
   const hasItems = (data?.servers.length ?? 0) > 0;
-  // An organization with no servers gets a page-wide invitation instead of an empty table.
+  // A scope with no servers gets a page-wide invitation instead of an empty table.
   const isEmpty = !isLoading && !error && !!data && !hasItems;
-  const mcpServers = absoluteRouteMap.children.org.children.mcpServers;
+  const paths = mcpServerPaths(orgId, projectId);
 
   const registerButton = (
     <Button
       variant="contained"
       component={Link}
-      to={generatePath(mcpServers.children.add.path, { orgId })}
+      to={paths.add}
+      state={returnToState(location)}
       startIcon={<Plus size={16} />}
     >
       Register MCP server
@@ -60,7 +67,11 @@ export function MCPServersOrganization() {
         element={
           <PageLayout
             title="MCP Servers"
-            description="Register tool servers once and share them with your agents."
+            description={
+              projectId
+                ? "Register tool servers for the agents in this project."
+                : "Register tool servers once and share them with your agents."
+            }
             disableIcon
             actions={hasItems && canWrite ? registerButton : undefined}
           >
@@ -72,7 +83,9 @@ export function MCPServersOrganization() {
                     Register your first MCP server
                   </Typography>
                   <SecondaryText>
-                    Register an MCP server so your agents can use its tools.
+                    {projectId
+                      ? "Register an MCP server so this project\u2019s agents can use its tools."
+                      : "Register an MCP server so your agents can use its tools."}
                   </SecondaryText>
                 </Stack>
                 {canWrite && (
@@ -80,7 +93,8 @@ export function MCPServersOrganization() {
                     variant="contained"
                     size="small"
                     component={Link}
-                    to={generatePath(mcpServers.children.add.path, { orgId })}
+                    to={paths.add}
+                    state={returnToState(location)}
                     startIcon={<Plus size={16} />}
                     sx={{ mt: 1 }}
                   >
@@ -99,7 +113,7 @@ export function MCPServersOrganization() {
       <Route path="view/:mcpServerId/edit" element={<EditMCPServer />} />
       <Route
         path="*"
-        element={<Navigate to={generatePath(mcpServers.path, { orgId })} replace />}
+        element={<Navigate to={paths.list} replace />}
       />
     </Routes>
   );

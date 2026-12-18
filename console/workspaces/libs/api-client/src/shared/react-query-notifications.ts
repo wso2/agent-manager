@@ -73,6 +73,11 @@ type ApiMutationOptions<TData, TError, TVariables, TContext> =
     errorMessage?: MessageResolver<TError, TVariables>;
     showSuccess?: boolean;
     showError?: boolean;
+    /**
+     * Per-error opt-out of the error snackbar, for failures the caller renders
+     * itself (e.g. a 409 refusal shown in a dialog). Other errors still show.
+     */
+    shouldShowError?: (error: TError, variables: TVariables) => boolean;
   };
 
 const SUCCESS_VERB_MAP: Record<MutationAction, string> = {
@@ -123,8 +128,17 @@ function resolveMessage<TValue, TVariables>(
   return resolver;
 }
 
+/**
+ * A target written with its own capitals ("LLM provider", "model endpoint API key") is kept as
+ * written, with only its first letter raised; an all-lowercase one is title-cased as before.
+ */
+function formatActionTarget(target: string): string {
+  if (target === target.toLowerCase()) return toTitleCase(target);
+  return target.charAt(0).toUpperCase() + target.slice(1);
+}
+
 function getActionSuccessMessage(action: MutationActionConfig): string {
-  return `${toTitleCase(action.target)} ${SUCCESS_VERB_MAP[action.verb]} successfully`;
+  return `${formatActionTarget(action.target)} ${SUCCESS_VERB_MAP[action.verb]} successfully`;
 }
 
 // Max `reason` length shown inline in the single-line, non-wrapping snackbar
@@ -474,6 +488,7 @@ export function useApiMutation<
     errorMessage,
     showSuccess = Boolean(action || successMessage),
     showError = true,
+    shouldShowError,
     onSuccess,
     onError,
     ...mutationOptions
@@ -493,7 +508,8 @@ export function useApiMutation<
         });
       }
 
-      onSuccess?.(data, variables, onMutateResult, context);
+      // Returned so the mutation settles only once a promise it returns does, such as a refetch.
+      return onSuccess?.(data, variables, onMutateResult, context);
     },
     onError: (error, variables, onMutateResult, context) => {
       // An expired session is handled even when the caller shows errors itself
@@ -503,7 +519,7 @@ export function useApiMutation<
         isAbortError(error) ||
         !isAuthenticated ||
         handleAuthAndExpectedErrors(error, logout, reportSessionExpired);
-      if (showError && !handled) {
+      if (showError && !handled && (shouldShowError?.(error, variables) ?? true)) {
         // Surface an explicit error message when available, preferring a
         // caller-supplied resolver, then the server-provided message (e.g. a
         // CONFLICT explaining a failed delete), then a friendly generic fallback.

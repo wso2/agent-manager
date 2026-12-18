@@ -27,6 +27,8 @@ AREAS = {
                 module="ai_hub"),
     "obs": dict(name="Observability module: control part", color="#4d7c0f", fill="#f7fee7",
                 module="observability"),
+    "shadow": dict(name="Agent Discovery module: platform connections, scans and found agents", color="#0369a1",
+                   fill="#f0f9ff", module="shadow_ai_discovery"),
     "modules": dict(name="Module host", color="#0f766e", fill="#f0fdfa"),
     "deferred": dict(name="Not in AMP 2.x yet, or kept outside this database", color="#64748b", fill="#ffffff"),
 }
@@ -318,6 +320,12 @@ card("ctmpl", "providers", 670, 0, 220, "LLM provider template", "llm_provider_t
      [("handle", "unique per org"), ("metadata", "endpoint, auth")],
      rel="Can't be deleted while a provider is built from it.")
 cards["ctmpl"].y = cards["cprov"].y + cards["cprov"].h + 70
+card("cmodel", "providers", 670, 0, 220, "Model", "models, model_targets, model_endpoint_refs, model_endpoints",
+     "A model name clients send, routed to LLM providers' models, and the endpoints that serve Models.",
+     [("handle", "unique per org"), ("model_name", "unique per org"), ("provider_id", "target: core provider"),
+      ("context", "endpoint: unique per org")],
+     rel="A provider can't be deleted while a Model targets it.")
+cards["cmodel"].y = cards["ctmpl"].y + cards["ctmpl"].h + 70
 card("cmanaged", "providers", 420, 0, 220, "Managed resource", "managed_resources",
      "Which module manages a core row it imports from an outside system.",
      [("kind", "+ resource_id, the row"), ("manager", "the module"), ("revision", "last applied")],
@@ -327,7 +335,7 @@ card("cplan", "providers", 420, 0, 220, "Subscription plan", "subscription_plans
      "An org's plans for MCP proxies, with their conditions in order. A developer portal's are copied in by the AI Hub.",
      [("handle", "unique per org"), ("status", "ACTIVE | INACTIVE"), ("origin", "here or a developer portal"),
       ("condition_type", "request, tool-call or token count | custom")],
-     rel="Deprecated, never deleted.")
+     rel="Deprecated, or deleted if unused.")
 cards["cplan"].y = cards["cmanaged"].y + cards["cmanaged"].h + 70
 
 # ---------------------------------------------------------------- Gateway area
@@ -370,9 +378,10 @@ card("prov", "gateway", 975, TY, PW, "LLM provider gateway config", "llm_provide
      "How gateways serve a core LLM provider: its settings and placement. A deployment adds the provider's upstream when a gateway pulls it.",
      [("provider_id", "the core provider's id"), ("context, vhost", ""), ("policies, security", "JSON")],
      rel="A teardown holds a deleted provider until its gateways drop it.")
-card("lproxy", "gateway", 1255, TY, TW, "LLM proxy", "llm_proxies",
+card("lproxy", "gateway", 1255, TY, TW, "LLM proxy", "llm_proxies, llm_proxy_providers",
      "A project's governed route to a provider. What agents call.",
      [("project_id", "owning project"), ("provider_id", "core LLM provider"), ("configuration", "policies")],
+     rel="llm_proxy_providers lists the extra providers a multi-provider proxy routes to.",
      chips=["secret"])
 card("mproxy", "gateway", 1500, TY, TW, "MCP proxy", "mcp_proxies",
      "Gateway front for a core MCP server, which gives it its upstream and tools.",
@@ -412,6 +421,10 @@ card("cost", "gateway", 1500, UY, TW, "Cost usage", "cost_usage",
      "What LLM traffic cost per month and combination, as gateways report it. Kept 3 months.",
      [("month", ""), ("cost_key", "the combination"), ("source", "a gateway's counter"),
       ("dimensions", "JSON: project, user, model"), ("cost", "USD, as text")])
+card("gmodel", "gateway", 1255, UY, TW, "Model gateway config", "models, model_endpoints, model_teardowns",
+     "How gateways serve a core Model or model endpoint: policies, security, transformers and placement.",
+     [("model_id, endpoint_id", "the core row's id"), ("configuration", "JSON")],
+     rel="A teardown holds a deleted one until its gateways drop it.")
 card("prices", "gateway", 1745, UY, 232, "Model price", "model_prices",
      "The org's catalog of model prices, filled from the price files gateways post. Read-only in the API.",
      [("model", "unique per org"), ("provider", ""), ("*_per_million", "input, output, cached input; USD")])
@@ -511,8 +524,8 @@ for key, t, tb, p in deferred:
     card(key, "deferred", dx, 0, DW, t, tb, p, deferred=True)
     dx += DW + 24
 outside = [
-    ("o_thunder", "Thunder", "own database",
-     "Issues agent identities. Ours stores only the IDs it returns. One Thunder per install, set in config."),
+    ("o_thunder", "Identity provider", "its own database",
+     "Agent identities come from an identity provider an organization registers; ours stores only their IDs and claims. The stack runs none."),
     ("o_obs", "Traces", "observability module's trace store",
      "Span content is in ClickHouse, written by the OTel collector and read by observability-query. Logs and metrics are not stored."),
     ("o_users", "Users and roles", "config file",
@@ -567,6 +580,21 @@ card("obsplane", "obs", 1760, 0, OW, "Connected plane", "planes, plane_orgs",
      "An observability plane an organization's admin connected, and which organizations it serves. The shared plane has no row.",
      [("subject", "its credential's; the credential by ID only"), ("owner_org_id", "one plane per owner"),
       ("first_opened_at", "moves the owner onto it"), ("plane_orgs.org_id", "PK: one plane per organization")])
+# Agent Discovery, in a row of its own below.
+SW = 360
+card("sconn", "shadow", 60, 0, SW, "Platform connection", "connections",
+     "An AI platform, a source code account or an uploaded inventory the org scans. Its credential is in Secrets, by path.",
+     [("name_key", "the name in lower case, unique per org"), ("provider", "openai | bedrock | github | ..."),
+      ("config", "settings, no credential")], chips=["secret"])
+card("sscan", "shadow", 470, 0, SW, "Scan", "scans, scan_connections, active_scans",
+     "A scan of one or more connections, run by a worker or, for source code, by a command that uploads its results. "
+     "An org's active scan has a row in active_scans, so only one runs at a time.",
+     [("status", "pending | queued | running | succeeded | partial | failed"), ("claimed_until", "the worker's lease"),
+      ("scan_connections.position", "the order connections run in")], chips=["queue"])
+card("sfind", "shadow", 920, 0, SW, "Found agent", "findings, finding_signals, scan_findings",
+     "An agent a scan found, with the evidence for it and the scans that saw it. Onboarding links it to a core agent.",
+     [("external_id", "its id at the platform, unique per connection and kind"), ("present", "seen by the last scan"),
+      ("linked_agent_id", "the core agent, no FK")])
 
 if OUT == "--tables":
     for name in sorted({t for cd in cards.values() for t in cd.tables()}):
@@ -592,8 +620,8 @@ t_b = bbox(["project", "org", "env"])
 area_boxes["tenancy"] = [LEFT_X0, t_b[1], LEFT_X1, t_b[3] + 104]
 ag_b = bbox(["agent", "labels", "identity", "gwset", "aiapp", "exposure", "acard", "a2a", "mconf", "mlinks"])
 gw_b = bbox(["gwenv", "gateway", "gwkids", "apikeys", "artifact", "deploy", "status", "prov", "lproxy",
-             "mproxy", "mmap", "tmpl", "scopes", "endpoint", "budget", "busage", "cost", "prices"])
-p_b = bbox(["cmcp", "cprov", "ctmpl", "cplan"])
+             "mproxy", "mmap", "tmpl", "scopes", "endpoint", "budget", "busage", "cost", "prices", "gmodel"])
+p_b = bbox(["cmcp", "cprov", "ctmpl", "cplan", "cmodel"])
 MID_BOTTOM = max(p_b[3] + 70, gw_b[3]) + 70
 area_boxes["agents"] = [LEFT_X0, area_boxes["tenancy"][3] + 22, LEFT_X1, ag_b[3] + 30]
 area_boxes["providers"] = [LEFT_X0, area_boxes["agents"][3] + 22, LEFT_X1, MID_BOTTOM]
@@ -629,7 +657,12 @@ cards["obsplane"].y = OY + max(cards[k].h for k in ("obseval", "obsmon", "obsjud
 h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obskey", "obseval", "obsmon", "obsjudge", "obsplane"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
-DY = h_b[3] + 22 + 58
+SY = h_b[3] + 22 + 58
+for k in ("sconn", "sscan", "sfind"):
+    cards[k].y = SY
+s_b = bbox(["sconn", "sscan", "sfind"])
+area_boxes["shadow"] = [LEFT_X0, s_b[1], R_X1, s_b[3]]
+DY = s_b[3] + 22 + 58
 dh = max(c.h for c in cards.values() if c.area == "deferred")
 for c in cards.values():
     if c.area == "deferred":
@@ -771,6 +804,15 @@ px = c["hportal"].x + 50
 arrow([(px, c["hportal"].y + c["hportal"].h), (px, c["hpub"].y)], "lists",
       (px + 8, (c["hportal"].y + c["hportal"].h + c["hpub"].y) / 2 + 4, "start"), "ref")
 
+# Agent Discovery: a found agent is on a connection, and a scan sees found agents
+fy = c["sfind"].y + 50
+arrow([(c["sfind"].x, fy), (c["sscan"].x + c["sscan"].w, fy)], "seen by",
+      ((c["sfind"].x + c["sscan"].x + c["sscan"].w) / 2, fy - 8, "middle"), "ref")
+sy_ = c["sconn"].y + c["sconn"].h + 24
+fx_, cx_ = c["sfind"].x + 60, c["sconn"].x + 60
+arrow([(fx_, c["sfind"].y + c["sfind"].h), (fx_, sy_), (cx_, sy_), (cx_, c["sconn"].y + c["sconn"].h)], "found in",
+      ((fx_ + cx_) / 2, sy_ - 6, "middle"), "own")
+
 # Observability: a monitor names evaluators
 ey = c["obsmon"].y + 50
 arrow([(c["obsmon"].x, ey), (c["obseval"].x + c["obseval"].w, ey)], "uses",
@@ -875,6 +917,11 @@ def render_svg(viewbox=None, width=None):
     for last, box, lines in notes:
         for i, ln in enumerate(lines):
             out.append(f'<text x="{last.x + last.w + 40}" y="{box[1] + 90 + i * 18}" class="anote">{esc(ln)}</text>')
+    sb = area_boxes["shadow"]
+    for i, ln in enumerate(["Its tables are named mod_shadow_ai_discovery_<table>.",
+                            "Connection credentials are in Secrets (connections/<id>/secret).",
+                            "Found agents name core agents by id, with no foreign key into the core."]):
+        out.append(f'<text x="{cards["sfind"].x + cards["sfind"].w + 60}" y="{sb[1] + 90 + i * 18}" class="anote">{esc(ln)}</text>')
     ob = area_boxes["obs"]
     out.append(f'<text x="{ob[0] + 370}" y="{ob[1] + 30}" class="anote">Its tables are named mod_observability_&lt;table&gt;. Spans and scores are in the trace store, outside this database.</text>')
     ab = area_boxes["audit"]

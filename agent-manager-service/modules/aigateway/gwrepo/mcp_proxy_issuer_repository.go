@@ -18,6 +18,7 @@ package gwrepo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -270,38 +271,77 @@ func (r *mcpProxyIssuerRepository) ConnectedAgentIDs(ctx context.Context, orgID 
 }
 
 func (r *mcpProxyIssuerRepository) PruneRulesForServer(ctx context.Context, orgID, serverID string, keep []string, notAfter time.Time) (int64, error) {
-	// The rules in scope: the server's proxies' issuers, saved strictly before notAfter.
-	scoped := func() *gorm.DB {
-		return r.conn(ctx).Model(&gwmodels.MCPProxyToolRule{}).Where(`org_id = ? AND mcp_proxy_issuer_id IN (SELECT i.id FROM mod_ai_gateway_mcp_proxy_issuers i
-			JOIN mod_ai_gateway_mcp_proxies p ON p.org_id = i.org_id AND p.id = i.mcp_proxy_id
-			WHERE i.org_id = ? AND p.mcp_server_id = ?) AND updated_at < ?`, orgID, orgID, serverID, notAfter)
-	}
-	// Names are exact, as validation and discovery treat them: a stale rule is one whose name is not listed as is.
-	// Deleting by id keeps a database that compares names loosely (SQL Server ignores trailing spaces) from touching
-	// a rule whose name is listed.
-	var rules []gwmodels.MCPProxyToolRule
-	if err := scoped().Select("id", "tool_name").Find(&rules).Error; err != nil {
-		return 0, fmt.Errorf("failed to list mcp proxy tool rules to prune: %w", err)
+	var proxyIDs []uuid.UUID
+	if err := r.conn(ctx).Model(&gwmodels.MCPProxy{}).
+		Where("org_id = ? AND mcp_server_id = ?", orgID, serverID).Pluck("id", &proxyIDs).Error; err != nil {
+		return 0, fmt.Errorf("failed to list mcp proxies to prune: %w", err)
 	}
 	listed := make(map[string]struct{}, len(keep))
 	for _, k := range keep {
 		listed[k] = struct{}{}
 	}
-	stale := make([]uuid.UUID, 0, len(rules))
-	for _, rule := range rules {
-		if _, ok := listed[rule.ToolName]; !ok {
-			stale = append(stale, rule.UUID)
-		}
-	}
-	// Chunks are disjoint sets of ids, so one delete per chunk removes the same rules as a single statement would,
-	// without a parameter list that outgrows SQL Server's limit.
 	var deleted int64
-	for _, chunk := range dbx.Chunks(stale) {
-		res := scoped().Where("id IN ?", chunk).Delete(&gwmodels.MCPProxyToolRule{})
-		if res.Error != nil {
-			return deleted, fmt.Errorf("failed to prune mcp proxy tool rules: %w", res.Error)
+	for _, proxyID := range proxyIDs {
+		// removed counts this proxy's deletions; they join deleted only once the transaction commits.
+		var removed int64
+		// A proxy lock serializes pruning with conditional issuer writes. Rule deletion and
+		// revision changes commit together, so a stale editor cannot restore pruned rules.
+		err := r.WithProxyLock(ctx, orgID, proxyID, func(locked context.Context) error {
+			scoped := func() *gorm.DB {
+				return r.conn(locked).Model(&gwmodels.MCPProxyToolRule{}).Where(`org_id = ? AND mcp_proxy_issuer_id IN
+					(SELECT id FROM mod_ai_gateway_mcp_proxy_issuers WHERE org_id = ? AND mcp_proxy_id = ?) AND updated_at < ?`,
+					orgID, orgID, proxyID, notAfter)
+			}
+			// Compare names in Go: SQL Server ignores trailing spaces in string comparisons.
+			var rules []gwmodels.MCPProxyToolRule
+			if err := scoped().Select("id", "tool_name", "mcp_proxy_issuer_id").Find(&rules).Error; err != nil {
+				return fmt.Errorf("failed to list mcp proxy tool rules to prune: %w", err)
+			}
+			stale := make([]uuid.UUID, 0, len(rules))
+			affected := make(map[uuid.UUID]struct{})
+			for _, rule := range rules {
+				if _, ok := listed[rule.ToolName]; !ok {
+					stale = append(stale, rule.UUID)
+					affected[rule.IssuerUUID] = struct{}{}
+				}
+			}
+			removed = 0 // the callback may run again; count only this attempt
+			for _, chunk := range dbx.Chunks(stale) {
+				res := scoped().Where("id IN ?", chunk).Delete(&gwmodels.MCPProxyToolRule{})
+				if res.Error != nil {
+					return fmt.Errorf("failed to prune mcp proxy tool rules: %w", res.Error)
+				}
+				removed += res.RowsAffected
+			}
+			if removed == 0 {
+				return nil
+			}
+			for issuerID := range affected {
+				var issuer gwmodels.MCPProxyIssuer
+				if err := r.conn(locked).Where("org_id = ? AND mcp_proxy_id = ? AND id = ?", orgID, proxyID, issuerID).First(&issuer).Error; err != nil {
+					return fmt.Errorf("failed to read pruned mcp proxy issuer: %w", err)
+				}
+				next := dbx.Now()
+				if !next.After(issuer.UpdatedAt) {
+					next = issuer.UpdatedAt.Add(time.Microsecond)
+				}
+				if err := r.conn(locked).Model(&gwmodels.MCPProxyIssuer{}).
+					Where("org_id = ? AND mcp_proxy_id = ? AND id = ?", orgID, proxyID, issuerID).
+					Update("updated_at", next).Error; err != nil {
+					return fmt.Errorf("failed to advance pruned mcp proxy issuer revision: %w", err)
+				}
+			}
+			return nil
+		})
+		if err == nil {
+			deleted += removed
 		}
-		deleted += res.RowsAffected
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			continue // The proxy was removed after the initial scan.
+		}
+		if err != nil {
+			return deleted, err
+		}
 	}
 	return deleted, nil
 }

@@ -17,14 +17,15 @@
  */
 
 import { useCallback, useState } from "react";
-import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { useGetMCPServer, useUpdateMCPServer } from "@agent-management-platform/api-client";
-import { absoluteRouteMap, INPUT_LIMITS, type MCPServer } from "@agent-management-platform/types";
+import { INPUT_LIMITS, type MCPServer } from "@agent-management-platform/types";
 import { PageLayout, TextInput, useReturnTo } from "@agent-management-platform/views";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
   getErrorMessage,
   managedLockReason,
+  mcpServerPaths,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { Alert, Button, Grid, Skeleton, Stack } from "@wso2/oxygen-ui";
@@ -36,13 +37,14 @@ const versionOf = (server: MCPServer) => {
 
 /** Changes an MCP server's name, version and description. */
 export function EditMCPServer() {
-  const { orgId = "", mcpServerId = "" } = useParams<{ orgId: string; mcpServerId: string }>();
+  const { orgId = "", projectId, mcpServerId = "" } = useParams<{
+    orgId: string;
+    projectId?: string;
+    mcpServerId: string;
+  }>();
   const navigate = useNavigate();
   const canUpdate = useFeatureAccess("mcp_server_update");
-  const viewPath = generatePath(
-    absoluteRouteMap.children.org.children.mcpServers.children.view.path,
-    { orgId, mcpServerId },
-  );
+  const viewPath = mcpServerPaths(orgId, projectId).view(mcpServerId);
   const returnTo = useReturnTo(viewPath);
   const { data: server, isLoading, error } = useGetMCPServer({ orgName: orgId, mcpServerId });
 

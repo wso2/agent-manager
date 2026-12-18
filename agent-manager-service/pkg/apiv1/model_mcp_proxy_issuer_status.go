@@ -19,6 +19,8 @@ var _ MappedNullable = &McpProxyIssuerStatus{}
 
 // McpProxyIssuerStatus Derived state of an issuer. Server-populated and ignored on input.
 type McpProxyIssuerStatus struct {
+	// Opaque version to send as If-Match when replacing or deleting this issuer.
+	Revision *string `json:"revision,omitempty"`
 	// False when no identity provider of the organization has the issuer any more; it is then not rendered, and its rules cannot be changed.
 	Trusted            *bool                      `json:"trusted,omitempty"`
 	ConnectedAgents    []McpProxyIssuerAgent      `json:"connectedAgents,omitempty"`
@@ -41,6 +43,38 @@ func NewMcpProxyIssuerStatus() *McpProxyIssuerStatus {
 func NewMcpProxyIssuerStatusWithDefaults() *McpProxyIssuerStatus {
 	this := McpProxyIssuerStatus{}
 	return &this
+}
+
+// GetRevision returns the Revision field value if set, zero value otherwise.
+func (o *McpProxyIssuerStatus) GetRevision() string {
+	if o == nil || IsNil(o.Revision) {
+		var ret string
+		return ret
+	}
+	return *o.Revision
+}
+
+// GetRevisionOk returns a tuple with the Revision field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *McpProxyIssuerStatus) GetRevisionOk() (*string, bool) {
+	if o == nil || IsNil(o.Revision) {
+		return nil, false
+	}
+	return o.Revision, true
+}
+
+// HasRevision returns a boolean if a field has been set.
+func (o *McpProxyIssuerStatus) HasRevision() bool {
+	if o != nil && !IsNil(o.Revision) {
+		return true
+	}
+
+	return false
+}
+
+// SetRevision gets a reference to the given string and assigns it to the Revision field.
+func (o *McpProxyIssuerStatus) SetRevision(v string) {
+	o.Revision = &v
 }
 
 // GetTrusted returns the Trusted field value if set, zero value otherwise.
@@ -181,6 +215,9 @@ func (o McpProxyIssuerStatus) MarshalJSON() ([]byte, error) {
 
 func (o McpProxyIssuerStatus) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.Revision) {
+		toSerialize["revision"] = o.Revision
+	}
 	if !IsNil(o.Trusted) {
 		toSerialize["trusted"] = o.Trusted
 	}

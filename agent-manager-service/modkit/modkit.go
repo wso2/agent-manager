@@ -289,6 +289,12 @@ const (
 	// ResourceMCPServer is an MCP server; its ID is the server's id and
 	// Object carries its handle.
 	ResourceMCPServer = "mcp_server"
+	// ResourceModel is a Model; its ID is the Model's id and Object is the
+	// Model as CoreAPI returns it.
+	ResourceModel = "model"
+	// ResourceModelEndpoint is a model endpoint; its ID is the endpoint's id
+	// and Object is the endpoint as CoreAPI returns it.
+	ResourceModelEndpoint = "model_endpoint"
 	// ResourceEventDestination is a notification channel; its ID is the
 	// channel's id and Object carries its "handle" and "name". A module that names channels
 	// may refuse its delete in Validate.
@@ -369,6 +375,15 @@ const (
 	EventMCPServerCreated   = "mcp_server.created"
 	EventMCPServerUpdated   = "mcp_server.updated"
 	EventMCPServerDeleted   = "mcp_server.deleted"
+	// The Model and model endpoint events carry the resource as CoreAPI
+	// returns it. They are raised in the transaction of the change.
+	EventModelCreated         = "model.created"
+	EventModelUpdated         = "model.updated"
+	EventModelDeleted         = "model.deleted"
+	EventModelEndpointCreated = "model_endpoint.created"
+	EventModelEndpointUpdated = "model_endpoint.updated"
+	EventModelEndpointDeleted = "model_endpoint.deleted"
+
 	// The LLM provider template events carry the organization's own template
 	// as CoreAPI returns it, with "managed" as for an LLM provider; the
 	// deleted event carries its id, handle and display name. They are raised
@@ -378,9 +393,10 @@ const (
 	EventLLMProviderTemplateDeleted = "llm_provider_template.deleted"
 	// The subscription plan events carry the plan as CoreAPI returns it.
 	// They are raised in the transaction of the change; a deprecation is
-	// an update (a plan is never deleted).
+	// an update. A plan is deleted only while nothing uses it.
 	EventSubscriptionPlanCreated = "subscription_plan.created"
 	EventSubscriptionPlanUpdated = "subscription_plan.updated"
+	EventSubscriptionPlanDeleted = "subscription_plan.deleted"
 )
 
 // Event is an asynchronous notification.
@@ -552,8 +568,67 @@ type Upstream struct {
 	Ref        string `json:"ref,omitempty"`
 	AuthType   string `json:"authType,omitempty"`
 	AuthHeader string `json:"authHeader,omitempty"`
+	// APIVersion is the provider API version a request sends, such as Azure
+	// OpenAI's api-version; empty when the provider takes none.
+	APIVersion string `json:"apiVersion,omitempty"`
 	// Credential is the zero CredentialRef when the endpoint has none.
 	Credential CredentialRef `json:"credential"`
+}
+
+// Model is the name clients send in a request's `model`, served by one or
+// more LLM provider targets through the model endpoints it names.
+type Model struct {
+	ID          string `json:"id"`
+	Handle      string `json:"handle"`
+	DisplayName string `json:"displayName"`
+	Description string `json:"description,omitempty"`
+	Version     string `json:"version"`
+	// ModelName is what clients send in `model`; unique in the organization.
+	ModelName string `json:"modelName"`
+	// Endpoints are the handles of the model endpoints that serve the Model.
+	Endpoints []string      `json:"endpoints"`
+	Targets   []ModelTarget `json:"targets"`
+	// Routing picks a target per request; nil with a single target.
+	Routing   *ModelRouting `json:"routing,omitempty"`
+	UpdatedAt time.Time     `json:"updatedAt"`
+}
+
+// ModelTarget is one LLM provider of a Model, with the model name it knows.
+type ModelTarget struct {
+	// ProviderID and Provider are the LLM provider's id and handle.
+	ProviderID string `json:"providerId"`
+	Provider   string `json:"provider"`
+	Name       string `json:"name"`
+	Alias      string `json:"alias,omitempty"`
+}
+
+// RoutingName is how routing parameters name the target: its alias, or its name.
+func (t ModelTarget) RoutingName() string {
+	if t.Alias != "" {
+		return t.Alias
+	}
+	return t.Name
+}
+
+// ModelRouting names a routing policy and its parameters.
+type ModelRouting struct {
+	Policy  string         `json:"policy"`
+	Version string         `json:"version"`
+	Params  map[string]any `json:"params,omitempty"`
+}
+
+// ModelEndpoint is an API clients call to reach Models. BuiltIn marks
+// `openai`, which every gateway that serves Models provisions itself.
+type ModelEndpoint struct {
+	ID            string    `json:"id"`
+	Handle        string    `json:"handle"`
+	DisplayName   string    `json:"displayName"`
+	Description   string    `json:"description,omitempty"`
+	Version       string    `json:"version"`
+	Context       string    `json:"context"`
+	InboundFormat string    `json:"inboundFormat"`
+	BuiltIn       bool      `json:"builtIn,omitempty"`
+	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
 // CredentialRef names a credential the core keeps for one endpoint of a
@@ -659,6 +734,15 @@ type CoreAPI interface {
 	// own transaction, until tx ends, so that changes to the agent made
 	// meanwhile wait; it returns the agent, or ErrNotFound.
 	LockAgent(ctx context.Context, tx *gorm.DB, orgID, agentID string) (Agent, error)
+	// LockSubscriptionPlan locks a subscription plan's row, by its handle,
+	// inside tx until tx ends, and returns the plan, or ErrNotFound;
+	// LockSubscriptionPlanByID locks the plan with the id, never another
+	// with its handle. A write that starts using a plan (a subscription on
+	// it, an MCP proxy offering it) takes this lock, so it either lands
+	// before a deletion of the plan counts what uses it, or finds the plan
+	// gone.
+	LockSubscriptionPlan(ctx context.Context, tx *gorm.DB, orgID, handle string) (SubscriptionPlan, error)
+	LockSubscriptionPlanByID(ctx context.Context, tx *gorm.DB, orgID, planID string) (SubscriptionPlan, error)
 	// GetLLMProviderTemplate is the built-in or organization template with
 	// the handle; ListLLMProviderTemplates lists them, the built-in ones first.
 	GetLLMProviderTemplate(ctx context.Context, orgID, handle string) (LLMProviderTemplate, error)
@@ -673,6 +757,19 @@ type CoreAPI interface {
 	GetMCPServer(ctx context.Context, orgID, handle string) (MCPServer, error)
 	GetMCPServerByID(ctx context.Context, orgID, id string) (MCPServer, error)
 	ListMCPServers(ctx context.Context, orgID string) ([]MCPServer, error)
+	// GetModel and GetModelByID are the Model with the handle or the id;
+	// ListModels lists the organization's, oldest first.
+	GetModel(ctx context.Context, orgID, handle string) (Model, error)
+	GetModelByID(ctx context.Context, orgID, id string) (Model, error)
+	ListModels(ctx context.Context, orgID string) ([]Model, error)
+	// ListModelsTargeting lists the organization's Models with a target on the LLM provider with the id, oldest
+	// first.
+	ListModelsTargeting(ctx context.Context, orgID, providerID string) ([]Model, error)
+	// GetModelEndpoint is the endpoint with the handle, the built-in `openai`
+	// included; ListModelEndpoints lists them, the built-in one first.
+	GetModelEndpoint(ctx context.Context, orgID, handle string) (ModelEndpoint, error)
+	GetModelEndpointByID(ctx context.Context, orgID, id string) (ModelEndpoint, error)
+	ListModelEndpoints(ctx context.Context, orgID string) ([]ModelEndpoint, error)
 	// ListTrustedIssuers lists the organization's identity providers with issuers.
 	ListTrustedIssuers(ctx context.Context, orgID string) ([]TrustedIssuer, error)
 	// GetSubscriptionPlan and GetSubscriptionPlanByID are the plan with the
@@ -689,10 +786,18 @@ type CoreAPI interface {
 	// Invalid conditions are refused with an error that says why
 	// (subscriptionplan.ValidationError).
 	ApplySubscriptionPlanSourceChange(ctx context.Context, change SubscriptionPlanSourceChange) error
-	// DeprecateSubscriptionPlanFromSource follows a plan deleted at its
-	// source, at occurredAt there, by deprecating it. A plan that is gone or
-	// deprecated, or created after occurredAt, is left as it is.
-	DeprecateSubscriptionPlanFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
+	// DeprecateSubscriptionPlanFromSource follows a plan deprecated at its
+	// source (origin), at occurredAt there, by deprecating it. A plan that is
+	// gone or deprecated, created after occurredAt, or made elsewhere (another
+	// origin), is left as it is.
+	DeprecateSubscriptionPlanFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error
+	// DeleteSubscriptionPlanFromSource follows a plan deleted at its source
+	// (origin), at occurredAt there, by deleting it here too. A plan that is
+	// gone, created after occurredAt, or made elsewhere (another origin), is
+	// left as it is; a plan that has subscriptions here, or that a listing
+	// (draft or published) or an MCP proxy here offers, is deprecated instead,
+	// so nothing is left offering a plan that is gone.
+	DeleteSubscriptionPlanFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error
 	// ReadCredential returns the value of a credential an Upstream names.
 	// Every read is recorded in the audit trail as a credential read by the
 	// calling module, so a module reads it only when it needs the value, and

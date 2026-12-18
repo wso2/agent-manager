@@ -130,18 +130,25 @@ type agentConfigurationService struct {
 	aiApplicationService      *AIApplicationService
 	ocClient                  modkit.CoreAPI
 	logger                    *slog.Logger
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// // models, modelKeys and modelDeployments serve type `model` configurations; set by SetModelBinding.
+	// models           *gwrepo.ModelRepo
+	// modelKeys        *ModelEndpointAPIKeyService
+	// modelDeployments *ModelDeploymentService
 }
 
 // rollbackResource tracks a proxy, its deployment, and API keys for cleanup
 type rollbackResource struct {
 	proxyHandle      string
 	deploymentID     uuid.UUID
-	proxyAPIKeyID    string                         // API key created for the proxy
-	providerAPIKeyID string                         // API key name created for the provider
-	providerUUID     string                         // UUID of the provider (needed to revoke the provider API key)
-	mappingKey       *gwmodels.EnvAgentModelMapping // env mapping to revert (HIGH-4, Scenario A only): config and environment
-	oldProxyUUID     uuid.UUID                      // old proxy UUID to restore in the mapping on rollback (HIGH-4, Scenario A only)
-	gatewayID        string                         // Gateway hosting deploymentID — required to undeploy before delete
+	proxyAPIKeyID    string // API key created for the proxy
+	providerAPIKeyID string // API key name created for the provider
+	providerUUID     string // UUID of the provider (needed to revoke the provider API key)
+	// extraProviderKeys are the keys minted on a multi-provider proxy's additional providers.
+	extraProviderKeys []providerKeyRef
+	mappingKey        *gwmodels.EnvAgentModelMapping // env mapping to revert (HIGH-4, Scenario A only): config and environment
+	oldProxyUUID      uuid.UUID                      // old proxy UUID to restore in the mapping on rollback (HIGH-4, Scenario A only)
+	gatewayID         string                         // Gateway hosting deploymentID — required to undeploy before delete
 	// AI application rollback fields — only set when EnsureAndBind created a new app.
 	createdNewApp  bool
 	appAgentID     string
@@ -686,6 +693,13 @@ func (s *agentConfigurationService) ListLLMConfigAPIKeys(
 	if s.llmProxyAPIKeyService == nil {
 		return nil, fmt.Errorf("API key service is not configured")
 	}
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if b, ok, err := s.modelBindingForKeys(ctx, ouID, projectName, agentName, configUUID, envName); err != nil || ok {
+	// 	if err != nil {
+	// 		return nil, err
+	// 	}
+	// 	return s.listModelBindingKeys(ctx, ouID, b)
+	// }
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return nil, err
@@ -704,6 +718,13 @@ func (s *agentConfigurationService) CreateLLMConfigAPIKey(
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
 		return nil, err
 	}
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if b, ok, err := s.modelBindingForKeys(ctx, ouID, projectName, agentName, configUUID, envName); err != nil || ok {
+	// 	if err != nil {
+	// 		return nil, err
+	// 	}
+	// 	return s.reissueModelBindingKey(ctx, ouID, b, req)
+	// }
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return nil, err
@@ -722,6 +743,16 @@ func (s *agentConfigurationService) RotateLLMConfigAPIKey(
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
 		return nil, err
 	}
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if b, ok, err := s.modelBindingForKeys(ctx, ouID, projectName, agentName, configUUID, envName); err != nil || ok {
+	// 	if err != nil {
+	// 		return nil, err
+	// 	}
+	// 	if keyName != b.KeyName {
+	// 		return nil, gwerr.ErrAPIKeyNotFound
+	// 	}
+	// 	return s.modelKeys.RotateAPIKey(ctx, ouID, b.EndpointHandle, b.KeyName, req)
+	// }
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return nil, err
@@ -739,6 +770,16 @@ func (s *agentConfigurationService) RevokeLLMConfigAPIKey(
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
 		return err
 	}
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if b, ok, err := s.modelBindingForKeys(ctx, ouID, projectName, agentName, configUUID, envName); err != nil || ok {
+	// 	if err != nil {
+	// 		return err
+	// 	}
+	// 	if keyName != b.KeyName {
+	// 		return gwerr.ErrAPIKeyNotFound
+	// 	}
+	// 	return s.modelKeys.RevokeAPIKey(ctx, ouID, b.EndpointHandle, b.KeyName)
+	// }
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return err
@@ -871,6 +912,9 @@ func (s *agentConfigurationService) Create(ctx context.Context, ouID, projectNam
 	switch req.Type {
 	case gwmodels.AgentConfigTypeMCP:
 		return s.createMCPConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// case gwmodels.AgentConfigTypeModel:
+	// 	return s.createModelConfig(ctx, ouID, projectName, agentID, req)
 	default:
 		return s.createLLMConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
 	}
@@ -900,6 +944,12 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 		handles = append(handles, envMapping.ProviderName)
 		if err := envMapping.Configuration.Resilience.Validate(); err != nil {
 			return nil, fmt.Errorf("%w: environment %s: %w", httpx.ErrInvalidInput, envName, err)
+		}
+		if envMapping.Routing != nil {
+			if err := validateRoutingRequest(envMapping.Routing); err != nil {
+				return nil, fmt.Errorf("environment %s: %w", envName, err)
+			}
+			handles = append(handles, routingProviderHandles(envMapping.ProviderName, envMapping.Routing)...)
 		}
 	}
 	if err := s.ValidateProvidersInCatalog(ctx, ouID, handles); err != nil {
@@ -992,25 +1042,29 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 		}
 
 		// External ops — no transaction held.
-		proxyConfig, providerAPIKeyID, providerUUID, scopedID, err := s.buildLLMProxyConfig(ctx, config, env.Name, envMapping)
+		proxyConfig, providerAPIKeyID, providerUUID, scopedID, extraKeys, err := s.buildLLMProxyConfig(ctx, config, env.Name, envMapping)
 		if err != nil {
 			s.processRollBack(ctx, rollbackResources, ouID, config.UUID)
 			return nil, fmt.Errorf("failed to build proxy config for environment %s: %w", envName, err)
 		}
+		// Track provider credentials immediately so they are cleaned up even if proxy creation fails.
+		rollbackResources = append(rollbackResources, rollbackResource{
+			providerAPIKeyID:  providerAPIKeyID,
+			providerUUID:      providerUUID,
+			extraProviderKeys: extraKeys,
+		})
+		// Capture index immediately after append to avoid fragile len(slice)-1 indexing below.
+		rbIdx := len(rollbackResources) - 1
 
 		// Resolve gateway where the provider is deployed (ensures proxy uses the same gateway)
 		gateway, err := s.resolveGatewayForProvider(ctx, providerUUID, ouID, envUUID, policy)
+		if err == nil {
+			err = s.requireAdditionalOnGateway(ctx, ouID, gateway.UUID, proxyConfig.Configuration)
+		}
 		if err != nil {
 			s.processRollBack(ctx, rollbackResources, ouID, config.UUID)
 			return nil, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
 		}
-		// Track provider credentials immediately so they are cleaned up even if proxy creation fails.
-		rollbackResources = append(rollbackResources, rollbackResource{
-			providerAPIKeyID: providerAPIKeyID,
-			providerUUID:     providerUUID,
-		})
-		// Capture index immediately after append to avoid fragile len(slice)-1 indexing below.
-		rbIdx := len(rollbackResources) - 1
 
 		proxy, err := s.llmProxyService.Create(ctx, ouID, createdBy, proxyConfig)
 		if err != nil {
@@ -1532,23 +1586,27 @@ func (s *agentConfigurationService) processEnvProviderChange(
 		"oldProviderUUID", existingMapping.LLMProxy.Configuration.Provider,
 		"newProviderName", envMapping.ProviderName)
 
-	proxyConfig, providerAPIKeyID, providerUUID, scopedID, err := s.buildLLMProxyConfig(ctx, config, env.Name, envMapping)
+	proxyConfig, providerAPIKeyID, providerUUID, scopedID, extraKeys, err := s.buildLLMProxyConfig(ctx, config, env.Name, envMapping)
 	if err != nil {
 		return "", rollbackResource{}, pendingAppBinding{}, fmt.Errorf("failed to build proxy config for environment %s: %w", envName, err)
 	}
 
-	// Resolve gateway where the new provider is deployed
-	gateway, err := s.resolveGatewayForProvider(ctx, providerUUID, ouID, envUUID, policy)
-	if err != nil {
-		return "", rollbackResource{}, pendingAppBinding{}, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
-	}
-
 	// Register provider credentials immediately so they are cleaned up on any subsequent failure.
 	rbRes = rollbackResource{
-		providerAPIKeyID: providerAPIKeyID,
-		providerUUID:     providerUUID,
-		mappingKey:       &gwmodels.EnvAgentModelMapping{ConfigUUID: existingMapping.ConfigUUID, EnvironmentUUID: existingMapping.EnvironmentUUID},
-		oldProxyUUID:     existingMapping.LLMProxyUUID,
+		providerAPIKeyID:  providerAPIKeyID,
+		providerUUID:      providerUUID,
+		extraProviderKeys: extraKeys,
+		mappingKey:        &gwmodels.EnvAgentModelMapping{ConfigUUID: existingMapping.ConfigUUID, EnvironmentUUID: existingMapping.EnvironmentUUID},
+		oldProxyUUID:      existingMapping.LLMProxyUUID,
+	}
+
+	// Resolve gateway where the new provider is deployed
+	gateway, err := s.resolveGatewayForProvider(ctx, providerUUID, ouID, envUUID, policy)
+	if err == nil {
+		err = s.requireAdditionalOnGateway(ctx, ouID, gateway.UUID, proxyConfig.Configuration)
+	}
+	if err != nil {
+		return "", rbRes, pendingAppBinding{}, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
 	}
 
 	proxy, err := s.llmProxyService.Create(ctx, ouID, gwmodels.UserRoleSystem, proxyConfig)
@@ -1659,9 +1717,15 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 		return rollbackResource{}, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
 	}
 
-	proxyConfig, providerUUID, err := s.buildLLMProxyUpdateConfig(ctx, config, envMapping, existingMapping.LLMProxy)
+	// Providers an earlier save could not release are released first, so this one may route to them again.
+	s.releaseDroppedProviders(ctx, ouID, existingMapping.LLMProxy.Handle, existingMapping.LLMProxy.UUID)
+	proxyConfig, providerUUID, minted, err := s.buildLLMProxyUpdateConfig(ctx, config, envMapping, existingMapping.LLMProxy)
 	if err != nil {
 		return rollbackResource{}, fmt.Errorf("failed to build proxy config for environment %s: %w", envName, err)
+	}
+	if err := s.requireAdditionalOnGateway(ctx, ouID, gateway.UUID, proxyConfig.Configuration); err != nil {
+		s.revokeMintedKeys(ctx, ouID, minted)
+		return rollbackResource{}, fmt.Errorf("environment %s: %w", envName, err)
 	}
 
 	// LLMProxy.Handle is gorm:"-"; the repository backfills it from Configuration.Name.
@@ -1673,8 +1737,20 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 	proxyConfig.CreatedBy = existingMapping.LLMProxy.CreatedBy
 	proxyConfig.Status = existingMapping.LLMProxy.Status
 
-	updatedProxy, err := s.llmProxyService.Update(ctx, proxyHandle, ouID, proxyConfig)
+	// A provider the update drops keeps its record and stored key until the save can no longer be rolled back:
+	// restoring the prior configuration needs them.
+	updatedProxy, err := s.llmProxyService.Update(gwrepo.KeepDroppedProviders(ctx), proxyHandle, ouID, proxyConfig)
+	if errors.Is(err, errProxyUpdateCommitted) {
+		// The new configuration, and the keys it names, are saved: restore the prior one before revoking them.
+		return rollbackResource{
+			proxyHandle:       proxyHandle,
+			priorProxyConfig:  existingMapping.LLMProxy,
+			providerUUID:      providerUUID,
+			extraProviderKeys: minted,
+		}, fmt.Errorf("failed to update proxy for environment %s: %w", envName, err)
+	}
 	if err != nil {
+		s.revokeMintedKeys(ctx, ouID, minted)
 		return rollbackResource{}, fmt.Errorf("failed to update proxy for environment %s: %w", envName, err)
 	}
 
@@ -1687,9 +1763,10 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 	existingDeployment, err := s.llmProxyDeploymentService.CurrentDeployment(ctx, updatedProxy, ouID, gateway.UUID)
 	if err != nil {
 		return rollbackResource{
-			proxyHandle:      proxyHandle,
-			priorProxyConfig: existingMapping.LLMProxy,
-			providerUUID:     providerUUID,
+			proxyHandle:       proxyHandle,
+			priorProxyConfig:  existingMapping.LLMProxy,
+			providerUUID:      providerUUID,
+			extraProviderKeys: minted,
 		}, fmt.Errorf("failed to get the current deployment for environment %s: %w", envName, err)
 	}
 
@@ -1698,9 +1775,10 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 		"the agent's model configuration changed")
 	if err != nil {
 		return rollbackResource{
-			proxyHandle:      proxyHandle,
-			priorProxyConfig: existingMapping.LLMProxy,
-			providerUUID:     providerUUID,
+			proxyHandle:       proxyHandle,
+			priorProxyConfig:  existingMapping.LLMProxy,
+			providerUUID:      providerUUID,
+			extraProviderKeys: minted,
 		}, fmt.Errorf("failed to redeploy proxy for environment %s: %w", envName, err)
 	}
 
@@ -1734,6 +1812,7 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 			priorProxyConfig:       existingMapping.LLMProxy,
 			providerUUID:           providerUUID,
 			restoreDeploymentID:    restoreDeploymentID,
+			extraProviderKeys:      minted,
 		}, fmt.Errorf("failed to update policy configuration for environment %s: %w", envName, err)
 	}
 
@@ -1749,6 +1828,10 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 	// Scenario B preserves the proxy handle and context path, so the proxy URL and secret reference
 	// are identical to what is already injected. Skip Component CR and ReleaseBinding updates to
 	// avoid triggering an unnecessary agent pod restart.
+
+	// The providers the proxy no longer routes to lose its record, its stored key and the key itself. One another
+	// update routes to again keeps all three; one a failed release leaves is released by the next save.
+	s.releaseDroppedProviders(ctx, ouID, proxyHandle, updatedProxy.UUID)
 
 	return rollbackResource{providerUUID: providerUUID}, nil
 }
@@ -1772,19 +1855,22 @@ func (s *agentConfigurationService) processNewEnv(
 		"environment", envName,
 		"providerName", envMapping.ProviderName)
 
-	proxyConfig, providerAPIKeyID, providerUUID, scopedID, err := s.buildLLMProxyConfig(ctx, config, env.Name, envMapping)
+	proxyConfig, providerAPIKeyID, providerUUID, scopedID, extraKeys, err := s.buildLLMProxyConfig(ctx, config, env.Name, envMapping)
 	if err != nil {
 		return rollbackResource{}, pendingAppBinding{}, fmt.Errorf("failed to build proxy config for environment %s: %w", envName, err)
 	}
 
+	// Register provider credentials immediately so they are cleaned up on any subsequent failure.
+	rbRes := rollbackResource{providerAPIKeyID: providerAPIKeyID, providerUUID: providerUUID, extraProviderKeys: extraKeys}
+
 	// Resolve gateway where the provider is deployed
 	gateway, err := s.resolveGatewayForProvider(ctx, providerUUID, ouID, envUUID, policy)
-	if err != nil {
-		return rollbackResource{}, pendingAppBinding{}, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
+	if err == nil {
+		err = s.requireAdditionalOnGateway(ctx, ouID, gateway.UUID, proxyConfig.Configuration)
 	}
-
-	// Register provider credentials immediately so they are cleaned up on any subsequent failure.
-	rbRes := rollbackResource{providerAPIKeyID: providerAPIKeyID, providerUUID: providerUUID}
+	if err != nil {
+		return rbRes, pendingAppBinding{}, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
+	}
 
 	proxy, err := s.llmProxyService.Create(ctx, ouID, gwmodels.UserRoleSystem, proxyConfig)
 	if err != nil {
@@ -2399,91 +2485,11 @@ func (s *agentConfigurationService) UpdateMCP(ctx context.Context, configUUID uu
 	return s.updateMCPConfig(ctx, config, ouID, projectName, agentName, req)
 }
 
-// Update updates an existing configuration with project and agent scoping validation.
-// External network calls (proxy create/update/deploy, API key generation) are performed outside
-// transactions. Only pure DB writes use short, focused transactions.
-//
-// NOTE: Partial failure across multiple environments is an accepted limitation (see SAGA.md).
-// On failure in env N, envs 1..N-1 may already be updated. Retry is possible but not idempotent.
-func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string,
+// updateNameAndVariables applies the parts of an update every configuration type shares: the name and description
+// (phase 1) and the environment variable names (phase 1b).
+func (s *agentConfigurationService) updateNameAndVariables(ctx context.Context, existingConfig *gwmodels.AgentConfiguration,
 	req gwmodels.UpdateAgentModelConfigRequest,
-) (*gwmodels.AgentModelConfigResponse, error) {
-	// Get existing configuration with all mappings
-	existingConfig, err := s.agentConfigRepo.GetByUUID(ctx, configUUID, ouID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, gwerr.ErrAgentConfigNotFound
-		}
-		return nil, fmt.Errorf("failed to get configuration: %w", err)
-	}
-
-	// Validate project and agent scoping
-	if existingConfig.ProjectName != projectName || existingConfig.AgentID != agentName {
-		return nil, gwerr.ErrAgentConfigNotFound
-	}
-
-	agent, err := LookupAgent(ctx, s.ocClient, ouID, projectName, agentName)
-	if err != nil {
-		return nil, fmt.Errorf("failed to validate agent: %w", err)
-	}
-	if !isExternalProvisioned(agent) {
-		return nil, fmt.Errorf("%w: configurations of hosted agents", httpx.ErrNotImplemented)
-	}
-	// Fail-closed: a GetComponent error above returns rather than defaulting to internal, which could corrupt CRs.
-	policy := placementPolicyFor(agent)
-
-	if existingConfig.TypeID == gwmodels.AgentConfigTypeIDMCP {
-		return s.updateMCPConfig(ctx, existingConfig, ouID, projectName, agentName, req)
-	}
-
-	// Load environments once; used to key existingEnvMap by name and to validate request envs.
-	allEnvs, err := ListEnvironments(ctx, s.ocClient, ouID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list environments: %w", err)
-	}
-	envMap := make(map[string]*modkit.Environment, len(allEnvs))
-	uuidToEnvName := make(map[string]string, len(allEnvs))
-	for _, e := range allEnvs {
-		envMap[e.Name] = e
-		uuidToEnvName[e.ID] = e.Name
-	}
-
-	// Build map of existing environment mappings for comparison, keyed by environment name.
-	// The request uses env names, so we must match by name (not UUID).
-	existingEnvMap := make(map[string]*gwmodels.EnvAgentModelMapping, len(existingConfig.EnvMappings))
-	for i := range existingConfig.EnvMappings {
-		envUUID := existingConfig.EnvMappings[i].EnvironmentUUID.String()
-		name := uuidToEnvName[envUUID]
-		if name == "" {
-			name = envUUID // fall back to UUID if env was deleted
-		}
-		existingEnvMap[name] = &existingConfig.EnvMappings[i]
-	}
-
-	// Validate all providers exist and are in catalog (if envMappings provided)
-	if req.EnvMappings != nil {
-		for envName, envMapping := range req.EnvMappings {
-			if err := envMapping.Configuration.Resilience.Validate(); err != nil {
-				return nil, fmt.Errorf("%w: environment %s: %w", httpx.ErrInvalidInput, envName, err)
-			}
-			provider, err := s.llmProviderRepo.GetByHandle(ctx, envMapping.ProviderName, ouID)
-			if err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					s.logger.Warn("Provider not found", "env", envName, "error", err)
-					return nil, fmt.Errorf("provider for environment %s not found: %w", envName, gwerr.ErrLLMProviderNotFound)
-				}
-				return nil, fmt.Errorf("failed to validate provider for environment %s: %w", envName, err)
-			}
-			if !provider.InCatalog {
-				return nil, fmt.Errorf("%w: provider %s must be in catalog for environment %s", httpx.ErrInvalidInput, envMapping.ProviderName, envName)
-			}
-		}
-	}
-
-	if err := s.requireProviderPlacements(ctx, ouID, req.EnvMappings, envMap, existingEnvMap, policy); err != nil {
-		return nil, err
-	}
-
+) error {
 	// Phase 1 — Short TX: update name/description only.
 	if req.Name != "" {
 		existingConfig.Name = req.Name
@@ -2495,7 +2501,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 		if err := s.db.Transaction(func(tx *gorm.DB) error {
 			return s.agentConfigRepo.Update(ctx, tx, existingConfig)
 		}); err != nil {
-			return nil, fmt.Errorf("failed to update configuration: %w", err)
+			return fmt.Errorf("failed to update configuration: %w", err)
 		}
 	}
 
@@ -2505,7 +2511,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	if len(req.EnvironmentVariables) > 0 {
 		if err := s.db.Transaction(func(tx *gorm.DB) error {
 			// Lock the rows so concurrent renames on the same config are serialised.
-			vars, err := s.envVariableRepo.ListByConfigForUpdate(ctx, tx, configUUID)
+			vars, err := s.envVariableRepo.ListByConfigForUpdate(ctx, tx, existingConfig.UUID)
 			if err != nil {
 				return fmt.Errorf("failed to load existing variable names: %w", err)
 			}
@@ -2548,10 +2554,119 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 			for _, ev := range req.EnvironmentVariables {
 				keyNameMap[ev.Key] = ev.Name
 			}
-			return s.envVariableRepo.UpdateVariableNames(ctx, tx, configUUID, keyNameMap)
+			return s.envVariableRepo.UpdateVariableNames(ctx, tx, existingConfig.UUID, keyNameMap)
 		}); err != nil {
-			return nil, fmt.Errorf("failed to update environment variable names: %w", err)
+			return fmt.Errorf("failed to update environment variable names: %w", err)
 		}
+	}
+
+	return nil
+}
+
+// Update updates an existing configuration with project and agent scoping validation.
+// External network calls (proxy create/update/deploy, API key generation) are performed outside
+// transactions. Only pure DB writes use short, focused transactions.
+//
+// NOTE: Partial failure across multiple environments is an accepted limitation (see SAGA.md).
+// On failure in env N, envs 1..N-1 may already be updated. Retry is possible but not idempotent.
+func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string,
+	req gwmodels.UpdateAgentModelConfigRequest,
+) (*gwmodels.AgentModelConfigResponse, error) {
+	// Get existing configuration with all mappings
+	existingConfig, err := s.agentConfigRepo.GetByUUID(ctx, configUUID, ouID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, gwerr.ErrAgentConfigNotFound
+		}
+		return nil, fmt.Errorf("failed to get configuration: %w", err)
+	}
+
+	// Validate project and agent scoping
+	if existingConfig.ProjectName != projectName || existingConfig.AgentID != agentName {
+		return nil, gwerr.ErrAgentConfigNotFound
+	}
+	agent, err := LookupAgent(ctx, s.ocClient, ouID, projectName, agentName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to validate agent: %w", err)
+	}
+	if !isExternalProvisioned(agent) {
+		return nil, fmt.Errorf("%w: configurations of hosted agents", httpx.ErrNotImplemented)
+	}
+	// Fail-closed: a GetComponent error above returns rather than defaulting to internal, which could corrupt CRs.
+	policy := placementPolicyFor(agent)
+
+	if existingConfig.TypeID == gwmodels.AgentConfigTypeIDMCP {
+		return s.updateMCPConfig(ctx, existingConfig, ouID, projectName, agentName, req)
+	}
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if existingConfig.TypeID == gwmodels.AgentConfigTypeIDModel {
+	// 	return s.updateModelConfig(ctx, existingConfig, ouID, projectName, agentName, req)
+	// }
+	// // An LLM provider configuration can't become a Model one: they are backed by different resources.
+	// for envName, m := range req.EnvMappings {
+	// 	if m.ModelID != "" {
+	// 		return nil, fmt.Errorf("%w: environment %s: this configuration binds an LLM provider; to bind a Model, delete it and create a new configuration with spec.model", httpx.ErrInvalidInput, envName)
+	// 	}
+	// }
+
+	// Load environments once; used to key existingEnvMap by name and to validate request envs.
+	allEnvs, err := ListEnvironments(ctx, s.ocClient, ouID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list environments: %w", err)
+	}
+	envMap := make(map[string]*modkit.Environment, len(allEnvs))
+	uuidToEnvName := make(map[string]string, len(allEnvs))
+	for _, e := range allEnvs {
+		envMap[e.Name] = e
+		uuidToEnvName[e.ID] = e.Name
+	}
+
+	// Build map of existing environment mappings for comparison, keyed by environment name.
+	// The request uses env names, so we must match by name (not UUID).
+	existingEnvMap := make(map[string]*gwmodels.EnvAgentModelMapping, len(existingConfig.EnvMappings))
+	for i := range existingConfig.EnvMappings {
+		envUUID := existingConfig.EnvMappings[i].EnvironmentUUID.String()
+		name := uuidToEnvName[envUUID]
+		if name == "" {
+			name = envUUID // fall back to UUID if env was deleted
+		}
+		existingEnvMap[name] = &existingConfig.EnvMappings[i]
+	}
+
+	// Validate all providers exist and are in catalog (if envMappings provided)
+	if req.EnvMappings != nil {
+		for envName, envMapping := range req.EnvMappings {
+			if err := envMapping.Configuration.Resilience.Validate(); err != nil {
+				return nil, fmt.Errorf("%w: environment %s: %w", httpx.ErrInvalidInput, envName, err)
+			}
+			provider, err := s.llmProviderRepo.GetByHandle(ctx, envMapping.ProviderName, ouID)
+			if err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					s.logger.Warn("Provider not found", "env", envName, "error", err)
+					return nil, fmt.Errorf("provider for environment %s not found: %w", envName, gwerr.ErrLLMProviderNotFound)
+				}
+				return nil, fmt.Errorf("failed to validate provider for environment %s: %w", envName, err)
+			}
+			if !provider.InCatalog {
+				return nil, fmt.Errorf("%w: provider %s must be in catalog for environment %s", httpx.ErrInvalidInput, envMapping.ProviderName, envName)
+			}
+			if envMapping.Routing != nil {
+				if err := validateRoutingRequest(envMapping.Routing); err != nil {
+					return nil, fmt.Errorf("environment %s: %w", envName, err)
+				}
+				if err := s.ValidateProvidersInCatalog(ctx, ouID, routingProviderHandles(envMapping.ProviderName, envMapping.Routing)); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+
+	if err := s.requireProviderPlacements(ctx, ouID, req.EnvMappings, envMap, existingEnvMap, policy); err != nil {
+		return nil, err
+	}
+
+	if err := s.updateNameAndVariables(ctx, existingConfig, req); err != nil {
+		return nil, err
 	}
 
 	// If no envMappings provided, return the updated config immediately.
@@ -2572,6 +2687,9 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	// Track resources for rollback and old proxies to clean up post-success.
 	var rollbackResources []rollbackResource
 	var proxiesToDelete []string
+	// replacedAdditional is the additional providers of each proxy in proxiesToDelete, whose keys go with it.
+	replacedAdditional := map[string][]gwmodels.LLMProxyAdditionalProvider{}
+	replacedUUID := map[string]uuid.UUID{}
 
 	// AI application bindings are deferred until every environment below
 	// succeeds — see flushPendingAppBindings.
@@ -2617,6 +2735,9 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 
 			if providerChanged {
 				// Scenario A: provider changed — create new proxy, update mapping, schedule old proxy for cleanup.
+				// The change repoints existingMapping at the new proxy, so read the old one's providers first.
+				oldAdditional := existingMapping.LLMProxy.Configuration.AdditionalProviders
+				oldUUID := existingMapping.LLMProxy.UUID
 				oldHandle, rbRes, pendingBind, err := s.processEnvProviderChange(
 					ctx, configUUID, existingConfig, env, envUUID, envName, envMapping, existingMapping, ouID, existingVarNames, policy, firstEnvName,
 				)
@@ -2631,6 +2752,8 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 				pendingAppBindings = append(pendingAppBindings, pendingBind)
 				if oldHandle != "" {
 					proxiesToDelete = append(proxiesToDelete, oldHandle)
+					replacedAdditional[oldHandle] = oldAdditional
+					replacedUUID[oldHandle] = oldUUID
 				}
 			} else {
 				// Scenario B: same provider — update proxy config and redeploy. No DB TX needed.
@@ -2675,6 +2798,8 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	for _, mapping := range existingEnvMap {
 		if mapping.LLMProxy != nil {
 			proxiesToDelete = append(proxiesToDelete, mapping.LLMProxy.Handle)
+			replacedAdditional[mapping.LLMProxy.Handle] = mapping.LLMProxy.Configuration.AdditionalProviders
+			replacedUUID[mapping.LLMProxy.Handle] = mapping.LLMProxy.UUID
 		}
 		removedEnvName := uuidToEnvName[mapping.EnvironmentUUID.String()]
 		isLastEnv := survivingEnvCount == 0
@@ -2696,6 +2821,9 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	cleanupErrors := 0
 	for _, proxyHandle := range proxiesToDelete {
 		s.logger.Info("Cleaning up replaced proxy", "proxyHandle", proxyHandle)
+		// Providers a failed release left recorded hold keys of the proxy as well.
+		cleanupErrors += len(s.releaseDroppedProviders(ctx, ouID, proxyHandle, replacedUUID[proxyHandle]))
+		cleanupErrors += len(s.revokeAdditionalProviderKeys(ctx, ouID, proxyHandle, replacedAdditional[proxyHandle]))
 
 		// The replaced proxy is still placed; undeploy it first, same as the whole-config
 		// deletion path (deleteLLMConfig) does.
@@ -2809,6 +2937,9 @@ func (s *agentConfigurationService) Delete(ctx context.Context, configUUID uuid.
 	switch existingConfig.TypeID {
 	case gwmodels.AgentConfigTypeIDMCP:
 		return s.deleteMCPConfig(ctx, existingConfig, ouID, projectName, agentName)
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// case gwmodels.AgentConfigTypeIDModel:
+	// 	return s.deleteModelConfig(ctx, existingConfig, ouID)
 	default:
 		return s.deleteLLMConfig(ctx, existingConfig, ouID, projectName, agentName)
 	}
@@ -2876,6 +3007,9 @@ func (s *agentConfigurationService) deleteLLMConfig(ctx context.Context, existin
 				"error", err,
 			)
 		}
+
+		s.releaseDroppedProviders(ctx, ouID, providerKeyName, mapping.LLMProxy.UUID)
+		s.revokeAdditionalProviderKeys(ctx, ouID, providerKeyName, mapping.LLMProxy.Configuration.AdditionalProviders)
 
 		// Revoke provider API key (only if provider auth was configured).
 		if mapping.LLMProxy.Configuration.UpstreamAuth != nil {
@@ -2981,6 +3115,10 @@ func (s *agentConfigurationService) DeleteForAgentDeletion(ctx context.Context, 
 	if existingConfig.TypeID == gwmodels.AgentConfigTypeIDMCP {
 		return s.deleteMCPConfigForAgentDeletion(ctx, existingConfig, ouID)
 	}
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if existingConfig.TypeID == gwmodels.AgentConfigTypeIDModel {
+	// 	return s.deleteModelConfig(ctx, existingConfig, ouID)
+	// }
 
 	s.logger.Info("Deleting agent configuration for agent deletion", "configUUID", existingConfig.UUID, "name", existingConfig.Name)
 
@@ -3022,6 +3160,13 @@ func (s *agentConfigurationService) DeleteForAgentDeletion(ctx context.Context, 
 			}
 		}
 
+		additionalErrs := s.releaseDroppedProviders(ctx, ouID, providerKeyName, mapping.LLMProxy.UUID)
+		additionalErrs = append(additionalErrs,
+			s.revokeAdditionalProviderKeys(ctx, ouID, providerKeyName, mapping.LLMProxy.Configuration.AdditionalProviders)...)
+		for _, err := range additionalErrs {
+			cleanupErrs = append(cleanupErrs, err.Error())
+		}
+
 		// Step 2: Revoke provider API key (only if provider auth was configured).
 		// ErrLLMProviderNotFound means already gone — idempotent.
 		if mapping.LLMProxy.Configuration.UpstreamAuth != nil {
@@ -3033,6 +3178,11 @@ func (s *agentConfigurationService) DeleteForAgentDeletion(ctx context.Context, 
 					cleanupErrs = append(cleanupErrs, fmt.Sprintf("revoke provider key %s: %v", providerKeyName, err))
 				}
 			}
+		}
+
+		// The proxy and its mapping name the keys a retry must revoke, so they stay while any of them remains.
+		if len(additionalErrs) > 0 {
+			continue
 		}
 
 		// Step 3: Undeploy proxy deployments.
@@ -3228,6 +3378,9 @@ func (s *agentConfigurationService) requireProviderPlacements(
 		if err != nil {
 			return fmt.Errorf("failed to get provider: %w", err)
 		}
+		if err := s.requireRoutingPlacements(ctx, ouID, requested[envName], envName, envUUID, policy); err != nil {
+			return err
+		}
 		if current := existing[envName]; current != nil && current.LLMProxy != nil &&
 			current.LLMProxy.Configuration.Provider == provider.UUID.String() {
 			continue
@@ -3238,6 +3391,24 @@ func (s *agentConfigurationService) requireProviderPlacements(
 			logger.GetLogger(ctx).Info("Refused LLM provider placement",
 				"ouID", ouID, "providerUUID", provider.UUID, "environmentUUID", envUUID, "error", err)
 			return fmt.Errorf("LLM provider %q in environment %s: %w", requested[envName].ProviderName, envName, err)
+		}
+	}
+	return nil
+}
+
+// requireRoutingPlacements checks that every provider the environment's routing names, besides the primary, is
+// placed where the environment's LLM proxies go, as the primary is.
+func (s *agentConfigurationService) requireRoutingPlacements(
+	ctx context.Context, ouID string, mapping gwmodels.EnvModelConfigRequest, envName string, envUUID uuid.UUID,
+	policy placementPolicy,
+) error {
+	for _, handle := range routingProviderHandles(mapping.ProviderName, mapping.Routing) {
+		p, err := s.llmProviderRepo.GetByHandle(ctx, handle, ouID)
+		if err != nil {
+			return fmt.Errorf("failed to get provider %s: %w", handle, err)
+		}
+		if err := policy.requireProvider(ctx, s.llmProxyDeploymentService, s.gatewayRepo, ouID, p.UUID, envUUID); err != nil {
+			return fmt.Errorf("LLM provider %q in environment %s: %w", handle, envName, err)
 		}
 	}
 	return nil
@@ -3422,16 +3593,19 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 	config *gwmodels.AgentConfiguration,
 	envName string,
 	envMapping gwmodels.EnvModelConfigRequest,
-) (*gwmodels.LLMProxy, string, string, string, error) {
+) (*gwmodels.LLMProxy, string, string, string, []providerKeyRef, error) {
 	project, err := LookupProject(ctx, s.ocClient, config.OUID, config.ProjectName)
 	if err != nil {
-		return nil, "", "", "", fmt.Errorf("failed to get project: %w", err)
+		return nil, "", "", "", nil, fmt.Errorf("failed to get project: %w", err)
 	}
 
 	// Get provider details
 	provider, err := s.llmProviderRepo.GetByHandle(ctx, envMapping.ProviderName, config.OUID)
 	if err != nil {
-		return nil, "", "", "", fmt.Errorf("failed to get provider: %w", err)
+		return nil, "", "", "", nil, fmt.Errorf("failed to get provider: %w", err)
+	}
+	if err := refuseModelsOnly(provider); err != nil {
+		return nil, "", "", "", nil, fmt.Errorf("%w: %w", httpx.ErrConflict, err)
 	}
 
 	providerHash := sha256.Sum256([]byte(provider.UUID.String()))
@@ -3447,7 +3621,7 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 	// Parse project UUID
 	projectUUID, err := uuid.Parse(project.ID)
 	if err != nil {
-		return nil, "", "", "", fmt.Errorf("invalid project UUID: %w", err)
+		return nil, "", "", "", nil, fmt.Errorf("invalid project UUID: %w", err)
 	}
 
 	// Build proxy configuration
@@ -3466,6 +3640,13 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 		},
 	}
 
+	// The additional providers' keys are named like the primary's: after the proxy.
+	extraKeys, err := s.applyRouting(ctx, config.OUID, provider, envMapping, proxyName, nil, &proxyConfig.Configuration)
+	if err != nil {
+		s.revokeMintedKeys(ctx, config.OUID, extraKeys)
+		return nil, "", "", "", nil, err
+	}
+
 	var upstreamAuthConfig gwmodels.UpstreamAuth
 
 	providerSecurityConfig := provider.Configuration.Security
@@ -3479,7 +3660,8 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 			// upstream contract can't carry fails with nothing to roll back.
 			upstreamHeader, err := providerUpstreamAPIKeyAuth(provider)
 			if err != nil {
-				return nil, "", "", "", err
+				s.revokeMintedKeys(ctx, config.OUID, extraKeys)
+				return nil, "", "", "", nil, err
 			}
 
 			apiKey, err := s.llmProviderAPIKeyService.CreateAPIKey(ctx, config.OUID, provider.UUID.String(), &gwmodels.CreateAPIKeyRequest{
@@ -3489,7 +3671,8 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 			})
 			s.logger.Info("Created provider API key", "providerUUID", provider.UUID.String(), "providerKeyName", proxyName)
 			if err != nil {
-				return nil, "", "", "", fmt.Errorf("failed to create api key for provider: %w", err)
+				s.revokeMintedKeys(ctx, config.OUID, extraKeys)
+				return nil, "", "", "", nil, fmt.Errorf("failed to create api key for provider: %w", err)
 			}
 
 			apiKeyId = apiKey.KeyID
@@ -3502,7 +3685,17 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 		}
 	}
 
-	return proxyConfig, apiKeyId, providerUUID, scopedID, nil
+	return proxyConfig, apiKeyId, providerUUID, scopedID, extraKeys, nil
+}
+
+// revokeMintedKeys revokes, best-effort, provider keys minted by an operation that then failed.
+func (s *agentConfigurationService) revokeMintedKeys(ctx context.Context, ouID string, keys []providerKeyRef) {
+	for _, k := range keys {
+		if err := s.llmProviderAPIKeyService.RevokeAPIKey(ctx, ouID, k.providerUUID, k.keyID); err != nil {
+			s.logger.Error("Failed to revoke a provider API key after a failed operation",
+				"providerUUID", k.providerUUID, "apiKeyID", k.keyID, "error", err)
+		}
+	}
 }
 
 // buildLLMProxyUpdateConfig builds a proxy config for the Update flow (Scenario B).
@@ -3513,10 +3706,10 @@ func (s *agentConfigurationService) buildLLMProxyUpdateConfig(
 	config *gwmodels.AgentConfiguration,
 	envMapping gwmodels.EnvModelConfigRequest,
 	existingProxy *gwmodels.LLMProxy,
-) (*gwmodels.LLMProxy, string, error) {
+) (*gwmodels.LLMProxy, string, []providerKeyRef, error) {
 	provider, err := s.llmProviderRepo.GetByHandle(ctx, envMapping.ProviderName, config.OUID)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to get provider: %w", err)
+		return nil, "", nil, fmt.Errorf("failed to get provider: %w", err)
 	}
 	providerUUID := provider.UUID.String()
 
@@ -3536,7 +3729,14 @@ func (s *agentConfigurationService) buildLLMProxyUpdateConfig(
 		},
 	}
 
-	return proxyConfig, providerUUID, nil
+	// A provider the proxy already routes to keeps its key; a new one gets a key named after the proxy.
+	minted, err := s.applyRouting(ctx, config.OUID, provider, envMapping, existingProxy.Handle,
+		existingProxy.Configuration.AdditionalProviders, &proxyConfig.Configuration)
+	if err != nil {
+		s.revokeMintedKeys(ctx, config.OUID, minted)
+		return nil, "", nil, err
+	}
+	return proxyConfig, providerUUID, minted, nil
 }
 
 // agentProxyAnnotations names the proxy's project and agent for the gateway's budget policy.
@@ -4152,6 +4352,11 @@ func (s *agentConfigurationService) rollbackProxies(ctx context.Context, resourc
 			s.undeployAndDeleteDeployment(ctx, res.proxyHandle, res.deploymentID, res.gatewayID, ouID)
 		}
 
+		// A proxy whose prior configuration is restored below keeps its new keys until the restore stops naming them.
+		if res.priorProxyConfig == nil {
+			s.revokeRollbackProviderKeys(ctx, ouID, res.extraProviderKeys)
+		}
+
 		// Revoke provider API key if one was created (CRIT-3).
 		if res.providerAPIKeyID != "" && res.providerUUID != "" {
 			if err := s.llmProviderAPIKeyService.RevokeAPIKey(ctx, ouID, res.providerUUID, res.providerAPIKeyID); err != nil {
@@ -4180,6 +4385,7 @@ func (s *agentConfigurationService) rollbackProxies(ctx context.Context, resourc
 			} else {
 				s.logger.Info("Restored prior proxy configuration during rollback",
 					"proxyHandle", res.proxyHandle)
+				s.revokeRollbackProviderKeys(ctx, ouID, res.extraProviderKeys)
 			}
 			s.restorePriorDeployment(res, ouID)
 			continue
@@ -4237,6 +4443,10 @@ func (s *agentConfigurationService) rollbackProxies(ctx context.Context, resourc
 
 // buildConfigResponse builds the full configuration response
 func (s *agentConfigurationService) buildConfigResponse(ctx context.Context, config *gwmodels.AgentConfiguration, policy placementPolicy) (*gwmodels.AgentModelConfigResponse, error) {
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// if config.TypeID == gwmodels.AgentConfigTypeIDModel && s.models != nil {
+	// 	return s.buildModelConfigResponse(ctx, config)
+	// }
 	// Get environment names
 	envs, err := ListEnvironments(ctx, s.ocClient, config.OUID)
 	if err != nil {
@@ -4276,6 +4486,9 @@ func (s *agentConfigurationService) buildConfigResponse(ctx context.Context, con
 					proxyInfo.ProviderName = gwutil.StrAsStrPointer(provider.Artifact.Handle)
 				}
 				proxyInfo.ProviderPolicies = provider.Configuration.Policies
+			}
+			if proxyInfo.ProviderName != nil {
+				proxyInfo.Routing = routingResponse(*proxyInfo.ProviderName, providerUUID, mapping.LLMProxy.Configuration)
 			}
 
 			// Add proxy URL for external agents (subsequent GET calls)
@@ -4410,6 +4623,9 @@ func (s *agentConfigurationService) buildExternalAgentConfigResponse(
 					proxyInfo.ProviderName = gwutil.StrAsStrPointer(provider.Artifact.Handle)
 				}
 				proxyInfo.ProviderPolicies = provider.Configuration.Policies
+			}
+			if proxyInfo.ProviderName != nil {
+				proxyInfo.Routing = routingResponse(*proxyInfo.ProviderName, providerUUID, mapping.LLMProxy.Configuration)
 			}
 
 			// Add credentials for external agents

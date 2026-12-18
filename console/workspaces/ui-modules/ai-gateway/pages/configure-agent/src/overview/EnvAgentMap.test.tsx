@@ -25,7 +25,7 @@ type Item = {
   uuid: string;
   name: string;
   type: string;
-  envMappings?: Record<string, { configuration: Record<string, string> }>;
+  envMappings?: Record<string, { configuration: Record<string, unknown> }>;
 };
 
 const state = vi.hoisted(() => ({
@@ -48,10 +48,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
   // Like the real hook, a disabled query (not an A2A agent) has no data.
   useGetAgentCard: (_params: unknown, options?: { enabled?: boolean }) =>
     options?.enabled === false ? { data: undefined, isLoading: false, isError: false } : state.card,
-  // The setup state checks for any config with a one-item page; the map lists every page.
-  useListAgentModelConfigs: () => state.llmList,
-  useListAgentMCPConfigs: () => state.mcpList,
-  // The map's full lists can still be loading after the setup state's one-item pages land.
   useListAllAgentModelConfigs: () =>
     state.fullListsPending ? { data: undefined, isError: false } : state.llmList,
   useListAllAgentMCPConfigs: () => state.mcpList,
@@ -134,7 +130,13 @@ const renderPanel = (external = true) =>
   );
 
 const map = () => state.mapProps as Record<string, never> & {
-  models: { name: string; subtitle?: string; avatarSrc?: string; onClick?: () => void }[];
+  models: {
+    name: string;
+    subtitle?: string;
+    avatarSrc?: string;
+    avatars?: { name: string; avatarSrc?: string }[];
+    onClick?: () => void;
+  }[];
   mcpServers: { name: string; subtitle?: string; onClick?: () => void }[];
 };
 
@@ -190,6 +192,35 @@ describe("EnvAgentMap", () => {
     ]);
   });
 
+  it("shows a routed LLM config with every provider it routes to", () => {
+    state.llmList = list([
+      {
+        uuid: "l1",
+        name: "chat",
+        type: "llm",
+        envMappings: {
+          default: {
+            configuration: {
+              providerName: "openai-prov",
+              routing: {
+                strategy: "roundRobin",
+                targets: [
+                  { providerName: "openai-prov", model: "gpt-4o-mini" },
+                  { providerName: "backup-prov", model: "gpt-4o-mini" },
+                ],
+              },
+            },
+          },
+        },
+      },
+    ]);
+    renderPanel();
+    expect(map().models.map((m) => [m.subtitle, m.avatars?.map((a) => a.name)])).toEqual([
+      ["openai-prov, backup-prov", ["openai-prov", "backup-prov"]],
+    ]);
+    expect(map().models[0].avatars?.[0].avatarSrc).toBe("/openai.svg");
+  });
+
   it("opens an LLM provider from the map", () => {
     renderPanel();
     act(() => map().models[0].onClick?.());
@@ -235,7 +266,7 @@ describe("EnvAgentMap", () => {
     });
     state.llmList = {
       data: agentConfigListFromDocuments(
-        { count: 1, list: [doc("AgentModelConfig", "chat", { providerName: "openai-prov" })], pagination: { count: 1, limit: 100, offset: 0 } } as never,
+        { count: 1, list: [doc("AgentModelConfig", "chat", { provider: "openai-prov" })], pagination: { count: 1, limit: 100, offset: 0 } } as never,
         "a",
       ),
       isError: false,
@@ -264,7 +295,7 @@ describe("EnvAgentMap", () => {
   it("adds LLM providers and MCP servers from the map", () => {
     renderPanel();
     act(() => (map().onAddModel as () => void)());
-    expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}/configure?tab=llm`);
+    expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}/configure?tab=llm&add=llm`);
     act(() => (map().onAddMcpServer as () => void)());
     expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}/configure?tab=tools`);
   });
@@ -275,13 +306,6 @@ describe("EnvAgentMap", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Unable to load the agent's LLM providers");
     expect(map().onAddModel).toBeUndefined();
     expect(map().onAddMcpServer).toBeDefined();
-  });
-
-  it("shows the map's skeleton, not an empty card, while the setup state loads", () => {
-    // The setup state's one-item pages haven't answered yet.
-    state.llmList = { data: undefined, isError: false };
-    renderPanel();
-    expect(screen.getByLabelText("Loading the agent map")).toBeInTheDocument();
   });
 
   it("shows the map as loading, not empty, until the config lists arrive", () => {
@@ -345,10 +369,14 @@ describe("EnvAgentMap", () => {
     expect(map().actions).toBeUndefined();
   });
 
-  it("leaves the page to the setup checklist while nothing is configured", () => {
+  it("is there for an agent with nothing configured, offering to add each part", () => {
     state.llmList = list([]);
     state.card = { data: null, isLoading: false, isError: false };
     renderPanel();
-    expect(screen.queryByTestId("agent-map")).not.toBeInTheDocument();
+    expect(screen.getByTestId("agent-map")).toBeInTheDocument();
+    expect(map()).toMatchObject({ models: [], mcpServers: [], interfaces: [], skills: [] });
+    expect(map().onAddModel).toBeDefined();
+    expect(map().onAddMcpServer).toBeDefined();
+    expect(map().onAddInterface).toBeDefined();
   });
 });

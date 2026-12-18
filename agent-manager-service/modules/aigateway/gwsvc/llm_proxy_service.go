@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -121,6 +122,12 @@ func (s *LLMProxyService) Create(ctx context.Context, ouID, createdBy string, pr
 	if providerModel == nil {
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
+	if err := refuseModelsOnly(providerModel); err != nil {
+		return nil, err
+	}
+	if c := proxy.Configuration.Context; c != nil && IsReservedModelContext(*c) {
+		return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, gwerr.ErrModelEndpointReserved)
+	}
 
 	// Check if proxy already exists
 	exists, err := s.proxyRepo.Exists(handle, ouID)
@@ -213,6 +220,25 @@ func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, upda
 	return s.update(ctx, uuid.Nil, proxyID, ouID, updates)
 }
 
+// MarkDroppedAdditionalProviders marks each additional provider the proxy's configuration no longer names as being
+// released, and returns every record being released, whose keys are then to be revoked.
+func (s *LLMProxyService) MarkDroppedAdditionalProviders(
+	ctx context.Context, ouID string, proxyUUID uuid.UUID,
+) ([]gwmodels.LLMProxyProvider, error) {
+	return s.proxyRepo.MarkDroppedProviders(ctx, ouID, proxyUUID)
+}
+
+// ForgetAdditionalProviders deletes the record and stored key of each released provider whose key is revoked.
+func (s *LLMProxyService) ForgetAdditionalProviders(
+	ctx context.Context, ouID string, proxyUUID uuid.UUID, providerUUIDs []uuid.UUID,
+) error {
+	return s.proxyRepo.ForgetProviders(ctx, ouID, proxyUUID, providerUUIDs)
+}
+
+// errProxyUpdateCommitted marks an update error that came after the update was saved, so the caller restores the
+// prior configuration rather than treating the update as never made.
+var errProxyUpdateCommitted = errors.New("the proxy update was saved")
+
 // UpdateChecked is Update for the proxy with the id the caller checked; one that took the handle since is not found.
 func (s *LLMProxyService) UpdateChecked(
 	ctx context.Context, id uuid.UUID, proxyID, ouID string, updates *gwmodels.LLMProxy,
@@ -260,7 +286,15 @@ func (s *LLMProxyService) update(
 		if providerModel == nil {
 			return nil, gwerr.ErrLLMProviderNotFound
 		}
+		if err := refuseModelsOnly(providerModel); err != nil {
+			return nil, err
+		}
 		updates.ProviderUUID = providerModel.UUID
+	}
+	// The built-in model endpoint's context is reserved on every gateway, so a proxy can't move onto it either. A
+	// proxy already there keeps its context: refusing every update would also refuse the provider's auth-header sync.
+	if c := updates.Configuration.Context; c != nil && IsReservedModelContext(*c) && !sameContext(existing, *c) {
+		return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, gwerr.ErrModelEndpointReserved)
 	}
 
 	if err := updates.Configuration.Resilience.Validate(); err != nil {
@@ -292,7 +326,7 @@ func (s *LLMProxyService) update(
 	// Fetch updated proxy
 	updated, err := s.proxyRepo.GetByID(proxyID, ouID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch updated proxy: %w", err)
+		return nil, fmt.Errorf("%w: failed to fetch updated proxy: %w", errProxyUpdateCommitted, err)
 	}
 	if updated == nil {
 		return nil, gwerr.ErrLLMProxyNotFound
@@ -478,4 +512,13 @@ func lockLLMProxy(ctx context.Context, tx *gorm.DB, id uuid.UUID) error {
 		return gwerr.ErrLLMProxyNotFound
 	}
 	return nil
+}
+
+// sameContext reports whether the proxy's stored context is c, compared as the gateway routes it.
+func sameContext(proxy *gwmodels.LLMProxy, c string) bool {
+	if proxy == nil || proxy.Configuration.Context == nil {
+		return false
+	}
+	trim := func(v string) string { return "/" + strings.Trim(strings.TrimSpace(v), "/") }
+	return trim(*proxy.Configuration.Context) == trim(c)
 }

@@ -21,6 +21,7 @@ import { MCPLogo } from "@agent-management-platform/shared-component";
 import { MCPProxiesOrganization } from "./MCPProxies.Organization";
 import { A2AProxiesOrganization } from "./A2AProxies.Organization";
 import { ViewMCPProxy } from "./subComponents/ViewMCPProxy";
+import { MCPServerProxyTab } from "./subComponents/MCPServerProxyTab";
 import { RouteThroughGatewayPanel } from "./subComponents/RouteThroughGatewayPanel";
 import {
   getCapabilityId,
@@ -37,6 +38,7 @@ export const metaData: PageMetadata = {
   component: MCPProxiesOrganization,
   levels: {
     organization: MCPProxiesOrganization,
+    project: MCPProxiesOrganization,
     addMCPProxyOrganization: AddMCPProxyOrganization,
     viewMCPProxyOrganization: ViewMCPProxy,
   },
@@ -47,6 +49,7 @@ export {
   A2AProxiesOrganization,
   MCPLogo,
   MCPProxiesOrganization,
+  MCPServerProxyTab,
   RouteThroughGatewayPanel,
   ViewMCPProxy,
   getCapabilityId,

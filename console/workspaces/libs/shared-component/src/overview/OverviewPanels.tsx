@@ -157,9 +157,10 @@ export function OverviewPanels<P extends object>({
             sx={{
               display: "flex",
               flexDirection: { xs: "column", lg: "row" },
-              // Each column keeps its own height: a tall main column (the setup
-              // checklist) doesn't stretch the side card into empty space.
-              alignItems: { xs: "stretch", lg: "flex-start" },
+              // The columns end level: a main panel that can fills the side cards' height
+              // (the agent map). The side cards keep their own, so a tall main column
+              // doesn't stretch them into empty space.
+              alignItems: "stretch",
               gap: 2,
               mb: 2,
             }}
@@ -173,6 +174,8 @@ export function OverviewPanels<P extends object>({
                   display: "flex",
                   flexDirection: "column",
                   gap: 2,
+                  // Room a panel may take by growing (flex: 1); others keep their height.
+                  "& > *": { flexGrow: 1, display: "flex", flexDirection: "column" },
                   ...HIDE_EMPTY_SX,
                 }}
               >
