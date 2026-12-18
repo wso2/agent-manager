@@ -141,3 +141,37 @@ func (e *EndpointModelsError) Error() string {
 }
 
 func (e *EndpointModelsError) Unwrap() error { return e.Err }
+
+// PrerequisiteError is an ErrModelNotOnGateway that names what the gateway lacks: the providers, or the endpoint, a
+// Model needs deployed on it before the Model can be. Clients read Data to say what to deploy where.
+type PrerequisiteError struct {
+	// Providers are the handles of the target providers not deployed on Gateway.
+	Providers []string
+	// Endpoints are the handles of the model endpoints not deployed on Gateway.
+	Endpoints []string
+	// Gateway is the gateway's name.
+	Gateway string
+}
+
+func (e *PrerequisiteError) Error() string {
+	if len(e.Endpoints) > 0 {
+		return fmt.Sprintf("%s: endpoint %s is not deployed on gateway %s; deploy it there first",
+			ErrModelNotOnGateway, strings.Join(e.Endpoints, ", "), e.Gateway)
+	}
+	return fmt.Sprintf("%s: providers %s are not deployed on gateway %s; deploy them first",
+		ErrModelNotOnGateway, strings.Join(e.Providers, ", "), e.Gateway)
+}
+
+func (e *PrerequisiteError) Unwrap() error { return ErrModelNotOnGateway }
+
+// Data is the refusal's additionalData: the gateway, and the providers or endpoints to deploy on it.
+func (e *PrerequisiteError) Data() map[string]any {
+	data := map[string]any{"gateway": e.Gateway}
+	if len(e.Providers) > 0 {
+		data["providers"] = e.Providers
+	}
+	if len(e.Endpoints) > 0 {
+		data["endpoints"] = e.Endpoints
+	}
+	return data
+}

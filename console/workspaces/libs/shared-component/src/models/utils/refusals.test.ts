@@ -18,6 +18,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  prerequisiteAction,
   isForceableEdit,
   NAME_TAKEN_CODES,
   plural,
@@ -90,5 +91,30 @@ describe("refusalTitle", () => {
   it("points a taken model name at the name fields", () => {
     expect(NAME_TAKEN_CODES).toContain("MODEL_NAME_IN_USE");
     expect(NAME_TAKEN_CODES).not.toContain("MODEL_NAME_TAKEN");
+  });
+});
+
+describe("prerequisiteAction", () => {
+  const refusal = (additionalData?: Record<string, unknown>, code = "PREREQUISITE_NOT_DEPLOYED") => ({
+    body: { code, message: "the gateway lacks something the model needs", additionalData },
+  });
+
+  it("names the providers, or the endpoint, to deploy and the gateway", () => {
+    expect(prerequisiteAction(refusal({ gateway: "default", providers: ["a", "b"] }))).toBe(
+      "Deploy the LLM providers (a, b) to the default gateway and try again.",
+    );
+    expect(prerequisiteAction(refusal({ gateway: "edge", providers: ["a"] }))).toBe(
+      "Deploy the LLM provider (a) to the edge gateway and try again.",
+    );
+    expect(prerequisiteAction(refusal({ gateway: "edge", endpoints: ["partners"] }))).toBe(
+      "Deploy the model endpoint (partners) to the edge gateway and try again.",
+    );
+  });
+
+  it("is undefined for another code, or without the details", () => {
+    expect(prerequisiteAction(refusal({ gateway: "edge", providers: ["a"] }, "CONTEXT_IN_USE"))).toBeUndefined();
+    expect(prerequisiteAction(refusal())).toBeUndefined();
+    expect(prerequisiteAction(refusal({ providers: ["a"] }))).toBeUndefined();
+    expect(prerequisiteAction(new Error("down"))).toBeUndefined();
   });
 });

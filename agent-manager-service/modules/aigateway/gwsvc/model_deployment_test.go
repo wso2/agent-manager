@@ -220,10 +220,15 @@ func TestPlaceModelRefusals(t *testing.T) {
 	})
 
 	t.Run("its provider is not on the gateway", func(t *testing.T) {
-		m := f.newModel(t, f.routedProvider(t))
+		p := f.routedProvider(t)
+		m := f.newModel(t, p)
 		_, err := f.models.PlaceModel(ctx, f.sync.ouID, m.UUID, []string{gw.String()})
 		require.ErrorIs(t, err, gwerr.ErrModelNotOnGateway)
 		assert.ErrorContains(t, err, "are not deployed on gateway")
+		var missing *gwerr.PrerequisiteError
+		require.ErrorAs(t, err, &missing, "the refusal names what to deploy where")
+		assert.Equal(t, []string{p.Configuration.Handle}, missing.Providers)
+		assert.NotEmpty(t, missing.Gateway)
 		assert.Empty(t, f.placedOn(t, m.UUID))
 	})
 
@@ -233,6 +238,9 @@ func TestPlaceModelRefusals(t *testing.T) {
 		_, err := f.models.PlaceModel(ctx, f.sync.ouID, m.UUID, []string{gw.String()})
 		require.ErrorIs(t, err, gwerr.ErrModelNotOnGateway)
 		assert.ErrorContains(t, err, "endpoint "+e.Handle()+" is not deployed")
+		var missing *gwerr.PrerequisiteError
+		require.ErrorAs(t, err, &missing)
+		assert.Equal(t, []string{e.Handle()}, missing.Endpoints)
 	})
 
 	t.Run("its provider's route lets nothing through", func(t *testing.T) {
