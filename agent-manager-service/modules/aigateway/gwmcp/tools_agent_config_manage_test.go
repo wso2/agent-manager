@@ -27,6 +27,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -241,6 +242,8 @@ func TestAgentConfigToolsValidateAndMapErrors(t *testing.T) {
 			"params": map[string]any{"apiKey": testSecret},
 		}}}), "credential"},
 		{"update_agent_llm_config", configRef(map[string]any{"api_key": "x"}), "invalid arguments"},
+		{"update_agent_llm_config", configRef(map[string]any{"description": ""}), "description cannot be empty"},
+		{"update_agent_mcp_config", configRef(map[string]any{"description": "  "}), "description cannot be empty"},
 	} {
 		msg := mustFail(t, s, tc.tool, tc.args)
 		if !strings.Contains(msg, tc.want) {
@@ -267,6 +270,27 @@ func TestUpdateAgentConfigExplainsHostedAgents(t *testing.T) {
 	s := setupTestServerWithToolsets(t, &Tools{AgentConfigs: mock, Core: mock, LLMProviders: mock})
 	if msg := mustFail(t, s, "update_agent_llm_config", configRef(map[string]any{"description": "new"})); !strings.Contains(msg, "not supported for this agent") {
 		t.Errorf("got %q", msg)
+	}
+}
+
+// staleConfigMock refuses updates as the service does once the configuration changed after the tool read it.
+type staleConfigMock struct{ *MockToolsetHandler }
+
+func (m staleConfigMock) UpdateAgentConfig(
+	context.Context, string, string, string, string, gwmodels.UpdateAgentModelConfigRequest,
+) (*gwmodels.AgentModelConfigResponse, error) {
+	return nil, gwsvc.ErrAgentConfigChanged
+}
+
+// An update built from a read the configuration has since moved past is refused as a conflict, with a message telling
+// the caller to read it again, rather than undoing the newer change.
+func TestUpdateAgentConfigRefusesAStaleRead(t *testing.T) {
+	mock := staleConfigMock{NewMockToolsetHandler()}
+	s := setupTestServerWithToolsets(t, &Tools{AgentConfigs: mock, Core: mock, LLMProviders: mock})
+	for _, tool := range []string{"update_agent_llm_config", "update_agent_mcp_config"} {
+		if msg := mustFail(t, s, tool, configRef(map[string]any{"description": "new"})); !strings.Contains(msg, "changed since it was read") {
+			t.Errorf("%s: got %q", tool, msg)
+		}
 	}
 }
 

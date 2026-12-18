@@ -669,6 +669,13 @@ var credentialParamNames = []string{
 // whose name holds a credential, at any depth, or "". A name that is exactly
 // "key" or "token" counts too, but names such as keywords or maxTokens do not.
 func credentialParam(params map[string]any, prefix string) string {
+	// params may itself be a header entry, such as a top-level {"name": "Authorization", "value": ...}.
+	if isCredentialHeaderEntry(params) {
+		if prefix == "" {
+			return "value"
+		}
+		return prefix + ".value"
+	}
 	for name, value := range params {
 		path := name
 		if prefix != "" {
@@ -677,24 +684,23 @@ func credentialParam(params map[string]any, prefix string) string {
 		if isCredentialName(name) {
 			return path
 		}
-		switch v := value.(type) {
-		case map[string]any:
-			if isCredentialHeaderEntry(v) {
-				return path + ".value"
-			}
-			if p := credentialParam(v, path); p != "" {
+		if p := credentialInValue(value, path); p != "" {
+			return p
+		}
+	}
+	return ""
+}
+
+// credentialInValue scans one parameter value for a credential, descending through maps and through lists at any
+// depth, lists of lists included.
+func credentialInValue(value any, path string) string {
+	switch v := value.(type) {
+	case map[string]any:
+		return credentialParam(v, path)
+	case []any:
+		for i, item := range v {
+			if p := credentialInValue(item, fmt.Sprintf("%s[%d]", path, i)); p != "" {
 				return p
-			}
-		case []any:
-			for i, item := range v {
-				if m, ok := item.(map[string]any); ok {
-					if isCredentialHeaderEntry(m) {
-						return fmt.Sprintf("%s[%d].value", path, i)
-					}
-					if p := credentialParam(m, fmt.Sprintf("%s[%d]", path, i)); p != "" {
-						return p
-					}
-				}
 			}
 		}
 	}
@@ -744,6 +750,17 @@ var credentialHeaderNames = []string{"authorization", "proxyauthorization", "coo
 // isCredentialHeaderEntry reports whether m is a header entry, such as set-headers takes, {"name": ..., "value": ...},
 // that names a credential header: Authorization, Cookie or any credential-named header such as X-API-Key. Its value
 // is a credential even though the parameter is named "value".
+// isCredentialHeaderName reports whether name is a header whose value is a credential, such as Authorization or Cookie.
+func isCredentialHeaderName(name string) bool {
+	normalized := normalizeParamName(name)
+	for _, h := range credentialHeaderNames {
+		if normalized == h {
+			return true
+		}
+	}
+	return false
+}
+
 func isCredentialHeaderEntry(m map[string]any) bool {
 	name, ok := m["name"].(string)
 	if !ok {
@@ -752,16 +769,7 @@ func isCredentialHeaderEntry(m map[string]any) bool {
 	if _, has := m["value"]; !has {
 		return false
 	}
-	if isCredentialName(name) {
-		return true
-	}
-	normalized := normalizeParamName(name)
-	for _, h := range credentialHeaderNames {
-		if normalized == h {
-			return true
-		}
-	}
-	return false
+	return isCredentialName(name) || isCredentialHeaderName(name)
 }
 
 // normalizeParamName lowercases name and removes the separators - _ . and space.

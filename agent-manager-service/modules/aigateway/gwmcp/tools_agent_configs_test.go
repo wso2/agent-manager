@@ -418,8 +418,13 @@ func TestGuardrailCredentialParamsAreRefused(t *testing.T) {
 		"authorization header": {"request": map[string]any{"headers": []any{
 			map[string]any{"name": "Authorization", "value": "Bearer sk-123"},
 		}}},
-		"api key header": {"headers": []any{map[string]any{"name": "X-API-Key", "value": "k"}}},
-		"cookie header":  {"header": map[string]any{"name": "cookie", "value": "session=1"}},
+		"api key header":         {"headers": []any{map[string]any{"name": "X-API-Key", "value": "k"}}},
+		"cookie header":          {"header": map[string]any{"name": "cookie", "value": "session=1"}},
+		"top-level header entry": {"name": "Authorization", "value": "Bearer sk-123"},
+		"header in nested list": {"rules": []any{[]any{
+			map[string]any{"name": "Authorization", "value": "Bearer sk-123"},
+		}}},
+		"key in nested list": {"rules": []any{[]any{map[string]any{"password": "p"}}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if credentialParam(params, "") == "" {

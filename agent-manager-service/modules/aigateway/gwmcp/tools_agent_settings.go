@@ -162,23 +162,28 @@ func redactedSettings(resp *apiv1.AgentConfigurationResponse) (any, error) {
 	return redactDocument(doc), nil
 }
 
-// redactDocument replaces the value of any credential-named field in a settings or card document. Unlike
-// redactCredentialParams it descends into a credential-named object or list and keeps a boolean, so a flag such as
-// enableApiKeySecurity or a security scheme named apiKey stays readable while any string or number under them is hidden.
+// redactDocument replaces the value of any credential-named field in a settings or card document, a field named for a
+// credential header such as Authorization included, and the value of any {"name": ..., "value": ...} entry naming a
+// credential header. Unlike redactCredentialParams it descends into a credential-named object or list and keeps a
+// boolean, so a flag such as enableApiKeySecurity or a security scheme named apiKey stays readable while any string or
+// number under them is hidden. doc itself is left as it is.
 func redactDocument(doc map[string]any) map[string]any {
-	out := make(map[string]any, len(doc))
-	for name, value := range doc {
-		out[name] = redactDocumentValue(value, isCredentialName(name))
-	}
+	out, _ := redactDocumentValue(doc, false).(map[string]any)
 	return out
+}
+
+// isCredentialField reports whether a document field holds a credential by its name.
+func isCredentialField(name string) bool {
+	return isCredentialName(name) || isCredentialHeaderName(name)
 }
 
 func redactDocumentValue(value any, credential bool) any {
 	switch v := value.(type) {
 	case map[string]any:
+		header := isCredentialHeaderEntry(v)
 		out := make(map[string]any, len(v))
 		for name, item := range v {
-			out[name] = redactDocumentValue(item, credential || isCredentialName(name))
+			out[name] = redactDocumentValue(item, credential || isCredentialField(name) || (header && name == "value"))
 		}
 		return out
 	case []any:

@@ -103,7 +103,9 @@ func (h *LLMProviderHandler) UpdateLLMProviderGuardrails(
 	if err != nil {
 		return nil, nil, err
 	}
-	resp, err := h.providerSvc.UpdateAndSync(ctx, providerID, ouID, provider, gateways, h.deploymentSvc)
+	// The provider is saved back as read: the save refuses if its configuration changed since, rather than undo it.
+	saveCtx := gwsvc.ExpectProviderRevision(ctx, provider.GatewayConfigUpdatedAt)
+	resp, err := h.providerSvc.UpdateAndSync(saveCtx, providerID, ouID, provider, gateways, h.deploymentSvc)
 	if errors.Is(err, gwsvc.ErrAllGatewayDeploymentsFailed) {
 		// The guardrails were saved before the redeploys failed: say so, rather than read as a save that failed.
 		return nil, nil, fmt.Errorf("guardrails saved, but redeploying to every gateway failed, so the gateways "+
@@ -149,8 +151,10 @@ func (h *LLMProviderHandler) DeployLLMProvider(
 		}
 	}
 	// The check above held for this placement: the save refuses if another call changed it since, rather than undeploy
-	// a gateway the check did not see.
-	resp, err := h.providerSvc.UpdateAndSync(gwsvc.ExpectPlacement(ctx, placed), provider.UUID.String(), ouID, provider, requested, h.deploymentSvc)
+	// a gateway the check did not see. The provider is saved back as read, so it also refuses if its configuration
+	// changed since, rather than undo that change.
+	saveCtx := gwsvc.ExpectProviderRevision(gwsvc.ExpectPlacement(ctx, placed), provider.GatewayConfigUpdatedAt)
+	resp, err := h.providerSvc.UpdateAndSync(saveCtx, provider.UUID.String(), ouID, provider, requested, h.deploymentSvc)
 	if err != nil {
 		return nil, err
 	}

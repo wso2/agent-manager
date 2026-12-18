@@ -171,8 +171,9 @@ func (t *Toolsets) registerMCPServerTools(server *gomcp.Server, reg *toolRegistr
 	addTool(reg, server, &gomcp.Tool{
 		Name: "update_mcp_server",
 		Description: "Change an MCP server's display name, description or URL. A field left out keeps its current value, " +
-			"and a stored credential is kept untouched. A url, even the current one, is asked what it offers and the stored tools are refreshed; " +
-			"the URL of a server with a stored credential can only be changed in the Agent Manager console.",
+			"and a stored credential is kept untouched. A url, even the current one, is asked what it offers and the stored tools are refreshed, " +
+			"except on a server with a stored credential: the request is sent without it, so its current url is not asked again and the stored tools stay as they are. " +
+			"The URL of a server with a stored credential can only be changed in the Agent Manager console.",
 		Annotations: writeTool(),
 		InputSchema: createSchema(map[string]any{
 			"server_id":    stringProperty("Required. MCP server id from list_mcp_servers."),

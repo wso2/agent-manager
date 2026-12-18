@@ -186,6 +186,33 @@ func TestAgentSettingsValidate(t *testing.T) {
 }
 
 // A flag named for a key stays readable; every string or number under a credential-named field is hidden.
+// A card may carry a credential as a field named for its header, or as a {name, value} header entry, at the root or
+// deeper; both are hidden, while ordinary headers and the stored document stay as they are.
+func TestRedactDocumentHidesCredentialHeaders(t *testing.T) {
+	doc := map[string]any{
+		"Authorization": "Bearer " + testSecret,
+		"extensions": map[string]any{"headers": []any{
+			map[string]any{"name": "Authorization", "value": "Bearer " + testSecret},
+			map[string]any{"name": "X-Request-Source", "value": "amp"},
+		}},
+	}
+	got := redactDocument(doc)
+	headers := got["extensions"].(map[string]any)["headers"].([]any)
+	if got["Authorization"] != redactedValue || headers[0].(map[string]any)["value"] != redactedValue {
+		t.Errorf("credential headers are not hidden: %v", got)
+	}
+	if headers[0].(map[string]any)["name"] != "Authorization" || headers[1].(map[string]any)["value"] != "amp" {
+		t.Errorf("ordinary header fields changed: %v", got)
+	}
+	if doc["Authorization"] != "Bearer "+testSecret {
+		t.Errorf("the stored document was changed")
+	}
+	root := redactDocument(map[string]any{"name": "Cookie", "value": "session=" + testSecret})
+	if root["value"] != redactedValue || root["name"] != "Cookie" {
+		t.Errorf("a header entry at the root is not hidden: %v", root)
+	}
+}
+
 func TestRedactDocument(t *testing.T) {
 	got := redactDocument(map[string]any{
 		"enableApiKeySecurity": true,

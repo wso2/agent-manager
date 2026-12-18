@@ -2431,6 +2431,9 @@ func (s *agentConfigurationService) UpdateMCP(ctx context.Context, configUUID uu
 	if config.ProjectName != projectName || config.AgentID != agentName || config.TypeID != gwmodels.AgentConfigTypeIDMCP {
 		return nil, gwerr.ErrAgentConfigNotFound
 	}
+	if err := checkExpectedAgentConfigRevision(ctx, config); err != nil {
+		return nil, err
+	}
 
 	agent, err := LookupAgent(ctx, s.ocClient, ouID, projectName, agentName)
 	if err != nil {
@@ -2464,6 +2467,9 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	// Validate project and agent scoping
 	if existingConfig.ProjectName != projectName || existingConfig.AgentID != agentName {
 		return nil, gwerr.ErrAgentConfigNotFound
+	}
+	if err := checkExpectedAgentConfigRevision(ctx, existingConfig); err != nil {
+		return nil, err
 	}
 
 	agent, err := LookupAgent(ctx, s.ocClient, ouID, projectName, agentName)
@@ -4370,6 +4376,8 @@ func (s *agentConfigurationService) rollbackProxies(ctx context.Context, resourc
 
 // buildConfigResponse builds the full configuration response
 func (s *agentConfigurationService) buildConfigResponse(ctx context.Context, config *gwmodels.AgentConfiguration, policy placementPolicy) (*gwmodels.AgentModelConfigResponse, error) {
+	// Taken before the response is built, of the configuration as stored, as Update takes it.
+	revision := agentConfigRevision(config)
 	// Get environment names
 	envs, err := ListEnvironments(ctx, s.ocClient, config.OUID)
 	if err != nil {
@@ -4477,6 +4485,7 @@ func (s *agentConfigurationService) buildConfigResponse(ctx context.Context, con
 		EnvironmentVariables: envVars,
 		CreatedAt:            config.CreatedAt,
 		UpdatedAt:            config.UpdatedAt,
+		Revision:             revision,
 	}, nil
 }
 
@@ -4500,6 +4509,7 @@ func (s *agentConfigurationService) buildExternalAgentConfigResponse(
 	if err != nil {
 		return nil, fmt.Errorf("failed to reload configuration: %w", err)
 	}
+	revision := agentConfigRevision(reloadedConfig)
 
 	s.logger.Info(
 		"Building external agent config response",
@@ -4650,6 +4660,7 @@ func (s *agentConfigurationService) buildExternalAgentConfigResponse(
 		EnvironmentVariables: envVars,
 		CreatedAt:            reloadedConfig.CreatedAt,
 		UpdatedAt:            reloadedConfig.UpdatedAt,
+		Revision:             revision,
 	}, nil
 }
 

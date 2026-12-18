@@ -879,6 +879,10 @@ func (s *MCPProxyService) updateImported(
 		if proxy.ProjectUUID != nil {
 			return gwerr.ErrMCPProxyProjectOwned
 		}
+		// Under the lock, so a description read for this update cannot replace one saved since.
+		if err := checkExpectedMCPProxyRevision(ctx, proxy); err != nil {
+			return err
+		}
 		proxy.Description = valueOrEmpty(req.Description)
 		return s.repo.Update(ctx, tx, proxy, orgUUID)
 	}); err != nil {

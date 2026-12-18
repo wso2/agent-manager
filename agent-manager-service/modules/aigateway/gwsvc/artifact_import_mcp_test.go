@@ -452,6 +452,27 @@ func TestImportedMCPProxyDescriptionSaveRechecksTheProxy(t *testing.T) {
 	require.ErrorIs(t, err, gwerr.ErrMCPProxyNotFound, "the handle no longer names the proxy that was checked")
 }
 
+// An update that read the proxy before another saved its description is refused, not saved over that description.
+func TestImportedMCPProxyDescriptionSaveChecksTheRevision(t *testing.T) {
+	f := newMCPImportFixture(t)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", time.Now().UTC())).Success)
+	deployments := gwrepo.NewDeploymentRepo(db.GetDB())
+	svc := mcpGuardService(f, &recordingEventHub{}, deployments)
+	svc.gatewayRepo = gwrepo.NewGatewayRepo(db.GetDB())
+	dto, err := svc.Get(context.Background(), f.ouID, "deepwiki")
+	require.NoError(t, err)
+	proxy := f.proxy(t, "deepwiki")
+	require.NotNil(t, proxy.Artifact)
+	desc := "Edited"
+	dto.Description = &desc
+	stale := ExpectMCPProxyRevision(context.Background(), proxy.Artifact.UpdatedAt.Add(-time.Second))
+
+	_, err = svc.updateImported(stale, f.ouID, "deepwiki", proxy, dto)
+
+	require.ErrorIs(t, err, httpx.ErrConflict)
+	assert.NotEqual(t, "Edited", f.proxy(t, "deepwiki").Description, "nothing was saved")
+}
+
 func TestImportOrgMCPOpensNoSavepoint(t *testing.T) {
 	recording, statements := gwtest.RecordStatements(db.GetDB())
 	f := newMCPImportFixtureOn(t, recording)

@@ -29,6 +29,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 )
 
 // The REST routes of an agent's model and MCP configurations read under agent:read without a record, write under
@@ -327,6 +328,12 @@ func updateAgentConfig(
 		}
 		return nil, fmt.Errorf("%s: nothing to change; pass %s", toolName, changes)
 	}
+	// The service keeps the stored description when it is sent empty, so an empty one would report a change it never
+	// makes. Leaving description out keeps it.
+	if description != nil && strings.TrimSpace(*description) == "" {
+		return nil, fmt.Errorf("%s: description cannot be empty: a configuration's description cannot be cleared. "+
+			"Leave description out to keep it", toolName)
+	}
 	ouID := modkit.OrgID(ctx)
 	stored, err := t.AgentConfigs.GetAgentConfig(ctx, ouID, ref.ProjectName, ref.AgentName, configType, ref.ConfigID)
 	if err != nil {
@@ -343,7 +350,10 @@ func updateAgentConfig(
 			return nil, err
 		}
 	}
-	updated, err := t.AgentConfigs.UpdateAgentConfig(ctx, ouID, ref.ProjectName, ref.AgentName, ref.ConfigID, req)
+	// The fields left out are filled from the read above, so the update refuses if the configuration changed since,
+	// rather than undo that change.
+	updated, err := t.AgentConfigs.UpdateAgentConfig(gwsvc.ExpectAgentConfigRevision(ctx, stored.Revision),
+		ouID, ref.ProjectName, ref.AgentName, ref.ConfigID, req)
 	if err != nil {
 		return nil, wrapConfigError(toolName, configType, err)
 	}
