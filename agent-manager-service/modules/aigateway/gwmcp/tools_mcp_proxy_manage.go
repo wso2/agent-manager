@@ -29,6 +29,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
 
 // The REST MCP proxy writes record these actions.
@@ -215,6 +216,8 @@ func (t *Tools) registerMCPProxyManageTools(reg Registrar) {
 
 	addTool(reg, toolDef{
 		Name: "update_mcp_proxy",
+		// Destructive: an empty gateways list undeploys the proxy from every gateway.
+		Destructive: true,
 		Description: "Change an MCP proxy's display name, description, version, catalog listing, gateways or policies; fields left out are kept, " +
 			"and so are its upstream and any stored upstream credential. Agents already promoted to a gateway the proxy now runs on are bound in the background.",
 		InputSchema: createSchema(map[string]any{
@@ -435,6 +438,8 @@ func deleteMCPProxy(t *Tools) func(context.Context, mcpProxyRefInput) (any, erro
 // wrapMCPProxyWriteError explains the MCP proxy refusals, then defers to wrapToolError.
 func wrapMCPProxyWriteError(toolName string, err error) error {
 	switch {
+	case errors.Is(err, ssrf.ErrInvalidURL):
+		return invalidURLError(toolName)
 	case errors.Is(err, gwerr.ErrMCPProxyHasMappings):
 		return fmt.Errorf("%s: %w. Detach it from its agents with detach_mcp_proxy_from_agent first", toolName, err)
 	case errors.Is(err, gwerr.ErrMCPProxyServerOwned):

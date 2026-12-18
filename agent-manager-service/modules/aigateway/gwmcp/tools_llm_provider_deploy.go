@@ -103,6 +103,8 @@ func requireProviderID(id string) (string, error) {
 func (t *Tools) registerLLMProviderDeployTools(reg Registrar) {
 	addTool(reg, toolDef{
 		Name: "deploy_llm_provider",
+		// Destructive: an empty list undeploys the provider everywhere, breaking the agents that use it.
+		Destructive: true,
 		Description: "Set the AI gateways an LLM provider is deployed on: it is deployed to each gateway listed and undeployed from each one left out, " +
 			"so pass the whole list (an empty list undeploys it everywhere). Call list_gateways for gateway names. Its upstream credential is left as it is. " +
 			"Changing where it runs needs amp:ai_gateway:llm_provider_gateway:deploy as well.",

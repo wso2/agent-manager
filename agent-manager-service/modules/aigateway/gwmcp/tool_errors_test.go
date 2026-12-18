@@ -28,6 +28,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
 
 // urlSecret is a credential that can sit in a URL.
@@ -139,6 +140,23 @@ func TestToolAuditActionsAreDeclared(t *testing.T) {
 			t.Errorf("%s: a read records %q", name, action)
 		case !tool.tool.ReadOnly && !declared[action]:
 			t.Errorf("%s: audit action %q is not in gwaudit.Actions", name, action)
+		}
+	}
+}
+
+// A URL the SSRF guard refuses is a refusal the model can act on, as REST's 400 is, but its text is fixed: the cause
+// can quote the URL and any credential in it.
+func TestWrapToolErrorRefusesInvalidURLWithoutQuotingIt(t *testing.T) {
+	cause := fmt.Errorf("%w: parse \"https://user:%s@10.0.0.5/%%zz\": invalid URL escape", ssrf.ErrInvalidURL, urlSecret)
+	for _, err := range []error{wrapToolError("create_mcp_proxy", cause), wrapMCPProxyWriteError("create_mcp_proxy", cause)} {
+		if !errors.Is(err, ssrf.ErrInvalidURL) {
+			t.Errorf("%v does not wrap ssrf.ErrInvalidURL", err)
+		}
+		if strings.Contains(err.Error(), urlSecret) || strings.Contains(err.Error(), "10.0.0.5") {
+			t.Errorf("the refusal quotes the URL: %v", err)
+		}
+		if strings.Contains(err.Error(), "internal error") {
+			t.Errorf("the refusal reads as an internal error: %v", err)
 		}
 	}
 }

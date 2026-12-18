@@ -68,6 +68,18 @@ type callerKey struct{}
 type caller struct {
 	org        string
 	readsNames bool
+	// scopes are the token's scopes, so a tool can check a route's permission before it looks a name up.
+	scopes []string
+}
+
+// may reports whether the caller's token holds every permission in perms; the first one missing is returned.
+func (c caller) may(perms ...permission) (permission, bool) {
+	for _, p := range perms {
+		if !slices.Contains(c.scopes, p.scope) {
+			return p, false
+		}
+	}
+	return permission{}, true
 }
 
 // ServeMCP serves the trace tools to MCP clients at /mcp, finding a
@@ -133,7 +145,7 @@ func (s *Server) mcpSignIn(next http.Handler) http.Handler {
 		var claims userClaims
 		_, _, _ = jwt.NewParser().ParseUnverified(bearer(r), &claims)
 		scopes := strings.Fields(claims.Scope)
-		c := caller{org: orgID, readsNames: slices.Contains(scopes, projectRead) && slices.Contains(scopes, agentRead)}
+		c := caller{org: orgID, readsNames: slices.Contains(scopes, projectRead) && slices.Contains(scopes, agentRead), scopes: scopes}
 		r.Body = http.MaxBytesReader(w, r.Body, maxMCPBody)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
 	})

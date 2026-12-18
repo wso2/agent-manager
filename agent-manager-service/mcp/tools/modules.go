@@ -151,6 +151,17 @@ func callModuleTool(ctx context.Context, call *gomcp.CallToolRequest, t ModuleTo
 	}
 	result, err := runModuleTool(toolCtx, t, args)
 	duration := time.Since(start).Milliseconds()
+	// A permission the tool found missing itself is refused and recorded as a missing scope is, as a route's
+	// AlsoRequires is, not as a failed call of the tool's action.
+	var denied *modkit.PermissionDenied
+	if errors.As(err, &denied) {
+		missing := rbac.Permission(denied.Permission)
+		log.Info("mcp tool refused for a missing permission", "tool", t.Name, "module", t.Module, "permission", denied.Permission)
+		recordToolDeny(ctx, t.Name, "missing-scope",
+			audit.RequiredPermissions(missing),
+			audit.Detail("missingScope", missing.Scope()))
+		return denyResult(denied.Message)
+	}
 	if err != nil {
 		log.Error("mcp tool failed", "tool", t.Name, "module", t.Module, "duration_ms", duration, "error", err)
 	} else {

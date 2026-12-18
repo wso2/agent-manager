@@ -179,7 +179,8 @@ func (t tools) register(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "get_trace_scores",
 		Description: "Returns the evaluation scores monitors gave one trace of an agent, by monitor: the trace's own scores " +
-			"and its spans' scores, each with its evaluator, value and explanation.",
+			"and its spans' scores, each with its evaluator, value and explanation. It looks at all time unless start_time or end_time is given; " +
+			"passing the window the trace was listed in makes it faster.",
 		Annotations: readOnly,
 	}, t.getTraceScores)
 	mcp.AddTool(server, &mcp.Tool{
@@ -198,7 +199,9 @@ func (t tools) register(server *mcp.Server) {
 	}, t.getMonitorScores)
 }
 
-// getTraceScores runs GET /traces/{traceId}/scores; the window is the one the trace started in.
+// getTraceScores runs GET /traces/{traceId}/scores. As the route, it reads all time unless start_time or end_time
+// gives the window the trace started in: a default window would answer an older trace with no scores, which reads
+// as never scored.
 func (t tools) getTraceScores(ctx context.Context, req *mcp.CallToolRequest, in traceInput) (*mcp.CallToolResult, any, error) {
 	if in.TraceID == "" {
 		return nil, nil, errors.New("trace_id is required: take it from list_traces")
@@ -207,8 +210,10 @@ func (t tools) getTraceScores(ctx context.Context, req *mcp.CallToolRequest, in 
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := in.window(q, t.now()); err != nil {
-		return nil, nil, err
+	if in.StartTime != "" || in.EndTime != "" {
+		if err := in.window(q, t.now()); err != nil {
+			return nil, nil, err
+		}
 	}
 	return t.read(ctx, req, "/traces/"+url.PathEscape(in.TraceID)+"/scores?"+q.Encode())
 }
@@ -223,7 +228,11 @@ func (t tools) listMonitorRuns(ctx context.Context, req *mcp.CallToolRequest, in
 	case in.Cursor != "" && !in.IncludeScores:
 		return nil, nil, errors.New("cursor pages a run's scores: set run_id and include_scores with it")
 	}
-	q, id, err := t.monitorQuery(ctx, in.monitorInput)
+	needs := []permission{readMonitors}
+	if in.IncludeScores {
+		needs = []permission{readTraces, readScores}
+	}
+	q, id, err := t.monitorQuery(ctx, in.monitorInput, needs...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -262,7 +271,7 @@ func (t tools) getMonitorScores(ctx context.Context, req *mcp.CallToolRequest, i
 	if in.Granularity != "" && in.View != viewTimeseries {
 		return nil, nil, errors.New("granularity is for the timeseries view only")
 	}
-	q, id, err := t.monitorQuery(ctx, in.monitorInput)
+	q, id, err := t.monitorQuery(ctx, in.monitorInput, readTraces, readScores)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -279,15 +288,22 @@ func (t tools) getMonitorScores(ctx context.Context, req *mcp.CallToolRequest, i
 
 // monitorQuery is the agent's IDs, as the monitor routes' query, and the ID of
 // its monitor in.MonitorName, from the plane's copy of the organization's monitors.
-func (t tools) monitorQuery(ctx context.Context, in monitorInput) (url.Values, string, error) {
+//
+// The caller must hold needs, the permissions of the route the tool runs, before the name is looked up: otherwise
+// a missing name ("no monitor") and an existing one (the route's 403) would answer differently, and tell a caller
+// who may not read monitors which names exist.
+func (t tools) monitorQuery(ctx context.Context, in monitorInput, needs ...permission) (url.Values, string, error) {
 	if in.MonitorName == "" {
 		return nil, "", errors.New("monitor_name is required: call list_monitors on Agent Manager's MCP server to see the agent's monitors")
+	}
+	c, _ := ctx.Value(callerKey{}).(caller)
+	if missing, ok := c.may(needs...); !ok {
+		return nil, "", fmt.Errorf("the permission to %s is required (%s)", missing.allows, missing.scope)
 	}
 	q, err := t.agentQuery(ctx, in.agentInput)
 	if err != nil {
 		return nil, "", err
 	}
-	c, _ := ctx.Value(callerKey{}).(caller)
 	projectID, agentID := q.Get("projectId"), q.Get("agentId")
 	var ids []string
 	// IDs that are no UUIDs name no monitor; asking the database would fail on its ID columns.

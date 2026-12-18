@@ -169,6 +169,7 @@ func TestAgentSettingsValidate(t *testing.T) {
 	}{
 		{agentArgs(map[string]any{"settings": map[string]any{"enableApiKey": true}}), "settings is invalid"},
 		{agentArgs(nil), "settings is required"},
+		{agentArgs(map[string]any{"settings": map[string]any{"instrumentationVersion": "0.4.0"}}), "instrumentationVersion cannot be changed"},
 		{map[string]any{"project_name": "", "agent_name": testAgentName, "settings": map[string]any{}}, "project_name is required"},
 	} {
 		if msg := mustFail(t, s, "set_agent_deploy_settings", tc.args); !strings.Contains(msg, tc.want) {

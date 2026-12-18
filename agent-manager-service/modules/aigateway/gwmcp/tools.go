@@ -36,6 +36,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
 
 // The gateway's toolsets, as its MCP tools call them.
@@ -220,7 +221,7 @@ type toolDef struct {
 	Name        string
 	Description string
 	InputSchema map[string]any
-	// Destructive marks a tool that deletes or detaches something.
+	// Destructive marks a tool that deletes or detaches something, or can undeploy it.
 	Destructive bool
 }
 
@@ -331,6 +332,8 @@ func wrapToolError(toolName string, err error) error {
 	}
 	var budgetErr *gwsvc.BudgetError
 	switch {
+	case errors.Is(err, ssrf.ErrInvalidURL):
+		return invalidURLError(toolName)
 	case errors.Is(err, gwerr.ErrOrganizationNotFound):
 		return fmt.Errorf("%s: the organization on your token was not found. Re-authenticate and try again", toolName)
 	case errors.Is(err, gwerr.ErrProjectNotFound):
@@ -391,4 +394,11 @@ func wrapToolError(toolName string, err error) error {
 		return internalToolError(toolName, err)
 	}
 	return fmt.Errorf("%s: %w", toolName, err)
+}
+
+// invalidURLError reports a URL the SSRF guard refused without quoting it or the cause, which can carry the URL and
+// any credential in it.
+func invalidURLError(toolName string) error {
+	return fmt.Errorf("%s: the URL is not a publicly reachable http(s) URL: it is malformed, or its host resolves to a "+
+		"private, loopback or link-local address: %w", toolName, ssrf.ErrInvalidURL)
 }

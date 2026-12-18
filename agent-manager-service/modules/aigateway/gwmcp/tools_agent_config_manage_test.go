@@ -186,6 +186,7 @@ func TestDestructiveTools(t *testing.T) {
 	want := map[string]bool{
 		"detach_llm_provider_from_agent": true, "detach_mcp_proxy_from_agent": true,
 		"delete_budget": true, "delete_mcp_proxy": true,
+		"deploy_llm_provider": true, "update_mcp_proxy": true,
 	}
 	session, _ := setupTestServer(t)
 	for name, tool := range session.tools {

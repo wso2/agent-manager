@@ -550,7 +550,10 @@ func (t *hubTools) target(ctx context.Context, tool string, in hubTargetInput) (
 // AlsoRequires does: a listing carries the agent's card.
 func (t *hubTools) requireAgentRead(ctx context.Context, tool string) error {
 	if t.can != nil && !t.can(ctx, coreAgentRead) {
-		return toolError(tool, "insufficient permissions: agent listings also require the "+coreAgentRead+" permission")
+		return &modkit.PermissionDenied{
+			Permission: coreAgentRead,
+			Message:    tool + ": insufficient permissions: agent listings also require the " + coreAgentRead + " permission",
+		}
 	}
 	return nil
 }

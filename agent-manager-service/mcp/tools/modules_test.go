@@ -194,3 +194,29 @@ func TestModuleToolAuditResourceReachesItsRecord(t *testing.T) {
 	assert.Equal(t, "w-1", events[0].ResourceID)
 	assert.Equal(t, "blue-widget", events[0].ResourceName)
 }
+
+// A permission a module tool finds missing itself (modkit.PermissionDenied) is refused and recorded as an
+// authorization denial naming the scope, as a route's AlsoRequires is, and the tool's action is not recorded as failed.
+func TestModuleToolPermissionDeniedIsRecordedAsADenial(t *testing.T) {
+	sink := &toolAuditSink{}
+	rec := audit.NewRecorder(sink, slog.New(slog.NewTextHandler(io.Discard, nil)), audit.Config{BufferSize: 8, BatchSize: 1})
+	ctx := audit.WithRecorder(context.Background(), rec)
+	ctx = jwtassertion.ContextWithTokenClaims(ctx, &jwtassertion.TokenClaims{OuId: testOrgName, Scope: "amp:widgets:write"})
+	ctx = jwtassertion.ContextWithScopeList(ctx, []string{"amp:widgets:write"})
+
+	tool := moduleTool("widgets_stamp", "widgets:write", func(context.Context, json.RawMessage) (any, error) {
+		return nil, &modkit.PermissionDenied{Permission: "agent:read", Message: "widgets_stamp: stamping also requires agent:read"}
+	})
+	tool.ReadOnly, tool.Action = false, "widgets:stamp"
+
+	res := callModuleTool(ctx, &gomcp.CallToolRequest{Params: &gomcp.CallToolParamsRaw{Name: tool.Name}}, tool)
+	require.True(t, res.IsError)
+	assert.Contains(t, res.Content[0].(*gomcp.TextContent).Text, "stamping also requires agent:read")
+	require.NoError(t, rec.Close(context.Background()))
+
+	events := sink.recorded()
+	require.Len(t, events, 1)
+	assert.Equal(t, audit.ActionAuthzDeny, events[0].Action)
+	assert.Equal(t, audit.OutcomeDeny, events[0].Outcome)
+	assert.Equal(t, rbac.Permission("agent:read").Scope(), events[0].RequiredPermission)
+}

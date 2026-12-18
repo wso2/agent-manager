@@ -415,6 +415,11 @@ func TestGuardrailCredentialParamsAreRefused(t *testing.T) {
 		"subscription key":  {"azure_subscription_key": "k"},
 		"bare token":        {"token": "t"},
 		"key in list items": {"rules": []any{map[string]any{"password": "p"}}},
+		"authorization header": {"request": map[string]any{"headers": []any{
+			map[string]any{"name": "Authorization", "value": "Bearer sk-123"},
+		}}},
+		"api key header": {"headers": []any{map[string]any{"name": "X-API-Key", "value": "k"}}},
+		"cookie header":  {"header": map[string]any{"name": "cookie", "value": "session=1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if credentialParam(params, "") == "" {
@@ -423,11 +428,13 @@ func TestGuardrailCredentialParamsAreRefused(t *testing.T) {
 		})
 	}
 	for name, params := range map[string]map[string]any{
-		"thresholds":      {"request": map[string]any{"jsonPath": "", "hateSeverityThreshold": 4}},
-		"keywords":        {"keywords": []any{"a"}, "maxTokens": 100, "tokenLimit": 5},
-		"non-secret keys": {"cacheKey": "x", "sortKey": "y"},
-		"masking":         {"mask": true},
-		"no params":       nil,
+		"thresholds":       {"request": map[string]any{"jsonPath": "", "hateSeverityThreshold": 4}},
+		"keywords":         {"keywords": []any{"a"}, "maxTokens": 100, "tokenLimit": 5},
+		"non-secret keys":  {"cacheKey": "x", "sortKey": "y"},
+		"masking":          {"mask": true},
+		"plain header":     {"headers": []any{map[string]any{"name": "X-Request-Source", "value": "amp"}}},
+		"header name only": {"remove": []any{map[string]any{"name": "Authorization"}}},
+		"no params":        nil,
 	} {
 		t.Run("allowed "+name, func(t *testing.T) {
 			if p := credentialParam(params, ""); p != "" {
@@ -561,5 +568,20 @@ func TestAttachMCPProxyProductionEnvironmentNeedsTheProductionScope(t *testing.T
 	}
 	if _, created := mock.calls["CreateAgentConfig"]; created {
 		t.Error("created an MCP config in production without the production scope")
+	}
+}
+
+// A credential header's value is redacted when policies are shown, while other headers stay readable.
+func TestCredentialHeaderValuesAreRedacted(t *testing.T) {
+	got := redactCredentialParams(map[string]any{"request": map[string]any{"headers": []any{
+		map[string]any{"name": "Authorization", "value": "Bearer sk-123"},
+		map[string]any{"name": "X-Request-Source", "value": "amp"},
+	}}})
+	headers := got["request"].(map[string]any)["headers"].([]any)
+	if v := headers[0].(map[string]any)["value"]; v != redactedValue {
+		t.Errorf("Authorization value = %v, want it redacted", v)
+	}
+	if v := headers[1].(map[string]any)["value"]; v != "amp" {
+		t.Errorf("X-Request-Source value = %v, want it kept", v)
 	}
 }

@@ -565,6 +565,8 @@ func TestMCPScoreToolsAreTheirRoutes(t *testing.T) {
 		target string
 	}{
 		{"get_trace_scores", s.toolArgs(false, true, map[string]any{"trace_id": traceID(0)}), "/traces/" + traceID(0) + "/scores" + s.params(s.m)},
+		// With no window it reads all time, as the route does.
+		{"get_trace_scores", s.toolArgs(false, false, map[string]any{"trace_id": traceID(0)}), "/traces/" + traceID(0) + "/scores" + ids},
 		{"list_monitor_runs", s.toolArgs(true, false, nil), mon + "/runs" + ids},
 		{"list_monitor_runs", s.toolArgs(true, false, map[string]any{"limit": 1, "offset": 0}), mon + "/runs" + ids + "&limit=1&offset=0"},
 		{"list_monitor_runs", s.toolArgs(true, false, map[string]any{"run_id": s.runID}), mon + "/runs/" + s.runID + ids},
@@ -647,6 +649,20 @@ func TestMCPScoreToolErrors(t *testing.T) {
 	} {
 		if res := callTool(t, s.base, noScores, tool, a); !res.IsError || !strings.Contains(toolText(res), "read scores") {
 			t.Errorf("%s without score:read = %v %s, want the permission named", tool, res.IsError, toolText(res))
+		}
+	}
+	// Without the permission, a monitor that exists and one that doesn't get the same answer, so names can't be probed.
+	for _, name := range []string{s.m.Name, "no-such-monitor"} {
+		a := s.toolArgs(false, true, map[string]any{"monitor_name": name})
+		if res := callTool(t, s.base, noScores, "get_monitor_scores", a); !res.IsError || !strings.Contains(toolText(res), "read scores") {
+			t.Errorf("get_monitor_scores of %q without score:read = %s, want the permission named", name, toolText(res))
+		}
+	}
+	noMonitors := tokenWith(t, s.core, s.m.OrgID, projectRead, agentRead, obsproto.UserTracesScope, obsproto.UserScoresScope)
+	for _, name := range []string{s.m.Name, "no-such-monitor"} {
+		a := s.toolArgs(false, false, map[string]any{"monitor_name": name})
+		if res := callTool(t, s.base, noMonitors, "list_monitor_runs", a); !res.IsError || !strings.Contains(toolText(res), "read monitors") {
+			t.Errorf("list_monitor_runs of %q without monitor:read = %s, want the permission named", name, toolText(res))
 		}
 	}
 	res := callTool(t, s.base, noScores, "list_monitor_runs", s.toolArgs(true, false, nil))

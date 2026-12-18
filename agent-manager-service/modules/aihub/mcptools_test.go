@@ -330,7 +330,12 @@ func TestAgentHubToolsNeedAgentRead(t *testing.T) {
 		{toolUnpublishAgent, map[string]any{"hub_handle": "partners", "project_name": "p1", "agent_name": "a1"}},
 	} {
 		_, err := f.call(t, call.tool, call.args)
-		assert.Contains(t, shownError(err), "agent:read", call.tool)
+		// A permission refusal, so the core records it as an authorization denial, as REST's AlsoRequires does.
+		var denied *modkit.PermissionDenied
+		if assert.ErrorAs(t, err, &denied, call.tool) {
+			assert.Equal(t, coreAgentRead, denied.Permission, call.tool)
+			assert.Contains(t, denied.Message, "agent:read", call.tool)
+		}
 	}
 	assert.Empty(t, f.agents.calls)
 	// An MCP proxy's listings don't.

@@ -96,7 +96,7 @@ func (t *Tools) registerAgentSettingsTools(reg Registrar) {
 		InputSchema: createSchema(agentConfigProps(map[string]any{
 			"settings": map[string]any{
 				"type": "object",
-				"description": "Required. The settings to change: enableAutoInstrumentation (bool), instrumentationVersion (string), " +
+				"description": "Required. The settings to change: enableAutoInstrumentation (bool), " +
 					"enableApiKeySecurity (bool), enableOAuthSecurity (bool; not with API key security), " +
 					"oauthConfig {issuers, audiences, headerName, authHeaderPrefix, forwardToken}, corsConfig {allowOrigins, allowMethods, allowHeaders, exposeHeaders, maxAge, allowCredentials}, " +
 					"agentCardCorsConfig, resilienceTimeoutSeconds (int). Unknown fields are refused.",
@@ -215,6 +215,11 @@ func setAgentDeploySettings(t *Tools) func(context.Context, setAgentDeploySettin
 		}
 		if _, end := dec.Token(); !errors.Is(end, io.EOF) {
 			return nil, errors.New("settings is invalid: content after the object")
+		}
+		// The service keeps the pinned instrumentation version whatever the request says, so a change would be
+		// reported as done and not made.
+		if req.GetInstrumentationVersion() != "" {
+			return nil, errors.New("settings.instrumentationVersion cannot be changed: the agent keeps its pinned version. Leave it out")
 		}
 		if err := requirePermission(ctx, t, toolName, gwperm.DeployNonProduction); err != nil {
 			return nil, err
