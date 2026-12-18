@@ -84,7 +84,7 @@ const signedIn = (overrides: Record<string, unknown> = {}) => ({
   isLoading: false,
   getAccessToken: vi.fn(() => Promise.resolve("header.eyJzdWIiOiJ1In0.sig")),
   getDecodedIdToken: vi.fn(() => Promise.resolve({ sub: "u", email: "u@example.com" })),
-  getGrantedPermissions: vi.fn(() => Promise.resolve(["amp:agent:read"])),
+  getGrantedPermissions: vi.fn(() => Promise.resolve(["acp:agent:read"])),
   signIn: vi.fn(),
   signOut: vi.fn(),
   ...overrides,
@@ -108,7 +108,7 @@ describe("useAuthHooks on the backend", () => {
     expect(await latest!.getToken()).toBe("");
     expect(sdk.state.getAccessToken).not.toHaveBeenCalled();
     expect(latest!.userInfo.sub).toBe("u");
-    expect(latest!.userInfo.scope).toBe("amp:agent:read");
+    expect(latest!.userInfo.scope).toBe("acp:agent:read");
   });
 
   it("takes the given and family names from the id_token claims without profile attributes", async () => {

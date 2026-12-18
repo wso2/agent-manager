@@ -41,7 +41,7 @@ interface AlertRulesCardProps {
   /** The monitor's evaluators; those with a rule are listed. */
   evaluators: MonitorEvaluator[];
   channels: string[];
-  /** The last ended run, as Agent Manager holds it. */
+  /** The last ended run, as ACP holds it. */
   latestRun?: MonitorLatestRun;
   /** Means are scores, shown only to users who may read them. */
   showMeans: boolean;
@@ -88,7 +88,7 @@ export default function AlertRulesCard({
                 }
                 const rule = evaluator.alertBelow;
                 const mean = means.get(evaluator.displayName) ?? null;
-                // Compared in millionths, as Agent Manager compares them.
+                // Compared in millionths, as ACP compares them.
                 const under =
                   mean !== null && Math.round(mean * 1e6) < Math.round(rule * 1e6);
                 return (

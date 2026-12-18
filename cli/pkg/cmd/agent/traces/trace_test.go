@@ -83,7 +83,7 @@ func TestTrace_JSONOutput(t *testing.T) {
 	}
 }
 
-func TestPrintSpanDetail_PrefersResourceServiceAndAmpKind(t *testing.T) {
+func TestPrintSpanDetail_PrefersResourceServiceAndAcpKind(t *testing.T) {
 	ios, _, out, _ := iostreams.Test()
 	ios.JSON = false
 	span := &observersvc.Span{
@@ -192,7 +192,7 @@ func TestRunSpanDetail_LowercasesTraceAndSpanID(t *testing.T) {
 	}
 }
 
-func TestPrintSpanDetail_FallbackWhenNoResourceOrAmpKind(t *testing.T) {
+func TestPrintSpanDetail_FallbackWhenNoResourceOrAcpKind(t *testing.T) {
 	ios, _, out, _ := iostreams.Test()
 	ios.JSON = false
 	span := &observersvc.Span{

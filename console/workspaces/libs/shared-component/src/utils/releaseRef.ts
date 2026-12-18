@@ -19,24 +19,24 @@
 import { globalConfig } from "@agent-management-platform/types";
 
 /**
- * The configured Agent Manager release version (e.g. "v0.15.0"). Empty when
+ * The configured ACP release version (e.g. "v0.15.0"). Empty when
  * not injected (dev), which falls back to `main`.
  */
-export function getAmpVersion(): string {
+export function getAcpVersion(): string {
   // globalConfig is absent where the runtime config script has not run (unit
   // tests); with no version, refs fall back to main as a dev build does.
-  return globalConfig?.ampVersion?.trim() || "";
+  return globalConfig?.acpVersion?.trim() || "";
 }
 
 /**
- * Git ref of this release in the Agent Manager repository, for links to files
+ * Git ref of this release in the ACP repository, for links to files
  * published from it. Release tags are `amp/vX.Y.Z`, so a versioned build pins to
  * that tag. An unset or dev placeholder version (e.g. `0.0.0-dev`) has no
  * matching tag, so fall back to `main`. The leading "v" is normalized so both
  * "v0.15.0" and "0.15.0" work.
  */
 export function getScriptRef(): string {
-  const version = getAmpVersion();
+  const version = getAcpVersion();
   if (!version || version.includes("dev")) return "main";
   const bare = version.startsWith("v") ? version.slice(1) : version;
   return `amp/v${bare}`;

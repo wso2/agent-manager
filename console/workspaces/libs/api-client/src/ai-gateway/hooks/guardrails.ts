@@ -52,7 +52,7 @@ export interface GuardrailDefinition {
 }
 
 // Gateway policies that are not guardrails (auth, CORS, rate limiting, routing,
-// transformers, MCP-only) never reach the console: agent-manager-service leaves
+// transformers, MCP-only) never reach the console: acp leaves
 // them out of GET /llm-providers/policies (gwsvc.IsGuardrailPolicy), the
 // catalog every guardrail picker reads.
 
@@ -119,7 +119,7 @@ export function toGuardrailDefinition(
   };
 }
 
-/** Maps the agent-manager-service policy catalog response 1:1 for the picker. */
+/** Maps the acp policy catalog response 1:1 for the picker. */
 export function toGuardrailCatalog(
   resp: PolicyCatalogResponse,
 ): GuardrailsCatalogResponse {
@@ -134,7 +134,7 @@ export function toGuardrailCatalog(
 }
 
 /**
- * Fetches the merged LLM policy catalog from agent-manager-service: the public hub's
+ * Fetches the merged LLM policy catalog from acp: the public hub's
  * policies plus organization-managed custom ones, each flagged installed or
  * not-installed against the gateways the provider is deployed to (or all managed
  * gateways when no provider is given). The browser never calls the policy hub.

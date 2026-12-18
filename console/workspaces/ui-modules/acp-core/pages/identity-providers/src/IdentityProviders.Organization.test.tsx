@@ -148,7 +148,7 @@ describe("an identity provider's page", () => {
     expect(screen.getByText("https://idp.example.com/register")).toBeInTheDocument();
     expect(screen.getByText("https://idp.example.com/authorize")).toBeInTheDocument();
     expect(screen.getByText("Client Credentials")).toBeInTheDocument();
-    expect(screen.getByText("Client credentials · amp-provisioner")).toBeInTheDocument();
+    expect(screen.getByText("Client credentials · acp-provisioner")).toBeInTheDocument();
     expect(screen.getByText("dcr")).toBeInTheDocument();
     expect(screen.getByText("https://idp.example.com/api")).toBeInTheDocument();
   });

@@ -26,7 +26,7 @@ import type { UserInfo } from '../types';
  * the SDK's to change, and a half-written imitation of it would be read back
  * by SDK code that assumes fields we never set.
  */
-const STORAGE_KEY = 'amp.file-auth.session';
+const STORAGE_KEY = 'acp.file-auth.session';
 
 /**
  * Treat a token as expired slightly early, so one that passes the check here

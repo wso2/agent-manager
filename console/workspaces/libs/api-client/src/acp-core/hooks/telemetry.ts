@@ -53,47 +53,47 @@ import {
  */
 export const ConsoleAction = {
   // Navigation and discovery
-  PageView: "amp.console.navigation.page-view",
-  TabSwitch: "amp.console.navigation.tab-switch",
-  Search: "amp.console.navigation.search",
-  FilterApplied: "amp.console.navigation.filter-applied",
-  ContextSwitch: "amp.console.navigation.context-switch",
-  DocsLinkClick: "amp.console.navigation.docs-link-click",
+  PageView: "acp.console.navigation.page-view",
+  TabSwitch: "acp.console.navigation.tab-switch",
+  Search: "acp.console.navigation.search",
+  FilterApplied: "acp.console.navigation.filter-applied",
+  ContextSwitch: "acp.console.navigation.context-switch",
+  DocsLinkClick: "acp.console.navigation.docs-link-click",
 
   // Intent — the counterpart to the backend's successful mutations
-  DialogOpened: "amp.console.intent.dialog-opened",
-  FormAbandoned: "amp.console.intent.form-abandoned",
-  ValidationError: "amp.console.intent.validation-error",
-  ConfirmationCancelled: "amp.console.intent.confirmation-cancelled",
+  DialogOpened: "acp.console.intent.dialog-opened",
+  FormAbandoned: "acp.console.intent.form-abandoned",
+  ValidationError: "acp.console.intent.validation-error",
+  ConfirmationCancelled: "acp.console.intent.confirmation-cancelled",
 
   // Onboarding
-  FirstSession: "amp.console.onboarding.first-session",
-  WizardStepViewed: "amp.console.onboarding.wizard-step-viewed",
-  WizardAbandoned: "amp.console.onboarding.wizard-abandoned",
+  FirstSession: "acp.console.onboarding.first-session",
+  WizardStepViewed: "acp.console.onboarding.wizard-step-viewed",
+  WizardAbandoned: "acp.console.onboarding.wizard-abandoned",
 
   // Interactive surfaces (read paths the API does not track)
-  TestInvoke: "amp.console.playground.test-invoke",
-  TraceOpened: "amp.console.observability.trace-opened",
-  LogQuery: "amp.console.observability.log-query",
-  MetricsRangeChanged: "amp.console.observability.metrics-range-changed",
-  EvalResultViewed: "amp.console.observability.eval-result-viewed",
+  TestInvoke: "acp.console.playground.test-invoke",
+  TraceOpened: "acp.console.observability.trace-opened",
+  LogQuery: "acp.console.observability.log-query",
+  MetricsRangeChanged: "acp.console.observability.metrics-range-changed",
+  EvalResultViewed: "acp.console.observability.eval-result-viewed",
 
   // Self-serve utility. Report which snippet was copied, never its value.
-  CopySnippet: "amp.console.utility.copy-snippet",
-  DownloadArtifact: "amp.console.utility.download-artifact",
-  SecretRevealed: "amp.console.utility.secret-revealed",
-  CliConnectViewed: "amp.console.utility.cli-connect-viewed",
+  CopySnippet: "acp.console.utility.copy-snippet",
+  DownloadArtifact: "acp.console.utility.download-artifact",
+  SecretRevealed: "acp.console.utility.secret-revealed",
+  CliConnectViewed: "acp.console.utility.cli-connect-viewed",
 
   // Friction
-  ErrorShown: "amp.console.friction.error-shown",
-  EmptyState: "amp.console.friction.empty-state",
-  PermissionDenied: "amp.console.friction.permission-denied",
-  SessionExpired: "amp.console.friction.session-expired",
-  ClientError: "amp.console.friction.client-error",
+  ErrorShown: "acp.console.friction.error-shown",
+  EmptyState: "acp.console.friction.empty-state",
+  PermissionDenied: "acp.console.friction.permission-denied",
+  SessionExpired: "acp.console.friction.session-expired",
+  ClientError: "acp.console.friction.client-error",
 
   // Session shape
-  SessionStart: "amp.console.session.start",
-  SessionEnd: "amp.console.session.end",
+  SessionStart: "acp.console.session.start",
+  SessionEnd: "acp.console.session.end",
 } as const;
 
 export type ConsoleActionName =
@@ -552,10 +552,10 @@ export function useValidationErrorTracking(entity: string) {
 }
 
 /** localStorage key marking that this browser has seen the console before. */
-const SEEN_KEY = "amp.console.seen";
+const SEEN_KEY = "acp.console.seen";
 
 /** localStorage key holding a pending session-expiry record. */
-const EXPIRY_KEY = "amp.console.session-expired";
+const EXPIRY_KEY = "acp.console.session-expired";
 
 /**
  * A session expiry older than this is dropped rather than reported. The record

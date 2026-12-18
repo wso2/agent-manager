@@ -25,12 +25,12 @@ services:
   # It has no published port and no fixed name, so it scales, and reaches
   # only the networks below.
   evaluation-runner:
-    image: ${AMP_EVALUATION_RUNNER_IMAGE:-amp-evaluation-runner:dev}
+    image: ${ACP_EVALUATION_RUNNER_IMAGE:-amp-evaluation-runner:dev}
     profiles: [observability]
     environment:
       # observability-query's runner port, on the network the two alone share.
       EVALUATION_CONTROLLER_URL: http://observability-query:8081
-      EVALUATION_RUNNER_TOKEN_FILE: /amp/runner/runner-token
+      EVALUATION_RUNNER_TOKEN_FILE: /acp/runner/runner-token
       # off turns custom code off for the whole install; built-ins and judges
       # still run.
       EVALUATION_RUNNER_CUSTOM_CODE: ${EVALUATION_RUNNER_CUSTOM_CODE:-on}
@@ -54,7 +54,7 @@ services:
     volumes:
       # The runners' copy of the runner token: the runner's own, mode 0600 in
       # a folder only it opens, so the sandbox user can't read it.
-      - observability-runner-files:/amp/runner:ro
+      - observability-runner-files:/acp/runner:ro
     depends_on:
       observability-init:
         condition: service_completed_successfully
@@ -84,7 +84,7 @@ services:
 
   # The runner's way out to the judge LLM: the AI Gateway, which holds the
   # provider's key and reaches the provider. Here too the gateway answers to
-  # its virtual host, as on the amp network, so a judge connection names an
+  # its virtual host, as on the acp network, so a judge connection names an
   # LLM proxy by the address the console shows for it,
   # http://${GATEWAY_HOST:-default-default.gateway.localhost}:19080/<proxy context>
   # (port 19080 inside the network), with the proxy's API key as the judge
@@ -104,6 +104,6 @@ networks:
     internal: true
   # The runners and the AI Gateway only, for judge calls. Internal, so a
   # runner reaches no other container and not the internet; the gateway is
-  # also on the amp network and makes the call out.
+  # also on the acp network and makes the call out.
   observability-judge:
     internal: true

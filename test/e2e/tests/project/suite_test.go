@@ -27,7 +27,7 @@ import (
 )
 
 // Client is the shared API client used by all project tests.
-var Client *framework.AMPClient
+var Client *framework.ACPClient
 
 // Cfg is the shared test configuration.
 var Cfg *framework.Config
@@ -40,7 +40,7 @@ var H = amctl.RegisterSuite(amctl.WithSharedSetup(func() []byte { return nil }, 
 
 	By("Creating API client")
 	var err error
-	Client, err = framework.NewAMPClient(Cfg)
+	Client, err = framework.NewACPClient(Cfg)
 	Expect(err).NotTo(HaveOccurred(), "failed to create API client")
 
 	By("Verifying default organization")

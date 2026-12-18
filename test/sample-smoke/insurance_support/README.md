@@ -1,7 +1,7 @@
 # Insurance Support platform smoke
 
 The PR workflow runs the local integration/HTTP tests and web build first, then
-starts Agent Manager on Docker Compose from the PR checkout. No repository
+starts ACP on Docker Compose from the PR checkout. No repository
 secrets or paid APIs are required; the IDP credential in CI belongs to that
 ephemeral stack.
 

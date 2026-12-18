@@ -1,13 +1,13 @@
-# Builds the Agent Manager images from this checkout instead of pulling them.
+# Builds the ACP images from this checkout instead of pulling them.
 # `make up` and `make dev-up` add this file; the release bundle leaves it out.
 
 services:
   # One image for the API and the console: the console is built into the
-  # binary from ../../console. amp-init runs the same image, so it is built
+  # binary from ../../console. acp-init runs the same image, so it is built
   # once, here.
-  amp-api:
+  acp-api:
     build:
-      context: ../../agent-manager-service
+      context: ../../acp
       additional_contexts:
         console-src: ../../console
     # Waits for the scanner image below when Shadow AI Discovery is on, so
@@ -16,16 +16,16 @@ services:
       acp-agent-discovery-scanner:
         condition: service_completed_successfully
         required: false
-  amp-init:
-    # Built by amp-api above; never pulled.
+  acp-init:
+    # Built by acp-api above; never pulled.
     pull_policy: never
 
   # The observability data plane's image, built once, here; the credential
-  # step runs the amp image amp-api builds.
+  # step runs the acp image acp-api builds.
   observability-init:
     build:
-      context: ../../agent-manager-service
-      dockerfile: cmd/amp-observability/Dockerfile
+      context: ../../acp
+      dockerfile: cmd/acp-observability/Dockerfile
   observability-migrate:
     pull_policy: never
   observability-query:

@@ -36,7 +36,7 @@ vi.mock("@agent-management-platform/auth", () => ({
   useAuthHooks: () => ({ isAuthenticated: ui.isAuthenticated, logout: ui.logout }),
 }));
 vi.mock("../acp-core/hooks/telemetry", () => ({
-  ConsoleAction: { ErrorShown: "amp.console.friction.error-shown" },
+  ConsoleAction: { ErrorShown: "acp.console.friction.error-shown" },
   markSessionExpired: ui.markSessionExpired,
   useTrack: () => ({ track: ui.track }),
 }));
@@ -415,7 +415,7 @@ describe("useApiMutation errors", () => {
     const error = httpError(409, { body: { message: "Name taken", reason: "duplicate" } });
     error.message = "Name taken";
     expect(await failWith(error)).toEqual(["Name taken: duplicate"]);
-    expect(ui.track).toHaveBeenCalledWith("amp.console.friction.error-shown", {
+    expect(ui.track).toHaveBeenCalledWith("acp.console.friction.error-shown", {
       operation: "create:agent",
       status: 409,
     });
@@ -462,7 +462,7 @@ describe("useApiMutation errors", () => {
     const hook = await mutation({ mutationFn: () => Promise.reject("boom") });
     await run(hook);
     expect(ui.pushSnackBar).toHaveBeenCalledWith({ message: "Failed to submit data", type: "error" });
-    expect(ui.track).toHaveBeenCalledWith("amp.console.friction.error-shown", {
+    expect(ui.track).toHaveBeenCalledWith("acp.console.friction.error-shown", {
       operation: "unknown",
       status: 0,
     });

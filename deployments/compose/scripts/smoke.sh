@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # smoke.sh — smoke-test a running Compose stack.
 #
-#   scripts/smoke.sh amp|amp-core|amp-off [--no-console]
+#   scripts/smoke.sh acp|acp-core|acp-off [--no-console]
 #
-# amp is the full stack (`make up`), amp-core the core binary without the AI
-# Gateway (`make up-core`), and amp-off the full stack with every module off
-# (AMP_MODULES=none), which must look like amp-core. The checks cover sign-in, the core API, which
+# acp is the full stack (`make up`), acp-core the core binary without the AI
+# Gateway (`make up-core`), and acp-off the full stack with every module off
+# (ACP_MODULES=none), which must look like acp-core. The checks cover sign-in, the core API, which
 # routes each distribution serves, the console the API serves and the
 # modules GET /api/v2/config lists. --no-console skips the console files, for an
 # image built with CONSOLE=none.
 #
 # Settings come from the environment, else from .env next to the compose
-# files: AMP_API_PORT and AMP_INTERNAL_PORT. The admin password is
-# AMP_ADMIN_PASSWORD if set, else the one amp-init generated, read from the
-# amp-api container. Sign-in uses the admin account, so the stack must run
+# files: ACP_API_PORT and ACP_INTERNAL_PORT. The admin password is
+# ACP_ADMIN_PASSWORD if set, else the one acp-init generated, read from the
+# acp-api container. Sign-in uses the admin account, so the stack must run
 # with file sign-in (auth.mode: file). The token is never
 # printed. Exits non-zero if any check fails.
 set -uo pipefail
@@ -22,8 +22,8 @@ DIST=${1:-}
 CONSOLE=yes
 [ "${2:-}" = "--no-console" ] && CONSOLE=no
 case "$DIST" in
-  amp | amp-core | amp-off) ;;
-  *) echo "usage: $0 amp|amp-core|amp-off [--no-console]" >&2; exit 2 ;;
+  acp | acp-core | acp-off) ;;
+  *) echo "usage: $0 acp|acp-core|acp-off [--no-console]" >&2; exit 2 ;;
 esac
 for tool in curl jq; do
   command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 2; }
@@ -37,25 +37,25 @@ setting() { # NAME DEFAULT: the environment, else .env, else DEFAULT
   fi
   printf '%s' "${v:-$2}"
 }
-API_PORT=$(setting AMP_API_PORT 9000)
+API_PORT=$(setting ACP_API_PORT 9000)
 API=http://localhost:$API_PORT
-INT=https://localhost:$(setting AMP_INTERNAL_PORT 9243)
+INT=https://localhost:$(setting ACP_INTERNAL_PORT 9243)
 GW_VHOST=http://$(setting GATEWAY_HOST default-default.gateway.localhost):$(setting GATEWAY_PORT 19080)
-PASSWORD=${AMP_ADMIN_PASSWORD:-}
+PASSWORD=${ACP_ADMIN_PASSWORD:-}
 if [ -z "$PASSWORD" ]; then
-  # make runs amp-core as its own project; CI runs either under the file's.
-  for project in $(setting COMPOSE_PROJECT_NAME "") amp-core amp; do
-    [ "$DIST" != amp-core ] && [ "$project" = amp-core ] && continue
+  # make runs acp-core as its own project; CI runs either under the file's.
+  for project in $(setting COMPOSE_PROJECT_NAME "") acp-core acp; do
+    [ "$DIST" != acp-core ] && [ "$project" = acp-core ] && continue
     api=$(docker ps -q --filter "label=com.docker.compose.project=$project" \
-      --filter "label=com.docker.compose.service=amp-api" | head -1)
-    # amp prints it, which works on an image with no shell or cat; the dev
-    # container (air) has no amp on its PATH, so fall back to the file.
-    [ -n "$api" ] && PASSWORD=$(docker exec "$api" amp secret show admin-password 2>/dev/null ||
+      --filter "label=com.docker.compose.service=acp-api" | head -1)
+    # acp prints it, which works on an image with no shell or cat; the dev
+    # container (air) has no acp on its PATH, so fall back to the file.
+    [ -n "$api" ] && PASSWORD=$(docker exec "$api" acp secret show admin-password 2>/dev/null ||
       docker exec "$api" cat /var/lib/agent-manager/secrets/admin-password 2>/dev/null)
     [ -n "$PASSWORD" ] && break
   done
 fi
-[ -n "$PASSWORD" ] || { echo "AMP_ADMIN_PASSWORD is not set and the generated one could not be read" >&2; exit 2; }
+[ -n "$PASSWORD" ] || { echo "ACP_ADMIN_PASSWORD is not set and the generated one could not be read" >&2; exit 2; }
 
 pass=0 fail=0 skipped=0
 check() { # NAME WANT GOT
@@ -66,8 +66,8 @@ skip() { echo "SKIP $1"; skipped=$((skipped + 1)); }
 BODY=$(mktemp)
 trap 'rm -f "$BODY"' EXIT
 code() { curl -s -o "$BODY" -w '%{http_code}' "$@"; }
-# The value for amp, or for amp-core (and amp-off).
-pick() { if [ "$DIST" = amp ]; then echo "$1"; else echo "$2"; fi; }
+# The value for acp, or for acp-core (and acp-off).
+pick() { if [ "$DIST" = acp ]; then echo "$1"; else echo "$2"; fi; }
 has() { if grep -q "$1" "$BODY"; then echo yes; else echo no; fi; }
 
 # --- Sign-in ---------------------------------------------------------------------
@@ -117,9 +117,9 @@ check llm-provider-gateway-config "$(pick 200 501)" "$(code "${A[@]}" "$API/api/
 check llm-provider-delete 204 "$(code "${A[@]}" -X DELETE "$API/api/v2/llm-providers/$LP")"
 check mcp-servers 200 "$(code "${A[@]}" "$API/api/v2/mcp-servers")"
 
-# --- Gateway operations: served by amp; 501 module_disabled in amp-core and amp-off ---------
+# --- Gateway operations: served by acp; 501 module_disabled in acp-core and acp-off ---------
 check gateways "$(pick 200 501)" "$(code "${A[@]}" "$GWR/gateways")"
-if [ "$DIST" != amp ]; then check gateways-module-disabled yes "$(has '"code":"module_disabled"')"; fi
+if [ "$DIST" != acp ]; then check gateways-module-disabled yes "$(has '"code":"module_disabled"')"; fi
 check gateways-module-off-needs-token 401 "$(code "$GWR/gateways")"
 check mcp-proxies "$(pick 200 501)" "$(code "${A[@]}" "$GWR/mcp-proxies")"
 check mcp-proxy-issuers "$(pick 404 501)" "$(code "${A[@]}" "$GWR/mcp-proxies/smoke-none/issuers")"
@@ -129,7 +129,7 @@ check catalog "$(pick 200 501)" "$(code "${A[@]}" "$GWR/catalog")"
 check budgets "$(pick 200 501)" "$(code "${A[@]}" "$GWR/budgets")"
 check costs "$(pick 200 501)" "$(code "${A[@]}" "$GWR/costs")"
 # The bundled gateway's controller connects over the internal WebSocket.
-if [ "$DIST" = amp ]; then
+if [ "$DIST" = acp ]; then
   connected=no
   for _ in $(seq 30); do
     code "${A[@]}" "$GWR/gateways" >/dev/null
@@ -138,7 +138,7 @@ if [ "$DIST" = amp ]; then
     sleep 2
   done
   check gateway-connected yes "$connected"
-  # The bundled gateway amp-api registers at startup, at the host agents reach
+  # The bundled gateway acp-api registers at startup, at the host agents reach
   # it on.
   check default-gateway-vhost "$GW_VHOST" "$(jq -r '[.list[]? | select(.metadata.name == "default") | .spec.endpoint] | first // "none"' "$BODY" 2>/dev/null)"
 fi
@@ -148,14 +148,14 @@ check ws-internal "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/ws/gateways
 check gateway-import "$(pick 401 404)" "$(code -k -X POST "$INT/api/internal/v1/artifacts/import-gateway-artifacts")"
 # Where a gateway fetches an organization's own LLM provider template; it needs the gateway's api-key.
 check gateway-llm-template "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/llm-provider-templates/smoke")"
-# Trace content is served by observability-query, outside amp: amp-api has no
+# Trace content is served by observability-query, outside acp: acp-api has no
 # trace routes, whether or not the observability module is on.
 OBS=$API/api/v2/observability/traces
 WINDOW="startTime=2026-01-01T00:00:00Z&endTime=2026-01-02T00:00:00Z"
-check traces-not-in-amp 404 "$(code "${A[@]}" "$OBS?project=$P&agent=$AG&$WINDOW")"
-check traces-export-not-in-amp 404 "$(code "${A[@]}" "$OBS/export?project=$P&agent=$AG&$WINDOW")"
-check trace-spans-not-in-amp 404 "$(code "${A[@]}" "$OBS/t/spans?$WINDOW")"
-check trace-span-not-in-amp 404 "$(code "${A[@]}" "$OBS/t/spans/s")"
+check traces-not-in-acp 404 "$(code "${A[@]}" "$OBS?project=$P&agent=$AG&$WINDOW")"
+check traces-export-not-in-acp 404 "$(code "${A[@]}" "$OBS/export?project=$P&agent=$AG&$WINDOW")"
+check trace-spans-not-in-acp 404 "$(code "${A[@]}" "$OBS/t/spans?$WINDOW")"
+check trace-span-not-in-acp 404 "$(code "${A[@]}" "$OBS/t/spans/s")"
 check setup-module-off 501 "$(code "${A[@]}" "$API/api/v2/observability/setup")"
 check workload-heartbeat-bad 401 "$(code -k -X POST "$INT/api/internal/v1/workloads/heartbeat" -d '{"credential":"x.y","protocol":"p/v1"}')"
 
@@ -179,9 +179,9 @@ if [ "$CONSOLE" = yes ]; then
   check config-apibase yes "$(has "apiBaseUrl: '$API'")"
   # The console's gateway setup instructions.
   check config-gateway-control-plane yes "$(has "gatewayControlPlaneUrl: '$INT'")"
-  # A compiled-in module's scopes stay registered while it is off; amp-core has no gateway.
-  check config-scopes-gateway "$([ "$DIST" = amp-core ] && echo no || echo yes)" "$(has 'amp:ai_gateway:gateway:read')"
-  check config-scopes-core yes "$(has 'amp:agent:create')"
+  # A compiled-in module's scopes stay registered while it is off; acp-core has no gateway.
+  check config-scopes-gateway "$([ "$DIST" = acp-core ] && echo no || echo yes)" "$(has 'acp:ai_gateway:gateway:read')"
+  check config-scopes-core yes "$(has 'acp:agent:create')"
 else
   skip "console files (--no-console)"
 fi

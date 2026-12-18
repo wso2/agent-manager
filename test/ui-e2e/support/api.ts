@@ -5,16 +5,16 @@ import { idpToken } from './idp';
 // A thin API client the specs use to set up their own resources and to read
 // back what the UI did, through a second channel. With file sign-in it signs in
 // as the admin; with an identity provider it is the API's machine client.
-export class AmpApi {
+export class AcpApi {
   private constructor(readonly ctx: APIRequestContext, readonly token: string) {}
 
-  static async signIn(): Promise<AmpApi> {
+  static async signIn(): Promise<AcpApi> {
     const token = authMode === 'idp' || authMode === 'oidc' ? await idpToken() : await fileToken();
     const ctx = await request.newContext({
       baseURL,
       extraHTTPHeaders: { Authorization: `Bearer ${token}` },
     });
-    return new AmpApi(ctx, token);
+    return new AcpApi(ctx, token);
   }
 
   /** Path of the identities API; the organization comes from the token. */

@@ -31,21 +31,21 @@ func rolesPath(orgName, envName string) string {
 	return "/api/v2/agent-identities/roles"
 }
 
-func CreateRole(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, envName string, request framework.AgentIdentityRoleRequest) framework.AgentIdentityRoleResponse {
+func CreateRole(ctx context.Context, g Gomega, client *framework.ACPClient, orgName, envName string, request framework.AgentIdentityRoleRequest) framework.AgentIdentityRoleResponse {
 	response, err := client.PostWithContext(ctx, rolesPath(orgName, envName), request)
 	g.Expect(err).NotTo(HaveOccurred(), "create AgentID role request failed")
 	defer response.Body.Close()
 	return framework.ExpectStatusAndDecode[framework.AgentIdentityRoleResponse](g, response, http.StatusCreated)
 }
 
-func UpdateRole(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, envName, roleID string, request framework.AgentIdentityRoleRequest) framework.AgentIdentityRoleResponse {
+func UpdateRole(ctx context.Context, g Gomega, client *framework.ACPClient, orgName, envName, roleID string, request framework.AgentIdentityRoleRequest) framework.AgentIdentityRoleResponse {
 	response, err := client.PutWithContext(ctx, rolesPath(orgName, envName)+"/"+roleID, request)
 	g.Expect(err).NotTo(HaveOccurred(), "update AgentID role request failed")
 	defer response.Body.Close()
 	return framework.ExpectStatusAndDecode[framework.AgentIdentityRoleResponse](g, response, http.StatusOK)
 }
 
-func DeleteRoleBestEffort(ctx context.Context, client *framework.AMPClient, orgName, envName, roleID string) {
+func DeleteRoleBestEffort(ctx context.Context, client *framework.ACPClient, orgName, envName, roleID string) {
 	if roleID == "" {
 		return
 	}
@@ -58,7 +58,7 @@ func DeleteRoleBestEffort(ctx context.Context, client *framework.AMPClient, orgN
 	ginkgo.GinkgoWriter.Printf("teardown: deleted AgentID role %q (status %d)\n", roleID, response.StatusCode)
 }
 
-func AddRoleAssignments(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, envName, roleID string, assignments []framework.AgentIdentityAssignment) {
+func AddRoleAssignments(ctx context.Context, g Gomega, client *framework.ACPClient, orgName, envName, roleID string, assignments []framework.AgentIdentityAssignment) {
 	path := rolesPath(orgName, envName) + "/" + roleID + "/assignments/add"
 	response, err := client.PostWithContext(ctx, path, framework.AgentIdentityAssignmentsRequest{Assignments: assignments})
 	g.Expect(err).NotTo(HaveOccurred(), "add AgentID role assignments request failed")
@@ -66,7 +66,7 @@ func AddRoleAssignments(ctx context.Context, g Gomega, client *framework.AMPClie
 	framework.ExpectStatus(g, response, http.StatusOK)
 }
 
-func GetRoleAssignments(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, envName, roleID string) framework.AgentIdentityRoleAssignmentsResponse {
+func GetRoleAssignments(ctx context.Context, g Gomega, client *framework.ACPClient, orgName, envName, roleID string) framework.AgentIdentityRoleAssignmentsResponse {
 	path := rolesPath(orgName, envName) + "/" + roleID + "/assignments"
 	response, err := client.GetWithContext(ctx, path)
 	g.Expect(err).NotTo(HaveOccurred(), "get AgentID role assignments request failed")
@@ -74,7 +74,7 @@ func GetRoleAssignments(ctx context.Context, g Gomega, client *framework.AMPClie
 	return framework.ExpectStatusAndDecode[framework.AgentIdentityRoleAssignmentsResponse](g, response, http.StatusOK)
 }
 
-func ListAgents(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, envName string) framework.AgentIdentityAgentListResponse {
+func ListAgents(ctx context.Context, g Gomega, client *framework.ACPClient, orgName, envName string) framework.AgentIdentityAgentListResponse {
 	path := "/api/v2/agent-identities/agents"
 	response, err := client.GetWithContext(ctx, path)
 	g.Expect(err).NotTo(HaveOccurred(), "list AgentID agents request failed")

@@ -1,0 +1,321 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+// Package acpinit writes the configuration files of the processes that run
+// beside ACP in a Compose install — ThunderID and the AI
+// Gateway — from environment variables. Every run regenerates the files from
+// the same inputs; key material and generated tokens are created once and
+// kept.
+package acpinit
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/wso2/agent-manager/acp/config"
+	"github.com/wso2/agent-manager/acp/modkit"
+)
+
+// Client is an OAuth client Thunder registers for ACP.
+type Client struct {
+	ID           string
+	Secret       string
+	RedirectURIs []string
+}
+
+// User is a ThunderID user the bootstrap creates.
+type User struct {
+	Username   string
+	Password   string
+	Email      string
+	GivenName  string
+	FamilyName string
+	// Admin adds the user to the ACP admins group.
+	Admin bool
+}
+
+// ThunderConfig is everything ACP's ThunderID bootstrap resources depend on.
+type ThunderConfig struct {
+	ACPPublicURL string
+	ConsoleURL   string
+
+	ConsoleRedirectURIs []string
+
+	APIClient     Client
+	ConsoleClient Client
+	SystemClient  Client
+	CLIClient     Client
+
+	Users []User
+
+	// Modules are the manifests of the modules compiled into this binary,
+	// whose permissions and role grants go into the resource server and roles.
+	Modules []modkit.Manifest
+}
+
+// Settings `acp init` reads, which the configuration file may set too.
+func init() {
+	config.RegisterKeys(
+		"AMCTL_CLIENT_ID", "AMCTL_REDIRECT_URIS", "ACP_ADMIN_PASSWORD", "ACP_ADMIN_USERNAME",
+		"ACP_CONSOLE_CLIENT_ID", "ACP_CONSOLE_CLIENT_SECRET",
+		"ACP_DEFAULT_USERS", "ACP_FILE_OWNER",
+		"CONSOLE_URL", "PLATFORM_ADMIN_OU_ID", "ACP_SHARED_SECRETS_DIR",
+	)
+}
+
+type envReader struct{ errs []error }
+
+func (r *envReader) str(key, def string) string {
+	if v := strings.TrimSpace(config.Value(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+func (r *envReader) required(key string) string {
+	v := r.str(key, "")
+	if v == "" {
+		r.errs = append(r.errs, fmt.Errorf("%s is required", key))
+	}
+	return v
+}
+
+func (r *envReader) list(key string, def []string) []string {
+	v := r.str(key, "")
+	if v == "" {
+		return def
+	}
+	var out []string
+	for _, item := range strings.Split(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// withFirst is list with first in front, unless list already holds it.
+func withFirst(first string, list []string) []string {
+	if slices.Contains(list, first) {
+		return list
+	}
+	return append([]string{first}, list...)
+}
+
+func (r *envReader) err() error { return errors.Join(r.errs...) }
+
+// LoadThunderConfig reads the ThunderID inputs from the environment.
+func LoadThunderConfig() (*ThunderConfig, error) {
+	r := &envReader{}
+	publicURL := strings.TrimRight(r.required("SERVER_PUBLIC_URL"), "/")
+	cfg := &ThunderConfig{
+		Modules:      compiledModules(),
+		ACPPublicURL: publicURL,
+		// The console is served by the API unless it runs elsewhere.
+		ConsoleURL: strings.TrimRight(r.str("CONSOLE_URL", publicURL), "/"),
+		APIClient: Client{
+			ID: r.str("IDP_CLIENT_ID", "acp-api-client"), Secret: r.required("IDP_CLIENT_SECRET"),
+		},
+		ConsoleClient: Client{
+			ID: r.str("ACP_CONSOLE_CLIENT_ID", "acp-console-client"), Secret: r.required("ACP_CONSOLE_CLIENT_SECRET"),
+		},
+		SystemClient: Client{
+			ID: r.str("THUNDER_CLIENT_ID", "acp-system-client"), Secret: r.required("THUNDER_CLIENT_SECRET"),
+		},
+		CLIClient: Client{
+			ID:           r.str("AMCTL_CLIENT_ID", "amctl"),
+			RedirectURIs: r.list("AMCTL_REDIRECT_URIS", []string{"http://127.0.0.1:10325/callback"}),
+		},
+	}
+	cfg.ConsoleRedirectURIs = withFirst(cfg.ConsoleURL+"/login", r.list("CONSOLE_REDIRECT_URIS", nil))
+	users, err := parseUsers(r.str("ACP_DEFAULT_USERS", ""))
+	if err != nil {
+		r.errs = append(r.errs, err)
+	}
+	cfg.Users = users
+	return cfg, r.err()
+}
+
+// parseUsers reads ACP_DEFAULT_USERS: comma-separated username:password[:admin]
+// entries. Neither field may contain ',' or ':'.
+func parseUsers(spec string) ([]User, error) {
+	var users []User
+	seen := map[string]bool{}
+	for _, entry := range strings.Split(spec, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		parts := strings.Split(entry, ":")
+		if len(parts) < 2 || len(parts) > 3 || parts[0] == "" || parts[1] == "" ||
+			(len(parts) == 3 && parts[2] != "admin") {
+			return nil, fmt.Errorf("ACP_DEFAULT_USERS: entry %q is not username:password[:admin]", parts[0])
+		}
+		if seen[parts[0]] {
+			return nil, fmt.Errorf("ACP_DEFAULT_USERS: user %q is listed twice", parts[0])
+		}
+		seen[parts[0]] = true
+		users = append(users, User{
+			Username: parts[0], Password: parts[1], Email: parts[0] + "@example.com",
+			GivenName: parts[0], Admin: len(parts) == 3,
+		})
+	}
+	return users, nil
+}
+
+// LoadFileAuthConfig reads the file-based sign-in inputs from the environment.
+//
+// The accounts come from the same ACP_DEFAULT_USERS that seeds ThunderID, so
+// the two modes agree on who can sign in.
+func LoadFileAuthConfig() (*FileAuthConfig, error) {
+	r := &envReader{}
+	cfg := &FileAuthConfig{
+		// The trial organization, the API's DEFAULT_ORG_OU_ID too, which with
+		// file sign-in is also its platform organization.
+		OrgUUID:   r.str("DEFAULT_ORG_OU_ID", config.DefaultTrialOrgOUID),
+		OrgHandle: config.NormaliseOrgHandle(r.str("DEFAULT_ORG_HANDLE", "")),
+	}
+	extra, err := parseUsers(r.str("ACP_DEFAULT_USERS", ""))
+	if err != nil {
+		r.errs = append(r.errs, err)
+	}
+
+	// The admin account ThunderID's setup creates, mirrored here so the same
+	// credentials work in both modes and ACP_DEFAULT_USERS keeps its meaning:
+	// the users *besides* admin. Without this, a stack left on the defaults
+	// (ACP_DEFAULT_USERS is empty) would start with nobody able to sign in.
+	adminName := r.str("ACP_ADMIN_USERNAME", "admin")
+	users := []User{{
+		Username: adminName, Password: r.str("ACP_ADMIN_PASSWORD", ""),
+		Email: adminName + "@example.com", GivenName: adminName, Admin: true,
+	}}
+	// An explicit entry wins, so an operator can give admin a different
+	// password or role through ACP_DEFAULT_USERS without it being shadowed.
+	for _, u := range extra {
+		if u.Username == adminName {
+			users[0] = u
+			continue
+		}
+		users = append(users, u)
+	}
+	// Checked after the override, not before: an explicit admin entry supplies
+	// its own password, and refusing on the mirrored one being empty would
+	// reject a file the operator had configured correctly.
+	if users[0].Password == "" {
+		r.errs = append(r.errs, fmt.Errorf(
+			"no password for %q: set ACP_ADMIN_PASSWORD or give it an ACP_DEFAULT_USERS entry, "+
+				"otherwise file-based sign-in admits nobody", adminName,
+		))
+	}
+	cfg.Users = users
+	return cfg, r.err()
+}
+
+// SampleThunderConfig is a complete configuration with the local-development
+// values, for checks that read the rendered resources.
+func SampleThunderConfig() *ThunderConfig {
+	return &ThunderConfig{
+		ACPPublicURL:        "http://localhost:9000",
+		ConsoleURL:          "http://localhost:3000",
+		ConsoleRedirectURIs: []string{"http://localhost:3000/login"},
+		APIClient:           Client{ID: "acp-api-client", Secret: "acp-api-client-secret"},
+		ConsoleClient:       Client{ID: "acp-console-client", Secret: "acp-console-client-secret"},
+		SystemClient:        Client{ID: "acp-system-client", Secret: "acp-system-client-secret"},
+		CLIClient:           Client{ID: "amctl", RedirectURIs: []string{"http://127.0.0.1:10325/callback"}},
+	}
+}
+
+// Run writes the ThunderID bootstrap resources into thunderDir, the file-based sign-in user
+// file into fileAuthDir, and each module's files into the directory others
+// names for it, skipping an empty directory.
+func Run(secretsDir, thunderDir, fileAuthDir string, others map[string]string) error {
+	for name := range others {
+		if _, ok := initComponent(name); !ok {
+			return fmt.Errorf("unknown component %q", name)
+		}
+	}
+	// ThunderID's clients and the sign-in accounts need the secrets, so
+	// writing either generates them where the server reads them.
+	if secretsDir == "" && (thunderDir != "" || fileAuthDir != "") {
+		secretsDir = config.SecretsDir()
+	}
+	if secretsDir != "" {
+		// Settings read below find the generated secrets here.
+		if err := os.Setenv("ACP_SECRETS_DIR", secretsDir); err != nil {
+			return err
+		}
+		owner, err := parseOwner("ACP_FILE_OWNER")
+		if err != nil {
+			return err
+		}
+		if err := EnsureSecrets(secretsDir, owner); err != nil {
+			return fmt.Errorf("generated secrets: %w", err)
+		}
+		slog.Info("Wrote the generated secrets", "dir", secretsDir)
+	}
+	if thunderDir != "" {
+		cfg, err := LoadThunderConfig()
+		if err != nil {
+			return fmt.Errorf("ThunderID bootstrap: %w", err)
+		}
+		if err := WriteThunder(cfg, thunderDir); err != nil {
+			return fmt.Errorf("ThunderID bootstrap: %w", err)
+		}
+		slog.Info("Wrote the ThunderID bootstrap resources", "dir", thunderDir)
+	}
+	for _, name := range Components() {
+		dir := others[name]
+		c, ok := initComponent(name)
+		if !ok || dir == "" {
+			continue
+		}
+		req := modkit.InitRequest{
+			Dir:       dir,
+			Config:    func(key string) string { return config.Value(config.ModuleConfigKey(name, key)) },
+			CoreOwner: config.Value("ACP_FILE_OWNER"),
+		}
+		if err := c.Init(context.Background(), req); err != nil {
+			return fmt.Errorf("%s configuration: %w", name, err)
+		}
+		slog.Info("Wrote the "+name+" configuration", "dir", dir)
+	}
+	if fileAuthDir != "" {
+		cfg, err := LoadFileAuthConfig()
+		if err != nil {
+			return fmt.Errorf("file-based sign-in configuration: %w", err)
+		}
+		if err := WriteFileAuth(cfg, fileAuthDir); err != nil {
+			return fmt.Errorf("file-based sign-in configuration: %w", err)
+		}
+		slog.Info("Wrote the file-based user file",
+			"dir", fileAuthDir, "users", len(cfg.Users), "org", cfg.OrgHandle)
+	}
+	return nil
+}
+
+// compiledModules returns the manifests of the modules this binary links.
+func compiledModules() []modkit.Manifest {
+	var out []modkit.Manifest
+	for _, m := range modkit.Registered() {
+		out = append(out, m.Manifest())
+	}
+	return out
+}

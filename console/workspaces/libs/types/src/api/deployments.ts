@@ -25,7 +25,7 @@ export interface UpdateAgentDeploySettingsRequest {
   environmentName?: string;
   enableAutoInstrumentation?: boolean;
   /**
-   * AMP instrumentation version to pin for this Python buildpack agent in this
+   * ACP instrumentation version to pin for this Python buildpack agent in this
    * environment. Omit to keep the currently-pinned version.
    */
   instrumentationVersion?: string;

@@ -58,7 +58,7 @@ vi.mock("@agent-management-platform/shared-component", () => ({
       <button type="button">Copy {copyLabel}</button>
     </div>
   ),
-  getAmpChartRegistry: () => "",
+  getAcpChartRegistry: () => "",
   getInstalledChartVersion: () => "2.1.0",
   shellQuote: (s: string) => s,
 }));

@@ -50,7 +50,7 @@ describe("useEventsAccess", () => {
   });
 
   it("lets events:manage read and manage the organization's events", () => {
-    withScopes("amp:events:manage");
+    withScopes("acp:events:manage");
 
     const { result } = renderHook(() => useEventsAccess("org"));
 
@@ -63,7 +63,7 @@ describe("useEventsAccess", () => {
   });
 
   it("lets events:read only read the organization's events", () => {
-    withScopes("amp:events:read");
+    withScopes("acp:events:read");
 
     const { result } = renderHook(() => useEventsAccess("org"));
 
@@ -73,11 +73,11 @@ describe("useEventsAccess", () => {
   });
 
   it("ties project and agent subscriptions to their update scope", () => {
-    withScopes("amp:project:update");
+    withScopes("acp:project:update");
     expect(renderHook(() => useEventsAccess("project")).result.current.canManageSubscriptions).toBe(true);
     expect(renderHook(() => useEventsAccess("agent")).result.current.canManageSubscriptions).toBe(false);
 
-    withScopes("amp:agent:update");
+    withScopes("acp:agent:update");
     const agent = renderHook(() => useEventsAccess("agent")).result.current;
     expect(agent.canManageSubscriptions).toBe(true);
     expect(agent.canReadOrg).toBe(false);

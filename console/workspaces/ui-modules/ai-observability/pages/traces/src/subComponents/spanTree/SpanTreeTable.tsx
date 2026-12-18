@@ -99,7 +99,7 @@ export const SPAN_COLUMNS: { key: SpanColumn; label: string }[] = [
 ];
 // The timeline is opt-in from the Columns menu.
 const DEFAULT_SPAN_COLUMNS: SpanColumn[] = ["tokens", "time"];
-const COLUMNS_STORAGE_KEY = "amp.traces.spanColumns";
+const COLUMNS_STORAGE_KEY = "acp.traces.spanColumns";
 
 // The column choice is a per-viewer convenience, so storage failing is fine.
 function loadColumns(): SpanColumn[] {
@@ -128,7 +128,7 @@ function saveColumns(columns: SpanColumn[]) {
 // above, since which evaluators exist depends on the trace.
 export const AVERAGE_SCORE_COLUMN = "average";
 const DEFAULT_SCORE_COLUMNS = [AVERAGE_SCORE_COLUMN];
-const SCORE_COLUMNS_STORAGE_KEY = "amp.traces.spanScoreColumns";
+const SCORE_COLUMNS_STORAGE_KEY = "acp.traces.spanScoreColumns";
 const evaluatorColumn = (name: string) => `evaluator:${name}`;
 
 function loadScoreColumns(): string[] {

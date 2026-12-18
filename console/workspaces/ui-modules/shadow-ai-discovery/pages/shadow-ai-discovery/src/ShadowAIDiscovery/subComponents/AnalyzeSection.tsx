@@ -77,7 +77,7 @@ function ListedRow({ title, description }: { title: string; description: string 
 }
 
 /**
- * "What does Agent Manager list?": a short description of what a scan of the
+ * "What does ACP list?": a short description of what a scan of the
  * platform lists, and a dialog with each listing and the API it calls, ending
  * with what is never read or listed. For a source repository
  * host ("What does the scan look for?"), how many capabilities the form's
@@ -109,7 +109,7 @@ export function AnalyzeSection({
           justifyContent="space-between"
         >
           <Box>
-            <Typography variant="subtitle2">What does Agent Manager list?</Typography>
+            <Typography variant="subtitle2">What does ACP list?</Typography>
             <Typography variant="body2" color="text.secondary">
               {titles.join(", ")}, with read-only calls.
             </Typography>
@@ -119,7 +119,7 @@ export function AnalyzeSection({
           </Button>
         </Stack>
         <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
-          <DialogTitle>What Agent Manager lists</DialogTitle>
+          <DialogTitle>What ACP lists</DialogTitle>
           <DialogContent>
             <Stack spacing={2.5}>
               <Typography variant="body2" color="text.secondary">
@@ -194,7 +194,7 @@ export function AnalyzeSection({
           <Stack spacing={2.5}>
             <Typography variant="body2" color="text.secondary">
               {providerName}, with the options in this form. The scan runs on your machine: the
-              code is read there and deleted, and only confirmed agents are sent to Agent Manager
+              code is read there and deleted, and only confirmed agents are sent to ACP
               (name, repository, file, line, framework, matched symbol and commit).
             </Typography>
             <Box>

@@ -1,6 +1,6 @@
 """AgentID bearer tokens for OAuth-secured MCP proxies.
 
-The four ``AMP_AGENTID_*`` env vars hold the agent's AgentID client credentials
+The four ``ACP_AGENTID_*`` env vars hold the agent's AgentID client credentials
 (see ``config.py``). When ``MCP_OAUTH=true``, this module turns them
 into an OAuth 2.0 ``client_credentials`` access token and attaches it to every
 MCP request as ``Authorization: Bearer``, in place of the proxy API key.
@@ -53,8 +53,8 @@ class AgentIdentityAuth(httpx.Auth):
 
             if not self._cfg.agentid_ready:
                 raise AgentIdentityNotProvisionedError(
-                    "AMP_AGENTID_CLIENT_ID / AMP_AGENTID_CLIENT_SECRET / "
-                    "AMP_AGENTID_TOKEN_ENDPOINT are not set"
+                    "ACP_AGENTID_CLIENT_ID / ACP_AGENTID_CLIENT_SECRET / "
+                    "ACP_AGENTID_TOKEN_ENDPOINT are not set"
                 )
 
             async with httpx.AsyncClient(timeout=10) as client:

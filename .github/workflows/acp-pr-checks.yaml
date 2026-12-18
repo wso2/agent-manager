@@ -1,0 +1,528 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+name: ACP API
+
+on:
+  pull_request:
+    branches: ["main", "amp-2.x"]
+    paths:
+      - "acp/**"
+      - "scripts/coverage/**"
+      - ".github/actions/coverage-exception-label/**"
+      - ".github/workflows/acp-pr-checks.yaml"
+      - ".github/scripts/build-acp-archives.sh"
+      - ".github/scripts/test-build-acp-archives.sh"
+
+# A new push to the pull request supersedes the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Default token scope is read-only; jobs that publish, push or deploy
+# request the extra scopes they need at job level.
+permissions:
+  contents: read
+
+jobs:
+  # Every platform a release ships acp for must still build (no console:
+  # the release builds that once).
+  cross-compile:
+    name: Cross-compile acp
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      - name: Build and check the release archives
+        run: ALL_TARGETS=1 bash .github/scripts/test-build-acp-archives.sh
+        shell: bash
+
+  lint:
+    name: Lint
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      - name: Install pinned lint tools (tools.mk)
+        run: make tools-lint
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          install-mode: none
+          working-directory: acp
+          args: --config .github/linters/.golangci.yaml
+
+  unit:
+    name: Unit Tests
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      # Fast tier: no database. The db package connects lazily, so packages
+      # that never touch the DB run without one. Build tag `integration` is
+      # NOT set here, so database-backed tests are excluded.
+      - name: Run unit tests
+        working-directory: ./acp
+        run: make test-unit
+
+      - name: Upload unit coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-unit
+          path: acp/localdata/coverage-unit.out
+          retention-days: 7
+
+      - name: Upload unit test logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-logs
+          path: acp/localdata/unit_test_output.log
+          retention-days: 7
+
+  integration:
+    name: Integration Tests (${{ matrix.name }})
+    # A leg may name its own runner; the rest run on CodeBuild.
+    runs-on: ${{ matrix.runner || format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) }}
+    env:
+      # The runner host's Docker daemon can outlive a run, so a fixed name
+      # collides with another run's container.
+      PG_CONTAINER: acp-it-postgres-${{ github.run_id }}-${{ github.run_attempt }}
+      MSSQL_CONTAINER: acp-it-mssql-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.key }}
+      MSSQL_SA_PASSWORD: Acp-it-Passw0rd
+      CH_CONTAINER: acp-it-clickhouse-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.key }}
+      OPENBAO_CONTAINER: acp-it-openbao-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.key }}
+      HCVAULT_CONTAINER: acp-it-hcvault-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.key }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # key names the leg's artifacts and containers; db is its DB_DRIVER.
+        include:
+          - name: SQLite
+            db: sqlite
+            key: sqlite
+          - name: PostgreSQL 18
+            db: postgres
+            key: postgres
+          - name: SQL Server 2022
+            db: sqlserver
+            key: sqlserver-2022
+            image: mcr.microsoft.com/mssql/server:2022-latest
+            # SQL Server on Linux crashes on the CodeBuild hosts' Amazon Linux 2 kernel (4.14), older than any host
+            # it supports: 2025 on start, 2022 under load. Both SQL Server legs run on GitHub-hosted Ubuntu.
+            runner: ubuntu-24.04
+          - name: SQL Server 2025
+            db: sqlserver
+            key: sqlserver-2025
+            image: mcr.microsoft.com/mssql/server:2025-latest
+            runner: ubuntu-24.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      - name: Start PostgreSQL
+        if: matrix.db == 'postgres'
+        run: |
+          docker run -d --name "$PG_CONTAINER" \
+            -e POSTGRES_USER=agentmanager \
+            -e POSTGRES_PASSWORD=agentmanager \
+            -e POSTGRES_DB=agentmanager \
+            -p 5432:5432 \
+            public.ecr.aws/docker/library/postgres:18-alpine
+
+      - name: Wait for PostgreSQL
+        if: matrix.db == 'postgres'
+        run: |
+          until docker exec "$PG_CONTAINER" pg_isready -U agentmanager; do
+            echo "Waiting for postgres..."
+            sleep 1
+          done
+        timeout-minutes: 2
+
+      - name: Get PostgreSQL host
+        if: matrix.db == 'postgres'
+        id: postgres
+        run: |
+          POSTGRES_IP=$(docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$PG_CONTAINER")
+          echo "host=${POSTGRES_IP}" >> "$GITHUB_OUTPUT"
+          echo "PostgreSQL IP: ${POSTGRES_IP}"
+
+      - name: Start SQL Server
+        if: matrix.db == 'sqlserver'
+        run: |
+          docker run -d --name "$MSSQL_CONTAINER" \
+            -e ACCEPT_EULA=Y \
+            -e MSSQL_SA_PASSWORD="$MSSQL_SA_PASSWORD" \
+            ${{ matrix.image }}
+
+      - name: Wait for SQL Server
+        if: matrix.db == 'sqlserver'
+        id: sqlserver
+        run: |
+          # Give up after 4 minutes, or at once if the container stopped, and show its log either way.
+          deadline=$((SECONDS + 240))
+          until docker exec "$MSSQL_CONTAINER" /opt/mssql-tools18/bin/sqlcmd \
+            -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -Q "SELECT 1" >/dev/null 2>&1; do
+            if [ "$(docker inspect -f '{{.State.Running}}' "$MSSQL_CONTAINER")" != "true" ] || [ "$SECONDS" -ge "$deadline" ]; then
+              echo "SQL Server did not start; its log:"
+              docker logs --tail 100 "$MSSQL_CONTAINER"
+              exit 1
+            fi
+            echo "Waiting for SQL Server..."
+            sleep 2
+          done
+          SQLSERVER_IP=$(docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$MSSQL_CONTAINER")
+          echo "host=${SQLSERVER_IP}" >> "$GITHUB_OUTPUT"
+        timeout-minutes: 5
+
+      # The observability module's ClickHouse store is tested against a real
+      # server with the module's users file mounted, as the install runs it.
+      - name: Start ClickHouse
+        run: |
+          docker run -d --name "$CH_CONTAINER" \
+            -e CLICKHOUSE_USER=admin \
+            -e CLICKHOUSE_PASSWORD=admin \
+            -e ACP_CLICKHOUSE_MIGRATOR_PASSWORD=migrator \
+            -e ACP_CLICKHOUSE_WRITER_PASSWORD=writer \
+            -e ACP_CLICKHOUSE_READER_PASSWORD=reader \
+            -e ACP_CLICKHOUSE_CLEANER_PASSWORD=cleaner \
+            -e ACP_CLICKHOUSE_SCORER_PASSWORD=scorer \
+            -v "$PWD/acp/modules/observability/store/clickhouse/users.xml:/etc/clickhouse-server/users.d/acp-observability.xml:ro" \
+            clickhouse/clickhouse-server:25.8.33.6
+
+      - name: Wait for ClickHouse
+        id: clickhouse
+        run: |
+          CLICKHOUSE_IP=$(docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CH_CONTAINER")
+          until curl -sf "http://${CLICKHOUSE_IP}:8123/ping"; do
+            echo "Waiting for ClickHouse..."
+            sleep 1
+          done
+          echo "url=http://${CLICKHOUSE_IP}:8123" >> "$GITHUB_OUTPUT"
+        timeout-minutes: 2
+
+      - name: Create test .env file
+        if: matrix.db == 'postgres'
+        working-directory: ./acp
+        run: |
+          cat > .env << EOF
+          DB_HOST=${{ steps.postgres.outputs.host }}
+          DB_PORT=5432
+          DB_USER=agentmanager
+          DB_PASSWORD=agentmanager
+          DB_NAME=agentmanager
+          SERVER_PORT=8080
+          JWT_SIGNING_ACTIVE_KEY_ID=key-1
+          JWT_SIGNING_PRIVATE_KEY_PATH=$(pwd)/keys/private.pem
+          JWT_SIGNING_PUBLIC_KEYS_CONFIG=$(pwd)/keys/public-keys-config.json
+          ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          EOF
+          # The isolated test runner uses this superuser as the admin: it
+          # recreates agentmanager_test, applies schema.sql as an owner role
+          # and runs the tests as a role that can only read and write data.
+          cp .env .env.test
+          echo "DB_NAME=agentmanager_test" >> .env.test
+
+      - name: Create test .env file
+        if: matrix.db == 'sqlserver'
+        working-directory: ./acp
+        run: |
+          cat > .env << EOF
+          DB_DRIVER=sqlserver
+          DB_HOST=${{ steps.sqlserver.outputs.host }}
+          DB_PORT=1433
+          DB_USER=sa
+          DB_PASSWORD=${MSSQL_SA_PASSWORD}
+          DB_NAME=agentmanager
+          DB_SSL_MODE=require
+          SERVER_PORT=8080
+          JWT_SIGNING_ACTIVE_KEY_ID=key-1
+          JWT_SIGNING_PRIVATE_KEY_PATH=$(pwd)/keys/private.pem
+          JWT_SIGNING_PUBLIC_KEYS_CONFIG=$(pwd)/keys/public-keys-config.json
+          ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          EOF
+          # sa is the admin: the isolated test runner recreates
+          # agentmanager_test, applies schema.sql as an owner user and runs
+          # the tests as a user that can only read and write data.
+          cp .env .env.test
+          echo "DB_NAME=agentmanager_test" >> .env.test
+
+      # The OpenBao test mints a token limited to the documented policy
+      # (vault/openbao/policy.hcl) from this admin token and runs with it.
+      - name: Start OpenBao
+        run: |
+          docker run -d --name "$OPENBAO_CONTAINER" \
+            quay.io/openbao/openbao:2.7.3 \
+            server -dev -dev-root-token-id=ci-root -dev-listen-address=0.0.0.0:8200
+          # Like PostgreSQL above, reach the container by its IP: published
+          # ports are not on this runner's localhost.
+          OPENBAO_IP=$(docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$OPENBAO_CONTAINER")
+          until curl -sf "http://${OPENBAO_IP}:8200/v1/sys/health" >/dev/null; do
+            echo "Waiting for OpenBao..."
+            sleep 1
+          done
+          echo "OPENBAO_ADDR=http://${OPENBAO_IP}:8200" >> "$GITHUB_ENV"
+        timeout-minutes: 2
+
+      # The same tests run against HashiCorp Vault, with a token limited to
+      # vault/hashicorp/policy.hcl minted from this admin token.
+      - name: Start HashiCorp Vault
+        run: |
+          docker run -d --name "$HCVAULT_CONTAINER" --cap-add=IPC_LOCK \
+            public.ecr.aws/hashicorp/vault:2.2.2 \
+            server -dev -dev-root-token-id=ci-root -dev-listen-address=0.0.0.0:8200
+          HCVAULT_IP=$(docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$HCVAULT_CONTAINER")
+          until curl -sf "http://${HCVAULT_IP}:8200/v1/sys/health" >/dev/null; do
+            echo "Waiting for HashiCorp Vault..."
+            sleep 1
+          done
+          echo "HCVAULT_ADDR=http://${HCVAULT_IP}:8200" >> "$GITHUB_ENV"
+        timeout-minutes: 2
+
+      - name: Run integration tests
+        working-directory: ./acp
+        env:
+          DB_DRIVER: ${{ matrix.db }}
+          CLICKHOUSE_TEST_URL: ${{ steps.clickhouse.outputs.url }}
+          CLICKHOUSE_TEST_ADMIN_USER: admin
+          CLICKHOUSE_TEST_ADMIN_PASSWORD: admin
+          ACP_CLICKHOUSE_MIGRATOR_PASSWORD: migrator
+          ACP_CLICKHOUSE_WRITER_PASSWORD: writer
+          ACP_CLICKHOUSE_READER_PASSWORD: reader
+          ACP_CLICKHOUSE_CLEANER_PASSWORD: cleaner
+          ACP_CLICKHOUSE_SCORER_PASSWORD: scorer
+          OPENBAO_TOKEN: ci-root
+          # The disposable dev-mode server above is plain HTTP on a bridge IP.
+          OPENBAO_ALLOW_INSECURE_HTTP: "true"
+          HCVAULT_TOKEN: ci-root
+          HCVAULT_ALLOW_INSECURE_HTTP: "true"
+        run: make test-integration
+
+      - name: Upload integration coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-integration-${{ matrix.key }}
+          path: acp/localdata/coverage-integration.out
+          retention-days: 7
+
+      - name: Upload integration test logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: integration-test-logs-${{ matrix.key }}
+          path: acp/localdata/test_output_isolated.log
+          retention-days: 7
+
+      - name: Remove PostgreSQL
+        if: always() && matrix.db == 'postgres'
+        run: docker rm -f "$PG_CONTAINER" || true
+
+      # SQL Server can crash after it started (the run then fails with exit 137 from docker exec); show why.
+      - name: Show SQL Server diagnostics on failure
+        if: failure() && matrix.db == 'sqlserver'
+        run: |
+          uname -a
+          docker ps -a --filter "name=$MSSQL_CONTAINER" --format '{{.Names}} {{.Status}}'
+          docker inspect -f 'OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' "$MSSQL_CONTAINER" || true
+          docker logs --tail 200 "$MSSQL_CONTAINER" || true
+          docker cp "$MSSQL_CONTAINER:/var/opt/mssql/log/errorlog" - 2>/dev/null | tar -xO 2>/dev/null | tail -100 || true
+
+      - name: Remove SQL Server
+        if: always() && matrix.db == 'sqlserver'
+        run: docker rm -fv "$MSSQL_CONTAINER" || true
+
+      - name: Remove ClickHouse
+        if: always()
+        run: docker rm -fv "$CH_CONTAINER" || true
+
+      - name: Remove OpenBao
+        if: always()
+        run: docker rm -f "$OPENBAO_CONTAINER" || true
+
+      - name: Remove HashiCorp Vault
+        if: always()
+        run: docker rm -fv "$HCVAULT_CONTAINER" || true
+
+  coverage:
+    name: Coverage
+    needs: [unit, integration]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      pull-requests: read # the coverage-exception label
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      # The full history, so the gate can diff against the base branch.
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      # A failed test job may not have uploaded its profile; the summary
+      # skips missing profiles and the gate then fails on them.
+      - name: Download unit coverage
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-unit
+          path: coverage/unit
+
+      - name: Download SQLite integration coverage
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-integration-sqlite
+          path: coverage/sqlite
+
+      - name: Download PostgreSQL integration coverage
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-integration-postgres
+          path: coverage/postgres
+
+      # SQL Server's own code paths run only on its legs; 2025's profile covers them.
+      - name: Download SQL Server integration coverage
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-integration-sqlserver-2025
+          path: coverage/sqlserver
+
+      - name: Summarise coverage
+        run: |
+          python3 scripts/coverage/go_summary.py \
+            coverage/unit/coverage-unit.out \
+            coverage/sqlite/coverage-integration.out \
+            coverage/postgres/coverage-integration.out \
+            coverage/sqlserver/coverage-integration.out \
+            --module github.com/wso2/agent-manager/acp \
+            --exclude-file acp/coverage-excludes.txt \
+            --out coverage/summary.json \
+            --profile-out coverage/merged.out
+
+      - name: Read the coverage-exception label
+        id: label
+        uses: ./.github/actions/coverage-exception-label
+
+      - name: Check coverage
+        run: |
+          python3 scripts/coverage/gate.py coverage/summary.json \
+            acp/coverage-gate.json \
+            --title "acp coverage" \
+            --go-profile coverage/unit/coverage-unit.out \
+            --go-profile coverage/sqlite/coverage-integration.out \
+            --go-profile coverage/postgres/coverage-integration.out \
+            --go-profile coverage/sqlserver/coverage-integration.out \
+            --require-profiles \
+            --module github.com/wso2/agent-manager/acp \
+            --module-dir acp \
+            --exclude-file acp/coverage-excludes.txt \
+            --base "origin/${{ github.base_ref }}" --require-base \
+            ${{ steps.label.outputs.exempt == 'true' && '--exempt' || '' }}
+
+      - name: Generate HTML report
+        if: ${{ !cancelled() }}
+        working-directory: ./acp
+        run: go tool cover -html=../coverage/merged.out -o ../coverage/coverage.html
+
+      - name: Upload HTML report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: coverage/coverage.html
+          retention-days: 7
+
+  build:
+    name: Build
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./acp
+          file: ./acp/Dockerfile
+          push: false
+          load: true
+          tags: acp:pr-check
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  codegen-format:
+    name: Code Generation & Format Check
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install pinned codegen tools (tools.mk)
+        run: make tools-codegen
+
+      - name: Run code generation and format check
+        working-directory: ./acp
+        run: make codegenfmt-check

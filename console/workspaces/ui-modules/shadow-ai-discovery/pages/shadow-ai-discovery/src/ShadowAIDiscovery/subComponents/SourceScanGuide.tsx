@@ -72,7 +72,7 @@ export function SourceScanGuide({ spec }: { spec: ShadowProviderSpec }) {
                 <Typography component="li" variant="body2" color="text.secondary">
                   Upload the results file from the scan&apos;s row on the Scans tab, or the
                   scan&apos;s page, whenever you are ready. The command never sends anything to
-                  Agent Manager itself. Until results arrive, the scan shows as Waiting for
+                  ACP itself. Until results arrive, the scan shows as Waiting for
                   results.
                 </Typography>
               </Box>

@@ -35,7 +35,7 @@ import type {
   UpdateRoleRequest,
   RolePermissionRequest,
   RoleUserGroupRequest,
-  AMPPermissionsResponse,
+  ACPPermissionsResponse,
   IdentityOrgPathParams,
   UserPathParams,
   GroupPathParams,
@@ -425,10 +425,10 @@ export async function updateUserProfile(
 
 // --- Permissions catalog ---
 
-export async function listAMPPermissions(
+export async function listACPPermissions(
   _params: IdentityOrgPathParams,
   getToken?: () => Promise<string>,
-): Promise<AMPPermissionsResponse> {
+): Promise<ACPPermissionsResponse> {
   const token = getToken ? await getToken() : undefined;
   const res = await httpGET(`${IDENTITIES}/permissions`, { token });
   if (!res.ok) throw await res.json();

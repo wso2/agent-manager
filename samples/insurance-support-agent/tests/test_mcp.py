@@ -133,12 +133,12 @@ class MCPIntegrationTests(unittest.TestCase):
             "OPENAI_API_KEY": "test-openai",
             "USE_MCP": "true",
             "INSURANCE_MCP_URL": self.proxy_url,
-            "AMP_AGENTID_CLIENT_ID": "test-client",
-            "AMP_AGENTID_CLIENT_SECRET": "test-secret",
-            "AMP_AGENTID_TOKEN_ENDPOINT": self.proxy_url.replace(
+            "ACP_AGENTID_CLIENT_ID": "test-client",
+            "ACP_AGENTID_CLIENT_SECRET": "test-secret",
+            "ACP_AGENTID_TOKEN_ENDPOINT": self.proxy_url.replace(
                 "/proxy-mcp", "/token"
             ),
-            "AMP_AGENTID_SCOPES": "read-policies",
+            "ACP_AGENTID_SCOPES": "read-policies",
         }
         with patch.dict(os.environ, self.env, clear=True):
             self.cfg = Config.from_env()
@@ -295,10 +295,10 @@ class MCPIntegrationTests(unittest.TestCase):
     def test_config_rejects_missing_credentials_and_insecure_endpoints(self):
         for variable in [
             "INSURANCE_MCP_URL",
-            "AMP_AGENTID_CLIENT_ID",
-            "AMP_AGENTID_CLIENT_SECRET",
-            "AMP_AGENTID_TOKEN_ENDPOINT",
-            "AMP_AGENTID_SCOPES",
+            "ACP_AGENTID_CLIENT_ID",
+            "ACP_AGENTID_CLIENT_SECRET",
+            "ACP_AGENTID_TOKEN_ENDPOINT",
+            "ACP_AGENTID_SCOPES",
         ]:
             env = dict(self.env)
             del env[variable]

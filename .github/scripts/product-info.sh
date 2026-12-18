@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# product-info.sh — print a product of agent-manager-service/config/products.yaml.
+# product-info.sh — print a product of acp/config/products.yaml.
 #
 # Prints name, title, dist, modules and optional as key=value lines (lists
 # comma-separated), read by the binary's own parser so the scripts and the
@@ -13,6 +13,6 @@
 set -euo pipefail
 
 PRODUCT="${1:?usage: product-info.sh <product>}"
-cd "$(dirname "${BASH_SOURCE[0]}")/../../agent-manager-service"
+cd "$(dirname "${BASH_SOURCE[0]}")/../../acp"
 # The config package logs at start-up; keep only real errors on stderr.
 GOFLAGS="${GOFLAGS:--mod=mod}" go run ./cmd/product-info "$PRODUCT" 2> >(grep -v 'growthanalytics' >&2)

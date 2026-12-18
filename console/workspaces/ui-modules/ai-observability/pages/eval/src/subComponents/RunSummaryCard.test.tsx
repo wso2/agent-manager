@@ -34,7 +34,7 @@ import { useFeatureAccess } from "@agent-management-platform/feature-management"
 import type { MonitorReadParams } from "@agent-management-platform/types";
 import RunSummaryCard from "./RunSummaryCard";
 
-// The monitor as its runs are read: by the IDs Agent Manager's monitor carries.
+// The monitor as its runs are read: by the IDs ACP's monitor carries.
 const READ = { orgName: "default", projName: "shop", agentId: "a-1", monitorId: "m-1" };
 
 const RUN = {

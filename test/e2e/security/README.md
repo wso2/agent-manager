@@ -1,6 +1,6 @@
-# AMP Security Tests
+# ACP Security Tests
 
-Security tests for Agent Manager authentication, authorization, role mappings,
+Security tests for ACP authentication, authorization, role mappings,
 AgentID credentials, and deployed-agent isolation.
 
 ## Prerequisites

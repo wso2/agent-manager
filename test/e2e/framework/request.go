@@ -48,7 +48,7 @@ func AIGW(format string, args ...any) string {
 
 // Send issues the request and returns its status and body. It fails only when
 // the request cannot be sent, so callers can poll on the status.
-func Send(g Gomega, c *AMPClient, method, path string, body any) (int, []byte) {
+func Send(g Gomega, c *ACPClient, method, path string, body any) (int, []byte) {
 	resp, err := c.Do(method, path, body)
 	g.Expect(err).NotTo(HaveOccurred(), "%s %s", method, path)
 	defer resp.Body.Close()
@@ -58,14 +58,14 @@ func Send(g Gomega, c *AMPClient, method, path string, body any) (int, []byte) {
 }
 
 // Call issues the request, asserts the status and returns the body.
-func Call(g Gomega, c *AMPClient, method, path string, body any, want int) []byte {
+func Call(g Gomega, c *ACPClient, method, path string, body any, want int) []byte {
 	status, data := Send(g, c, method, path, body)
 	g.Expect(status).To(Equal(want), "%s %s: %s", method, path, string(data))
 	return data
 }
 
 // CallJSON issues the request, asserts the status and decodes the body into T.
-func CallJSON[T any](g Gomega, c *AMPClient, method, path string, body any, want int) T {
+func CallJSON[T any](g Gomega, c *ACPClient, method, path string, body any, want int) T {
 	var out T
 	data := Call(g, c, method, path, body, want)
 	g.Expect(json.Unmarshal(data, &out)).To(Succeed(), "decode %s %s: %s", method, path, string(data))
@@ -76,14 +76,14 @@ func CallJSON[T any](g Gomega, c *AMPClient, method, path string, body any, want
 type Obj = map[string]any
 
 // CallObj issues the request, asserts the status and decodes a JSON object.
-func CallObj(g Gomega, c *AMPClient, method, path string, body any, want int) Obj {
+func CallObj(g Gomega, c *ACPClient, method, path string, body any, want int) Obj {
 	return CallJSON[Obj](g, c, method, path, body, want)
 }
 
 // CallError issues the request, asserts an error status and returns the error
 // envelope. The envelope must carry a message, so a bare status from a proxy or
 // a panic doesn't pass for the handler's own refusal.
-func CallError(g Gomega, c *AMPClient, method, path string, body any, want int) ErrorResponse {
+func CallError(g Gomega, c *ACPClient, method, path string, body any, want int) ErrorResponse {
 	e := CallJSON[ErrorResponse](g, c, method, path, body, want)
 	g.Expect(e.Message).NotTo(BeEmpty(), "%s %s: error response without a message", method, path)
 	return e

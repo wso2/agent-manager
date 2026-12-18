@@ -36,9 +36,9 @@ import (
 
 // internalStatus calls the gateway-facing internal API with a gateway token,
 // the channel a gateway itself uses. It returns 0 when that API isn't
-// reachable from here (AMP_INTERNAL_BASE_URL, default https://localhost:9243).
+// reachable from here (ACP_INTERNAL_BASE_URL, default https://localhost:9243).
 func internalStatus(token string) int {
-	base := os.Getenv("AMP_INTERNAL_BASE_URL")
+	base := os.Getenv("ACP_INTERNAL_BASE_URL")
 	if base == "" {
 		base = "https://localhost:9243"
 	}
@@ -152,7 +152,7 @@ var _ = Describe("Self-hosted gateway", Label("gateway"), Ordered, func() {
 
 		status := internalStatus(token)
 		if status == 0 {
-			Skip("the internal API isn't reachable from here; set AMP_INTERNAL_BASE_URL")
+			Skip("the internal API isn't reachable from here; set ACP_INTERNAL_BASE_URL")
 		}
 		Expect(status).To(Equal(http.StatusOK))
 		Expect(internalStatus("not-a-token")).To(Equal(http.StatusUnauthorized))

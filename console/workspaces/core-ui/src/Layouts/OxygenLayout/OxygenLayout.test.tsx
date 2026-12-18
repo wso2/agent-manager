@@ -256,7 +256,7 @@ beforeEach(() => {
   mocks.profile = undefined;
   mocks.canManageSecrets = true;
   mocks.projects = undefined;
-  delete runtimeConfig.ampVersion;
+  delete runtimeConfig.acpVersion;
   delete runtimeConfig.docsUrl;
   delete runtimeConfig.footerLinks;
 });
@@ -656,7 +656,7 @@ describe("OxygenLayout header and footer", () => {
   });
 
   it("shows the version and configured footer links", () => {
-    runtimeConfig.ampVersion = "v9.9.9";
+    runtimeConfig.acpVersion = "v9.9.9";
     runtimeConfig.docsUrl = "https://docs.example.com";
     runtimeConfig.footerLinks = {
       supportUrl: "https://support.example.com",

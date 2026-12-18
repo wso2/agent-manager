@@ -4,9 +4,9 @@ Implements the AM chat-agent contract: ``POST /chat`` on port 8000 accepting
 ``{session_id, message}`` and returning ``{response, session_id}``.
 ``GET /health`` is provided for local checks.
 
-``init_otel()`` is the only AMP-specific setup on the manual path. There is no
+``init_otel()`` is the only ACP-specific setup on the manual path. There is no
 Traceloop SDK and no ``amp-instrument`` CLI here. It configures the OpenTelemetry
-OTLP exporter to AMP; the agent emits its own spans (see ``instrumentation.py``).
+OTLP exporter to ACP; the agent emits its own spans (see ``instrumentation.py``).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from agent import run_agent
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("manual-instrumentation-agent")
 
-# Configure the OTLP exporter to AMP. Reads AMP_OTEL_ENDPOINT and
+# Configure the OTLP exporter to ACP. Reads AMP_OTEL_ENDPOINT and
 # AMP_AGENT_API_KEY from the environment; you set both yourself.
 # init_otel() raises ValueError if either is missing, and is idempotent.
 init_otel()

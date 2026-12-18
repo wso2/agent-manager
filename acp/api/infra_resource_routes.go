@@ -1,0 +1,38 @@
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package api
+
+import (
+	"github.com/wso2/agent-manager/acp/controllers"
+	"github.com/wso2/agent-manager/acp/middleware"
+	"github.com/wso2/agent-manager/acp/middleware/growthanalytics"
+	"github.com/wso2/agent-manager/acp/rbac"
+)
+
+func registerInfraRoutes(rr *middleware.RouteRegistrar, ctrl controllers.InfraResourceController) {
+	rr.HandleFuncWithValidationAndAuthz("GET /organizations", rbac.OrgRead, ctrl.ListOrganizations)
+	rr.HandleFuncWithValidationAndAuthz("GET /organizations/current", rbac.OrgRead, ctrl.GetOrganization)
+
+	rr.HandleFuncWithValidationAndAuthz("GET /projects", rbac.ProjectRead, ctrl.ListProjects)
+	rr.HandleFuncWithValidationAndAuthz("POST /projects", rbac.ProjectCreate,
+		growthanalytics.Track("acp.deployment-ops.create-project", actionDims("created-project"), ctrl.CreateProject))
+	rr.HandleFuncWithValidationAndAuthz("GET /projects/{projName}", rbac.ProjectRead, ctrl.GetProject)
+	rr.HandleFuncWithValidationAndAuthz("PUT /projects/{projName}", rbac.ProjectUpdate,
+		growthanalytics.Track("acp.deployment-ops.create-project", actionDims("updated-project"), ctrl.UpdateProject))
+	rr.HandleFuncWithValidationAndAuthz("DELETE /projects/{projName}", rbac.ProjectDelete,
+		growthanalytics.Track("acp.deployment-ops.create-project", actionDims("deleted-project"), ctrl.DeleteProject))
+}

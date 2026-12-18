@@ -1,5 +1,5 @@
 # Lints and renders the Helm charts, then installs the product chart on k3d
-# with an amp image built from the checkout and runs .github/scripts/
+# with an acp image built from the checkout and runs .github/scripts/
 # helm-smoke.sh: the Compose stack's smoke checks against the chart, after
 # install and again after an upgrade that must keep the Secrets the init Job
 # wrote. The observability data plane's chart is installed beside it, in
@@ -15,14 +15,14 @@ on:
       - amp-2.x
     paths:
       - 'deployments/helm/**'
-      - 'agent-manager-service/**'
+      - 'acp/**'
       - 'deployments/compose/scripts/smoke.sh'
       - 'deployments/compose/scripts/smoke-observability.sh'
       - '.github/scripts/helm-smoke.sh'
       - '.github/scripts/helm-smoke-observability.sh'
       - '.github/scripts/test-observability-chart.sh'
       - '.github/scripts/test-gateway-chart.sh'
-      - '.github/scripts/test-amp-chart.sh'
+      - '.github/scripts/test-acp-chart.sh'
       - '.github/actions/setup-helm-k3d/**'
       - '.github/workflows/helm-smoke.yaml'
   schedule:
@@ -52,12 +52,12 @@ jobs:
       - name: Lint
         run: |
           helm lint --strict deployments/helm/gateway -f deployments/helm/gateway/ci/remote-values.yaml
-          helm dependency build deployments/helm/amp
-          helm lint --strict deployments/helm/amp
-          helm lint --strict deployments/helm/amp -f deployments/helm/amp/ci/observability-values.yaml
-          helm lint --strict deployments/helm/amp -f deployments/helm/amp/ci/gateway-values.yaml
-          for values in deployments/helm/amp-observability/ci/*.yaml; do
-            helm lint --strict deployments/helm/amp-observability -f "$values"
+          helm dependency build deployments/helm/acp
+          helm lint --strict deployments/helm/acp
+          helm lint --strict deployments/helm/acp -f deployments/helm/acp/ci/observability-values.yaml
+          helm lint --strict deployments/helm/acp -f deployments/helm/acp/ci/gateway-values.yaml
+          for values in deployments/helm/acp-observability/ci/*.yaml; do
+            helm lint --strict deployments/helm/acp-observability -f "$values"
           done
         shell: bash
 
@@ -79,14 +79,14 @@ jobs:
       - name: Render
         run: |
           set -euo pipefail
-          bash .github/scripts/test-amp-chart.sh
-          chart=deployments/helm/amp
+          bash .github/scripts/test-acp-chart.sh
+          chart=deployments/helm/acp
           # Every resource is valid Kubernetes.
-          helm template amp "$chart" -f "$chart/ci/observability-values.yaml" > "$RUNNER_TEMP/chart.yaml"
+          helm template acp "$chart" -f "$chart/ci/observability-values.yaml" > "$RUNNER_TEMP/chart.yaml"
           helm template gw "$chart" -n gw -f "$chart/ci/gateway-values.yaml" >> "$RUNNER_TEMP/chart.yaml"
-          obs=deployments/helm/amp-observability
+          obs=deployments/helm/acp-observability
           for values in "$obs"/ci/*.yaml; do
-            helm template amp-observability "$obs" -n observability -f "$values" >> "$RUNNER_TEMP/chart.yaml"
+            helm template acp-observability "$obs" -n observability -f "$values" >> "$RUNNER_TEMP/chart.yaml"
           done
           go run github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7 -strict -summary "$RUNNER_TEMP/chart.yaml"
         shell: bash
@@ -104,17 +104,17 @@ jobs:
 
       # The image the chart runs, built from the checkout without the console
       # (the console files are covered by the Compose smoke).
-      - name: Build the amp image
+      - name: Build the acp image
         run: |
-          docker build -t amp-api:dev --build-arg CONSOLE=none \
-            --build-context console-src=console agent-manager-service
+          docker build -t acp-api:dev --build-arg CONSOLE=none \
+            --build-context console-src=console acp
         shell: bash
 
       - name: Install, smoke, upgrade, smoke
         env:
-          IMPORT_IMAGES: amp-api:dev
+          IMPORT_IMAGES: acp-api:dev
           SMOKE_ARGS: --no-console
-        run: bash .github/scripts/helm-smoke.sh deployments/helm/amp
+        run: bash .github/scripts/helm-smoke.sh deployments/helm/acp
         shell: bash
 
   observability:
@@ -128,20 +128,20 @@ jobs:
 
       - uses: ./.github/actions/setup-helm-k3d
 
-      # The images the charts run, built from the checkout; amp without the
+      # The images the charts run, built from the checkout; acp without the
       # console. The evaluation runner's is the one the runner values name.
       - name: Build the images
         run: |
-          docker build -t amp-api:dev --build-arg CONSOLE=none \
-            --build-context console-src=console agent-manager-service
-          docker build -t amp-observability:dev -f agent-manager-service/cmd/amp-observability/Dockerfile \
-            agent-manager-service
+          docker build -t acp-api:dev --build-arg CONSOLE=none \
+            --build-context console-src=console acp
+          docker build -t acp-observability:dev -f acp/cmd/acp-observability/Dockerfile \
+            acp
           make -C evaluation-job docker-build TAG=dev
         shell: bash
 
       - name: Install, smoke, upgrade, smoke
         env:
-          IMPORT_IMAGES: amp-api:dev amp-observability:dev amp-evaluation-runner:dev
-          OBS_VALUES: deployments/helm/amp-observability/ci/runner-values.yaml
+          IMPORT_IMAGES: acp-api:dev acp-observability:dev amp-evaluation-runner:dev
+          OBS_VALUES: deployments/helm/acp-observability/ci/runner-values.yaml
         run: bash .github/scripts/helm-smoke-observability.sh
         shell: bash

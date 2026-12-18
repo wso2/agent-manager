@@ -47,7 +47,7 @@ mkdir -p "$OUT_DIR"
 
 for f in deployments/compose/.env.example deployments/compose/observability/.env.example; do
     # [a-z-]: an image name can have more than one word (acp-agent-discovery-scanner).
-    if grep -qE '^AMP_[A-Z_]+_IMAGE=amp-[a-z-]+:dev$' "$f"; then
+    if grep -qE '^ACP_[A-Z_]+_IMAGE=acp-[a-z-]+:dev$' "$f"; then
         echo "$f still uses local images; run pin-compose-images.sh first" >&2
         exit 1
     fi

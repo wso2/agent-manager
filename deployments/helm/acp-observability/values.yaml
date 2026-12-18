@@ -1,0 +1,202 @@
+# The observability data plane of Choreo AI and Agent Management on
+# Kubernetes: the OTel collector, observability-query and, for trials, a
+# bundled ClickHouse. It runs on its own, in another namespace or another
+# cluster than ACP, as deployments/compose/observability runs it on
+# a host of its own. README.md describes every setting below. Every name
+# follows the release: release acp-observability runs the Services
+# acp-observability-query and acp-observability-collector.
+
+# The acp-observability image: init, the schema Job and observability-query.
+# A release pins it to its own published image.
+image:
+  repository: acp-observability
+  tag: dev
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# ACP, which observability-query connects to. internalUrl and
+# credential.existingSecret are required.
+agentManager:
+  # ACP's internal server as observability-query reaches it,
+  # https://<host>:<port>: https://acp.acp.svc:9243 for the acp chart's
+  # release acp in namespace acp. observability-query opens its channel there.
+  internalUrl: ""
+  # A Secret in this namespace (key ca.crt) with the CA that signed the
+  # internal server's certificate (the acp chart's internalTls). Empty: the
+  # system's CAs.
+  caSecret: ""
+  # Skips checking the internal server's certificate: only for a trial against
+  # the certificate ACP generates, self-signed for localhost.
+  insecureSkipVerify: false
+  # observability-query's workload credential: a Secret you make once in this
+  # namespace from `acp module credential observability observability-query`
+  # (README.md).
+  credential:
+    existingSecret: ""
+    key: credential
+
+# observability.yaml: the data plane's settings, which the init Job writes
+# into each reader's Secret (docs/platform/observability.md lists every key),
+# each nested under its section as in that file: query.keys_url is keys_url
+# under query (--set config.query.keys_url=...). No password goes here. The
+# chart sets the keys only it knows: the bundled ClickHouse's URL, Agent
+# Manager's channel, the credential's file and observability-query's keys URL
+# for the collector.
+config:
+  query:
+    # ACP's public keys, which check signed-in users' tokens with
+    # file sign-in: <public URL>/auth/external/jwks.json, or, with both in one
+    # cluster, http://acp.acp.svc:8080/auth/external/jwks.json. Whoever
+    # answers there decides which tokens are accepted.
+    keys_url: ""
+    # The console's origin, which may read traces from a browser: Agent
+    # Manager's public URL, https://acp.example.com.
+    allowed_origins: ""
+  # clickhouse:
+  #   database: otel
+  #   ttl_days: 30
+
+# The trace store.
+clickhouse:
+  # false: your own, at config's clickhouse.url, with existingSecret. true:
+  # the bundled ClickHouse, one replica, for trials.
+  bundled: false
+  # Your own ClickHouse: a Secret in this namespace with its five logins'
+  # passwords, under the keys migrator-password, reader-password,
+  # cleaner-password, scorer-password and writer-password.
+  existingSecret: ""
+  image:
+    repository: docker.io/clickhouse/clickhouse-server
+    tag: "25.8.33.6"
+    pullPolicy: IfNotPresent
+  # The bundled ClickHouse's data. Kept on helm uninstall.
+  persistence:
+    size: 10Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+
+# The schema Job: applies the trace store's schema on every install and
+# upgrade, trying again until the store answers, for at most timeoutSeconds.
+migrate:
+  timeoutSeconds: 900
+  resources: {}
+
+# observability-query: serves traces to signed-in users, signs agents' span
+# keys and serves their public keys to the collector.
+query:
+  # Above 1 needs database.url: SQLite takes one copy. Keep it 1 with
+  # runner.enabled: a runner must reach one copy.
+  replicas: 1
+  # observability-query's own database: its copy of the evaluation settings,
+  # when each monitor runs next, and the runs. Unset url: SQLite on the
+  # PersistentVolumeClaim below. Set: your PostgreSQL, a database of its own,
+  # postgres://host[:port]/name?sslmode=verify-full with no login; user is its
+  # login, and existingSecret a Secret in this namespace with the login's
+  # password under the key password.
+  database:
+    url: ""
+    user: ""
+    existingSecret: ""
+  # The SQLite database's volume, without database.url. Kept on helm uninstall.
+  persistence:
+    size: 1Gi
+    storageClass: ""
+  # For browsers and amctl outside the cluster: type LoadBalancer, or the
+  # Ingress below. The acp chart's modules.observability.queryUrl names it.
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    host: ""
+    tls: []
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
+
+# The evaluation runners, which score monitor runs: built-in evaluators and
+# LLM judges in the harness, custom code in its sandbox. Off by default: a
+# runner runs evaluators' code and takes 1 GB of memory (README.md, "The
+# evaluation runner"). A released chart names the release's runner image;
+# from a checkout, build one (make -C evaluation-job docker-build TAG=<tag>)
+# and name it in image. Without a runner, monitor runs wait, then fail after
+# 30 minutes.
+runner:
+  enabled: false
+  image:
+    repository: amp-evaluation-runner
+    tag: dev
+    pullPolicy: IfNotPresent
+  # A runner scores one batch at a time: more copies score more at once.
+  replicas: 1
+  # More of the runner's own settings (evaluation-job/README.md), as env
+  # entries: EVALUATION_RUNNER_CUSTOM_CODE with the value "off" turns custom
+  # code off.
+  extraEnv: []
+  # Keep a memory limit: without one the runner turns custom code off.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+# The OTel collector: takes agents' spans over OTLP/HTTP and AI gateways'
+# over OTLP/gRPC, checks their span keys and gateway keys and writes the
+# spans to the trace store.
+collector:
+  image:
+    repository: docker.io/otel/opentelemetry-collector-contrib
+    tag: "0.166.0"
+    pullPolicy: IfNotPresent
+  replicas: 1
+  # For agents outside the cluster: type LoadBalancer, or the Ingress below.
+  # The acp chart's modules.observability.otlpEndpoint names it.
+  service:
+    type: ClusterIP
+    port: 4318
+    # AI gateways' OTLP/gRPC port. The acp chart's
+    # modules.observability.gatewayOtlpEndpoint names it.
+    gatewayPort: 4319
+    annotations: {}
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    host: ""
+    tls: []
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 1Gi
+
+# Writes the data plane's Secrets before every install, upgrade and rollback:
+# runs acp-observability init (image), then kubectl (initJob.image).
+initJob:
+  image:
+    repository: docker.io/alpine/k8s
+    tag: "1.33.4"
+    pullPolicy: IfNotPresent
+  resources: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}

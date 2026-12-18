@@ -30,8 +30,8 @@ import (
 // Scope reduction
 //
 // Thunder issues a client_credentials token carrying requested ∩ allowed
-// scopes (see the ampScopes comment in auth.go). The e2e IDP client is allowed
-// the full amp: superset, so asking for a SUBSET yields a genuinely
+// scopes (see the acpScopes comment in auth.go). The e2e IDP client is allowed
+// the full acp: superset, so asking for a SUBSET yields a genuinely
 // under-privileged token — no extra users, roles, or IDP clients needed. That
 // is the whole negative-authorization harness for the security suite.
 //
@@ -39,14 +39,14 @@ import (
 // IDP actually issued, and the security suite asserts on it before running any
 // spec (a silently-unreduced token would make every negative test vacuous).
 
-// AllScopes returns every amp: scope the e2e IDP client requests for a
+// AllScopes returns every acp: scope the e2e IDP client requests for a
 // full-privilege token, as a fresh slice.
 func AllScopes() []string {
-	return strings.Fields(ampScopes)
+	return strings.Fields(acpScopes)
 }
 
 // ScopesExcept returns AllScopes minus the given scopes. Scopes are the full
-// "amp:<resource>:<action>" strings as Thunder issues them, matching
+// "acp:<resource>:<action>" strings as Thunder issues them, matching
 // rbac.Permission.Scope() on the service side.
 func ScopesExcept(exclude ...string) []string {
 	kept := make([]string, 0, len(AllScopes()))
@@ -126,13 +126,13 @@ func TokenAudiences(token string) ([]string, error) {
 	return []string{audience}, nil
 }
 
-// NewAMPClientWithToken builds a client around a caller-supplied token instead
+// NewACPClientWithToken builds a client around a caller-supplied token instead
 // of fetching a full-privilege one. Pair with FetchTokenWithScopes to drive a
 // route with a deliberately incomplete scope set.
-func NewAMPClientWithToken(cfg *Config, token string) *AMPClient {
-	return &AMPClient{
+func NewACPClientWithToken(cfg *Config, token string) *ACPClient {
+	return &ACPClient{
 		httpClient: &http.Client{Timeout: 30 * time.Second},
-		baseURL:    cfg.AMPBaseURL,
+		baseURL:    cfg.ACPBaseURL,
 		token:      token,
 		cfg:        cfg,
 	}

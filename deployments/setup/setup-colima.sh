@@ -43,7 +43,7 @@ if [ "$(uname -s)" = "Linux" ]; then
 
     echo "✅ Docker is running (context: $DOCKER_CONTEXT_NAME)"
     echo ""
-    echo "✅ Setup complete! Start AMP with: make dev-up"
+    echo "✅ Setup complete! Start ACP with: make dev-up"
     exit 0
 fi
 
@@ -52,7 +52,7 @@ fi
 # ============================================================================
 # Sized for the Compose stack: a cold `make up` peaks below 3 GB in the VM,
 # and the running stack uses about 1.6 GB.
-PROFILE="${1:-amp}"
+PROFILE="${1:-acp}"
 COLIMA_CPU="${COLIMA_CPU:-2}"
 COLIMA_MEMORY="${COLIMA_MEMORY:-4}"
 COLIMA_VM_TYPE="${COLIMA_VM_TYPE:-vz}"
@@ -63,7 +63,7 @@ check_command colima
 check_command docker
 
 echo ""
-echo "=== Setting up Colima for Agent Manager Platform ==="
+echo "=== Setting up Colima for ACP Platform ==="
 echo "Profile: $PROFILE"
 
 # ============================================================================
@@ -86,7 +86,7 @@ fi
 # ============================================================================
 echo ""
 echo "2️⃣  Start Colima"
-echo "🚀 Starting Colima with Agent Manager-compatible settings..."
+echo "🚀 Starting Colima with ACP-compatible settings..."
 echo "   Profile:  $PROFILE"
 echo "   VM Type:  $COLIMA_VM_TYPE (Virtualization.framework) - required for stability"
 echo "   Rosetta:  enabled (for x86_64 compatibility) - required"
@@ -126,7 +126,7 @@ echo "🐳 Docker Context:"
 docker context show
 
 echo ""
-echo "✅ Setup complete! Start AMP with: make dev-up"
+echo "✅ Setup complete! Start ACP with: make dev-up"
 echo ""
 echo "💡 Useful commands:"
 echo "   colima status --profile $PROFILE"

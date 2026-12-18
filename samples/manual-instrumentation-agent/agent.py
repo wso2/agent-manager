@@ -3,10 +3,10 @@
 This agent is deliberately *not* built on LangChain, LlamaIndex, or CrewAI. It's
 plain Python. The Traceloop SDK can't auto-instrument it, which is exactly when
 you reach for the manual instrumentation path: you emit your own OpenTelemetry
-GenAI spans against AMP's contract. All the span emission lives in
+GenAI spans against ACP's contract. All the span emission lives in
 ``instrumentation.py``; this file is the agent logic that calls those helpers.
 
-One ``run_agent`` call produces one trace covering every span kind AMP supports:
+One ``run_agent`` call produces one trace covering every span kind ACP supports:
 
     invoke_agent (agent, root)
     └── rag-pipeline (chain)
@@ -49,20 +49,20 @@ SYSTEM_PROMPT = (
 
 # A tiny in-memory knowledge base. In a real agent this is your vector DB.
 KNOWLEDGE_BASE = [
-    {"id": "kb-1", "title": "What AMP is",
-     "text": "Choreo Agent Manager is a platform to run, govern, observe, and "
+    {"id": "kb-1", "title": "What ACP is",
+     "text": "ACP is a platform to run, govern, observe, and "
              "evaluate AI agents at scale."},
     {"id": "kb-2", "title": "Observability",
-     "text": "AMP captures every agent interaction (LLM calls, tool calls, "
+     "text": "ACP captures every agent interaction (LLM calls, tool calls, "
              "retrievals) as OpenTelemetry traces stored for analysis."},
     {"id": "kb-3", "title": "Auto-instrumentation",
      "text": "Python agents are auto-instrumented by running them under the "
              "amp-instrument CLI from the amp-instrumentation package."},
     {"id": "kb-4", "title": "Manual instrumentation",
      "text": "Agents on a framework the Traceloop SDK does not cover emit their "
-             "own OpenTelemetry GenAI spans against AMP's published contract."},
+             "own OpenTelemetry GenAI spans against ACP's published contract."},
     {"id": "kb-5", "title": "Evaluation",
-     "text": "AMP runs evaluators over agent traces; LLM-as-judge evaluators need "
+     "text": "ACP runs evaluators over agent traces; LLM-as-judge evaluators need "
              "the span input and output to be populated."},
 ]
 
@@ -123,8 +123,8 @@ def run_agent(
     # W3C baggage joins this trace to an evaluation trial, when one drove it.
     with ix.evaluation_baggage(task_id, trial_id):
         with ix.agent_span(
-            name="amp-knowledge-agent",
-            description="Answers questions about Choreo Agent Manager from a knowledge base.",
+            name="acp-knowledge-agent",
+            description="Answers questions about ACP from a knowledge base.",
             framework="custom-rag-framework",
             model=CHAT_MODEL,
             system_instructions=SYSTEM_PROMPT,
@@ -157,7 +157,7 @@ def _rag_pipeline(client, doc_vectors, question, tool_defs):
 
         # 2. Retriever: cosine top-k over the in-memory store.
         with ix.retriever_span(
-            vector_db="chroma", collection="amp-knowledge-base", top_k=TOP_K,
+            vector_db="chroma", collection="acp-knowledge-base", top_k=TOP_K,
         ):
             ranked = sorted(
                 zip(KNOWLEDGE_BASE, (_cosine(query_vector, v) for v in doc_vectors)),

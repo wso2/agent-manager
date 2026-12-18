@@ -157,7 +157,7 @@ describe("parseResultsFile", () => {
     });
     expect(parseResultsFile(resultsFile({ version: 2 }))).toMatchObject({
       ok: false,
-      error: /version Agent Manager cannot read/,
+      error: /version ACP cannot read/,
     });
     expect(parseResultsFile(resultsFile({ scanId: "../x" }))).toMatchObject({
       ok: false,
@@ -191,9 +191,9 @@ describe("uploadErrorMessage", () => {
     expect(uploadErrorMessage(err(409, "the scan is not waiting for results"))).toBe(
       "This scan is no longer waiting for results.",
     );
-    expect(uploadErrorMessage(err(413))).toBe("The results are larger than Agent Manager accepts.");
+    expect(uploadErrorMessage(err(413))).toBe("The results are larger than ACP accepts.");
     expect(uploadErrorMessage(err(400, "invalid input: agents[0].name is empty"))).toBe(
-      "Agent Manager rejected the results: invalid input: agents[0].name is empty",
+      "ACP rejected the results: invalid input: agents[0].name is empty",
     );
     expect(uploadErrorMessage(err(400, "HTTP error! status: 400"))).toMatch(
       /rejected the results\. Scan again/,
@@ -207,7 +207,7 @@ describe("uploadErrorMessage", () => {
       code: "REQUEST_TOO_LARGE",
     });
     expect(uploadErrorMessage(e)).toBe(
-      "The results are larger than this Agent Manager accepts from the console.",
+      "The results are larger than this ACP accepts from the console.",
     );
   });
 });

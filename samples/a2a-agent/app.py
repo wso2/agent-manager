@@ -8,7 +8,7 @@ Three surfaces, which together are everything an A2A client needs:
   * ``POST /rest/...`` - the HTTP+JSON transport (``/message:send``,
     ``/tasks/{id}``, and so on).
 
-The paths are the ones AMP's gateway publishes an ``a2a-agent`` under: it
+The paths are the ones ACP's gateway publishes an ``a2a-agent`` under: it
 routes ``/<agent-name>/rpc`` and ``/<agent-name>/rest`` here and rewrites the
 card it serves so clients dial the gateway, not this process.
 """
@@ -94,7 +94,7 @@ def build_agent_card() -> AgentCard:
         name="a2a-notes-agent",
         description=(
             "Summarizes meeting notes and extracts their action items. "
-            "The worked example of AMP's A2A agent support."
+            "The worked example of ACP's A2A agent support."
         ),
         version="1.0.0",
         capabilities=AgentCapabilities(streaming=True, push_notifications=False),

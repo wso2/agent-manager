@@ -4,7 +4,7 @@ import { expect, test } from '../support/fixtures';
 
 test.describe('members', () => {
   // Members live in the identity provider; with file sign-in there is none.
-  test.skip(authMode !== 'idp', 'members need an identity provider (AMP_AUTH_MODE=idp)');
+  test.skip(authMode !== 'idp', 'members need an identity provider (ACP_AUTH_MODE=idp)');
 
   const username = uniqueName('user').replace(/-/g, '.');
 

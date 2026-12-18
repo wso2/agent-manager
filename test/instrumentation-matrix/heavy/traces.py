@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
-from heavy.amp_client import AmpClient
+from heavy.acp_client import AcpClient
 
 _HTTP_TIMEOUT_S = 30
 _POLL_S = 10
@@ -48,7 +48,7 @@ def _rfc3339(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def poll_traces(client: AmpClient, scope: TraceScope, timeout_s: int = 120) -> list[dict]:
+def poll_traces(client: AcpClient, scope: TraceScope, timeout_s: int = 120) -> list[dict]:
     """Block until observability-query has spans for the agent, then return
     them as a flat list of span dicts. Empty list after the window means
     "no spans captured" — the driver maps that to NO_SPANS_CAPTURED.
@@ -116,7 +116,7 @@ def poll_traces(client: AmpClient, scope: TraceScope, timeout_s: int = 120) -> l
     return []
 
 
-def _auth_get(session, client: AmpClient, url: str, params: dict):
+def _auth_get(session, client: AcpClient, url: str, params: dict):
     return session.get(
         url,
         params=params,

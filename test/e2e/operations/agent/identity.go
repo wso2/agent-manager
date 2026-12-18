@@ -36,7 +36,7 @@ func AgentIdentityPath(orgName, projName, agentName string) string {
 
 // ListAgentIdentities returns both the decoded safe views and the original
 // response body so security specs can prove no secret-shaped field was emitted.
-func ListAgentIdentities(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, projName, agentName, environment string) ([]framework.AgentIdentityEnvironmentView, string) {
+func ListAgentIdentities(ctx context.Context, g Gomega, client *framework.ACPClient, orgName, projName, agentName, environment string) ([]framework.AgentIdentityEnvironmentView, string) {
 	path := AgentIdentityPath(orgName, projName, agentName)
 	if environment != "" {
 		path += "&" + url.Values{"environment": {environment}}.Encode()
@@ -52,7 +52,7 @@ func ListAgentIdentities(ctx context.Context, g Gomega, client *framework.AMPCli
 	return views, string(body)
 }
 
-func RegenerateAgentIdentitySecret(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, projName, agentName, environment string) framework.AgentRegenerateSecretResponse {
+func RegenerateAgentIdentitySecret(ctx context.Context, g Gomega, client *framework.ACPClient, orgName, projName, agentName, environment string) framework.AgentRegenerateSecretResponse {
 	resp, err := client.PostWithContext(ctx, AgentIdentityPath(orgName, projName, agentName), framework.AgentIdentityActionRequest{Environment: environment})
 	g.Expect(err).NotTo(HaveOccurred(), "regenerate AgentID secret request failed")
 	defer resp.Body.Close()
@@ -61,7 +61,7 @@ func RegenerateAgentIdentitySecret(ctx context.Context, g Gomega, client *framew
 
 // RevokeAgentIdentitySecret also returns the raw body so the suite can assert
 // that a revoke response never echoes the credential it just invalidated.
-func RevokeAgentIdentitySecret(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, projName, agentName, environment string) (framework.AgentRevokeSecretResponse, string) {
+func RevokeAgentIdentitySecret(ctx context.Context, g Gomega, client *framework.ACPClient, orgName, projName, agentName, environment string) (framework.AgentRevokeSecretResponse, string) {
 	path := AgentIdentityPath(orgName, projName, agentName) + "&" + url.Values{"environment": {environment}}.Encode()
 	resp, err := client.DeleteWithContext(ctx, path)
 	g.Expect(err).NotTo(HaveOccurred(), "revoke AgentID secret request failed")

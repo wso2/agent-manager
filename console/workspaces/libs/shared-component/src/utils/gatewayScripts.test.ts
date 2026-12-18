@@ -18,7 +18,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  getAmpChartRegistry,
+  getAcpChartRegistry,
   getInstalledChartVersion,
 } from "./gatewayScripts";
 
@@ -27,36 +27,36 @@ import {
 type RuntimeConfig = Record<string, string | undefined>;
 const config = (window as unknown as { __RUNTIME_CONFIG__: RuntimeConfig })
   .__RUNTIME_CONFIG__;
-const KEYS = ["ampVersion", "ampRegistry", "ampChartRegistry", "chartVersion"];
+const KEYS = ["acpVersion", "acpRegistry", "acpChartRegistry", "chartVersion"];
 const set = (values: RuntimeConfig) => Object.assign(config, values);
 
 afterEach(() => KEYS.forEach((key) => delete config[key]));
 
 describe("private registry settings", () => {
   it("are empty for a public install", () => {
-    set({ ampVersion: "v2.0.0" });
-    expect(getAmpChartRegistry()).toBe("");
+    set({ acpVersion: "v2.0.0" });
+    expect(getAcpChartRegistry()).toBe("");
   });
 
   it("derive the chart registry from the image registry", () => {
-    set({ ampRegistry: "registry.example.com/proj/sts/" });
-    expect(getAmpChartRegistry()).toBe("registry.example.com/proj/sts/helm-charts");
+    set({ acpRegistry: "registry.example.com/proj/sts/" });
+    expect(getAcpChartRegistry()).toBe("registry.example.com/proj/sts/helm-charts");
   });
 
   it("take a configured chart registry over the derived one", () => {
-    set({ ampRegistry: "registry.example.com/proj", ampChartRegistry: "charts.example.com/proj" });
-    expect(getAmpChartRegistry()).toBe("charts.example.com/proj");
+    set({ acpRegistry: "registry.example.com/proj", acpChartRegistry: "charts.example.com/proj" });
+    expect(getAcpChartRegistry()).toBe("charts.example.com/proj");
   });
 });
 
 describe("getInstalledChartVersion", () => {
   it("prefers the installed chart version, which an update moves", () => {
-    set({ ampVersion: "v2.0.0", chartVersion: "2.0.0-u1" });
+    set({ acpVersion: "v2.0.0", chartVersion: "2.0.0-u1" });
     expect(getInstalledChartVersion()).toBe("2.0.0-u1");
   });
 
   it("falls back to the release version", () => {
-    set({ ampVersion: "v2.0.0" });
+    set({ acpVersion: "v2.0.0" });
     expect(getInstalledChartVersion()).toBe("2.0.0");
   });
 });

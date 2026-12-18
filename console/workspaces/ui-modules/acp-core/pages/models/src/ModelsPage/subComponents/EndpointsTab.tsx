@@ -36,7 +36,7 @@ export interface EndpointsTabProps {
 }
 
 /**
- * The model endpoints, all created on AI gateways and reported to AMP: the default one each
+ * The model endpoints, all created on AI gateways and reported to ACP: the default one each
  * gateway provisions, first, then any an operator created on a gateway. None can be added,
  * edited or deleted here.
  */

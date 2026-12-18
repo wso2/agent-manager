@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main", "amp-2.x"]
     paths:
-      - "agent-manager-service/docs/api_v1_openapi.yaml"
+      - "acp/docs/api_v1_openapi.yaml"
       - "cli/pkg/clients/amsvc/**"
       - "Makefile"
       - ".github/workflows/cli-codegen-check.yaml"
@@ -44,7 +44,7 @@ jobs:
         run: |
           if ! git diff --exit-code -- cli/pkg/clients/amsvc/gen; then
             echo ""
-            echo "::error::Generated amctl clients are out of sync with agent-manager-service/docs/api_v1_openapi.yaml."
+            echo "::error::Generated amctl clients are out of sync with acp/docs/api_v1_openapi.yaml."
             echo "::error::Run 'make amctl-gen-client' locally and commit the result."
             exit 1
           fi

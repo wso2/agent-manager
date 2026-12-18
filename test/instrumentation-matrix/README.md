@@ -1,6 +1,6 @@
-# AMP Instrumentation Matrix
+# ACP Instrumentation Matrix
 
-Per-PR + nightly compatibility-test suite for AMP instrumentation: it checks
+Per-PR + nightly compatibility-test suite for ACP instrumentation: it checks
 that each `(provider × version × framework × version × python)` combination
 emits spans the observability module can parse. Three docs:
 

@@ -4,14 +4,14 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
 
 ## What you get
 
-- **Cost tracking.** The gateway prices every LLM request from the model's token usage and reports it to Agent Manager. **Cost > Dashboard** shows the totals by project, agent, API key, user, LLM provider and model.
+- **Cost tracking.** The gateway prices every LLM request from the model's token usage and reports it to ACP. **Cost > Dashboard** shows the totals by project, agent, API key, user, LLM provider and model.
 - **Budgets.** A budget says how much a group of usage may spend, over what period, and what happens at the limit.
 - **Warnings.** A budget can send a mail (or any other notification channel you have set up) when spend reaches percentages you choose, such as 50% and 100%.
 
 ## Before you start
 
 - The AI Gateway module is on (see [Route LLM and MCP calls through the gateway](user-guide.md#route-llm-and-mcp-calls-through-the-gateway)).
-- Agent Manager serves the budget, cost and pricing APIs; the **Cost** pages and the gateway's cost reports need them.
+- ACP serves the budget, cost and pricing APIs; the **Cost** pages and the gateway's cost reports need them.
 - The gateway has cost tracking and budgets switched on in its configuration:
 
   ```toml
@@ -22,7 +22,7 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
   ```
 
   With several gateways, also turn on `[redis]` so they share one spend total. Without it each gateway counts and enforces on its own, and the console adds what they count.
-- You have the cost permissions: `amp:ai_gateway:cost:read` to see budgets, costs and prices, `amp:ai_gateway:budget:create` to create a budget, `amp:ai_gateway:budget:update` to change one, and `amp:ai_gateway:budget:delete` to delete one. Importing budgets needs both create and update, because an import can change a budget that exists.
+- You have the cost permissions: `acp:ai_gateway:cost:read` to see budgets, costs and prices, `acp:ai_gateway:budget:create` to create a budget, `acp:ai_gateway:budget:update` to change one, and `acp:ai_gateway:budget:delete` to delete one. Importing budgets needs both create and update, because an import can change a budget that exists.
 - For warnings, an organization notification channel exists (for example an email channel with the handle `cost-owners-email`) and is available to the whole organization.
 
 ## How a budget works
@@ -94,10 +94,10 @@ Once a budget is used up, the gateway answers the next request with **429 Too Ma
 
 ## Warnings
 
-When spend first reaches a percentage you chose, Agent Manager sends one notification to each channel on the budget. For an email channel it looks like this:
+When spend first reaches a percentage you chose, ACP sends one notification to each channel on the budget. For an email channel it looks like this:
 
 ```text
-Subject: Agent Manager · Ai-gateway budget threshold crossed: Ticket triage daily cap
+Subject: ACP · Ai-gateway budget threshold crossed: Ticket triage daily cap
 
 Budget: Ticket triage daily cap
 Reached: 100% of the daily limit

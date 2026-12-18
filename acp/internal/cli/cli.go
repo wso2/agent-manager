@@ -1,0 +1,535 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+// Package cli is the acp command line shared by every distribution.
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/wso2/agent-manager/acp/acpinit"
+	"github.com/wso2/agent-manager/acp/app"
+	"github.com/wso2/agent-manager/acp/audit"
+	"github.com/wso2/agent-manager/acp/clients/secretmanagersvc"
+	"github.com/wso2/agent-manager/acp/clients/secretmanagersvc/providers/inhouse"
+	"github.com/wso2/agent-manager/acp/clients/secretmanagersvc/providers/unsupported"
+	"github.com/wso2/agent-manager/acp/config"
+	"github.com/wso2/agent-manager/acp/db"
+	dbmigrations "github.com/wso2/agent-manager/acp/db_migrations"
+	"github.com/wso2/agent-manager/acp/internal/modhost"
+	"github.com/wso2/agent-manager/acp/modkit"
+	"github.com/wso2/agent-manager/acp/services"
+	"github.com/wso2/agent-manager/acp/wiring"
+)
+
+// errUsage asks for the usage text and exit code 2.
+var errUsage = errors.New("usage")
+
+const usage = `Usage: %[1]s [--config config.yaml] <command>
+
+  %[1]s serve                                        run the API server; on SQLite it first migrates the database
+  %[1]s init <component> <dir> [<component> <dir>...]
+                                                     write a component's configuration into dir and exit;
+                                                     components: secrets, thunder, fileauth, and those
+                                                     of the compiled-in modules (ai-gateway)
+  %[1]s module list                                  list the compiled-in modules and whether config.yaml
+                                                     (or ACP_MODULES) turns each on
+  %[1]s module credential <name> <workload> [--subject S] [--out FILE]
+                                                     mint a credential for a module's service workload; it is
+                                                     printed once, or written to FILE (kept if FILE exists)
+  %[1]s module health [<name>]                       report ok, degraded or inactive, with connected workloads
+  %[1]s secret list                                  list the generated secrets (names only)
+  %[1]s secret show <name>                           print a generated secret, such as admin-password
+  %[1]s health [--url URL] [--timeout 5s]          exit 0 when the running server's /healthz answers 200
+  %[1]s version
+
+Settings come from the environment and, for anything it leaves unset, from the
+configuration file: --config, else $ACP_CONFIG, else ./config.yaml if present.
+The modules that are on are its modules: list (or $ACP_MODULES); the server
+reads it at boot, so a change takes a restart.
+`
+
+// Main runs the command line. distribution names the binary; defaultModules
+// are the modules that are on when config.yaml and ACP_MODULES declare no
+// modules list.
+func Main(distribution string, defaultModules ...string) {
+	defaults = defaultModules
+	err := run(distribution, os.Args[1:])
+	if errors.Is(err, errUsage) {
+		fmt.Fprintf(os.Stderr, usage, distribution)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func run(distribution string, args []string) error {
+	args, path, err := configFlag(args)
+	if err != nil {
+		return err
+	}
+	if len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		return errUsage
+	}
+	// Settings: the environment, then the configuration file, then defaults.
+	// acp init runs before the server's settings are complete.
+	// So does acp serve, which generates what is missing before checking.
+	loadConfig := config.Load
+	if len(args) == 0 || args[0] == "init" || args[0] == "serve" || args[0] == "secret" || args[0] == "health" {
+		loadConfig = config.LoadUnchecked
+	}
+	if err := loadConfig(path); err != nil {
+		return err
+	}
+	if len(args) == 0 {
+		return serve(nil, path)
+	}
+	switch args[0] {
+	case "serve":
+		return serve(args[1:], path)
+	case "init":
+		return initCmd(args[1:])
+	case "module", "modules":
+		return moduleCmd(args[1:])
+	case "secret", "secrets":
+		return secretCmd(args[1:], os.Stdout)
+	case "health":
+		return healthCmd(args[1:])
+	case "version":
+		fmt.Printf("%s %s, core API v%d, modules:", distribution, config.Version, modkit.CoreAPIVersion)
+		for _, m := range modkit.Registered() {
+			fmt.Printf(" %s", m.Manifest().Name)
+		}
+		fmt.Println()
+		return nil
+	default:
+		return errUsage
+	}
+}
+
+// configFlag takes a leading --config PATH (or --config=PATH) off args.
+func configFlag(args []string) ([]string, string, error) {
+	if len(args) == 0 {
+		return args, "", nil
+	}
+	for _, f := range []string{"--config", "-config"} {
+		if v, ok := strings.CutPrefix(args[0], f+"="); ok {
+			return args[1:], v, nil
+		}
+		if args[0] == f {
+			if len(args) < 2 {
+				return nil, "", errUsage
+			}
+			return args[2:], args[1], nil
+		}
+	}
+	return args, "", nil
+}
+
+func serve(args []string, configPath string) error {
+	if len(args) > 0 {
+		return errUsage
+	}
+	if err := prepareServer(configPath); err != nil {
+		return err
+	}
+	runApp(app.Options{Server: true})
+	return nil
+}
+
+// prepareServer generates what the server needs and nothing set, then loads
+// the settings again, now checked.
+func prepareServer(configPath string) error {
+	if err := firstRun(context.Background(), databaseHasData); err != nil {
+		return err
+	}
+	return config.Load(configPath)
+}
+
+// databaseHasData reports whether the configured database already holds data
+// a new encryption key would make unreadable. A SQLite file that does not
+// exist yet holds none.
+func databaseHasData(ctx context.Context) (bool, error) {
+	cfg := config.Unchecked()
+	if cfg.Database.Driver == config.DBDriverSQLite {
+		if _, err := os.Stat(cfg.Database.SQLitePath); errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+	}
+	conn, err := db.Open(cfg.Database, cfg.DBServer)
+	if err != nil {
+		return false, err
+	}
+	if sqlDB, err := conn.DB(); err == nil {
+		defer func() { _ = sqlDB.Close() }()
+	}
+	return dbmigrations.HasData(ctx, conn)
+}
+
+// defaults are the distribution's default modules.
+var defaults []string
+
+func runApp(opts app.Options) {
+	opts.DefaultModules = defaults
+	secretProvider, err := secretProviderFor(config.GetConfig().SecretManager.Provider)
+	if err != nil {
+		slog.Error("invalid secret store configuration", "error", err)
+		os.Exit(1)
+	}
+	// DB-backed AgentID provisioning: the environment Thunder credential is
+	// read from the database, not a key vault.
+	opts.AgentThunderProvisioning = services.DBBackedAgentThunderProvisioning()
+	app.Run(secretProvider, opts)
+}
+
+// secretProviderFor is the secret store SECRET_MANAGER_PROVIDER names: "inhouse" keeps secrets in the agent manager
+// database behind the secret vault, and "unsupported" refuses every secret write. Any other name is refused, so a
+// typo never silently changes where secrets go.
+func secretProviderFor(name string) (secretmanagersvc.Provider, error) {
+	switch strings.TrimSpace(name) {
+	case inhouse.ProviderName:
+		return inhouse.NewProvider(), nil
+	case unsupported.ProviderName:
+		return unsupported.NewProvider(), nil
+	default:
+		return nil, fmt.Errorf("SECRET_MANAGER_PROVIDER %q is not one of %q and %q", name, inhouse.ProviderName, unsupported.ProviderName)
+	}
+}
+
+func initCmd(args []string) error {
+	if len(args) == 0 || len(args)%2 != 0 {
+		return errUsage
+	}
+	known := acpinit.Components()
+	dirs := map[string]string{}
+	for i := 0; i < len(args); i += 2 {
+		if !slices.Contains(known, args[i]) {
+			return fmt.Errorf("unknown component %q (want %s)", args[i], strings.Join(known, ", "))
+		}
+		dirs[args[i]] = args[i+1]
+	}
+	secrets, thunder, fileAuth := dirs["secrets"], dirs["thunder"], dirs["fileauth"]
+	delete(dirs, "secrets")
+	delete(dirs, "thunder")
+	delete(dirs, "fileauth")
+	return writeConfig(secrets, thunder, fileAuth, dirs)
+}
+
+func writeConfig(secretsDir, thunderDir, fileAuthDir string, others map[string]string) error {
+	if err := acpinit.Run(secretsDir, thunderDir, fileAuthDir, others); err != nil {
+		return fmt.Errorf("writing component configuration failed: %w", err)
+	}
+	return nil
+}
+
+// moduleArgs are the arguments of a module command: positional ones, and
+// the flags each command takes.
+type moduleArgs struct {
+	pos     []string
+	subject string
+	out     string
+}
+
+func parseModuleArgs(cmd string, args []string) (moduleArgs, error) {
+	var a moduleArgs
+	for i := 0; i < len(args); i++ {
+		name, value, hasValue := strings.Cut(args[i], "=")
+		value = strings.TrimSpace(value)
+		takeValue := func() (string, error) {
+			if hasValue {
+				return value, nil
+			}
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				return "", errUsage
+			}
+			i++
+			return args[i], nil
+		}
+		var err error
+		switch {
+		case name == "--subject" && cmd == "credential":
+			a.subject, err = takeValue()
+		case name == "--out" && cmd == "credential":
+			a.out, err = takeValue()
+		case strings.HasPrefix(args[i], "-"):
+			return a, errUsage
+		default:
+			a.pos = append(a.pos, args[i])
+		}
+		if err != nil {
+			return a, err
+		}
+	}
+	want := map[string][2]int{"list": {0, 0}, "health": {0, 1}, "credential": {2, 2}}
+	n, ok := want[cmd]
+	if !ok {
+		return a, errUsage
+	}
+	if len(a.pos) < n[0] || len(a.pos) > n[1] {
+		return a, errUsage
+	}
+	return a, nil
+}
+
+func moduleCmd(args []string) error {
+	if len(args) == 0 {
+		return errUsage
+	}
+	a, err := parseModuleArgs(args[0], args[1:])
+	if err != nil {
+		return err
+	}
+	pos := a.pos
+
+	// Keep the host's own logs to warnings.
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	ctx := context.Background()
+	h := modhost.New(db.GetDB(), config.GetConfig().Database.Driver, slog.Default())
+	// The servers run the modules; this process only reads which are on.
+	h.Passive = true
+	on, err := config.ModulesOn(defaults, h.Modules())
+	if err != nil {
+		return err
+	}
+	if err := h.Boot(ctx, on); err != nil {
+		return err
+	}
+	switch args[0] {
+	case "list":
+		return list(os.Stdout, h.List())
+	case "credential":
+		return credential(ctx, h, pos[0], pos[1], a)
+	case "health":
+		return health(ctx, os.Stdout, h, pos)
+	default:
+		return errUsage
+	}
+}
+
+// credential mints a workload credential and prints it once, or writes it
+// to --out. An --out file whose credential the database still holds for the
+// workload is kept, so a bootstrap step can run on every start; any other is
+// replaced.
+func credential(ctx context.Context, h *modhost.Host, module, workload string, a moduleArgs) error {
+	if a.out != "" {
+		kept, err := keptCredential(ctx, h, module, workload, a.out)
+		if err != nil {
+			return err
+		}
+		if kept {
+			fmt.Fprintf(os.Stderr, "kept the credential already in %s\n", a.out)
+			return nil
+		}
+	}
+	subject := a.subject
+	if subject == "" {
+		subject = workload
+	}
+	recorder := wiring.ProvideAuditRecorder(*config.GetConfig(), slog.Default())
+	defer func() { _ = recorder.Close(context.Background()) }()
+	ctx = audit.WithRecorder(ctx, recorder)
+	ctx, _ = audit.NewRequestScope(ctx)
+	ctx = audit.WithSource(ctx, audit.Source{Surface: audit.SurfaceSystem, ActorType: audit.ActorSystem, ActorID: "cli:acp module credential"})
+	cred, err := h.IssueCredential(ctx, module, workload, subject)
+	if err != nil {
+		return err
+	}
+	if a.out == "" {
+		fmt.Fprintf(os.Stderr, "credential %s for %s/%s (subject %s); it is shown only once:\n", cred.ID, module, workload, subject)
+		fmt.Println(cred.Secret)
+		return nil
+	}
+	if err := writeSecret(a.out, cred.Secret+"\n"); err != nil {
+		if rerr := h.RevokeCredential(ctx, module, cred.ID); rerr != nil {
+			err = errors.Join(err, rerr)
+		}
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "wrote credential %s for %s/%s (subject %s) to %s\n", cred.ID, module, workload, subject, a.out)
+	return nil
+}
+
+// keptCredential reports whether the file at path holds a credential the
+// database still holds for the module's workload. A missing or empty file
+// holds none.
+func keptCredential(ctx context.Context, h *modhost.Host, module, workload, path string) (bool, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	presented := strings.TrimSpace(string(b))
+	if presented == "" {
+		return false, nil
+	}
+	held, err := h.HoldsCredential(ctx, module, workload, presented)
+	if err != nil {
+		return false, err
+	}
+	if !held {
+		fmt.Fprintf(os.Stderr, "the credential in %s is unknown, revoked or another workload's; writing a new one\n", path)
+	}
+	return held, nil
+}
+
+// writeSecret writes a file only its owner can read, atomically.
+func writeSecret(path, data string) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.WriteString(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// health prints the health of one module, or of every module that is on.
+func health(ctx context.Context, w io.Writer, h *modhost.Host, names []string) error {
+	if len(names) == 0 {
+		for _, m := range h.List() {
+			if m.On {
+				names = append(names, m.Name)
+			}
+		}
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(tw, "MODULE\tSTATUS\tWORKLOAD\tINSTANCES\tREASONS")
+	var details []modhost.Health
+	for _, n := range names {
+		hl, err := h.Health(ctx, n)
+		if err != nil {
+			return err
+		}
+		reasons := dash(strings.Join(hl.Reasons, "; "))
+		if len(hl.Workloads) == 0 {
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t-\t-\t%s\n", n, hl.Status, reasons)
+		}
+		for i, wl := range hl.Workloads {
+			var inst []string
+			for _, in := range wl.Instances {
+				inst = append(inst, in.Instance+"@"+in.Subject+" ("+in.Protocol+")")
+			}
+			label := wl.Name
+			if wl.Required {
+				label += " (required)"
+			}
+			if i > 0 {
+				reasons = ""
+			}
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", n, hl.Status, label, dash(strings.Join(inst, ", ")), reasons)
+		}
+		if len(hl.Detail) > 0 {
+			details = append(details, hl)
+		}
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	for _, hl := range details {
+		buf, err := json.MarshalIndent(hl.Detail, "", "  ")
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(w, "\n%s reports:\n%s\n", hl.Module, buf)
+	}
+	return nil
+}
+
+func list(w io.Writer, mods []modhost.ModuleInfo) error {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	// Errors surface from Flush: the tabwriter buffers every line until then.
+	_, _ = fmt.Fprintln(tw, "NAME\tON\tDESCRIPTION")
+	for _, m := range mods {
+		state := "off"
+		if m.On {
+			state = "on"
+		}
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\n", m.Name, state, dash(m.Description))
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(w, "\nRead from config.yaml (or ACP_MODULES) by this process; a running server may differ until it restarts.")
+	return err
+}
+
+func dash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+// secretCmd lists the generated secrets in the secrets directory, or prints
+// one of them.
+func secretCmd(args []string, w io.Writer) error {
+	dir := config.SecretsDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Type().IsRegular() {
+			names = append(names, e.Name())
+		}
+	}
+	switch {
+	case len(args) == 1 && args[0] == "list":
+		for _, n := range names {
+			if _, err := fmt.Fprintln(w, n); err != nil {
+				return err
+			}
+		}
+		return nil
+	case len(args) == 2 && args[0] == "show":
+		if !slices.Contains(names, args[1]) {
+			return fmt.Errorf("no generated secret %q in %s (have: %s)", args[1], dir, strings.Join(names, ", "))
+		}
+		data, err := os.ReadFile(filepath.Join(dir, args[1]))
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(w, strings.TrimRight(string(data), "\r\n"))
+		return err
+	}
+	return errUsage
+}

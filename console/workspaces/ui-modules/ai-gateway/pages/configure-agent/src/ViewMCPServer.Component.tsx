@@ -133,10 +133,10 @@ function buildAgentIDPythonSnippet(urlEnvVar: string): string {
     "",
     "# 2. Request a token using the injected AgentID credentials, scoped to",
     "# this specific tool via the resource parameter.",
-    'client_id = os.environ["AMP_AGENTID_CLIENT_ID"]',
-    'client_secret = os.environ["AMP_AGENTID_CLIENT_SECRET"]',
-    'token_endpoint = os.environ["AMP_AGENTID_TOKEN_ENDPOINT"]',
-    'scopes = os.environ["AMP_AGENTID_SCOPES"]',
+    'client_id = os.environ["ACP_AGENTID_CLIENT_ID"]',
+    'client_secret = os.environ["ACP_AGENTID_CLIENT_SECRET"]',
+    'token_endpoint = os.environ["ACP_AGENTID_TOKEN_ENDPOINT"]',
+    'scopes = os.environ["ACP_AGENTID_SCOPES"]',
     "",
     "token_response = requests.post(",
     "    token_endpoint,",
@@ -206,7 +206,7 @@ const ConnectIdentityCredentials: React.FC<{
   const {
     binding, provisioned, isLoading, isError, error, revealed, isRegenerating, regenerate,
   } = useAgentIdentityCredentials({ orgId, projectId, agentId, envId });
-  // The regenerate route is authorized by amp:agent:update, not an agent-identity scope.
+  // The regenerate route is authorized by acp:agent:update, not an agent-identity scope.
   const { canWrite } = useResourceAccess("agent");
 
   if (isLoading || isError) {

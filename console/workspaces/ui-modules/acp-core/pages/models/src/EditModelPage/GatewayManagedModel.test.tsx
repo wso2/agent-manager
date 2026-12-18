@@ -43,7 +43,7 @@ const managed = {
 };
 const LOCKED = /Managed by the gateway "default"/;
 
-// A Model a gateway created and pushed to AMP, which the AI Gateway module manages; detached
+// A Model a gateway created and pushed to ACP, which the AI Gateway module manages; detached
 // leaves it to users.
 const imported = (detached = false) =>
   makeModel({ description: "From the edge" }, detached ? {} : { managed });

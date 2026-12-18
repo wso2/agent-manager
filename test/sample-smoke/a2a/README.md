@@ -22,10 +22,10 @@ must carry this invocation's unique marker. The app process and stub are stopped
 and the temporary environment removed on success, failure, and cancellation.
 Install/app logs, model evidence and response JSON remain in the reports directory.
 
-## Agent Manager external agent check
+## ACP external agent check
 
 `a2a_platform_smoke.py` runs the sample as an external agent against a running
-Agent Manager; see [../README.md](../README.md).
+ACP; see [../README.md](../README.md).
 
 ## Regression guards
 

@@ -1,0 +1,10 @@
+resource_type: role
+id: acp-role-ai-lead
+name: AI Lead
+description: "AI lead access: manage LLM providers and MCP servers"
+ouHandle: default
+permissions:
+  - resourceServerId: acp-resource-server
+    permissions: {{ json (rolePermissions "AI Lead") }}
+  - resourceServerId: "acp-mcp-resource-srv"
+    permissions: {{ json (rolePermissions "AI Lead" "acp-mcp-resource-srv") }}

@@ -62,14 +62,14 @@ func newLoginHarness(t *testing.T, instances map[string]config.Instance, current
 func TestLogin_WithoutURLReusesCurrentInstance(t *testing.T) {
 	h := newLoginHarness(t, map[string]config.Instance{
 		"default": {URL: "https://other.example.com"},
-		"work":    {URL: "https://amp.example.com", AuthServer: "https://idp.example.com"},
+		"work":    {URL: "https://acp.example.com", AuthServer: "https://idp.example.com"},
 	}, "work")
 
 	if err := runLogin(context.Background(), h.opts); err != nil {
 		t.Fatalf("runLogin: %v\n%s", err, h.stderr())
 	}
 
-	if h.got.URL != "https://amp.example.com" {
+	if h.got.URL != "https://acp.example.com" {
 		t.Errorf("URL = %q, want the current instance's URL", h.got.URL)
 	}
 	if h.got.AuthServer != "https://idp.example.com" {
@@ -85,7 +85,7 @@ func TestLogin_WithoutURLReusesCurrentInstance(t *testing.T) {
 
 func TestLogin_WithoutURLReusesClientCredentials(t *testing.T) {
 	h := newLoginHarness(t, map[string]config.Instance{
-		"ci": {URL: "https://amp.example.com", Auth: config.AuthConfig{
+		"ci": {URL: "https://acp.example.com", Auth: config.AuthConfig{
 			GrantType: "client_credentials", ClientID: "bot", ClientSecret: "s3cret",
 		}},
 	}, "ci")
@@ -101,7 +101,7 @@ func TestLogin_WithoutURLReusesClientCredentials(t *testing.T) {
 
 func TestLogin_WithoutURLKeepsCustomClientID(t *testing.T) {
 	h := newLoginHarness(t, map[string]config.Instance{
-		"work": {URL: "https://amp.example.com", Auth: config.AuthConfig{
+		"work": {URL: "https://acp.example.com", Auth: config.AuthConfig{
 			GrantType: "authorization_code", ClientID: "custom-cli",
 		}},
 	}, "work")
@@ -117,7 +117,7 @@ func TestLogin_WithoutURLKeepsCustomClientID(t *testing.T) {
 
 func TestLogin_WithURLStillDefaultsToDefaultInstance(t *testing.T) {
 	h := newLoginHarness(t, map[string]config.Instance{
-		"work": {URL: "https://amp.example.com"},
+		"work": {URL: "https://acp.example.com"},
 	}, "work")
 	h.opts.URL = "https://new.example.com"
 
@@ -128,7 +128,7 @@ func TestLogin_WithURLStillDefaultsToDefaultInstance(t *testing.T) {
 	if h.cfg.Instances["default"].URL != "https://new.example.com" {
 		t.Errorf("default instance URL = %q", h.cfg.Instances["default"].URL)
 	}
-	if h.cfg.Instances["work"].URL != "https://amp.example.com" {
+	if h.cfg.Instances["work"].URL != "https://acp.example.com" {
 		t.Errorf("work instance was overwritten")
 	}
 }
@@ -147,7 +147,7 @@ func TestLogin_WithoutURLRequiresKnownInstance(t *testing.T) {
 		},
 		{
 			name:      "unknown named instance",
-			instances: map[string]config.Instance{"work": {URL: "https://amp.example.com"}},
+			instances: map[string]config.Instance{"work": {URL: "https://acp.example.com"}},
 			current:   "work",
 			flagName:  "staging",
 			wantErr:   "--url is required to log in to new instance 'staging'",

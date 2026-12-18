@@ -10,23 +10,23 @@
 # and of gateway-standalone/) and gives every file to the gateway's user,
 # readable by no one else.
 #
-# Settings: GATEWAY_CONTROLPLANE_URL (Agent Manager's internal server,
+# Settings: GATEWAY_CONTROLPLANE_URL (ACP's internal server,
 # https://<host>:<port>), GATEWAY_AMP_JWKS_URL, GATEWAY_HOST (required);
 # GATEWAY_TOKEN (the registration token; default: the registration-token file
-# amp init writes into OUT_DIR); GATEWAY_CONTROLPLANE_INSECURE (true skips
-# verifying Agent Manager's certificates, never ThunderID's; false by default);
+# acp init writes into OUT_DIR); GATEWAY_CONTROLPLANE_INSECURE (true skips
+# verifying ACP's certificates, never ThunderID's; false by default);
 # GATEWAY_LISTENER_PORT (19080); GATEWAY_THUNDER_ISSUER and
 # GATEWAY_THUNDER_JWKS_URL (optional, together: they seed the
 # ThunderKeyManager key manager); GATEWAY_ADMIN_PASSWORD (generated and kept
 # when unset); GATEWAY_FILE_OWNER (uid:gid, 10001:10001);
 # GATEWAY_POLICY_DEFINITIONS_PATH (./default-policies: the directory the
 # controller reads policy definitions from, and so the policies it reports to
-# Agent Manager; ./policies for a custom-built controller image).
+# ACP; ./policies for a custom-built controller image).
 set -eu
 umask 077
 
 SRC_DIR=$(dirname "$0")
-OUT_DIR=${OUT_DIR:-/amp/gw}
+OUT_DIR=${OUT_DIR:-/acp/gw}
 OWNER=${GATEWAY_FILE_OWNER:-10001:10001}
 GATEWAY_LISTENER_PORT=${GATEWAY_LISTENER_PORT:-19080}
 GATEWAY_THUNDER_ISSUER=${GATEWAY_THUNDER_ISSUER:-}
@@ -68,7 +68,7 @@ if [ "$has_issuer" != "$has_jwks" ]; then
   fail "GATEWAY_THUNDER_ISSUER and GATEWAY_THUNDER_JWKS_URL must be set together"
 fi
 [ -n "${GATEWAY_TOKEN:-}" ] || [ -s "$OUT_DIR/registration-token" ] ||
-  fail "GATEWAY_TOKEN is not set and $OUT_DIR/registration-token is missing (amp init ai-gateway writes it)"
+  fail "GATEWAY_TOKEN is not set and $OUT_DIR/registration-token is missing (acp init ai-gateway writes it)"
 
 # settle FILE: gives FILE to the gateway's user, readable by it alone.
 settle() { chown "$OWNER" "$1" && chmod 600 "$1"; }

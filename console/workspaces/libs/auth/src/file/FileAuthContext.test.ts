@@ -23,13 +23,13 @@ import type { AuthHooks } from "../types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const STORAGE_KEY = "amp.file-auth.session";
+const STORAGE_KEY = "acp.file-auth.session";
 const NOW = 1_700_000_000_000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
 const b64url = (value: unknown) =>
   btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const TOKEN = `h.${b64url({ sub: "admin", ouId: "ou-1", ouHandle: "default", scope: "amp:agent:read" })}.sig`;
+const TOKEN = `h.${b64url({ sub: "admin", ouId: "ou-1", ouHandle: "default", scope: "acp:agent:read" })}.sig`;
 
 const fetchMock = vi.fn<typeof fetch>();
 const assign = vi.fn();
@@ -132,7 +132,7 @@ describe("file-mode AuthProvider", () => {
       username: "admin",
       orgId: "ou-1",
       orgHandle: "default",
-      scope: "amp:agent:read",
+      scope: "acp:agent:read",
     });
     expect(await latest!.getToken()).toBe(TOKEN);
   });

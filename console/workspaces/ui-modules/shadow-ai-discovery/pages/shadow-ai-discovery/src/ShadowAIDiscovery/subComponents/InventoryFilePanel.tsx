@@ -49,7 +49,7 @@ import {
 import { CodeHint, CUSTOM_PLATFORM, formatCount, unmanagedAgentsPath } from "../shadowUi";
 import { scanFindingsPath } from "./ScansTab";
 
-/** The largest inventory file Agent Manager accepts. */
+/** The largest inventory file ACP accepts. */
 export const MAX_INVENTORY_BYTES = 5 * 1024 * 1024;
 
 /**
@@ -112,7 +112,7 @@ export function inventoryFileError(file: File, maxBytes = inventoryMaxBytes()): 
   if (!inventoryFormatOf(file.name)) return "Choose a .json, .csv or .xlsx file.";
   if (file.size === 0) return "This file is empty.";
   if (file.size > maxBytes) {
-    return `This file is larger than ${sizeLabel(maxBytes)}, the most Agent Manager accepts.`;
+    return `This file is larger than ${sizeLabel(maxBytes)}, the most ACP accepts.`;
   }
   return null;
 }
@@ -120,7 +120,7 @@ export function inventoryFileError(file: File, maxBytes = inventoryMaxBytes()): 
 /** A readable message for a failed inventory upload. */
 export function inventoryUploadErrorMessage(e: unknown): string {
   if (isRequestTooLargeError(e)) {
-    return "The file is larger than this Agent Manager accepts from the console.";
+    return "The file is larger than this ACP accepts from the console.";
   }
   const status = (e as { status?: number } | null)?.status;
   const message = (e as { message?: string } | null)?.message ?? "";
@@ -128,15 +128,15 @@ export function inventoryUploadErrorMessage(e: unknown): string {
     case 400:
       return message && !message.startsWith("HTTP error")
         ? message
-        : "Agent Manager could not read the file. Check it against the template.";
+        : "ACP could not read the file. Check it against the template.";
     case 409:
       return message && !message.startsWith("HTTP error")
         ? message
         : "Another file was uploaded to this source at the same time. Try again.";
     case 413:
-      return "The file is larger than 5 MB, the most Agent Manager accepts.";
+      return "The file is larger than 5 MB, the most ACP accepts.";
     case 503:
-      return "Agent Manager couldn't record the upload in the audit log, so nothing was " +
+      return "ACP couldn't record the upload in the audit log, so nothing was " +
         "saved. Try again later.";
     case 403:
       return "You don't have permission to upload agents.";
