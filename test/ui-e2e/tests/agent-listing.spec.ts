@@ -35,7 +35,7 @@ const portalHandle = uniqueName('portal');
 const portalName = `UI e2e ${portalHandle}`;
 const agentName = uniqueName('agent');
 // The organization comes from the token, not the path; the agent's project is a query parameter.
-const hub = '/api/v1';
+const hub = '/api/v2';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -52,7 +52,7 @@ test.describe('A2A agent listing', () => {
     project = workerProject;
     const res = await api.ctx.post(`${hub}/ai-hubs`, {
       data: {
-        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        apiVersion: 'acp.choreolabs.com/v1alpha1',
         kind: 'ApiPortal',
         metadata: { name: portalHandle },
         spec: { displayName: portalName, url: portalUrl, publicUrl, sharedKey },
@@ -133,11 +133,11 @@ test.describe('A2A agent listing', () => {
     expect(src.status(), await src.text()).toBeLessThan(300);
     const proxy = await api.ctx.post(`${hub}/a2a-proxies`, {
       data: {
-        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        apiVersion: 'acp.choreolabs.com/v1alpha1',
         kind: 'A2aProxy',
         metadata: {
           name: agentName,
-          annotations: { 'ai-control-plane.choreolabs.com/project-id': project },
+          annotations: { 'acp.choreolabs.com/project-id': project },
         },
         spec: { agent: agentName },
       },

@@ -203,7 +203,7 @@ A module is a Go package under `modules/<name>` that implements `modkit.Module` 
 
 ### OpenAPI Specification
 
-The API is documented using OpenAPI 3.0 specification in `docs/api_v1_openapi.yaml`.
+The API is documented using OpenAPI 3.0 specification in `docs/api_v2_openapi.yaml`.
 
 ### Signing key
 

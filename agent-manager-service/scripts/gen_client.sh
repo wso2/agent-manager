@@ -1,6 +1,6 @@
 # Generates the Go types of an OpenAPI document.
 #
-#   gen_client.sh                       the API spec into pkg/apiv1/ (package apiv1)
+#   gen_client.sh                       the API spec into pkg/apiv2/ (package apiv2)
 #   gen_client.sh INPUT OUTPUT PACKAGE  another document into OUTPUT
 set -e
 

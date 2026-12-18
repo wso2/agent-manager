@@ -31,7 +31,7 @@ const sharedKey = process.env.PORTAL_SHARED_KEY ?? '';
 
 const portalHandle = uniqueName('events');
 const portalName = `UI e2e ${portalHandle}`;
-const hub = '/api/v1';
+const hub = '/api/v2';
 const secretValue = /^whsec_[0-9a-f]{64}$/;
 const copyNow = "Copy it now. It won't be shown again.";
 
@@ -43,7 +43,7 @@ test.describe('Receive portal events', () => {
   test.beforeAll(async ({ api }) => {
     const res = await api.ctx.post(`${hub}/ai-hubs`, {
       data: {
-        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        apiVersion: 'acp.choreolabs.com/v1alpha1',
         kind: 'ApiPortal',
         metadata: { name: portalHandle },
         spec: { displayName: portalName, url: portalUrl, sharedKey },

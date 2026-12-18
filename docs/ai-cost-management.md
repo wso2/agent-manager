@@ -58,9 +58,9 @@ The budget's page shows this period's spend against the limit, what is left, whe
 A budget is a `Budget` document. This one caps the `ticket-triage` agent in the `customer-support` project at $50 a day, warns at 50% and 100%, and blocks at the limit:
 
 ```bash
-curl -X POST "http://localhost:9000/api/v1/budgets" \
+curl -X POST "http://localhost:9000/api/v2/budgets" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{
-  "apiVersion": "ai-control-plane.choreolabs.com/v1",
+  "apiVersion": "acp.choreolabs.com/v1alpha1",
   "kind": "Budget",
   "metadata": { "name": "ticket-triage-daily-cap", "labels": ["customer-support"] },
   "spec": {
@@ -72,7 +72,7 @@ curl -X POST "http://localhost:9000/api/v1/budgets" \
 }'
 ```
 
-The reply is the stored budget (201) with a `status` that includes who created it, when, and this period's spend. `GET`, `PUT` and `DELETE` on `/api/v1/budgets/{name}` read, replace and remove it, and `GET .../budgets/{name}/usage` lists the spend of each usage. Deleting returns 204.
+The reply is the stored budget (201) with a `status` that includes who created it, when, and this period's spend. `GET`, `PUT` and `DELETE` on `/api/v2/budgets/{name}` read, replace and remove it, and `GET .../budgets/{name}/usage` lists the spend of each usage. Deleting returns 204.
 
 Every budget has a key that gateways count its spend under, shown in the reply as `spec.budgetKey`. Leave it out and one is made from the name and 8 random characters, so a budget you delete and create again under the same name starts at zero. To carry on an earlier budget's spend, send its key when you create the budget. A key cannot be changed: an update sends it unchanged or leaves it out, and two budgets cannot have the same one.
 

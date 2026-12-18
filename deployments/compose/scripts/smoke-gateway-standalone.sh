@@ -81,18 +81,18 @@ work="$(mktemp -d "${SMOKE_WORK_DIR:-${TMPDIR:-/tmp}}/gateway-standalone-smoke.X
 cleanup() {
 	(cd "$work/bundle/gateway-standalone" 2>/dev/null && docker compose -p "$PROJECT" down -v >/dev/null 2>&1) || true
 	if [ -n "$registered" ]; then
-		curl -s -o /dev/null -X DELETE "${A[@]}" "$API/api/v1/gateways/$NAME" || true
+		curl -s -o /dev/null -X DELETE "${A[@]}" "$API/api/v2/gateways/$NAME" || true
 	fi
 	rm -rf "$work"
 }
 trap cleanup EXIT
 
 code=$(jq -n --arg n "$NAME" --arg e "http://localhost:$(setting STANDALONE_GATEWAY_PORT 19180)" \
-	'{apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Gateway", metadata: {name: $n}, spec: {displayName: $n, endpoint: $e}}' |
-	curl -s -o /dev/null -w '%{http_code}' -X POST "${A[@]}" "$API/api/v1/gateways" -d @-)
+	'{apiVersion: "acp.choreolabs.com/v1alpha1", kind: "Gateway", metadata: {name: $n}, spec: {displayName: $n, endpoint: $e}}' |
+	curl -s -o /dev/null -w '%{http_code}' -X POST "${A[@]}" "$API/api/v2/gateways" -d @-)
 [ "$code" = 201 ] || { echo "FAIL registering gateway $NAME: HTTP $code" >&2; exit 1; }
 registered=yes
-GW_TOKEN=$(curl -fsS -X POST "${A[@]}" "$API/api/v1/gateways/$NAME/tokens" -d '{}' | jq -r .token)
+GW_TOKEN=$(curl -fsS -X POST "${A[@]}" "$API/api/v2/gateways/$NAME/tokens" -d '{}' | jq -r .token)
 [ -n "$GW_TOKEN" ] && [ "$GW_TOKEN" != null ] || { echo "FAIL no token for gateway $NAME" >&2; exit 1; }
 
 # The folder as a bundle ships it: gateway-standalone/ beside gateway/.
@@ -123,7 +123,7 @@ docker compose -p "$PROJECT" up -d --wait || {
 
 state=none
 for _ in $(seq 30); do
-	state=$(curl -fsS "${A[@]}" "$API/api/v1/gateways" |
+	state=$(curl -fsS "${A[@]}" "$API/api/v2/gateways" |
 		jq -r --arg n "$NAME" '[.list[]? | select(.metadata.name == $n) | .status.state] | first // "none"')
 	[ "$state" = ACTIVE ] && break
 	sleep 2

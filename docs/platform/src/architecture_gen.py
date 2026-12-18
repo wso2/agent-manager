@@ -110,12 +110,12 @@ comp("amapi", 300, 330, 1020, 522, GREEN, "Agent Manager (amp-api)",
      prod_color=GREEN)
 sub("console", 318, 404, 190, 150,
     "<b>Embedded console</b><br/>served on :9000 with the API<br/><br/>"
-    "owns its pages and reads the modules that are on from GET /api/v1/config (config.modules)<br/><br/>"
+    "owns its pages and reads the modules that are on from GET /api/v2/config (config.modules)<br/><br/>"
     "a module that is off keeps its pages locked",
     GREEN, "#F2FBF7")
 reg("console", 318, 404, 190, 150)
 sub("core", 520, 404, 290, 234,
-    "<b>Core</b><br/>one REST API under /api/v1, from one OpenAPI spec, and an MCP server<br/><br/>"
+    "<b>Core</b><br/>one REST API under /api/v2, from one OpenAPI spec, and an MCP server<br/><br/>"
     "projects, external agents and their tokens, per org (from the token)<br/>"
     "LLM providers, LLM provider templates, MCP servers and subscription plans<br/>"
     "RBAC, audit log, events, secrets<br/>"

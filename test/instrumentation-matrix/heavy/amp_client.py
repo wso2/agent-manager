@@ -9,7 +9,7 @@ endpoints and payloads:
      or file sign-in as a user                                  (POST /auth/login)
   2. POST create project                                        (project/create_project.go)
   3. POST create external agent                                 (agent/create_agent.go)
-  4. POST get the agent's span key                              (POST /api/v1/observability/agents/{agent}/span-key)
+  4. POST get the agent's span key                              (POST /api/v2/observability/agents/{agent}/span-key)
 """
 from __future__ import annotations
 
@@ -186,9 +186,9 @@ class AmpClient:
         An external agent runs wherever its owner runs it; Agent Manager only
         registers it."""
         self._request(
-            "POST", "/api/v1/projects",
+            "POST", "/api/v2/projects",
             json={
-                "apiVersion": "ai-control-plane.choreolabs.com/v1",
+                "apiVersion": "acp.choreolabs.com/v1alpha1",
                 "kind": "Project",
                 "metadata": {"name": name},
                 "spec": {"displayName": name},
@@ -196,13 +196,13 @@ class AmpClient:
             expect=(202,),
         )
         self._request(
-            "POST", "/api/v1/agents",
+            "POST", "/api/v2/agents",
             json={
-                "apiVersion": "ai-control-plane.choreolabs.com/v1",
+                "apiVersion": "acp.choreolabs.com/v1alpha1",
                 "kind": "Agent",
                 "metadata": {
                     "name": name,
-                    "annotations": {"ai-control-plane.choreolabs.com/project-id": name},
+                    "annotations": {"acp.choreolabs.com/project-id": name},
                 },
                 "spec": {
                     "displayName": name,
@@ -217,7 +217,7 @@ class AmpClient:
         """Return a span key for agent `name` of project `name`, sent as
         AMP_AGENT_API_KEY. 501 means the observability module is off."""
         resp = self._request(
-            "POST", f"/api/v1/observability/agents/{name}/span-key?project={name}",
+            "POST", f"/api/v2/observability/agents/{name}/span-key?project={name}",
             json={"expires_in": "24h"}, expect=(200,),
         )
         return resp.json()["token"]
@@ -226,15 +226,15 @@ class AmpClient:
         """Return where agents send spans (the OTLP/HTTP base URL) and where
         traces are read (observability-query's URL). 501 means the
         observability module is off."""
-        body = self._request("GET", "/api/v1/observability/setup", expect=(200,)).json()
+        body = self._request("GET", "/api/v2/observability/setup", expect=(200,)).json()
         return body["otlpEndpoint"], body["queryUrl"]
 
     def resource_ids(self, project: str, agent: str) -> tuple[str, str]:
         """Return the IDs of the project and the agent, which
         observability-query names them by."""
-        project_doc = self._request("GET", f"/api/v1/projects/{project}", expect=(200,)).json()
+        project_doc = self._request("GET", f"/api/v2/projects/{project}", expect=(200,)).json()
         agent_doc = self._request(
-            "GET", f"/api/v1/agents/{agent}?project={project}", expect=(200,),
+            "GET", f"/api/v2/agents/{agent}?project={project}", expect=(200,),
         ).json()
         return project_doc["metadata"]["uid"], agent_doc["metadata"]["uid"]
 
@@ -243,8 +243,8 @@ class AmpClient:
         runs in a finally block and a failure here shouldn't mask the cell's
         actual result."""
         for path in (
-            f"/api/v1/agents/{deployed.agent_name}?project={deployed.project_name}",
-            f"/api/v1/projects/{deployed.project_name}",
+            f"/api/v2/agents/{deployed.agent_name}?project={deployed.project_name}",
+            f"/api/v2/projects/{deployed.project_name}",
         ):
             try:
                 self._request("DELETE", path, expect=(200, 202, 204, 404))

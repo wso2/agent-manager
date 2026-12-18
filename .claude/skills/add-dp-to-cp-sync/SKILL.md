@@ -83,7 +83,7 @@ A miss here is silent: the platform never hears of the artifact, or of its delet
   - Delete events for anything with import provenance go only to the gateways Agent Control Plane itself deployed to (`SentGateways`, via `DeletesToSentGatewaysOnly`), never to the gateway that created it.
   - Controllers map the errors through `gwctl/artifact_guard_errors.go`.
 - **Lists:** make one `MarksOf` call for the page's ids and one `StillImported` call for the placements, never one per row.
-- **API:** the document carries `status.managed` (`ManagedStatus`: manager `ai-gateway`, `sourceLabel` the gateway's name, `editableFields`), taken from the mark (`gwconv/<kind>_document.go`). Add the 403 and 409 responses to the kind's operations in `agent-manager-service/docs/api_v1_openapi.yaml`, then `make spec` (in `agent-manager-service`), and `make amctl-gen-client` and `make api-check` from the repo root.
+- **API:** the document carries `status.managed` (`ManagedStatus`: manager `ai-gateway`, `sourceLabel` the gateway's name, `editableFields`), taken from the mark (`gwconv/<kind>_document.go`). Add the 403 and 409 responses to the kind's operations in `agent-manager-service/docs/api_v2_openapi.yaml`, then `make spec` (in `agent-manager-service`), and `make amctl-gen-client` and `make api-check` from the repo root.
 
 ### Console
 

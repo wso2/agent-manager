@@ -8,8 +8,8 @@ The core (orgs, projects, environments, agents, identity, tokens, LLM providers 
 
 | Need | Location |
 |---|---|
-| API contract (source of truth) | `docs/api_v1_openapi.yaml` |
-| Generated request/response types | `pkg/apiv1/` (regenerated wholesale — do not edit) |
+| API contract (source of truth) | `docs/api_v2_openapi.yaml` |
+| Generated request/response types | `pkg/apiv2/` (regenerated wholesale — do not edit) |
 | HTTP handlers | `controllers/` |
 | Business logic | `services/` |
 | Persistence (SQL/GORM) | `repositories/` |
@@ -29,7 +29,7 @@ The core (orgs, projects, environments, agents, identity, tokens, LLM providers 
 - **Settings** live in `amp.yaml`, the one configuration file; an environment variable of the same name overrides its key (that is how secrets are set). The command line loads the file after parsing its flags: `--config`, else `$AMP_CONFIG`, else `./amp.yaml`. YAML keys are the variable names nested by `_` (`db: {driver: postgres}` is `DB_DRIVER`). A set variable always wins, even when empty (`FOO=` clears a file value). File values never enter the process environment: read settings with `config.Value`, and register keys a command reads outside the config package with `config.RegisterKeys` (keys nothing reads are logged as likely typos). Every key is listed in `../docs/platform/configuration.md`.
 - **Modules list.** `modules:` in `amp.yaml` (or `AMP_MODULES=ai-gateway,observability`) names the modules that are on; the server reads it once at boot, starts each, and a change takes a restart. An unknown name stops the server.
 - **Console.** The built console is embedded with `-tags console` and served at `/` on the API port (SPA fallback to `index.html`; hashed `assets/` cached a year; `index.html`, `config.js` not cached). Without the tag a placeholder page is served — no Node needed for backend work. `config.js` fills each `$NAME` of the console's `config.template.js` from `CONSOLE_<NAME>`, else a default the service derives (public URL, ThunderID, `AUTH_MODE`, instrumentation URL, sign-in scopes = every registered permission, of modules on or off). `CONSOLE_ENABLED=false` turns it off. Set `SERVER_PUBLIC_URL` behind a proxy or ingress; without it the origin comes from the request (`X-Forwarded-Proto`/`X-Forwarded-Host` when set). The image builds the console unless built with `--build-arg CONSOLE=none`. `make dev-up` still runs Vite on :3000 against the API.
-- **Which console pages show** is the console's: it reads the modules that are on from `GET /api/v2/config` (`modules`) and runs a UI module's pages while its `serverModule` is listed. A module's operations are in `docs/api_v1_openapi.yaml` tagged `x-amp-module`; an off module's answer `501 module_disabled`.
+- **Which console pages show** is the console's: it reads the modules that are on from `GET /api/v2/config` (`modules`) and runs a UI module's pages while its `serverModule` is listed. A module's operations are in `docs/api_v2_openapi.yaml` tagged `x-amp-module`; an off module's answer `501 module_disabled`.
 
 ## Add a module
 
@@ -39,8 +39,8 @@ Follow [docs/platform/modules.md](../docs/platform/modules.md): what belongs in 
 
 Do these in order. Steps 1–2 are mandatory before writing any Go type for the request/response.
 
-1. **Edit `docs/api_v1_openapi.yaml`** — add/modify the path, operation, and schemas.
-2. **`make spec`** — regenerates `pkg/apiv1/` from the YAML (needs Docker). Never write a request/response struct by hand; the whole `pkg/apiv1/` dir is deleted and rebuilt, so edits there are lost.
+1. **Edit `docs/api_v2_openapi.yaml`** — add/modify the path, operation, and schemas.
+2. **`make spec`** — regenerates `pkg/apiv2/` from the YAML (needs Docker). Never write a request/response struct by hand; the whole `pkg/apiv2/` dir is deleted and rebuilt, so edits there are lost.
 3. **Add permission(s)** in `rbac/permissions.go` (`resource:verb`, see Permissions).
 4. **Implement controller → service → repository** (see Layering). Add a repository/service *interface* if needed.
 5. **Register routes with authz** in `api/<resource>_routes.go` (see Permissions).
@@ -114,7 +114,7 @@ Rules:
 
 | Command | Regenerates | From | Needs |
 |---|---|---|---|
-| `make spec` | `pkg/apiv1/` types and the operations table `pkg/apiv1/operations_gen.go` | `docs/api_v1_openapi.yaml` (core and module operations) | Docker |
+| `make spec` | `pkg/apiv2/` types and the operations table `pkg/apiv2/operations_gen.go` | `docs/api_v2_openapi.yaml` (core and module operations) | Docker |
 | `make codegen` | wire DI + mocks (`repomocks/`, `clientmocks/`) | `//go:generate` directives | `moq` on PATH |
 | `make mocks` | mocks only (`repomocks/`, `clientmocks/`), no wire. `PKG=./repositories/...` to scope it | `//go:generate moq` directives | `moq` **`v0.5.3`** installed |
 
@@ -220,7 +220,7 @@ make test-run RUN=TestAgentKindService PKG=./services/
 - [ ] **CI lint passes** — run the exact CI command (NOT just `make lint`/`gofmt`, which use a different config):
       `golangci-lint run --config .github/linters/.golangci.yaml ./...`
 - [ ] `gofmt -l` clean on changed files.
-- [ ] Regenerated `pkg/apiv1/`/mocks committed if the YAML or an interface changed.
+- [ ] Regenerated `pkg/apiv2/`/mocks committed if the YAML or an interface changed.
 - [ ] `go test ./api/ -run TestEveryMutatingRouteIsAudited` passes (also runs in `make test-unit`).
 
 CI lints **test files too**, with a strict config (`.github/linters/.golangci.yaml`). Trip-ups that bite test authors:

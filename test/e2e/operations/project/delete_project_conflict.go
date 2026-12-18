@@ -24,7 +24,7 @@ import (
 
 // DeleteProjectExpectConflict attempts to delete a project and expects a 409 Conflict response.
 func DeleteProjectExpectConflict(g Gomega, client *framework.AMPClient, orgName, projName string) framework.ErrorResponse {
-	path := "/api/v1/projects/" + projName
+	path := "/api/v2/projects/" + projName
 
 	resp, err := client.Delete(path)
 	g.Expect(err).NotTo(HaveOccurred(), "delete project request failed")

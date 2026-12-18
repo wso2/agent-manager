@@ -37,7 +37,7 @@ import (
 const cutoff = 1 * time.Hour
 
 func CleanupStaleE2EResources(client *framework.AMPClient, orgName string) {
-	path := "/api/v1/projects"
+	path := "/api/v2/projects"
 	resp, err := client.Get(path)
 	if err != nil {
 		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list projects: %v\n", err)
@@ -81,7 +81,7 @@ func CleanupStaleE2EResources(client *framework.AMPClient, orgName string) {
 
 		// Retry project deletion — agent cleanup is async, project may still
 		// report associated agents briefly after agent DELETE returns 204.
-		projPath := "/api/v1/projects/" + name
+		projPath := "/api/v2/projects/" + name
 		for attempt := 0; attempt < 5; attempt++ {
 			if attempt > 0 {
 				time.Sleep(3 * time.Second)
@@ -112,14 +112,14 @@ func CleanupStaleE2EResources(client *framework.AMPClient, orgName string) {
 	// project references it) → URL MCP proxies → MCP servers, which take their own proxies
 	// with them, and LLM providers (a provider refuses deletion while a proxy fronts it).
 	cleanupStaleDeploymentPipelines(client, orgName)
-	cleanupStaleDocuments(client, "MCP proxy", "/api/v1/mcp-proxies", func(d staleDocument) bool {
+	cleanupStaleDocuments(client, "MCP proxy", "/api/v2/mcp-proxies", func(d staleDocument) bool {
 		return strings.HasPrefix(d.Metadata.Name, framework.E2EMCPProxyPrefix)
 	})
-	cleanupStaleDocuments(client, "MCP server", "/api/v1/mcp-servers", func(d staleDocument) bool {
+	cleanupStaleDocuments(client, "MCP server", "/api/v2/mcp-servers", func(d staleDocument) bool {
 		return strings.HasPrefix(d.Metadata.Name, framework.E2EMCPServerPrefix)
 	})
 	// e2e providers are named/identified "E2E ..." / "e2e-..."; match either handle or display name.
-	cleanupStaleDocuments(client, "LLM provider", "/api/v1/llm-providers", func(d staleDocument) bool {
+	cleanupStaleDocuments(client, "LLM provider", "/api/v2/llm-providers", func(d staleDocument) bool {
 		return strings.HasPrefix(strings.ToLower(d.Spec.DisplayName), "e2e") || strings.HasPrefix(strings.ToLower(d.Metadata.Name), "e2e")
 	})
 }
@@ -144,7 +144,7 @@ func logDeleteResult(kind, name string, status int) {
 // deletion, so they orphan unless removed explicitly. Runs after project cleanup so
 // the platform's "pipeline referenced by a project" guard does not block deletion.
 func cleanupStaleDeploymentPipelines(client *framework.AMPClient, orgName string) {
-	path := fmt.Sprintf("/api/v1/orgs/%s/deployment-pipelines", orgName)
+	path := fmt.Sprintf("/api/v2/orgs/%s/deployment-pipelines", orgName)
 	resp, err := client.Get(path)
 	if err != nil {
 		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list deployment pipelines: %v\n", err)
@@ -177,7 +177,7 @@ func cleanupStaleDeploymentPipelines(client *framework.AMPClient, orgName string
 			continue
 		}
 
-		pipelinePath := fmt.Sprintf("/api/v1/orgs/%s/deployment-pipelines/%s", orgName, p.Name)
+		pipelinePath := fmt.Sprintf("/api/v2/orgs/%s/deployment-pipelines/%s", orgName, p.Name)
 		delResp, err := client.Delete(pipelinePath)
 		if err != nil {
 			ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete deployment pipeline %s: %v\n", p.Name, err)
@@ -249,7 +249,7 @@ func cleanupStaleDocuments(client *framework.AMPClient, kind, path string, match
 
 // deleteAgentsInProject deletes all agents within a project.
 func deleteAgentsInProject(client *framework.AMPClient, orgName, projName string) {
-	resp, err := client.Get("/api/v1/agents?" + url.Values{"project": {projName}, "limit": {"500"}}.Encode())
+	resp, err := client.Get("/api/v2/agents?" + url.Values{"project": {projName}, "limit": {"500"}}.Encode())
 	if err != nil {
 		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list agents in %s: %v\n", projName, err)
 		return
@@ -272,7 +272,7 @@ func deleteAgentsInProject(client *framework.AMPClient, orgName, projName string
 
 	for _, ag := range agents.List {
 		name := ag.Metadata.Name
-		delResp, err := client.Delete(fmt.Sprintf("/api/v1/agents/%s?%s", url.PathEscape(name), url.Values{"project": {projName}}.Encode()))
+		delResp, err := client.Delete(fmt.Sprintf("/api/v2/agents/%s?%s", url.PathEscape(name), url.Values{"project": {projName}}.Encode()))
 		if err != nil {
 			ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete agent %s: %v\n", name, err)
 			continue

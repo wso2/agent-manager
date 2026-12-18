@@ -16,8 +16,8 @@ test.describe.serial('Subscription plans', () => {
 
   test.afterAll(async ({ api }) => {
     // The proxy fronts a server of the same handle, which can go only after it.
-    await api.delete(`/api/v1/mcp-proxies/${proxy}`);
-    await api.delete(`/api/v1/mcp-servers/${proxy}`);
+    await api.delete(`/api/v2/mcp-proxies/${proxy}`);
+    await api.delete(`/api/v2/mcp-servers/${proxy}`);
     for (const handle of [plan, retired, other]) {
       if ((await api.delete(`${api.plans}/${handle}`)) === 409) {
         await api.post(`${api.plans}/deprecate`, { id: handle });
@@ -127,7 +127,7 @@ test.describe.serial('Subscription plans', () => {
     await expect(tab.save).toBeEnabled();
     await tab.save.click();
     await expect
-      .poll(async () => [...((await api.get(`/api/v1/mcp-proxies/${proxy}`)).body?.spec?.subscriptionPlans ?? [])].sort())
+      .poll(async () => [...((await api.get(`/api/v2/mcp-proxies/${proxy}`)).body?.spec?.subscriptionPlans ?? [])].sort())
       .toEqual([other, plan].sort());
 
     // Unticking the deprecated plan asks first: once saved, it can't be offered again.
@@ -140,7 +140,7 @@ test.describe.serial('Subscription plans', () => {
     await expect(tab.card(plan)).toHaveAttribute('aria-disabled', 'true');
     await tab.save.click();
     await expect
-      .poll(async () => (await api.get(`/api/v1/mcp-proxies/${proxy}`)).body?.spec?.subscriptionPlans)
+      .poll(async () => (await api.get(`/api/v2/mcp-proxies/${proxy}`)).body?.spec?.subscriptionPlans)
       .toEqual([other]);
     // Saved: it leaves the list.
     await expect(tab.card(plan)).toHaveCount(0);
