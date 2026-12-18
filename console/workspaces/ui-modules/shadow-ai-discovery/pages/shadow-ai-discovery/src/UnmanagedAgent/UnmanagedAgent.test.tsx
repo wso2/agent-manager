@@ -239,7 +239,7 @@ beforeEach(() => {
   hoisted.findings = [];
   hoisted.findingsError = null;
   hoisted.queries = [];
-  hoisted.scopes = new Set(["amp:shadow-agent:read", "amp:shadow-agent:manage"]);
+  hoisted.scopes = new Set(["acp:shadow-agent:read", "acp:shadow-agent:manage"]);
   hoisted.enforced = true;
   hoisted.detail = null;
   hoisted.summary = undefined;
@@ -640,7 +640,7 @@ describe("FindingDetail", () => {
       confirmButtonColor: "error",
     });
     expect(confirmation.description).toContain(
-      "The agent and its evidence are deleted from Agent Manager.",
+      "The agent and its evidence are deleted from ACP.",
     );
     expect(confirmation.description).toContain("Nothing changes on the platform or repository");
     expect(confirmation.description).toContain("a later scan lists the agent again");

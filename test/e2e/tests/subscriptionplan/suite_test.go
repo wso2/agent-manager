@@ -27,7 +27,7 @@ import (
 )
 
 // Client is the shared API client used by all subscription plan tests.
-var Client *framework.AMPClient
+var Client *framework.ACPClient
 
 // Cfg is the shared test configuration.
 var Cfg *framework.Config
@@ -47,7 +47,7 @@ var _ = BeforeSuite(func() {
 	// The shared scope catalog carries the core's subscription plan scopes.
 	token, err := framework.FetchTokenWithScopes(context.Background(), Cfg, framework.AllScopes())
 	Expect(err).NotTo(HaveOccurred(), "failed to fetch a token with the subscription plan scopes")
-	Client = framework.NewAMPClientWithToken(Cfg, token)
+	Client = framework.NewACPClientWithToken(Cfg, token)
 
 	By("Verifying default organization")
 	framework.VerifyDefaultOrg(Client, Cfg.DefaultOrg)

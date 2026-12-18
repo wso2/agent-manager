@@ -37,11 +37,11 @@ describe("sharedKeyError", () => {
 
 describe("webhookTargetUrl", () => {
   it("is the AI Hub receiver on this control plane's internal server", () => {
-    expect(webhookTargetUrl("https://amp.internal:9243")).toBe(
-      "https://amp.internal:9243/m/ai-hub/webhooks/events",
+    expect(webhookTargetUrl("https://acp.internal:9243")).toBe(
+      "https://acp.internal:9243/m/ai-hub/webhooks/events",
     );
-    expect(webhookTargetUrl(" https://amp.internal:9243// ")).toBe(
-      "https://amp.internal:9243/m/ai-hub/webhooks/events",
+    expect(webhookTargetUrl(" https://acp.internal:9243// ")).toBe(
+      "https://acp.internal:9243/m/ai-hub/webhooks/events",
     );
   });
 

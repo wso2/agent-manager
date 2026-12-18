@@ -312,7 +312,7 @@ describe("OIDC auth hooks", () => {
     await mount();
 
     await expect(latest!.getToken()).resolves.toBe("from-other-tab");
-    expect(locks.request).toHaveBeenCalledWith("amp-oidc-renew", expect.any(Function));
+    expect(locks.request).toHaveBeenCalledWith("acp-oidc-renew", expect.any(Function));
     expect(oidc.manager.signinSilent).not.toHaveBeenCalled();
     Reflect.deleteProperty(navigator, "locks");
   });
@@ -512,7 +512,7 @@ describe("OIDC auth hooks", () => {
       }
       act(() => root?.unmount());
     }
-    expect(new Set(requested)).toEqual(new Set(["amp-oidc-renew"]));
+    expect(new Set(requested)).toEqual(new Set(["acp-oidc-renew"]));
     expect(requested.length).toBe(4);
     location.mockRestore();
     Reflect.deleteProperty(navigator, "locks");

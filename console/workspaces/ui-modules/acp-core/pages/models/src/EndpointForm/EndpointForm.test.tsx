@@ -131,7 +131,7 @@ it.skip("EndpointForm: held for the next cut", () => {});
 //       data: [
 //         hub("openai-to-anthropic-transformer", "OpenAI to Anthropic Transformer"),
 //         hub("openai-to-gemini-transformer", "OpenAI to Gemini Transformer"),
-//         // In the hub, but AMP doesn't know which providers it's for: not offered.
+//         // In the hub, but ACP doesn't know which providers it's for: not offered.
 //         hub("openai-to-unknown-transformer", "OpenAI to Unknown Transformer"),
 //       ],
 //     }) as never;

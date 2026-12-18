@@ -14,10 +14,10 @@
 # specific language governing permissions and limitations
 # under the License.
 
-# AMP 2.x without Kubernetes: `docker compose up` from this directory.
+# ACP without Kubernetes: `docker compose up` from this directory.
 #
 # Each file configures one thing:
-# - amp.yaml: Agent Manager (the control plane) and each module's settings.
+# - config.yaml: ACP (the control plane) and each module's settings.
 # - .env (optional): what Compose runs. COMPOSE_PROFILES names the optional
 #   modules (observability, ai-hub, shadow-ai-discovery; the AI Gateway is
 #   always on), which both starts their containers and turns the modules on.
@@ -31,25 +31,25 @@
 # outside this folder: .github/compose/thunder.yml.
 #
 # Secrets are generated on
-# first start and kept in the amp-secrets volume. Each service publishes its
+# first start and kept in the acp-secrets volume. Each service publishes its
 # own port; there is no ingress controller or reverse proxy. Browsers use the
 # public names (*.localhost resolves to 127.0.0.1); containers dial the
 # service names.
 # Clients such as curl pin *.localhost to loopback, so service-to-service URLs
 # never use it.
 #
-# Startup order: amp-init generates the secrets and writes the gateway's
-# registration token, amp-api registers the default gateway, gateway-config
+# Startup order: acp-init generates the secrets and writes the gateway's
+# registration token, acp-api registers the default gateway, gateway-config
 # writes the gateway's configuration with that token, and the gateway
-# connects and receives its APIs from amp-api. The observability data plane's
+# connects and receives its APIs from acp-api. The observability data plane's
 # own order is described with its services below.
 
-name: amp
+name: acp
 
 # The modules that are on: the AI Gateway and the optional modules
-# COMPOSE_PROFILES names. AMP_MODULES in .env or the environment replaces the
+# COMPOSE_PROFILES names. ACP_MODULES in .env or the environment replaces the
 # whole list ("none" for none). Read once at boot.
-x-modules: &modules ${AMP_MODULES:-ai-gateway,${COMPOSE_PROFILES:-}}
+x-modules: &modules ${ACP_MODULES:-ai-gateway,${COMPOSE_PROFILES:-}}
 
 # The bundled gateway, left out with BUNDLED_GATEWAY=0 once your own gateways
 # connect (the AI Gateway module stays on).
@@ -57,87 +57,87 @@ x-bundled-gateway: &bundled-gateway
   replicas: ${BUNDLED_GATEWAY:-1}
 
 x-observability-image: &observability-image
-  image: ${AMP_OBSERVABILITY_IMAGE:-amp-observability:dev}
+  image: ${ACP_OBSERVABILITY_IMAGE:-acp-observability:dev}
   profiles: [observability]
 
 services:
   # --- Generated configuration --------------------------------------------------
   # Generates the secrets nothing sets, and writes the AI Gateway's
-  # registration token, from amp.yaml. Reruns regenerate the configuration
+  # registration token, from config.yaml. Reruns regenerate the configuration
   # and keep generated secrets and tokens.
-  # The same image and binary as amp-api, run as `amp init`.
-  amp-init:
-    image: ${AMP_API_IMAGE:-amp-api:dev}
+  # The same image and binary as acp-api, run as `acp init`.
+  acp-init:
+    image: ${ACP_API_IMAGE:-acp-api:dev}
     # Writes into fresh named volumes and hands each file to the uid that reads it.
     user: "0:0"
-    # amp from the image's PATH, so an image built on another base works too.
-    entrypoint: ["amp"]
+    # acp from the image's PATH, so an image built on another base works too.
+    entrypoint: ["acp"]
     command: ["init", "ai-gateway", "/out/gateway", "fileauth", "/out/fileauth"]
     environment:
-      AMP_CONFIG: /etc/amp/amp.yaml
-      AMP_DATA_DIR: /var/lib/agent-manager
-      # amp-api's user, which reads the registration token.
-      AMP_FILE_OWNER: "1000:1000"
+      ACP_CONFIG: /etc/acp/config.yaml
+      ACP_DATA_DIR: /var/lib/agent-manager
+      # acp-api's user, which reads the registration token.
+      ACP_FILE_OWNER: "1000:1000"
     volumes:
-      - ./amp.yaml:/etc/amp/amp.yaml:ro
+      - ./config.yaml:/etc/acp/config.yaml:ro
       - ./secrets:/run/secrets:ro
-      - amp-secrets:/var/lib/agent-manager/secrets
+      - acp-secrets:/var/lib/agent-manager/secrets
       - gateway-config:/out/gateway
-      # The bundled gateway's key folder, which it gives to amp-api.
+      # The bundled gateway's key folder, which it gives to acp-api.
       - gateway-key:/out/gateway/gateway-key
       - fileauth-config:/out/fileauth
-    networks: [amp]
+    networks: [acp]
 
-  # --- Agent Manager ------------------------------------------------------------
-  # The API, and the console on the same port. Its settings are in amp.yaml.
-  amp-api:
-    image: ${AMP_API_IMAGE:-amp-api:dev}
+  # --- ACP ------------------------------------------------------------
+  # The API, and the console on the same port. Its settings are in config.yaml.
+  acp-api:
+    image: ${ACP_API_IMAGE:-acp-api:dev}
     command: ["serve"]
     ports:
-      - "${AMP_API_PORT:-9000}:8080"
-      # The internal server: internal.server_port in amp.yaml.
-      - "${AMP_INTERNAL_PORT:-9243}:9243"
+      - "${ACP_API_PORT:-9000}:8080"
+      # The internal server: internal.server_port in config.yaml.
+      - "${ACP_INTERNAL_PORT:-9243}:9243"
     environment:
-      AMP_CONFIG: /etc/amp/amp.yaml
-      AMP_DATA_DIR: /var/lib/agent-manager
-      # Replaces amp.yaml's list (see x-modules).
-      AMP_MODULES: *modules
-      # What amp.yaml reads of .env (${env:STACK_...}).
+      ACP_CONFIG: /etc/acp/config.yaml
+      ACP_DATA_DIR: /var/lib/agent-manager
+      # Replaces config.yaml's list (see x-modules).
+      ACP_MODULES: *modules
+      # What config.yaml reads of .env (${env:STACK_...}).
       STACK_CONSOLE_ORIGIN: http://localhost:${CONSOLE_PORT:-3000}
-      # Agent Discovery's scanner image (ACP_AGENT_DISCOVERY_SCANNER_IMAGE): amp.yaml reads it.
+      # Agent Discovery's scanner image (ACP_AGENT_DISCOVERY_SCANNER_IMAGE): config.yaml reads it.
       STACK_SHADOW_SCANNER_IMAGE: ${ACP_AGENT_DISCOVERY_SCANNER_IMAGE:-acp-agent-discovery-scanner:dev}
       STACK_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
       # The internal server as self-hosted gateways and API portals reach it.
-      STACK_INTERNAL_URL: https://localhost:${AMP_INTERNAL_PORT:-9243}
-      # Its certificate, when AMP_INTERNAL_TLS_DIR names one (amp.yaml).
-      STACK_INTERNAL_CERT_DIR: ${AMP_INTERNAL_TLS_DIR:+/etc/amp-internal-tls}
+      STACK_INTERNAL_URL: https://localhost:${ACP_INTERNAL_PORT:-9243}
+      # Its certificate, when ACP_INTERNAL_TLS_DIR names one (config.yaml).
+      STACK_INTERNAL_CERT_DIR: ${ACP_INTERNAL_TLS_DIR:+/etc/acp-internal-tls}
       # Where agents send spans, and where observability-query serves traces.
-      STACK_OTLP_URL: http://localhost:${AMP_OTLP_PORT:-4318}
-      STACK_QUERY_URL: http://localhost:${AMP_QUERY_PORT:-9098}
+      STACK_OTLP_URL: http://localhost:${ACP_OTLP_PORT:-4318}
+      STACK_QUERY_URL: http://localhost:${ACP_QUERY_PORT:-9098}
       # Where the AI Gateway module writes the bundled gateway's key, which
       # gateway-runtime reads.
-      STACK_GATEWAY_KEY_FILE: /amp/gateway-key/key
+      STACK_GATEWAY_KEY_FILE: /acp/gateway-key/key
     volumes:
-      - ./amp.yaml:/etc/amp/amp.yaml:ro
+      - ./config.yaml:/etc/acp/config.yaml:ro
       - ./secrets:/run/secrets:ro
-      - amp-data:/var/lib/agent-manager
-      - amp-secrets:/var/lib/agent-manager/secrets
-      - gateway-config:/amp/gw:ro
-      - gateway-key:/amp/gateway-key
-      - fileauth-config:/amp/fileauth:ro
-      # AMP_INTERNAL_TLS_DIR, a folder with cert.pem and key.pem; unset, an
+      - acp-data:/var/lib/agent-manager
+      - acp-secrets:/var/lib/agent-manager/secrets
+      - gateway-config:/acp/gw:ro
+      - gateway-key:/acp/gateway-key
+      - fileauth-config:/acp/fileauth:ro
+      # ACP_INTERNAL_TLS_DIR, a folder with cert.pem and key.pem; unset, an
       # empty volume that nothing reads.
-      - ${AMP_INTERNAL_TLS_DIR:-amp-internal-tls}:/etc/amp-internal-tls:ro
+      - ${ACP_INTERNAL_TLS_DIR:-acp-internal-tls}:/etc/acp-internal-tls:ro
     depends_on:
-      amp-init:
+      acp-init:
         condition: service_completed_successfully
     healthcheck:
-      # amp checks itself, so the image needs no curl or wget.
-      test: ["CMD", "amp", "health"]
+      # acp checks itself, so the image needs no curl or wget.
+      test: ["CMD", "acp", "health"]
       interval: 3s
       retries: 60
     # observability-core: where observability-query reaches its internal port.
-    networks: [amp, observability-core]
+    networks: [acp, observability-core]
     restart: unless-stopped
 
   # --- AI Gateway -----------------------------------------------------------------
@@ -145,69 +145,69 @@ services:
   # Writes the gateway's own files into the gateway-config volume (gateway/
   # render.sh): its admin password, encryption key and listener certificate,
   # generated on the first run and kept, and config.toml, rendered from
-  # gateway/config.toml.tmpl with the registration token amp-init wrote and the
+  # gateway/config.toml.tmpl with the registration token acp-init wrote and the
   # settings below. Runs the controller's image, which has the tools it needs.
   gateway-config:
     image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:latest}
-    # Reads amp-init's registration token, which only root and amp-api may, and
+    # Reads acp-init's registration token, which only root and acp-api may, and
     # gives each file to the gateway's user.
     user: "0:0"
-    entrypoint: ["/bin/sh", "/amp/gateway/render.sh"]
+    entrypoint: ["/bin/sh", "/acp/gateway/render.sh"]
     deploy: *bundled-gateway
     environment:
-      # amp-api's internal server (internal.server_port in amp.yaml) and its
+      # acp-api's internal server (internal.server_port in config.yaml) and its
       # API's key set, on the API's port in the container (8080): change them
-      # with amp.yaml. Its certificate is self-signed for localhost unless
-      # AMP_INTERNAL_TLS_DIR gives one, so the bundled gateway does not verify it.
-      GATEWAY_CONTROLPLANE_URL: https://amp-api:9243
+      # with config.yaml. Its certificate is self-signed for localhost unless
+      # ACP_INTERNAL_TLS_DIR gives one, so the bundled gateway does not verify it.
+      GATEWAY_CONTROLPLANE_URL: https://acp-api:9243
       GATEWAY_CONTROLPLANE_INSECURE: "true"
-      GATEWAY_AMP_JWKS_URL: http://amp-api:8080/auth/external/jwks.json
+      GATEWAY_AMP_JWKS_URL: http://acp-api:8080/auth/external/jwks.json
       GATEWAY_HOST: ${GATEWAY_HOST:-default-default.gateway.localhost}
       GATEWAY_FILE_OWNER: "10001:10001"
       # Where the controller reads policy definitions, and so the policies it
-      # reports to Agent Manager's pickers. The stock image's list is
+      # reports to ACP's pickers. The stock image's list is
       # ./default-policies; a custom build (ap gateway image build) writes its
       # policies, custom ones included, to ./policies. The stock image has no
       # ./policies, so set this only with GATEWAY_CONTROLLER_IMAGE.
       GATEWAY_POLICY_DEFINITIONS_PATH: ${GATEWAY_POLICY_DEFINITIONS_PATH:-./default-policies}
     volumes:
-      - ./gateway:/amp/gateway:ro
-      - gateway-config:/amp/gw
+      - ./gateway:/acp/gateway:ro
+      - gateway-config:/acp/gw
     depends_on:
-      amp-init:
+      acp-init:
         condition: service_completed_successfully
-    networks: [amp]
+    networks: [acp]
 
-  # Uses config.toml from gateway-config and connects to amp-api with the
-  # registration token amp-api registered at startup; amp-api pushes its APIs
+  # Uses config.toml from gateway-config and connects to acp-api with the
+  # registration token acp-api registered at startup; acp-api pushes its APIs
   # over that connection.
   gateway-controller:
     image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:latest}
-    command: ["-config", "/amp/gw/config.toml"]
+    command: ["-config", "/acp/gw/config.toml"]
     deploy: *bundled-gateway
     environment:
       GATEWAY_CONTROLLER_HOST: gateway-controller
     volumes:
-      - gateway-config:/amp/gw:ro
+      - gateway-config:/acp/gw:ro
       - gateway-data:/app/data
-      # The model prices the controller posts to Agent Manager's price catalog after it connects.
+      # The model prices the controller posts to ACP's price catalog after it connects.
       - ./gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
     depends_on:
       gateway-config:
         condition: service_completed_successfully
-      amp-api:
+      acp-api:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:9092/api/admin/v1/health >/dev/null"]
       interval: 3s
       retries: 40
-    networks: [amp]
+    networks: [acp]
     restart: unless-stopped
 
   # With the observability profile, the policy engine reads
   # gateway-runtime.toml, with its tracing on, and sends its spans with the
   # bundled gateway's key to the collector's port 4319; it waits up to a
-  # minute for amp-api to write the key, and with none by then starts as
+  # minute for acp-api to write the key, and with none by then starts as
   # without the profile until it is restarted. Otherwise it reads config.toml,
   # with tracing off.
   gateway-runtime:
@@ -218,35 +218,35 @@ services:
       - /bin/sh
       - -c
       - |
-        case ",$$(echo "$$AMP_PROFILES" | tr -d ' ')," in
+        case ",$$(echo "$$ACP_PROFILES" | tr -d ' ')," in
           *,observability,*)
             i=0
-            while [ ! -s /amp/gateway-key/key ] && [ $$i -lt 60 ]; do i=$$((i+1)); sleep 1; done
-            if key="$$(cat /amp/gateway-key/key 2>/dev/null)" && [ -n "$$key" ]; then
+            while [ ! -s /acp/gateway-key/key ] && [ $$i -lt 60 ]; do i=$$((i+1)); sleep 1; done
+            if key="$$(cat /acp/gateway-key/key 2>/dev/null)" && [ -n "$$key" ]; then
               export OTEL_EXPORTER_OTLP_TRACES_HEADERS="$$key"
-              set -- --pol.config /amp/gw/gateway-runtime.toml
+              set -- --pol.config /acp/gw/gateway-runtime.toml
             else
-              echo "gateway-runtime: no gateway key in /amp/gateway-key/key, so gateway spans are off until gateway-runtime is restarted" >&2
+              echo "gateway-runtime: no gateway key in /acp/gateway-key/key, so gateway spans are off until gateway-runtime is restarted" >&2
             fi
             ;;
         esac
         exec /usr/local/bin/docker-entrypoint.sh "$$@"
       - gateway-runtime
-    command: ["--pol.config", "/amp/gw/config.toml"]
+    command: ["--pol.config", "/acp/gw/config.toml"]
     deploy: *bundled-gateway
     ports:
       - "${GATEWAY_PORT:-19080}:19080"
-    # amp-api's group, the only one besides amp-api that may read the bundled
+    # acp-api's group, the only one besides acp-api that may read the bundled
     # gateway's key.
     group_add: ["1000"]
     environment:
       GATEWAY_CONTROLLER_HOST: gateway-controller
       ROUTER_ADMIN_ENABLED: "false"
       # The optional modules whose containers run here.
-      AMP_PROFILES: ${COMPOSE_PROFILES:-}
+      ACP_PROFILES: ${COMPOSE_PROFILES:-}
     volumes:
-      - gateway-config:/amp/gw:ro
-      - gateway-key:/amp/gateway-key:ro
+      - gateway-config:/acp/gw:ro
+      - gateway-key:/acp/gateway-key:ro
       - ./gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
     depends_on:
       gateway-controller:
@@ -256,32 +256,32 @@ services:
       interval: 3s
       retries: 40
     networks:
-      amp:
+      acp:
         aliases: ["${GATEWAY_HOST:-default-default.gateway.localhost}"]
       observability-gateway: {}
     restart: unless-stopped
 
   # --- Observability data plane (profile: observability) -------------------------
   # The OTel collector receives agents' spans and writes them to the trace
-  # store, and observability-query serves them to signed-in users. amp-api
+  # store, and observability-query serves them to signed-in users. acp-api
   # keeps only the control part: it tells agents where to send spans and
   # tells observability-query of a deleted agent, and never opens the trace store.
   # Its settings are in observability.yaml, which names your ClickHouse; for a
   # trial, BUNDLED_CLICKHOUSE=1 runs the bundled one.
   #
-  # observability-init runs `amp-observability init`, which writes each
+  # observability-init runs `acp-observability init`, which writes each
   # reader's files into a folder of its own; each folder is a volume that only
-  # its reader mounts, so no container gets another's password. amp-api and
-  # amp-init mount none of them and hold no store setting.
+  # its reader mounts, so no container gets another's password. acp-api and
+  # acp-init mount none of them and hold no store setting.
   #
   # Startup order: observability-init writes the files; ClickHouse starts with
   # its users file and observability-migrate applies the trace store's schema;
-  # once amp-api is healthy (with the observability module on, which the same
+  # once acp-api is healthy (with the observability module on, which the same
   # profile turns on), observability-credential mints observability-query's
   # workload credential; then observability-query starts, makes its signing
   # key on a first start, and serves its public keys at its keys URL. The
   # collector starts once it answers and checks agent keys against that URL.
-  # observability-query reaches amp-api's internal port over TLS.
+  # observability-query reaches acp-api's internal port over TLS.
 
   # Writes the data plane's files from observability.yaml and the settings
   # below. Runs as root, to give each folder to its reader's user; it reaches
@@ -289,22 +289,22 @@ services:
   observability-init:
     <<: *observability-image
     user: "0:0"
-    command: ["init", "/out", "--config", "/etc/amp/observability.yaml"]
+    command: ["init", "/out", "--config", "/etc/acp/observability.yaml"]
     environment:
-      # Who reads each folder and where amp-api is: what only Compose knows.
+      # Who reads each folder and where acp-api is: what only Compose knows.
       MODULE_OBSERVABILITY_QUERY_FILE_OWNER: &query-user "1000:1000"
       MODULE_OBSERVABILITY_MIGRATE_FILE_OWNER: &migrate-user "65532:65532"
       MODULE_OBSERVABILITY_COLLECTOR_FILE_OWNER: "10001:10001"
       MODULE_OBSERVABILITY_STORE_FILE_OWNER: "101:101"
-      MODULE_OBSERVABILITY_QUERY_CHANNEL_URL: wss://amp-api:9243/api/internal/v1/ws/observability/connect
-      MODULE_OBSERVABILITY_QUERY_KEYS_URL: http://amp-api:8080/auth/external/jwks.json
-      MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE: /amp/credential/observability-query
+      MODULE_OBSERVABILITY_QUERY_CHANNEL_URL: wss://acp-api:9243/api/internal/v1/ws/observability/connect
+      MODULE_OBSERVABILITY_QUERY_KEYS_URL: http://acp-api:8080/auth/external/jwks.json
+      MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE: /acp/credential/observability-query
       # The consoles that may read traces.
-      MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS: ${CONSOLE_ORIGINS:-http://localhost:${AMP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}}
-      # amp-api's internal certificate is self-signed for localhost.
+      MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS: ${CONSOLE_ORIGINS:-http://localhost:${ACP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}}
+      # acp-api's internal certificate is self-signed for localhost.
       MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY: "true"
     volumes:
-      - ./observability.yaml:/etc/amp/observability.yaml:ro
+      - ./observability.yaml:/etc/acp/observability.yaml:ro
       - observability-query-files:/out/query
       - observability-migrate-files:/out/migrate
       - observability-store-files:/out/store
@@ -314,7 +314,7 @@ services:
   # The bundled trace store, for a trial: off unless BUNDLED_CLICKHOUSE=1. It starts
   # with the users file observability-init writes, with password hashes, and
   # is reachable only on internal networks: from the schema step and
-  # observability-query on one, and from the collector on another. amp-api
+  # observability-query on one, and from the collector on another. acp-api
   # reaches neither.
   clickhouse:
     image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:25.8.33.6}
@@ -327,7 +327,7 @@ services:
       # writes its own default-user.xml into users.d at start.
       - type: volume
         source: observability-store-files
-        target: /etc/clickhouse-server/users.d/amp-observability.xml
+        target: /etc/clickhouse-server/users.d/acp-observability.xml
         read_only: true
         volume:
           subpath: users.xml
@@ -346,14 +346,14 @@ services:
   observability-migrate:
     <<: *observability-image
     user: *migrate-user
-    command: ["migrate", "--config", "/amp/migrate/settings.yaml"]
+    command: ["migrate", "--config", "/acp/migrate/settings.yaml"]
     environment:
-      MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD_FILE: /amp/migrate/migrator-password
+      MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD_FILE: /acp/migrate/migrator-password
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true
     volumes:
-      - observability-migrate-files:/amp/migrate:ro
+      - observability-migrate-files:/acp/migrate:ro
     depends_on:
       observability-init:
         condition: service_completed_successfully
@@ -364,70 +364,70 @@ services:
 
   # Mints observability-query's workload credential into a volume only
   # observability-query reads, 0600 and owned by 1000, the user both run as.
-  # The amp image as amp-api's user, with amp-api's database: it must stay
+  # The acp image as acp-api's user, with acp-api's database: it must stay
   # that user to write the SQLite database. A credential already in the
   # volume is kept, so it runs on every start.
   observability-credential:
-    image: ${AMP_API_IMAGE:-amp-api:dev}
+    image: ${ACP_API_IMAGE:-acp-api:dev}
     profiles: [observability]
     user: "1000:1000"
-    entrypoint: ["amp"]
-    command: ["module", "credential", "observability", "observability-query", "--out", "/amp/credential/observability-query"]
+    entrypoint: ["acp"]
+    command: ["module", "credential", "observability", "observability-query", "--out", "/acp/credential/observability-query"]
     environment:
-      AMP_CONFIG: /etc/amp/amp.yaml
-      # The same modules list as amp-api: the credential is only issued for a
+      ACP_CONFIG: /etc/acp/config.yaml
+      # The same modules list as acp-api: the credential is only issued for a
       # module that is on.
-      AMP_MODULES: *modules
-      AMP_DATA_DIR: /var/lib/agent-manager
+      ACP_MODULES: *modules
+      ACP_DATA_DIR: /var/lib/agent-manager
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true
     volumes:
-      - ./amp.yaml:/etc/amp/amp.yaml:ro
+      - ./config.yaml:/etc/acp/config.yaml:ro
       - ./secrets:/run/secrets:ro
-      - amp-data:/var/lib/agent-manager
-      - amp-secrets:/var/lib/agent-manager/secrets
-      - observability-query-credential:/amp/credential
+      - acp-data:/var/lib/agent-manager
+      - acp-secrets:/var/lib/agent-manager/secrets
+      - observability-query-credential:/acp/credential
     depends_on:
-      amp-api:
+      acp-api:
         condition: service_healthy
-    networks: [amp]
+    networks: [acp]
 
-  # Serves traces to signed-in users on 127.0.0.1 only (AMP_QUERY_PORT, 9098
-  # by default). Opens one WebSocket to amp-api's internal port with its
-  # credential, and downloads amp-api's public keys, which check file login's
+  # Serves traces to signed-in users on 127.0.0.1 only (ACP_QUERY_PORT, 9098
+  # by default). Opens one WebSocket to acp-api's internal port with its
+  # credential, and downloads acp-api's public keys, which check file login's
   # user tokens. Signs agents' span keys with its own key, made on the first
   # start in its signing folder, and each gateway key with a key pair of its
   # own, and serves their public keys at /keys with no sign-in, for the
   # collector. Over the WebSocket it is told whose spans to delete, which span
   # keys and gateway keys to sign and which gateway keys to cancel, and
   # reports the store's health. The only holder of the store's reader, cleaner
-  # and scorer logins and of the signing key; it never mounts amp-api's data.
+  # and scorer logins and of the signing key; it never mounts acp-api's data.
   observability-query:
     <<: *observability-image
     user: *query-user
-    command: ["serve", "--config", "/amp/query/settings.yaml"]
+    command: ["serve", "--config", "/acp/query/settings.yaml"]
     environment:
-      MODULE_OBSERVABILITY_CLICKHOUSE_READER_PASSWORD_FILE: /amp/query/reader-password
-      MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE: /amp/query/cleaner-password
-      MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE: /amp/query/scorer-password
+      MODULE_OBSERVABILITY_CLICKHOUSE_READER_PASSWORD_FILE: /acp/query/reader-password
+      MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE: /acp/query/cleaner-password
+      MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE: /acp/query/scorer-password
     ports:
-      - "127.0.0.1:${AMP_QUERY_PORT:-9098}:8080"
+      - "127.0.0.1:${ACP_QUERY_PORT:-9098}:8080"
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true
     volumes:
-      - observability-query-files:/amp/query:ro
+      - observability-query-files:/acp/query:ro
       # Its signing key folder: the image makes it 0700 for its user, and no
       # other container mounts it.
-      - observability-signing:/amp/signing
+      - observability-signing:/acp/signing
       # Its own database, a SQLite file unless query.database_url names a
       # PostgreSQL one: the copy of the evaluation settings, the schedule and
       # the runs. No other container mounts it. Back it up.
-      - observability-data:/amp/data
+      - observability-data:/acp/data
       # Its state folder, which the image makes the same way.
-      - observability-state:/amp/state
-      - observability-query-credential:/amp/credential:ro
+      - observability-state:/acp/state
+      - observability-query-credential:/acp/credential:ro
     depends_on:
       observability-migrate:
         condition: service_completed_successfully
@@ -449,14 +449,14 @@ services:
   # Checks each agent key and gateway key against observability-query's keys
   # URL, over the observability-keys network, and writes spans as the writer login; its config and password are in its
   # own folder. Agents send spans to its OTLP/HTTP port, on 127.0.0.1 only
-  # (AMP_OTLP_PORT, 4318 by default). AI gateways send theirs with their
+  # (ACP_OTLP_PORT, 4318 by default). AI gateways send theirs with their
   # gateway key to its OTLP/gRPC port 4319 on the observability-gateway
   # network, which is never published.
   otel-collector:
     image: ${OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:0.166.0}
     profiles: [observability]
     ports:
-      - "127.0.0.1:${AMP_OTLP_PORT:-4318}:4318"
+      - "127.0.0.1:${ACP_OTLP_PORT:-4318}:4318"
     volumes:
       - observability-collector-files:/etc/otelcol-contrib:ro
     depends_on:
@@ -471,13 +471,13 @@ services:
     restart: unless-stopped
 
 volumes:
-  amp-data:
-  amp-secrets:
+  acp-data:
+  acp-secrets:
   gateway-config:
   gateway-data:
   gateway-key:
   fileauth-config:
-  amp-internal-tls:
+  acp-internal-tls:
   observability-query-credential:
   observability-query-files:
   observability-migrate-files:
@@ -489,8 +489,8 @@ volumes:
   clickhouse-data:
 
 networks:
-  amp:
-  # observability-query with amp-api, for its WebSocket and amp-api's public
+  acp:
+  # observability-query with acp-api, for its WebSocket and acp-api's public
   # keys. Internal.
   observability-core:
     internal: true

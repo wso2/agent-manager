@@ -17,8 +17,8 @@
  */
 
 // Shadow AI Discovery (the shadow-ai-discovery module): the agents AI
-// platforms list, outside Agent Manager. These mirror the
-// agent-manager-service OpenAPI schemas named Shadow*; the API calls a
+// platforms list, outside ACP. These mirror the
+// acp OpenAPI schemas named Shadow*; the API calls a
 // platform a "provider".
 
 export type ShadowProvider =
@@ -27,7 +27,7 @@ export type ShadowProvider =
   | "bedrock"
   | "google"
   | "foundry"
-  /** The customer's own agent inventory: files in the Agent Manager format, uploaded. */
+  /** The customer's own agent inventory: files in the ACP format, uploaded. */
   | "custom"
   /** Source repository host: scanned by the scan command on the customer's machine. */
   | "github";
@@ -113,9 +113,9 @@ export interface ShadowCapabilitySpec {
 
 export interface ShadowPermissionSpec {
   title: string;
-  /** In one or two plain sentences, what Agent Manager does with this credential or source. */
+  /** In one or two plain sentences, what ACP does with this credential or source. */
   summary?: string;
-  /** What Agent Manager reads with it. */
+  /** What ACP reads with it. */
   reads?: string[];
   /** How to create it and the permissions it needs. */
   items: string[];
@@ -162,7 +162,7 @@ export interface ShadowInventoryField {
   example: string;
 }
 
-/** The inventory file formats Agent Manager reads and offers templates in. */
+/** The inventory file formats ACP reads and offers templates in. */
 export type ShadowInventoryFormat = "json" | "csv" | "xlsx";
 
 /** A problem with a row of an uploaded inventory file. */

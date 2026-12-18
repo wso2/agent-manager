@@ -196,7 +196,7 @@ export function InventoryTab({
     <Stack spacing={2.5}>
       <Stack spacing={0.5}>
         <Typography variant="body2" color="text.secondary">
-          Agents from the files you upload, in the Agent Manager format (JSON, CSV or Excel).
+          Agents from the files you upload, in the ACP format (JSON, CSV or Excel).
         </Typography>
         {target?.lastUploadAt && (
           <Typography variant="body2" color="text.secondary">

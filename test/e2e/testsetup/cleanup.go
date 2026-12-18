@@ -36,7 +36,7 @@ import (
 // This is intended to be called from BeforeSuite before any tests execute.
 const cutoff = 1 * time.Hour
 
-func CleanupStaleE2EResources(client *framework.AMPClient, orgName string) {
+func CleanupStaleE2EResources(client *framework.ACPClient, orgName string) {
 	path := "/api/v2/projects"
 	resp, err := client.Get(path)
 	if err != nil {
@@ -143,7 +143,7 @@ func logDeleteResult(kind, name string, status int) {
 // pipeline is never touched. These are org-scoped and are not cascaded by project
 // deletion, so they orphan unless removed explicitly. Runs after project cleanup so
 // the platform's "pipeline referenced by a project" guard does not block deletion.
-func cleanupStaleDeploymentPipelines(client *framework.AMPClient, orgName string) {
+func cleanupStaleDeploymentPipelines(client *framework.ACPClient, orgName string) {
 	path := fmt.Sprintf("/api/v2/orgs/%s/deployment-pipelines", orgName)
 	resp, err := client.Get(path)
 	if err != nil {
@@ -200,7 +200,7 @@ type staleDocument struct {
 // and were created more than the cutoff ago. These are not cascaded by project or
 // environment deletion. A document whose age cannot be read is left alone rather than
 // deleted out from under a concurrent run.
-func cleanupStaleDocuments(client *framework.AMPClient, kind, path string, match func(staleDocument) bool) {
+func cleanupStaleDocuments(client *framework.ACPClient, kind, path string, match func(staleDocument) bool) {
 	resp, err := client.Get(path + "?limit=100")
 	if err != nil {
 		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list %s: %v\n", path, err)
@@ -248,7 +248,7 @@ func cleanupStaleDocuments(client *framework.AMPClient, kind, path string, match
 }
 
 // deleteAgentsInProject deletes all agents within a project.
-func deleteAgentsInProject(client *framework.AMPClient, orgName, projName string) {
+func deleteAgentsInProject(client *framework.ACPClient, orgName, projName string) {
 	resp, err := client.Get("/api/v2/agents?" + url.Values{"project": {projName}, "limit": {"500"}}.Encode())
 	if err != nil {
 		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list agents in %s: %v\n", projName, err)

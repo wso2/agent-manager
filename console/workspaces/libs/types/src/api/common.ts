@@ -166,7 +166,7 @@ export interface APIKeyInfo {
   createdAt: string;
   expiresAt?: string;
   /**
-   * Set on a key AMP issued to an agent's model configuration: it is managed
+   * Set on a key ACP issued to an agent's model configuration: it is managed
    * from that configuration, and the key routes refuse to rotate or revoke it.
    */
   managedBy?: APIKeyManagedBy;
@@ -226,35 +226,35 @@ export interface DocumentMetadata {
   uid?: string;
   creationTimestamp?: string;
   /**
-   * Free-form key-value pairs. A kind inside a project names it in AMP_PROJECT_ANNOTATION; a kind
-   * under an agent also names the agent in AMP_AGENT_ANNOTATION.
+   * Free-form key-value pairs. A kind inside a project names it in ACP_PROJECT_ANNOTATION; a kind
+   * under an agent also names the agent in ACP_AGENT_ANNOTATION.
    */
   annotations?: Record<string, string>;
 }
 
 /** Names the project a project-scoped document lives in; the value is the project's handle. */
-export const AMP_PROJECT_ANNOTATION = "acp.choreolabs.com/project-id";
+export const ACP_PROJECT_ANNOTATION = "acp.choreolabs.com/project-id";
 
 /** The annotations that place a document in a project. */
 export const projectAnnotations = (project: string): Record<string, string> => ({
-  [AMP_PROJECT_ANNOTATION]: project,
+  [ACP_PROJECT_ANNOTATION]: project,
 });
 
 /**
  * Names the agent an agent-scoped document (AgentModelConfig, AgentMcpConfig) belongs to; the value
  * is the agent's handle (agentName in the request path, not its display name) and must match it.
  */
-export const AMP_AGENT_ANNOTATION = "acp.choreolabs.com/agent";
+export const ACP_AGENT_ANNOTATION = "acp.choreolabs.com/agent";
 
 /** The annotations that place a document in a project under an agent. */
 export const agentAnnotations = (project: string, agent: string): Record<string, string> => ({
-  [AMP_PROJECT_ANNOTATION]: project,
-  [AMP_AGENT_ANNOTATION]: agent,
+  [ACP_PROJECT_ANNOTATION]: project,
+  [ACP_AGENT_ANNOTATION]: agent,
 });
 
 /** The project a document's metadata names, or "" when it names none. */
 export const projectOf = (metadata: DocumentMetadata): string =>
-  metadata.annotations?.[AMP_PROJECT_ANNOTATION] ?? "";
+  metadata.annotations?.[ACP_PROJECT_ANNOTATION] ?? "";
 
 /**
  * Present on a resource a module manages, keeping it in sync with an outside system such as a

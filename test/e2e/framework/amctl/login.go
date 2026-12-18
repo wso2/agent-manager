@@ -24,7 +24,7 @@ import (
 // the same IDP client the HTTP suite uses. Scopes come from OIDC discovery.
 func (h *Harness) Login(g Gomega) {
 	res := h.Run("login",
-		"--url", h.cfg.AMPBaseURL,
+		"--url", h.cfg.ACPBaseURL,
 		"--client-id", h.cfg.IDPClientID,
 		"--client-secret", h.cfg.IDPClientSecret,
 		"--json",

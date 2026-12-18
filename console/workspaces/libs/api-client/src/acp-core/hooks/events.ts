@@ -95,7 +95,7 @@ export function useDestinationKinds(orgName: string | undefined) {
   });
 }
 
-/** Hook to list the organization's destinations. Needs amp:events:read. */
+/** Hook to list the organization's destinations. Needs acp:events:read. */
 export function useListEventDestinations(orgName: string | undefined, enabled = true) {
   const { getToken } = useAuthHooks();
   return useApiQuery<EventDestinationListResponse>({

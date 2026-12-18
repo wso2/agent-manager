@@ -263,7 +263,7 @@
 //   const envVarDescriptions: Record<EnvVarKey, string> = {
 //     url: "The endpoint's base URL on this environment's AI gateway",
 //     apikey:
-//       "An API key AMP issues to this agent on the endpoint it calls. It calls every model that " +
+//       "An API key ACP issues to this agent on the endpoint it calls. It calls every model that " +
 //       "endpoint serves and shows in the endpoint's API keys.",
 //   };
 //

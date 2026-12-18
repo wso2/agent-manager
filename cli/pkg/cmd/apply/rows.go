@@ -192,7 +192,7 @@ func loadDocs(files []string, ro applypkg.ResolveOptions) ([]applypkg.Doc, error
 		return nil, asValidation(err)
 	}
 	if len(docs) == 0 {
-		return nil, clierr.New(clierr.Validation, "no amp documents found in the given -f paths")
+		return nil, clierr.New(clierr.Validation, "no acp documents found in the given -f paths")
 	}
 	ro.Roots = files
 	if err := applypkg.Resolve(docs, ro); err != nil {

@@ -1,6 +1,6 @@
 # Writing Custom Evaluators — AI Copilot Reference
 
-> This is the complete reference for writing AMP custom evaluators.
+> This is the complete reference for writing ACP custom evaluators.
 > It contains all conventions, data models, templates, and rules needed.
 > Read the section matching your evaluator type (Code or LLM-Judge) and level (trace, agent, or llm).
 

@@ -30,8 +30,8 @@ import (
 )
 
 const (
-	customRoleProbeScope    = "amp:environment:read"
-	customRoleRetainedScope = "amp:project:read"
+	customRoleProbeScope    = "acp:environment:read"
+	customRoleRetainedScope = "acp:project:read"
 )
 
 type roleResponse struct {
@@ -46,19 +46,19 @@ type permissionsResponse struct {
 
 var _ = Describe("SEC-ROLE-002: custom role mutation and revocation", Label("security", "roles"), func() {
 	It("applies grants and revocations to newly issued tokens", func(ctx SpecContext) {
-		admin := framework.NewAMPClientWithToken(cfg, personas["admin"].Token)
+		admin := framework.NewACPClientWithToken(cfg, personas["admin"].Token)
 		identityBase := "/api/v2/identities"
 		probePath := "/api/v2/environments"
 		retainedPath := "/api/v2/projects"
 
-		By("Resolving the deployed AMP resource server")
+		By("Resolving the deployed ACP resource server")
 		resp, err := admin.GetWithContext(ctx, identityBase+"/permissions")
 		Expect(err).NotTo(HaveOccurred())
 		catalog := framework.ExpectStatusAndDecode[permissionsResponse](Default, resp, http.StatusOK)
 		resp.Body.Close()
-		Expect(catalog.ResourceServerID).NotTo(BeEmpty(), "permissions catalog returned no AMP resource-server ID")
+		Expect(catalog.ResourceServerID).NotTo(BeEmpty(), "permissions catalog returned no ACP resource-server ID")
 
-		By("Creating a disposable custom role through Agent Manager")
+		By("Creating a disposable custom role through ACP")
 		roleName := "e2e-test-sec-custom-role-" + uuid.NewString()[:8]
 		resp, err = admin.PostWithContext(ctx, identityBase+"/roles", map[string]string{
 			"name":        roleName,
@@ -89,7 +89,7 @@ var _ = Describe("SEC-ROLE-002: custom role mutation and revocation", Label("sec
 			"permissions":      []string{customRoleProbeScope, customRoleRetainedScope},
 		}
 
-		By("Granting two harmless read permissions through Agent Manager")
+		By("Granting two harmless read permissions through ACP")
 		resp, err = admin.PostWithContext(ctx, identityBase+"/roles/"+role.ID+"/permissions/add", permissionRequest)
 		Expect(err).NotTo(HaveOccurred())
 		framework.ExpectStatus(Default, resp, http.StatusOK)
@@ -112,12 +112,12 @@ var _ = Describe("SEC-ROLE-002: custom role mutation and revocation", Label("sec
 		Expect(err).NotTo(HaveOccurred())
 		Expect(grantedScopes).To(HaveKey(customRoleProbeScope))
 		Expect(grantedScopes).To(HaveKey(customRoleRetainedScope))
-		resp, err = framework.NewAMPClientWithToken(cfg, persona.Token).GetWithContext(ctx, probePath)
+		resp, err = framework.NewACPClientWithToken(cfg, persona.Token).GetWithContext(ctx, probePath)
 		Expect(err).NotTo(HaveOccurred())
 		framework.ExpectNotForbidden(Default, resp, "custom role with "+customRoleProbeScope)
 		resp.Body.Close()
 
-		By("Revoking only the probe permission while retaining another AMP permission")
+		By("Revoking only the probe permission while retaining another ACP permission")
 		probeRemoval := map[string]any{
 			"resourceServerId": catalog.ResourceServerID,
 			"permissions":      []string{customRoleProbeScope},
@@ -138,25 +138,25 @@ var _ = Describe("SEC-ROLE-002: custom role mutation and revocation", Label("sec
 				return false
 			}
 			g.Expect(scopes).To(HaveKey(customRoleRetainedScope),
-				"partial revocation also removed the permission that should keep the AMP audience valid")
+				"partial revocation also removed the permission that should keep the ACP audience valid")
 			revokedToken = fresh
 			return true
 		}).WithTimeout(10*time.Second).WithPolling(500*time.Millisecond).Should(BeTrue(),
 			fmt.Sprintf("new tokens kept %s after role revocation", customRoleProbeScope))
 
 		By("Requiring exactly 403 for the removed permission")
-		resp, err = framework.NewAMPClientWithToken(cfg, revokedToken).GetWithContext(ctx, probePath)
+		resp, err = framework.NewACPClientWithToken(cfg, revokedToken).GetWithContext(ctx, probePath)
 		Expect(err).NotTo(HaveOccurred())
 		framework.ExpectForbidden(Default, resp, "custom role after revoking only "+customRoleProbeScope)
 		resp.Body.Close()
 
 		By("Proving the retained permission still reaches its endpoint")
-		resp, err = framework.NewAMPClientWithToken(cfg, revokedToken).GetWithContext(ctx, retainedPath)
+		resp, err = framework.NewACPClientWithToken(cfg, revokedToken).GetWithContext(ctx, retainedPath)
 		Expect(err).NotTo(HaveOccurred())
 		framework.ExpectNotForbidden(Default, resp, "custom role retaining "+customRoleRetainedScope)
 		resp.Body.Close()
 
-		By("Revoking the final AMP permission")
+		By("Revoking the final ACP permission")
 		finalRemoval := map[string]any{
 			"resourceServerId": catalog.ResourceServerID,
 			"permissions":      []string{customRoleRetainedScope},
@@ -166,7 +166,7 @@ var _ = Describe("SEC-ROLE-002: custom role mutation and revocation", Label("sec
 		framework.ExpectStatus(Default, resp, http.StatusOK)
 		resp.Body.Close()
 
-		By("Waiting until a newly issued token has no AMP permissions")
+		By("Waiting until a newly issued token has no ACP permissions")
 		var zeroScopeToken string
 		Eventually(func(g Gomega) bool {
 			fresh, refreshErr := provisioner.RefreshRolePersonaToken(ctx, persona)
@@ -182,14 +182,14 @@ var _ = Describe("SEC-ROLE-002: custom role mutation and revocation", Label("sec
 			fmt.Sprintf("new tokens kept %s after final role revocation", customRoleRetainedScope))
 
 		By("Proving the zero-permission token is rejected fail-closed")
-		resp, err = framework.NewAMPClientWithToken(cfg, zeroScopeToken).GetWithContext(ctx, retainedPath)
+		resp, err = framework.NewACPClientWithToken(cfg, zeroScopeToken).GetWithContext(ctx, retainedPath)
 		Expect(err).NotTo(HaveOccurred())
 		framework.ExpectStatusIn(Default, resp, http.StatusUnauthorized, http.StatusForbidden)
 		if resp.StatusCode == http.StatusUnauthorized {
 			audiences, decodeErr := framework.TokenAudiences(zeroScopeToken)
 			Expect(decodeErr).NotTo(HaveOccurred())
-			Expect(audiences).NotTo(ContainElement("amp"),
-				"Thunder issued an AMP-audience token, so Agent Manager's 401 needs investigation rather than being treated as zero-scope revocation")
+			Expect(audiences).NotTo(ContainElement("acp"),
+				"Thunder issued an ACP-audience token, so ACP's 401 needs investigation rather than being treated as zero-scope revocation")
 		}
 		resp.Body.Close()
 
@@ -197,7 +197,7 @@ var _ = Describe("SEC-ROLE-002: custom role mutation and revocation", Label("sec
 		Expect(provisioner.DeleteRolePersona(ctx, persona)).To(Succeed())
 		persona = nil
 
-		By("Deleting the disposable custom role through Agent Manager")
+		By("Deleting the disposable custom role through ACP")
 		resp, err = admin.DeleteWithContext(ctx, identityBase+"/roles/"+role.ID)
 		Expect(err).NotTo(HaveOccurred())
 		framework.ExpectStatus(Default, resp, http.StatusNoContent)

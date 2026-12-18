@@ -29,7 +29,7 @@ import (
 )
 
 // CreateMCPProxy creates an MCP proxy in the token's org, named by handle.
-func CreateMCPProxy(g Gomega, client *framework.AMPClient, handle string, spec framework.MCPProxySpec) framework.MCPProxyDocument {
+func CreateMCPProxy(g Gomega, client *framework.ACPClient, handle string, spec framework.MCPProxySpec) framework.MCPProxyDocument {
 	doc := framework.MCPProxyDocument{
 		APIVersion: framework.MCPProxyAPIVersion,
 		Kind:       framework.MCPProxyKind,
@@ -45,7 +45,7 @@ func CreateMCPProxy(g Gomega, client *framework.AMPClient, handle string, spec f
 }
 
 // UpdateMCPProxy replaces an MCP proxy's spec. The spec must carry every field to keep.
-func UpdateMCPProxy(g Gomega, client *framework.AMPClient, handle string, spec framework.MCPProxySpec) framework.MCPProxyDocument {
+func UpdateMCPProxy(g Gomega, client *framework.ACPClient, handle string, spec framework.MCPProxySpec) framework.MCPProxyDocument {
 	doc := framework.MCPProxyDocument{
 		APIVersion: framework.MCPProxyAPIVersion,
 		Kind:       framework.MCPProxyKind,
@@ -61,7 +61,7 @@ func UpdateMCPProxy(g Gomega, client *framework.AMPClient, handle string, spec f
 }
 
 // GetMCPProxy retrieves an MCP proxy by UUID or handle.
-func GetMCPProxy(g Gomega, client *framework.AMPClient, proxyID string) framework.MCPProxyDocument {
+func GetMCPProxy(g Gomega, client *framework.ACPClient, proxyID string) framework.MCPProxyDocument {
 	resp, err := client.Get(fmt.Sprintf("/api/v2/mcp-proxies/%s", proxyID))
 	g.Expect(err).NotTo(HaveOccurred(), "get MCP proxy request failed")
 	defer resp.Body.Close()
@@ -72,7 +72,7 @@ func GetMCPProxy(g Gomega, client *framework.AMPClient, proxyID string) framewor
 
 // GetMCPProxyExpectStatus performs a GET and asserts the response status, without
 // decoding a body. Useful for verifying a proxy is gone after deletion.
-func GetMCPProxyExpectStatus(g Gomega, client *framework.AMPClient, proxyID string, expected int) {
+func GetMCPProxyExpectStatus(g Gomega, client *framework.ACPClient, proxyID string, expected int) {
 	resp, err := client.Get(fmt.Sprintf("/api/v2/mcp-proxies/%s", proxyID))
 	g.Expect(err).NotTo(HaveOccurred(), "get MCP proxy request failed")
 	defer resp.Body.Close()
@@ -80,7 +80,7 @@ func GetMCPProxyExpectStatus(g Gomega, client *framework.AMPClient, proxyID stri
 }
 
 // ListMCPProxies lists the MCP proxies in the token's org.
-func ListMCPProxies(g Gomega, client *framework.AMPClient) framework.MCPProxyListResponse {
+func ListMCPProxies(g Gomega, client *framework.ACPClient) framework.MCPProxyListResponse {
 	resp, err := client.Get("/api/v2/mcp-proxies")
 	g.Expect(err).NotTo(HaveOccurred(), "list MCP proxies request failed")
 	defer resp.Body.Close()
@@ -90,7 +90,7 @@ func ListMCPProxies(g Gomega, client *framework.AMPClient) framework.MCPProxyLis
 }
 
 // DeleteMCPProxy deletes an MCP proxy by UUID or handle.
-func DeleteMCPProxy(g Gomega, client *framework.AMPClient, proxyID string) {
+func DeleteMCPProxy(g Gomega, client *framework.ACPClient, proxyID string) {
 	resp, err := client.Delete(fmt.Sprintf("/api/v2/mcp-proxies/%s", proxyID))
 	g.Expect(err).NotTo(HaveOccurred(), "delete MCP proxy request failed")
 	defer resp.Body.Close()
@@ -99,7 +99,7 @@ func DeleteMCPProxy(g Gomega, client *framework.AMPClient, proxyID string) {
 
 // DeleteMCPProxyBestEffort is intended for suite teardown after a disposable
 // runtime fixture. It never hides a spec failure behind a cleanup failure.
-func DeleteMCPProxyBestEffort(ctx context.Context, client *framework.AMPClient, proxyID string) {
+func DeleteMCPProxyBestEffort(ctx context.Context, client *framework.ACPClient, proxyID string) {
 	if proxyID == "" {
 		return
 	}

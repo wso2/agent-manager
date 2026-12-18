@@ -23,7 +23,7 @@ import (
 )
 
 // GetProject retrieves a project by name.
-func GetProject(g Gomega, client *framework.AMPClient, orgName, projName string) framework.ProjectDocument {
+func GetProject(g Gomega, client *framework.ACPClient, orgName, projName string) framework.ProjectDocument {
 	path := "/api/v2/projects/" + projName
 
 	resp, err := client.Get(path)
@@ -35,7 +35,7 @@ func GetProject(g Gomega, client *framework.AMPClient, orgName, projName string)
 }
 
 // ListProjects returns all projects in an organization.
-func ListProjects(g Gomega, client *framework.AMPClient, orgName string) framework.ProjectListResponse {
+func ListProjects(g Gomega, client *framework.ACPClient, orgName string) framework.ProjectListResponse {
 	path := "/api/v2/projects"
 
 	resp, err := client.Get(path)

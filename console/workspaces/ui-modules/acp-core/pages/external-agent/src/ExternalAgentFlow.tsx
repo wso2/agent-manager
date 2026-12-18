@@ -107,7 +107,7 @@ export const ExternalAgentFlow: React.FC = () => {
   return (
     <PageLayout
       title="Register an Externally-Hosted Agent"
-      description="Register an agent that runs outside AMP."
+      description="Register an agent that runs outside ACP."
       disableIcon
       backHref={pickerBack.href}
       backState={wizardState}

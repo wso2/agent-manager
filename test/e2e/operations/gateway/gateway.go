@@ -35,7 +35,7 @@ import (
 // gateway takes time to program its routes/auth, so callers should gate any
 // invocation through that environment on this readiness check. Returns the
 // gateway UUID.
-func WaitForActiveGatewayForEnv(client *framework.AMPClient, orgName, envName string, timeout time.Duration) string {
+func WaitForActiveGatewayForEnv(client *framework.ACPClient, orgName, envName string, timeout time.Duration) string {
 	gatewayUUID, _ := WaitForActiveGatewayForEnvWithEnvUUID(client, orgName, envName, timeout)
 	return gatewayUUID
 }
@@ -44,7 +44,7 @@ func WaitForActiveGatewayForEnv(client *framework.AMPClient, orgName, envName st
 // returns the environment UUID. Callers that key resources by environment UUID
 // (e.g. MCP proxy per-environment blueprints) need both values. Every gateway
 // serves the organization's one environment, so any ACTIVE gateway will do.
-func WaitForActiveGatewayForEnvWithEnvUUID(client *framework.AMPClient, orgName, envName string, timeout time.Duration) (string, string) {
+func WaitForActiveGatewayForEnvWithEnvUUID(client *framework.ACPClient, orgName, envName string, timeout time.Duration) (string, string) {
 	gatewayUUID, _, envUUID := WaitForActiveGatewayRef(client, orgName, envName, timeout)
 	return gatewayUUID, envUUID
 }
@@ -52,7 +52,7 @@ func WaitForActiveGatewayForEnvWithEnvUUID(client *framework.AMPClient, orgName,
 // WaitForActiveGatewayRef behaves like WaitForActiveGatewayForEnvWithEnvUUID and also returns the gateway's handle
 // (metadata.name). A resource's spec.gateways names gateways by handle, while status.gateways[].gatewayId and the
 // deployment routes' gatewayId carry the UUID, so a spec that places a resource and then checks it needs both.
-func WaitForActiveGatewayRef(client *framework.AMPClient, orgName, envName string, timeout time.Duration) (gatewayUUID, gatewayHandle, envUUID string) {
+func WaitForActiveGatewayRef(client *framework.ACPClient, orgName, envName string, timeout time.Duration) (gatewayUUID, gatewayHandle, envUUID string) {
 	if timeout == 0 {
 		timeout = 3 * time.Minute
 	}
@@ -97,7 +97,7 @@ func WaitForActiveGatewayRef(client *framework.AMPClient, orgName, envName strin
 
 // BaseURL is the address a gateway serves its APIs on: its endpoint, https when the endpoint names a host only.
 // A provider or proxy deployed to it answers at BaseURL + its context.
-func BaseURL(g Gomega, client *framework.AMPClient, handle string) string {
+func BaseURL(g Gomega, client *framework.ACPClient, handle string) string {
 	doc := framework.CallObj(g, client, http.MethodGet, framework.AIGW("/gateways/%s", url.PathEscape(handle)), nil, http.StatusOK)
 	endpoint := framework.Str(doc, "spec", "endpoint")
 	g.Expect(endpoint).NotTo(BeEmpty(), "gateway %s has no endpoint", handle)

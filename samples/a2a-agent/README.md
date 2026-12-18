@@ -3,7 +3,7 @@
 ## Overview
 
 An agent that speaks the [A2A protocol](https://a2a-protocol.org/) and registers
-with AMP as an external agent. Give it meeting notes and it does one of two
+with ACP as an external agent. Give it meeting notes and it does one of two
 things, both backed by OpenAI:
 
 | Skill | What it does | Result |
@@ -53,15 +53,15 @@ What that means in code:
 
 - Python 3.10 to 3.13. The steps below use 3.11.
 - An OpenAI API key. Both skills call the model.
-- Agent Manager running. From the repository root, `make up` starts it (see
+- ACP running. From the repository root, `make up` starts it (see
   [`deployments/compose`](../../deployments/compose/README.md)).
 
-## Register it in Agent Manager
+## Register it in ACP
 
-You run the agent yourself; Agent Manager registers it and issues its API key.
+You run the agent yourself; ACP registers it and issues its API key.
 
 1. Sign in to the console at <http://localhost:9000> (the port is
-   `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
+   `ACP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
    `admin`.
 2. A new install has no projects, so create one first: click **Add project**
    (**Create project** on the organization overview), enter a **Name** and
@@ -86,9 +86,9 @@ export OPENAI_API_KEY="<your-openai-key>"
 amp-instrument python main.py    # serves on http://localhost:9099
 ```
 
-Set the `AMP_*` values as shell variables, not in `.env`, so `amp-instrument`
+Set the `ACP_*` values as shell variables, not in `.env`, so `amp-instrument`
 can read them. To run it without tracing, leave out `amp-instrument` and the two
-`AMP_*` variables.
+`ACP_*` variables.
 
 `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL (without `/v1/traces`): with
 `COMPOSE_PROFILES=observability make up`, the OTel collector at `http://localhost:4318`, which

@@ -60,7 +60,7 @@ func newFakePlatform(t *testing.T) *fakePlatform {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/oauth-protected-resource", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"resource": p.URL, "authorization_servers": []string{p.URL}, "scopes_supported": []string{"amp:a", "amp:b"},
+			"resource": p.URL, "authorization_servers": []string{p.URL}, "scopes_supported": []string{"acp:a", "acp:b"},
 		})
 	})
 	mux.HandleFunc("/.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
@@ -210,7 +210,7 @@ func TestToken_ExpiredClientCredentials_RefreshesAndPersists(t *testing.T) {
 	f, cfg := factoryFor(t, p, config.AuthConfig{
 		GrantType: "client_credentials", ClientID: "svc", ClientSecret: "s",
 		AccessToken: "stale", ExpiresAt: time.Now().Add(-time.Minute),
-		Scopes: []string{"amp:x"}, Resource: "urn:wso2:amp",
+		Scopes: []string{"acp:x"}, Resource: "urn:wso2:acp",
 	})
 
 	tok, err := f.Token(context.Background())
@@ -218,7 +218,7 @@ func TestToken_ExpiredClientCredentials_RefreshesAndPersists(t *testing.T) {
 		t.Fatalf("tok=%q err=%v", tok, err)
 	}
 	form := p.tokenRequests()[0]
-	if form.Get("grant_type") != "client_credentials" || form.Get("resource") != "urn:wso2:amp" || form.Get("scope") != "amp:x" {
+	if form.Get("grant_type") != "client_credentials" || form.Get("resource") != "urn:wso2:acp" || form.Get("scope") != "acp:x" {
 		t.Errorf("refresh request = %v", form)
 	}
 
@@ -245,7 +245,7 @@ func TestToken_ExpiredWithoutStoredScopesRediscoversThem(t *testing.T) {
 	if _, err := f.Token(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := p.tokenRequests()[0].Get("scope"); got != "amp:a amp:b" {
+	if got := p.tokenRequests()[0].Get("scope"); got != "acp:a acp:b" {
 		t.Errorf("scope = %q, want the discovered scopes", got)
 	}
 }

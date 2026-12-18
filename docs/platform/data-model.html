@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AMP 2.x data model</title>
+<title>ACP data model</title>
 <style>
 :root { color-scheme: light; }
 html, body { margin: 0; background: #ffffff; }
@@ -30,8 +30,8 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2880 4180" width="100%" role="img" aria-labelledby="dtitle ddesc">
-<title id="dtitle">AMP 2.x data model</title>
-<desc id="ddesc">Main tables of AMP 2.x grouped into tenancy, agents, LLM providers and MCP servers, AI gateway, secrets, events, audit, internals, and the AI Hub and observability modules, with labelled relationships.</desc>
+<title id="dtitle">ACP data model</title>
+<desc id="ddesc">Main tables of ACP grouped into tenancy, agents, LLM providers and MCP servers, AI gateway, secrets, events, audit, internals, and the AI Hub and observability modules, with labelled relationships.</desc>
 <defs>
 <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%"><feDropShadow dx="0" dy="1" stdDeviation="1.4" flood-color="#0f172a" flood-opacity="0.10"/></filter>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#334155"/></marker>
@@ -40,8 +40,8 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <marker id="arrowc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0891b2"/></marker>
 </defs>
 <rect x="0" y="0" width="2880" height="4180" fill="#ffffff"/>
-<text x="30" y="52" class="title">AMP 2.x data model</text>
-<text x="32" y="80" class="subtitle">Choreo Agent Manager without OpenChoreo. One database holds everything the control plane manages; environments exist but stay hidden.</text>
+<text x="30" y="52" class="title">ACP data model</text>
+<text x="32" y="80" class="subtitle">ACP without OpenChoreo. One database holds everything the control plane manages; environments exist but stay hidden.</text>
 <rect x="1560" y="14" width="1290" height="112" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
 <text x="1574" y="36" class="legtitle">Legend</text>
 <path d="M 1574 60 L 1618 60" stroke="#334155" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
@@ -54,7 +54,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2028" y="92" class="legtext">a worker turns one into the other</text>
 <rect x="2390" y="24" width="108" height="18" rx="9" fill="#e2e8f0"/>
 <text x="2444" y="37" class="chip" fill="#334155" text-anchor="middle">per environment</text>
-<text x="2508" y="37" class="legtext">one row per environment; in AMP 2.x always the hidden default</text>
+<text x="2508" y="37" class="legtext">one row per environment; in ACP always the hidden default</text>
 <rect x="2390" y="46" width="95" height="18" rx="9" fill="#fee2e2"/>
 <text x="2438" y="59" class="chip" fill="#991b1b" text-anchor="middle">uses a secret</text>
 <text x="2508" y="59" class="legtext">credential lives in Secrets, not in this row</text>
@@ -91,10 +91,10 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <rect x="30" y="3532" width="2820" height="364" rx="14" fill="#f0f9ff" stroke="#0369a1" stroke-opacity="0.45" stroke-width="1.5"/>
 <text x="48" y="3562" class="aname" fill="#0369a1">AGENT DISCOVERY MODULE: PLATFORM CONNECTIONS, SCANS AND FOUND AGENTS</text>
 <rect x="30" y="3918" width="2820" height="232" rx="14" fill="#ffffff" stroke="#64748b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="8 6"/>
-<text x="48" y="3948" class="aname" fill="#64748b">NOT IN AMP 2.X YET, OR KEPT OUTSIDE THIS DATABASE</text>
+<text x="48" y="3948" class="aname" fill="#64748b">NOT IN ACP YET, OR KEPT OUTSIDE THIS DATABASE</text>
 <text x="320" y="546" class="anote">With file sign-in, core creates the trial org's default environment at startup;</text>
 <text x="320" y="564" class="anote">the gateway module seeds the bundled gateway and its token.</text>
-<text x="975" y="510" class="anote">amp.yaml turns the gateway module on by default; amp-core lacks it.</text>
+<text x="975" y="510" class="anote">config.yaml turns the gateway module on by default; acp-core lacks it.</text>
 <text x="975" y="528" class="anote">Its tables are named mod_ai_gateway_&lt;table&gt;.</text>
 <text x="2202" y="2076" class="anote">Core tables; module-owned tables are mod_&lt;module&gt;_&lt;table&gt;.</text>
 <text x="1080" y="2808" class="anote">Its tables are named mod_ai_hub_&lt;table&gt;.</text>
@@ -246,8 +246,8 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="74" y="664" class="ctitle" fill="#0f172a">Agent</text>
 <text x="74" y="678" class="ctable">agents</text>
 <text x="74" y="700" class="cpurpose" fill="#0f172a">An external agent registered with</text>
-<text x="74" y="716" class="cpurpose" fill="#0f172a">AMP. AMP 2.x connects agents; it</text>
-<text x="74" y="732" class="cpurpose" fill="#0f172a">doesn't build or run them.</text>
+<text x="74" y="716" class="cpurpose" fill="#0f172a">ACP. ACP connects agents; it doesn't</text>
+<text x="74" y="732" class="cpurpose" fill="#0f172a">build or run them.</text>
 <line x1="74" y1="741" x2="298" y2="741" stroke="#e2e8f0"/>
 <text x="74" y="758"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">same org as its parent</tspan></text>
 <text x="74" y="774"><tspan class="fkey">name</tspan><tspan class="fnote" dx="7">unique per org</tspan></text>
@@ -773,7 +773,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="1759" y="1520" class="ctable">mcp_proxy_endpoint_environments</text>
 <text x="1759" y="1542" class="cpurpose" fill="#0f172a">Where and how the proxy's MCP</text>
 <text x="1759" y="1558" class="cpurpose" fill="#0f172a">server is served. One per proxy</text>
-<text x="1759" y="1574" class="cpurpose" fill="#0f172a">in AMP 2.x, placed in the default</text>
+<text x="1759" y="1574" class="cpurpose" fill="#0f172a">in ACP, placed in the default</text>
 <text x="1759" y="1590" class="cpurpose" fill="#0f172a">environment.</text>
 <line x1="1759" y1="1599" x2="1965" y2="1599" stroke="#e2e8f0"/>
 <text x="1759" y="1616"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
@@ -998,8 +998,8 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2064" y="1248" class="ctable">event_subscription_types,</text>
 <text x="2064" y="1262" class="ctable">event_subscription_environments</text>
 <text x="2064" y="1284" class="cpurpose" fill="#0f172a">Event types to match, and</text>
-<text x="2064" y="1300" class="cpurpose" fill="#0f172a">environments (always empty in AMP</text>
-<text x="2064" y="1316" class="cpurpose" fill="#0f172a">2.x = all).</text>
+<text x="2064" y="1300" class="cpurpose" fill="#0f172a">environments (always empty in ACP</text>
+<text x="2064" y="1316" class="cpurpose" fill="#0f172a">= all).</text>
 <line x1="2064" y1="1325" x2="2278" y2="1325" stroke="#e2e8f0"/>
 <text x="2064" y="1342"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">same org as its parent</tspan></text>
 <text x="2064" y="1358"><tspan class="fkey">event_type</tspan><tspan class="fnote" dx="7">one row per type</tspan></text>
@@ -1092,8 +1092,8 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2064" y="2142" class="ctable">schema_migrations</text>
 <text x="2064" y="2164" class="cpurpose" fill="#0f172a">The core's and each module's</text>
 <text x="2064" y="2180" class="cpurpose" fill="#0f172a">applied migrations. Which modules</text>
-<text x="2064" y="2196" class="cpurpose" fill="#0f172a">are on comes from amp.yaml. Module</text>
-<text x="2064" y="2212" class="cpurpose" fill="#0f172a">tables are named</text>
+<text x="2064" y="2196" class="cpurpose" fill="#0f172a">are on comes from config.yaml.</text>
+<text x="2064" y="2212" class="cpurpose" fill="#0f172a">Module tables are named</text>
 <text x="2064" y="2228" class="cpurpose" fill="#0f172a">mod_&lt;module&gt;_&lt;table&gt;.</text>
 <line x1="2064" y1="2237" x2="2278" y2="2237" stroke="#e2e8f0"/>
 <text x="2064" y="2254"><tspan class="fkey">component, version</tspan></text>
@@ -1149,15 +1149,15 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="458" y="4000" class="ctitle" fill="#64748b">Hosted-agent runtime</text>
 <text x="458" y="4014" class="ctable">builds, deployments, env vars, resources,</text>
 <text x="458" y="4028" class="ctable">git credentials, agent kinds</text>
-<text x="458" y="4050" class="cpurpose" fill="#64748b">AMP 2.x only connects external agents. Added if</text>
-<text x="458" y="4066" class="cpurpose" fill="#64748b">hosted agents come to AMP 2.x.</text>
+<text x="458" y="4050" class="cpurpose" fill="#64748b">ACP only connects external agents. Added if hosted</text>
+<text x="458" y="4066" class="cpurpose" fill="#64748b">agents come to ACP.</text>
 </g>
 <g class="card" id="card-d_pmcp">
 <rect x="828" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="842" y="4000" class="ctitle" fill="#64748b">Project MCP proxies</text>
 <text x="842" y="4014" class="ctable">mcp_proxies.project_id</text>
-<text x="842" y="4036" class="cpurpose" fill="#64748b">Exposing a hosted agent's own MCP endpoint. AMP 2.x</text>
-<text x="842" y="4052" class="cpurpose" fill="#64748b">can read and delete one, but nothing creates one.</text>
+<text x="842" y="4036" class="cpurpose" fill="#64748b">Exposing a hosted agent's own MCP endpoint. ACP can</text>
+<text x="842" y="4052" class="cpurpose" fill="#64748b">read and delete one, but nothing creates one.</text>
 </g>
 <g class="card" id="card-d_envs">
 <rect x="1212" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>

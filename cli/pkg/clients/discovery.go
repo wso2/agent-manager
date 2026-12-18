@@ -148,7 +148,7 @@ func insertWellKnown(issuer, name string) (string, error) {
 }
 
 // joinWellKnown appends the well-known segment to base's path, the layout of
-// OpenID Connect Discovery and of AMP's own protected-resource metadata.
+// OpenID Connect Discovery and of ACP's own protected-resource metadata.
 func joinWellKnown(base, name string) (string, error) {
 	u, err := url.Parse(base)
 	if err != nil {

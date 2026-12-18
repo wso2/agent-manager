@@ -46,16 +46,16 @@ var _ = Describe("SEC-ROLE-001: deployed role policy", Label("security", "roles"
 			issued, err := framework.TokenScopes(persona.Token)
 			Expect(err).NotTo(HaveOccurred())
 
-			var ampScopes []string
+			var acpScopes []string
 			for scope := range issued {
-				if strings.HasPrefix(scope, "amp:") {
-					ampScopes = append(ampScopes, scope)
+				if strings.HasPrefix(scope, "acp:") {
+					acpScopes = append(acpScopes, scope)
 				}
 			}
 			expected := append([]string(nil), persona.RolePermissions...)
-			sort.Strings(ampScopes)
+			sort.Strings(acpScopes)
 			sort.Strings(expected)
-			Expect(ampScopes).To(Equal(expected),
+			Expect(acpScopes).To(Equal(expected),
 				"Thunder token scopes differ from the permissions configured on role %s", roleName)
 		})
 	}
@@ -76,7 +76,7 @@ var _ = Describe("SEC-ROLE-001: deployed role policy", Label("security", "roles"
 				Expect(issued).NotTo(HaveKey(probe.scope), "role policy unexpectedly grants the denied scope")
 			}
 
-			client := framework.NewAMPClientWithToken(cfg, persona.Token)
+			client := framework.NewACPClientWithToken(cfg, persona.Token)
 			resp, err := client.DoWithContext(ctx, probe.method, probe.path(cfg), nil)
 			Expect(err).NotTo(HaveOccurred())
 			defer resp.Body.Close()
@@ -104,22 +104,22 @@ func roleProbes() []roleProbe {
 	}
 	return []roleProbe{
 		// Developer: owns project and agent development, not platform or IAM.
-		{"developer", "amp:project:create", true, http.MethodPost, fixedPath("/api/v2/projects")},
-		{"developer", "amp:ai_gateway:gateway:create", false, http.MethodPost, gwPath("/gateways")},
-		{"developer", "amp:role:update", false, http.MethodPut, fixedPath("/api/v2/identities/roles/" + absentResourceName)},
+		{"developer", "acp:project:create", true, http.MethodPost, fixedPath("/api/v2/projects")},
+		{"developer", "acp:ai_gateway:gateway:create", false, http.MethodPost, gwPath("/gateways")},
+		{"developer", "acp:role:update", false, http.MethodPut, fixedPath("/api/v2/identities/roles/" + absentResourceName)},
 
 		// AI Lead: owns AI providers, not project/platform administration.
-		{"ai-lead", "amp:llm_provider:create", true, http.MethodPost, fixedPath("/api/v2/llm-providers")},
-		{"ai-lead", "amp:project:create", false, http.MethodPost, fixedPath("/api/v2/projects")},
-		{"ai-lead", "amp:ai_gateway:gateway:create", false, http.MethodPost, gwPath("/gateways")},
+		{"ai-lead", "acp:llm_provider:create", true, http.MethodPost, fixedPath("/api/v2/llm-providers")},
+		{"ai-lead", "acp:project:create", false, http.MethodPost, fixedPath("/api/v2/projects")},
+		{"ai-lead", "acp:ai_gateway:gateway:create", false, http.MethodPost, gwPath("/gateways")},
 
 		// Platform Engineer: owns infrastructure and production delivery, not agent authoring or IAM.
-		{"platform-engineer", "amp:ai_gateway:gateway:create", true, http.MethodPost, gwPath("/gateways")},
-		{"platform-engineer", "amp:agent:create", false, http.MethodPost, fixedPath("/api/v2/agents")},
-		{"platform-engineer", "amp:role:update", false, http.MethodPut, fixedPath("/api/v2/identities/roles/" + absentResourceName)},
+		{"platform-engineer", "acp:ai_gateway:gateway:create", true, http.MethodPost, gwPath("/gateways")},
+		{"platform-engineer", "acp:agent:create", false, http.MethodPost, fixedPath("/api/v2/agents")},
+		{"platform-engineer", "acp:role:update", false, http.MethodPut, fixedPath("/api/v2/identities/roles/" + absentResourceName)},
 
 		// Admin positive controls cover the privilege-granting IAM boundary.
-		{"admin", "amp:role:update", true, http.MethodPut, fixedPath("/api/v2/identities/roles/" + absentResourceName)},
-		{"admin", "amp:org:invite_member", true, http.MethodPost, fixedPath("/api/v2/identities/users/invite")},
+		{"admin", "acp:role:update", true, http.MethodPut, fixedPath("/api/v2/identities/roles/" + absentResourceName)},
+		{"admin", "acp:org:invite_member", true, http.MethodPost, fixedPath("/api/v2/identities/users/invite")},
 	}
 }

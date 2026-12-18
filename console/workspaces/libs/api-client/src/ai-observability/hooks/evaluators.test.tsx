@@ -78,7 +78,7 @@ describe("evaluator hooks", () => {
     expect(api.getEvaluator).toHaveBeenCalledWith(params, ui.getToken);
   });
 
-  it("create a custom evaluator in Agent Manager", async () => {
+  it("create a custom evaluator in ACP", async () => {
     api.createCustomEvaluator.mockResolvedValue({ identifier: "tone" });
     const body = {
       displayName: "Tone",

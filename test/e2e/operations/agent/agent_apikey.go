@@ -38,7 +38,7 @@ import (
 // the DeferCleanup revoke runs only after the invocation completes. The key name is
 // suffixed with a unique token so a not-yet-revoked key from a crashed run can't cause
 // a same-name/different-ID collision. Revoke is best-effort — it only logs on failure.
-func CreateAgentAPIKey(g Gomega, client *framework.AMPClient, projName, agentName string, req framework.CreateAgentAPIKeyRequest) framework.CreateAgentAPIKeyResponse {
+func CreateAgentAPIKey(g Gomega, client *framework.ACPClient, projName, agentName string, req framework.CreateAgentAPIKeyRequest) framework.CreateAgentAPIKeyResponse {
 	if req.DisplayName != "" {
 		req.DisplayName = fmt.Sprintf("%s-%s", req.DisplayName, uuid.New().String()[:8])
 	}

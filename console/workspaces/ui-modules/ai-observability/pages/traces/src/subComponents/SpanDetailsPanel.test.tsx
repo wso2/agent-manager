@@ -47,13 +47,13 @@ const llmSpan: Span = {
     kind: "llm",
     input: [
       { role: "system", content: "You are helpful." },
-      { role: "user", content: "How does AMP handle observability?" },
+      { role: "user", content: "How does ACP handle observability?" },
     ],
     output: [
       {
         role: "assistant",
         content: "It captures traces.",
-        toolCalls: [{ id: "c1", name: "search", arguments: '{"q":"amp"}' }],
+        toolCalls: [{ id: "c1", name: "search", arguments: '{"q":"acp"}' }],
       },
     ],
     data: {
@@ -295,8 +295,8 @@ describe("formattedMessage", () => {
   });
 
   it("still opens JSON nested in a string, and JSON encoded twice", () => {
-    expect(formattedMessage('{"args":"{\\"q\\":\\"amp\\"}"}')).toBe(
-      JSON.stringify({ args: { q: "amp" } }, null, 2),
+    expect(formattedMessage('{"args":"{\\"q\\":\\"acp\\"}"}')).toBe(
+      JSON.stringify({ args: { q: "acp" } }, null, 2),
     );
     expect(formattedMessage(JSON.stringify(JSON.stringify({ a: 1 })))).toBe(
       JSON.stringify({ a: 1 }, null, 2),

@@ -32,7 +32,7 @@ import {
 const orgNav = absoluteRouteMap.children.org.children;
 const unmanagedAgent = orgNav.catalog.children.unmanagedAgent;
 
-/** Reading the agents found needs the read permission (Agent Manager Admins, by default). */
+/** Reading the agents found needs the read permission (ACP Admins, by default). */
 const useFindingReadAccess = () => useFeatureAccess("shadow_ai_discovery_finding_read");
 
 export const shadowAIDiscoveryPlugin: PluginManifest = {

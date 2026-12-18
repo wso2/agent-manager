@@ -6,7 +6,7 @@ Key routing rules:
 - Product ideas/brainstorming → invoke /office-hours
 - Strategy/scope → invoke /plan-ceo-review
 - Architecture → invoke /plan-eng-review
-- REST endpoint/resource/operation changes in agent-manager-service → invoke /add-api-resource
+- REST endpoint/resource/operation changes in acp → invoke /add-api-resource
 - Naming or renaming a permission, scope, module resource or module audit action → invoke /name-permissions-and-scopes
 - Choosing or writing tests for a change → invoke /add-tests
 - Adding or changing an AI gateway artifact kind, or importing what a gateway creates → invoke /add-dp-to-cp-sync

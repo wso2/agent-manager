@@ -52,7 +52,7 @@ func newConfig(t *testing.T) *config.Config {
 	return &config.Config{
 		Path:            filepath.Join(t.TempDir(), "config.yaml"),
 		CurrentInstance: "work",
-		Instances:       map[string]config.Instance{"work": {URL: "https://amp.example.com", CurrentOrg: "acme"}},
+		Instances:       map[string]config.Instance{"work": {URL: "https://acp.example.com", CurrentOrg: "acme"}},
 	}
 }
 
@@ -152,7 +152,7 @@ func TestLink_PersistsAndIsReadBackByShow(t *testing.T) {
 	}
 	sd := envelope(t, sout.String())["data"].(map[string]any)
 	linked := sd["linked"].(map[string]any)
-	if sd["url"] != "https://amp.example.com" || sd["org"] != "acme" || linked["project"] != "proj" || linked["agent"] != "bot" {
+	if sd["url"] != "https://acp.example.com" || sd["org"] != "acme" || linked["project"] != "proj" || linked["agent"] != "bot" {
 		t.Errorf("show = %v", sd)
 	}
 }
@@ -316,7 +316,7 @@ func TestShow(t *testing.T) {
 		if err := runShow(&ShowOptions{IO: io, Config: cfgFn(cfg)}); err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"work", "https://amp.example.com", "acme", "linked project:", "proj", "bot"} {
+		for _, want := range []string{"work", "https://acp.example.com", "acme", "linked project:", "proj", "bot"} {
 			if !strings.Contains(out.String(), want) {
 				t.Errorf("output missing %q:\n%s", want, out.String())
 			}
@@ -324,7 +324,7 @@ func TestShow(t *testing.T) {
 	})
 	t.Run("text without link or org", func(t *testing.T) {
 		cfg := newConfig(t)
-		cfg.Instances["work"] = config.Instance{URL: "https://amp.example.com"}
+		cfg.Instances["work"] = config.Instance{URL: "https://acp.example.com"}
 		io, out, _ := textIO()
 		if err := runShow(&ShowOptions{IO: io, Config: cfgFn(cfg)}); err != nil {
 			t.Fatal(err)

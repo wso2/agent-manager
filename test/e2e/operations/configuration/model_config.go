@@ -26,7 +26,7 @@ import (
 )
 
 // CreateAgentModelConfig creates a model configuration for an agent.
-func CreateAgentModelConfig(g Gomega, client *framework.AMPClient, projName, agentName string, doc framework.AgentConfigDocument) framework.AgentConfigDocument {
+func CreateAgentModelConfig(g Gomega, client *framework.ACPClient, projName, agentName string, doc framework.AgentConfigDocument) framework.AgentConfigDocument {
 	resp, err := client.Post(framework.GWAgent(projName, agentName, "/model-configs"), doc)
 	g.Expect(err).NotTo(HaveOccurred(), "create agent model config request failed")
 	defer resp.Body.Close()
@@ -36,7 +36,7 @@ func CreateAgentModelConfig(g Gomega, client *framework.AMPClient, projName, age
 }
 
 // CreateAgentMCPConfig attaches an MCP proxy to an agent.
-func CreateAgentMCPConfig(g Gomega, client *framework.AMPClient, projName, agentName string, doc framework.AgentConfigDocument) framework.AgentConfigDocument {
+func CreateAgentMCPConfig(g Gomega, client *framework.ACPClient, projName, agentName string, doc framework.AgentConfigDocument) framework.AgentConfigDocument {
 	resp, err := client.Post(framework.GWAgent(projName, agentName, "/mcp-configs"), doc)
 	g.Expect(err).NotTo(HaveOccurred(), "create agent MCP config request failed")
 	defer resp.Body.Close()
@@ -49,7 +49,7 @@ func CreateAgentMCPConfig(g Gomega, client *framework.AMPClient, projName, agent
 // agent and proxy are deleted. Removing the binding first avoids a proxy-delete
 // conflict during suite teardown, while never hiding the original spec result
 // behind a cleanup failure.
-func DeleteAgentMCPConfigBestEffort(ctx context.Context, client *framework.AMPClient, projName, agentName, configID string) {
+func DeleteAgentMCPConfigBestEffort(ctx context.Context, client *framework.ACPClient, projName, agentName, configID string) {
 	if configID == "" {
 		return
 	}
@@ -63,7 +63,7 @@ func DeleteAgentMCPConfigBestEffort(ctx context.Context, client *framework.AMPCl
 }
 
 // ListAgentModelConfigs returns all model configurations for an agent.
-func ListAgentModelConfigs(g Gomega, client *framework.AMPClient, projName, agentName string) framework.AgentConfigListResponse {
+func ListAgentModelConfigs(g Gomega, client *framework.ACPClient, projName, agentName string) framework.AgentConfigListResponse {
 	resp, err := client.Get(framework.GWAgent(projName, agentName, "/model-configs"))
 	g.Expect(err).NotTo(HaveOccurred(), "list agent model configs request failed")
 	defer resp.Body.Close()
@@ -73,7 +73,7 @@ func ListAgentModelConfigs(g Gomega, client *framework.AMPClient, projName, agen
 }
 
 // GetAgentModelConfig retrieves a specific model configuration by ID.
-func GetAgentModelConfig(g Gomega, client *framework.AMPClient, projName, agentName, configID string) framework.AgentConfigDocument {
+func GetAgentModelConfig(g Gomega, client *framework.ACPClient, projName, agentName, configID string) framework.AgentConfigDocument {
 	resp, err := client.Get(framework.GWAgent(projName, agentName, "/model-configs/%s", configID))
 	g.Expect(err).NotTo(HaveOccurred(), "get agent model config request failed")
 	defer resp.Body.Close()
@@ -83,7 +83,7 @@ func GetAgentModelConfig(g Gomega, client *framework.AMPClient, projName, agentN
 }
 
 // UpdateAgentModelConfig replaces a model configuration with doc.
-func UpdateAgentModelConfig(g Gomega, client *framework.AMPClient, projName, agentName, configID string, doc framework.AgentConfigDocument) framework.AgentConfigDocument {
+func UpdateAgentModelConfig(g Gomega, client *framework.ACPClient, projName, agentName, configID string, doc framework.AgentConfigDocument) framework.AgentConfigDocument {
 	doc.Status = nil
 	resp, err := client.Put(framework.GWAgent(projName, agentName, "/model-configs/%s", configID), doc)
 	g.Expect(err).NotTo(HaveOccurred(), "update agent model config request failed")
@@ -94,7 +94,7 @@ func UpdateAgentModelConfig(g Gomega, client *framework.AMPClient, projName, age
 }
 
 // DeleteAgentModelConfig deletes a model configuration.
-func DeleteAgentModelConfig(g Gomega, client *framework.AMPClient, projName, agentName, configID string) {
+func DeleteAgentModelConfig(g Gomega, client *framework.ACPClient, projName, agentName, configID string) {
 	resp, err := client.Delete(framework.GWAgent(projName, agentName, "/model-configs/%s", configID))
 	g.Expect(err).NotTo(HaveOccurred(), "delete agent model config request failed")
 	defer resp.Body.Close()

@@ -79,7 +79,7 @@ function Contents({
       <DrawerContent>
       <Stack spacing={2}>
         <Alert severity="info">
-          Signature not checked; tokens are not sent to AMP. This checks decoded
+          Signature not checked; tokens are not sent to ACP. This checks decoded
           claims only. The gateway makes the final access decision.
         </Alert>
         {issuerOptions.length > 1 && (

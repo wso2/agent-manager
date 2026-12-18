@@ -77,9 +77,9 @@ type thunderRole struct {
 	} `json:"permissions"`
 }
 
-// ampResourceServerID is the main resource server every role's primary
-// permission group belongs to (see 60-amp-resource-server.yaml).
-const ampResourceServerID = "amp-resource-server"
+// acpResourceServerID is the main resource server every role's primary
+// permission group belongs to (see 60-acp-resource-server.yaml).
+const acpResourceServerID = "acp-resource-server"
 
 // NewPersonaProvisioner authenticates the configured Thunder system client.
 func NewPersonaProvisioner(ctx context.Context, cfg *Config) (*PersonaProvisioner, error) {
@@ -101,7 +101,7 @@ func newPersonaProvisionerWithHTTPClient(ctx context.Context, cfg *Config, httpC
 }
 
 // CreateRolePersona creates an OAuth application, assigns the named deployed
-// role, and obtains a token requesting the entire AMP scope catalog. Thunder
+// role, and obtains a token requesting the entire ACP scope catalog. Thunder
 // returns requested ∩ role permissions, which the caller must verify.
 func (p *PersonaProvisioner) CreateRolePersona(ctx context.Context, roleName string) (*RolePersona, error) {
 	ouID, err := p.defaultOUID(ctx)
@@ -128,7 +128,7 @@ func (p *PersonaProvisioner) CreateRolePersona(ctx context.Context, roleName str
 	}
 	for _, group := range role.Permissions {
 		// Skip MCP resource-server groups, they restate a subset of the same scopes.
-		if group.ResourceServerID != ampResourceServerID {
+		if group.ResourceServerID != acpResourceServerID {
 			continue
 		}
 		persona.RolePermissions = append(persona.RolePermissions, group.Permissions...)
@@ -183,7 +183,7 @@ func (p *PersonaProvisioner) RefreshRolePersonaToken(ctx context.Context, person
 }
 
 // CreateAudienceClient creates an unassigned OAuth client whose client ID (and
-// therefore default client-credentials audience) starts with namePrefix. No AMP
+// therefore default client-credentials audience) starts with namePrefix. No ACP
 // scopes are requested, keeping audience tests independent from role policy.
 func (p *PersonaProvisioner) CreateAudienceClient(ctx context.Context, namePrefix string) (*AudienceClient, error) {
 	ouID, err := p.defaultOUID(ctx)

@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package cloud holds what amctl needs to reach Agent Manager on Choreo Cloud, so that
+// Package cloud holds what amctl needs to reach ACP on Choreo Cloud, so that
 // cloud-only knowledge stays out of the instance-agnostic login and API code.
 package cloud
 
@@ -28,7 +28,7 @@ const (
 	GatewayURLEnv     = "AMCTL_CLOUD_URL"
 	DefaultGatewayURL = "https://production-wso2cloud.gateway.cloud.wso2.com"
 	APIPath           = "/agent-manager-service-agent-manager-api"
-	Resource          = "urn:wso2:amp"
+	Resource          = "urn:wso2:acp"
 	BaseDomain        = "cloud.wso2.com"
 )
 
@@ -41,7 +41,7 @@ func APIURL(getenv func(string) string) string {
 	return strings.TrimRight(gateway, "/") + APIPath
 }
 
-// IsAPIURL reports whether raw is an Agent Manager API URL on a Choreo Cloud gateway.
+// IsAPIURL reports whether raw is an ACP API URL on a Choreo Cloud gateway.
 func IsAPIURL(raw string) bool {
 	u, err := parseURL(raw)
 	if err != nil {

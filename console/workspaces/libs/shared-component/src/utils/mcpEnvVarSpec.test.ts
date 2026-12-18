@@ -124,10 +124,10 @@ describe("resolveMCPEnvVarSpec", () => {
 
   it("names exactly the four AgentID variables the platform injects", () => {
     expect(AGENTID_ENV_VAR_ROWS.map((row) => row.name)).toEqual([
-      "AMP_AGENTID_CLIENT_ID",
-      "AMP_AGENTID_CLIENT_SECRET",
-      "AMP_AGENTID_TOKEN_ENDPOINT",
-      "AMP_AGENTID_SCOPES",
+      "ACP_AGENTID_CLIENT_ID",
+      "ACP_AGENTID_CLIENT_SECRET",
+      "ACP_AGENTID_TOKEN_ENDPOINT",
+      "ACP_AGENTID_SCOPES",
     ]);
   });
 
@@ -146,7 +146,7 @@ describe("resolveMCPEnvVarSpec", () => {
       AGENTID_ENV_VAR_ROWS[0],
     );
     expect(resolveMCPEnvVarSpec("identity").referenceRows[0].name).toBe(
-      "AMP_AGENTID_CLIENT_ID",
+      "ACP_AGENTID_CLIENT_ID",
     );
   });
 });

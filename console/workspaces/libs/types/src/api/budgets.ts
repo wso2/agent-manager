@@ -18,7 +18,7 @@
 
 import type { ListQuery, OrgPathParams, PaginationMeta } from "./common";
 
-// Budgets and AI costs (agent-manager-service/modules/aigateway/api/openapi.yaml).
+// Budgets and AI costs (acp/modules/aigateway/api/openapi.yaml).
 
 export const BUDGET_API_VERSION = "acp.choreolabs.com/v1";
 

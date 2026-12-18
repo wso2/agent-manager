@@ -1,0 +1,16 @@
+# ci/default-values.yaml with the evaluation runner on, from the chart's own
+# runner.image: the image `make -C evaluation-job docker-build TAG=dev`
+# builds in the pull request smoke, the released one in a release's.
+clickhouse:
+  bundled: true
+agentManager:
+  internalUrl: https://acp.acp.svc:9243
+  caSecret: acp-ca
+  credential:
+    existingSecret: observability-query-credential
+config:
+  query:
+    keys_url: http://acp.acp.svc:8080/auth/external/jwks.json
+    allowed_origins: http://localhost:9000
+runner:
+  enabled: true

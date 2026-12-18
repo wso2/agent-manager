@@ -1,4 +1,4 @@
-name: Agent Manager CLI
+name: ACP CLI
 
 on:
   pull_request:

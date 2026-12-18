@@ -56,22 +56,22 @@ export type EnvVarKey = (typeof ENV_VAR_KEYS)[number];
 export const AGENTID_ENV_VAR_ROWS: readonly EnvVarReferenceRow[] = [
   Object.freeze({
     key: "clientId",
-    name: "AMP_AGENTID_CLIENT_ID",
+    name: "ACP_AGENTID_CLIENT_ID",
     description: "This agent's OAuth2 client ID for this environment",
   }),
   Object.freeze({
     key: "clientSecret",
-    name: "AMP_AGENTID_CLIENT_SECRET",
+    name: "ACP_AGENTID_CLIENT_SECRET",
     description: "This agent's OAuth2 client secret for this environment",
   }),
   Object.freeze({
     key: "tokenEndpoint",
-    name: "AMP_AGENTID_TOKEN_ENDPOINT",
+    name: "ACP_AGENTID_TOKEN_ENDPOINT",
     description: "Token endpoint to call with a client_credentials grant, passing this tool's URL as the resource parameter",
   }),
   Object.freeze({
     key: "scopes",
-    name: "AMP_AGENTID_SCOPES",
+    name: "ACP_AGENTID_SCOPES",
     description: "Space-separated scopes to request for this tool's actions",
   }),
 ];
@@ -168,7 +168,7 @@ export interface MCPEnvVarSpec {
  * their field set from here so the two cannot drift apart again (issue #1597).
  *
  * Only an API-key endpoint has a key for the user to name. An OAuth (AgentID)
- * endpoint mints its credentials server-side and gets the fixed AMP_AGENTID_*
+ * endpoint mints its credentials server-side and gets the fixed ACP_AGENTID_*
  * variables instead; an unsecured endpoint needs no credential at all. Offering
  * the API key field in either case produces an environment variable the platform
  * injects permanently empty. The URL is needed in all three cases.

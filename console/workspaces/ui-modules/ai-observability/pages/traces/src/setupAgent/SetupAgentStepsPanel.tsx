@@ -68,7 +68,7 @@ export const SetupAgentStepsPanel = ({ apiKey, firstStep }: SetupAgentStepsPanel
       {python && (
         <SetupStep
           stepNumber={firstStep}
-          title="Install AMP Instrumentation Package"
+          title="Install ACP Instrumentation Package"
           code="pip install --upgrade amp-instrumentation"
           fieldId="install"
           description="Instruments your agent and exports its traces."

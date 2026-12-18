@@ -345,7 +345,7 @@ vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureAccess: (key: string) =>
     !hoisted.enforced ||
     hoisted.scopes.has(
-      `amp:shadow_ai_discovery:finding:${key.replace("shadow_ai_discovery_finding_", "")}`,
+      `acp:shadow_ai_discovery:finding:${key.replace("shadow_ai_discovery_finding_", "")}`,
     ),
 }));
 
@@ -485,7 +485,7 @@ beforeEach(() => {
   hoisted.findingsTotal = undefined;
   hoisted.queries = [];
   hoisted.scopes = new Set(
-    ["read", "create", "update", "delete"].map((a) => `amp:shadow_ai_discovery:finding:${a}`),
+    ["read", "create", "update", "delete"].map((a) => `acp:shadow_ai_discovery:finding:${a}`),
   );
   hoisted.enforced = true;
   hoisted.detail = null;
@@ -1051,7 +1051,7 @@ describe("ConnectionsTab (Platforms)", () => {
     expect(within(source).getByText("acme · All repositories · Private and public")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Scanned by a command you run on your machine. No token is stored in Agent Manager.",
+        "Scanned by a command you run on your machine. No token is stored in ACP.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText("OpenAI prod")).not.toBeInTheDocument();
@@ -2117,7 +2117,7 @@ describe("AnalyzeSection", () => {
         notListed={["Classic agent instructions and prompt overrides."]}
       />,
     );
-    expect(screen.getByText("What does Agent Manager list?")).toBeInTheDocument();
+    expect(screen.getByText("What does ACP list?")).toBeInTheDocument();
     expect(
       screen.getByText(
         "AWS Agent Registry agent records, AgentCore runtimes, with read-only calls.",
@@ -2125,7 +2125,7 @@ describe("AnalyzeSection", () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "See what it lists" }));
     const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveTextContent("What Agent Manager lists");
+    expect(dialog).toHaveTextContent("What ACP lists");
     expect(dialog).toHaveTextContent("A scan makes only these read-only calls to Amazon Bedrock.");
     expect(dialog).toHaveTextContent("Agent records in each registry.");
     expect(dialog).toHaveTextContent("Agent runtimes in each region.");
@@ -2257,7 +2257,7 @@ describe("GenerateCommandDialog", () => {
     const opts = hoisted.generate.mock.lastCall?.[1] as MutateOptions;
     act(() => opts.onSuccess(issuedScan()));
     const code = shownCommand();
-    expect(code).not.toMatch(/AMP_URL|AMP_SCAN_TOKEN/);
+    expect(code).not.toMatch(/ACP_URL|AMP_SCAN_TOKEN/);
     expect(code).toContain("ghcr.io/wso2/scanner:1.0 scan --scan-id s9");
     expect(code).toContain("--github-org wso2 --all-repos");
     expect(screen.getByText(/shows as Waiting for results until you upload/)).toBeInTheDocument();
@@ -2274,7 +2274,7 @@ describe("GenerateCommandDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Generate" }));
     const opts = hoisted.generate.mock.lastCall?.[1] as MutateOptions;
     act(() => opts.onSuccess(issuedScan()));
-    expect(shownCommand()).not.toMatch(/AMP_URL|AMP_SCAN_TOKEN|--add-host/);
+    expect(shownCommand()).not.toMatch(/ACP_URL|AMP_SCAN_TOKEN|--add-host/);
     fireEvent.click(screen.getByRole("button", { name: "Copy scan command" }));
     expect(writeText).toHaveBeenLastCalledWith(screen.getByTestId("command-block").textContent);
   });
@@ -2610,9 +2610,9 @@ describe("ConnectionEditor (source code repositories)", () => {
     openNew();
     expect(screen.getByText("Scan command")).toBeInTheDocument();
     expect(commandText()).toContain("--github-org <organization> --repos=<repositories>");
-    // No Agent Manager address or token: the command only saves the results file.
+    // No ACP address or token: the command only saves the results file.
     expect(screen.queryByRole("switch", { name: /^Upload results directly/ })).toBeNull();
-    expect(commandText()).not.toMatch(/AMP_URL|AMP_SCAN_TOKEN/);
+    expect(commandText()).not.toMatch(/ACP_URL|AMP_SCAN_TOKEN/);
     expect(commandText()).toContain('-v "$PWD:/out" <scanner-image> scan');
     // Placeholders do not run: nothing to copy yet.
     expect(screen.queryByRole("button", { name: "Copy scan command" })).not.toBeInTheDocument();
@@ -2769,7 +2769,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
     );
     expect(
       screen.getByText(
-        "Agents from the files you upload, in the Agent Manager format (JSON, CSV or Excel).",
+        "Agents from the files you upload, in the ACP format (JSON, CSV or Excel).",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Inventory file")).toBeInTheDocument();
@@ -3128,7 +3128,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
     Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 + 1 });
     choose(big);
     expect(
-      screen.getByText("This file is larger than 5 MB, the most Agent Manager accepts."),
+      screen.getByText("This file is larger than 5 MB, the most ACP accepts."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upload" })).toBeDisabled();
     // A CSV chosen on the JSON tab opens the CSV tab.
@@ -3220,7 +3220,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
       Object.defineProperty(big, "size", { value: 56321 });
       choose(big);
       expect(
-        screen.getByText("This file is larger than 55 KB, the most Agent Manager accepts."),
+        screen.getByText("This file is larger than 55 KB, the most ACP accepts."),
       ).toBeInTheDocument();
     } finally {
       config.maxRequestBodyBytes = saved;
@@ -3281,7 +3281,7 @@ describe("inventory file helpers", () => {
       inventoryUploadErrorMessage(Object.assign(new Error(superseded), { status: 409 })),
     ).toBe(superseded);
     expect(inventoryUploadErrorMessage(Object.assign(new Error("x"), { status: 503 }))).toBe(
-      "Agent Manager couldn't record the upload in the audit log, so nothing was saved. " +
+      "ACP couldn't record the upload in the audit log, so nothing was saved. " +
         "Try again later.",
     );
   });

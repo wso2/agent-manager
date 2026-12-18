@@ -34,7 +34,7 @@ import (
 )
 
 // Client is the shared API client.
-var Client *framework.AMPClient
+var Client *framework.ACPClient
 
 // Cfg is the shared test configuration.
 var Cfg *framework.Config
@@ -44,7 +44,7 @@ var Cfg *framework.Config
 var H = amctl.RegisterSuite(amctl.WithSharedSetup(func() []byte {
 	cfg := framework.LoadConfig()
 	framework.WaitForAPIReady(cfg)
-	client, err := framework.NewAMPClient(cfg)
+	client, err := framework.NewACPClient(cfg)
 	Expect(err).NotTo(HaveOccurred(), "failed to create API client")
 	framework.VerifyDefaultOrg(client, cfg.DefaultOrg)
 	By("Ensuring shared project exists")
@@ -54,7 +54,7 @@ var H = amctl.RegisterSuite(amctl.WithSharedSetup(func() []byte {
 }, func([]byte) {
 	Cfg = framework.LoadConfig()
 	var err error
-	Client, err = framework.NewAMPClient(Cfg)
+	Client, err = framework.NewACPClient(Cfg)
 	Expect(err).NotTo(HaveOccurred(), "failed to create API client")
 }))
 

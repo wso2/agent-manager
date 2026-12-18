@@ -48,7 +48,7 @@ import { useMonitorScoresTimeSeriesForEvaluators } from "@agent-management-platf
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import PerformanceByEvaluatorCard from "./PerformanceByEvaluatorCard";
 
-// The monitor as its scores are read: by the IDs Agent Manager's monitor carries.
+// The monitor as its scores are read: by the IDs ACP's monitor carries.
 const MONITOR = { orgName: "default", projName: "shop", agentId: "a-1", monitorId: "m-1" };
 const EVALUATORS = [{ name: "Tone", level: "trace" as const }];
 const T1 = "2026-12-01T10:30:00Z";

@@ -54,7 +54,7 @@ const (
 func WaitForAPIReady(cfg *Config) {
 	healthClient := &http.Client{Timeout: 5 * time.Second}
 	Eventually(func() int {
-		resp, err := healthClient.Get(cfg.AMPBaseURL + "/healthz")
+		resp, err := healthClient.Get(cfg.ACPBaseURL + "/healthz")
 		if err != nil {
 			return 0
 		}
@@ -65,7 +65,7 @@ func WaitForAPIReady(cfg *Config) {
 }
 
 // VerifyDefaultOrg verifies the default organization exists.
-func VerifyDefaultOrg(client *AMPClient, orgName string) {
+func VerifyDefaultOrg(client *ACPClient, orgName string) {
 	resp, err := client.Get("/api/v2/organizations")
 	Expect(err).NotTo(HaveOccurred(), "list orgs")
 	defer resp.Body.Close()
@@ -89,7 +89,7 @@ func VerifyDefaultOrg(client *AMPClient, orgName string) {
 }
 
 // ResourceExists checks if an API resource exists (returns 200).
-func ResourceExists(client *AMPClient, path string) bool {
+func ResourceExists(client *ACPClient, path string) bool {
 	resp, err := client.Get(path)
 	if err != nil {
 		return false

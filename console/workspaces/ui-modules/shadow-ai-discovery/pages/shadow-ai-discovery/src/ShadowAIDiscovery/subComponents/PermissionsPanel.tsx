@@ -96,7 +96,7 @@ function GroupTitle({ icon, children }: { icon: React.ReactNode; children: React
   );
 }
 
-/** What Agent Manager reads: a checked list. */
+/** What ACP reads: a checked list. */
 function ReadsList({ items }: { items: string[] }) {
   return (
     <Stack spacing={0.75}>
@@ -182,7 +182,7 @@ export function Section({
         <Stack spacing={2}>
           {p.reads && p.reads.length > 0 && (
             <Box>
-              <GroupTitle icon={<Eye size={16} />}>What Agent Manager reads</GroupTitle>
+              <GroupTitle icon={<Eye size={16} />}>What ACP reads</GroupTitle>
               <ReadsList items={p.reads} />
             </Box>
           )}

@@ -52,7 +52,7 @@ function fillPlatformManaged() {
   type("displayName", "Production");
   type("tokenEndpoint", "https://idp.example.com/token");
   type("registrationEndpoint", "https://idp.example.com/register");
-  type("clientId", "amp-provisioner");
+  type("clientId", "acp-provisioner");
   type("clientSecret", "s3cret");
 }
 
@@ -115,7 +115,7 @@ describe("adding an identity provider", () => {
           supportedGrantTypes: ["client_credentials", "authorization_code"],
           auth: expect.objectContaining({
             method: "client_credentials",
-            clientId: "amp-provisioner",
+            clientId: "acp-provisioner",
             clientSecret: "s3cret",
             scopes: ["dcr"],
             resource: "https://idp.example.com/api",

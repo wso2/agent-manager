@@ -31,7 +31,7 @@ const lastLine = (cmd: string) => {
 };
 
 describe("buildScanCommand", () => {
-  it("has no Agent Manager address or token: it only saves the results file", () => {
+  it("has no ACP address or token: it only saves the results file", () => {
     expect(buildScanCommand(github, { settings: {}, endpoints: {} }, off)).toBe(
       [
         "docker run --rm -it \\",
@@ -49,7 +49,7 @@ describe("buildScanCommand", () => {
       off,
       { scanId: "s9", image: "ghcr.io/wso2/scanner:1.0" },
     );
-    expect(issued).not.toMatch(/AMP_URL|AMP_SCAN_TOKEN|scan-token/);
+    expect(issued).not.toMatch(/ACP_URL|AMP_SCAN_TOKEN|scan-token/);
     expect(issued).toContain("ghcr.io/wso2/scanner:1.0 scan \\");
     expect(issued).toContain("--scan-id s9 \\");
     expect(issued).not.toMatch(/<[a-z-]+>/);

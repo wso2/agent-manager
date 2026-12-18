@@ -766,7 +766,7 @@ export function IdentityProviderForm({
               <Grid container spacing={2.5} sx={{ pt: 2.5 }}>
                 <Grid size={SHORT}>
                   {textField("clientId", "Client ID", {
-                    placeholder: "e.g. amp-provisioner",
+                    placeholder: "e.g. acp-provisioner",
                     maxLength: IDENTITY_PROVIDER_LIMITS.clientId,
                   })}
                 </Grid>

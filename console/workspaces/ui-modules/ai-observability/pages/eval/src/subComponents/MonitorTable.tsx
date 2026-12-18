@@ -65,7 +65,7 @@ const getStatusColor = (status: MonitorStatus) => {
   }
 };
 
-/** The last ended run, as Agent Manager holds it, so no row asks observability-query. */
+/** The last ended run, as ACP holds it, so no row asks observability-query. */
 function LastRun({ run, nextRunTime }: { run?: MonitorLatestRun; nextRunTime?: string }) {
   if (!run) {
     return (

@@ -356,7 +356,7 @@ describe("SpanTreeTable", () => {
 
   it("draws each span on the trace's timeline", () => {
     localStorage.setItem(
-      "amp.traces.spanColumns",
+      "acp.traces.spanColumns",
       JSON.stringify(["timeline"]),
     );
     setup();
@@ -384,13 +384,13 @@ describe("SpanTreeTable", () => {
       screen.getByRole("columnheader", { name: "Time" }),
     ).toBeInTheDocument();
     expect(
-      JSON.parse(localStorage.getItem("amp.traces.spanColumns") ?? "[]"),
+      JSON.parse(localStorage.getItem("acp.traces.spanColumns") ?? "[]"),
     ).toEqual(["time", "timeline"]);
   });
 
   it("starts with the remembered columns", () => {
     localStorage.setItem(
-      "amp.traces.spanColumns",
+      "acp.traces.spanColumns",
       JSON.stringify(["timeline"]),
     );
     setup();
@@ -452,10 +452,10 @@ describe("SpanTreeTable", () => {
     const scored = screen.getByRole("row", { name: /ChatOpenAI\.chat/ });
     expect(within(scored).getByText("Skipped")).toBeInTheDocument();
     expect(
-      JSON.parse(localStorage.getItem("amp.traces.spanScoreColumns") ?? "[]"),
+      JSON.parse(localStorage.getItem("acp.traces.spanScoreColumns") ?? "[]"),
     ).toEqual(["average", "evaluator:Safety"]);
     expect(
-      JSON.parse(localStorage.getItem("amp.traces.spanColumns") ?? "[]"),
+      JSON.parse(localStorage.getItem("acp.traces.spanColumns") ?? "[]"),
     ).toEqual(["tokens", "time"]);
   });
 });

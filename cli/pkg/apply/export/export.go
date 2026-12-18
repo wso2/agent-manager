@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package export reads resources from the Agent Manager API and composes the
+// Package export reads resources from the ACP API and composes the
 // documents `amctl apply -f` reads, so a resource can be written to a file and
 // applied back (to the same server or another) with no edits. A document keeps
 // only what apply sends: server-assigned identity, timestamps and observed

@@ -1,13 +1,13 @@
 ---
 name: add-service-unit-test
-description: Write a service-layer unit test in agent-manager-service (the Go control plane). Use when the user asks to add or fix a unit test for a service, mock a repository/client, or when CI lint fails on a test file (nilnil, goheader, exhaustruct, errorlint). Enforces the no-build-tag unit tier, moq-generated mocks, and the strict CI lint config that also lints test files.
+description: Write a service-layer unit test in acp (the Go control plane). Use when the user asks to add or fix a unit test for a service, mock a repository/client, or when CI lint fails on a test file (nilnil, goheader, exhaustruct, errorlint). Enforces the no-build-tag unit tier, moq-generated mocks, and the strict CI lint config that also lints test files.
 ---
 
-# Write a service unit test (agent-manager-service)
+# Write a service unit test (acp)
 
 Fast, DB-free tests of service logic with collaborators mocked. To decide which tests a change needs (integration, e2e, security, smoke, CLI, console), use the `add-tests` skill.
 
-**Read first:** `agent-manager-service/AGENTS.md` → the "Testing" section (two tiers, what goes where, mocks, CI lint traps). This skill is the executable checklist.
+**Read first:** `acp/AGENTS.md` → the "Testing" section (two tiers, what goes where, mocks, CI lint traps). This skill is the executable checklist.
 
 ## Rules that decide correctness
 

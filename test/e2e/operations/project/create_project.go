@@ -32,7 +32,7 @@ type CreateProjectParams struct {
 }
 
 // CreateProject creates a new project and returns the response.
-func CreateProject(g Gomega, client *framework.AMPClient, params *CreateProjectParams) framework.ProjectDocument {
+func CreateProject(g Gomega, client *framework.ACPClient, params *CreateProjectParams) framework.ProjectDocument {
 	basePath := "/api/v2/projects"
 
 	resp, err := client.Post(basePath, params.Request)

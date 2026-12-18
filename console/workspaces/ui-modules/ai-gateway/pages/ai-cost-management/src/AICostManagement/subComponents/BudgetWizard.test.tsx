@@ -139,7 +139,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   hoisted.create.mockClear();
   hoisted.pending = false;
-  hoisted.scopes = ["amp:events:read"];
+  hoisted.scopes = ["acp:events:read"];
   hoisted.update.mockClear();
   hoisted.apiKeys = { keys: [], isLoading: false };
   hoisted.providers = [

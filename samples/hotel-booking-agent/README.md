@@ -36,7 +36,7 @@ user ──POST /chat──▶ Agent (agent/) ──HTTP──▶ Hotel API (ser
 - An [OpenAI API key](https://platform.openai.com/api-keys).
 - Optional but recommended: a Pinecone API key for policy search. Without one, the Hotel API keeps policies in memory. [Create a free Pinecone account](https://app.pinecone.io/), then [create an API key](https://docs.pinecone.io/guides/projects/manage-api-keys). You don't need to create an index; the Hotel API creates `hotel-policies` on first start.
 - Optional: a [WeatherAPI](https://www.weatherapi.com/) key for weather forecasts.
-- Agent Manager running. From the repository root, `make up` starts it (see [`deployments/compose`](../../deployments/compose/README.md)).
+- ACP running. From the repository root, `make up` starts it (see [`deployments/compose`](../../deployments/compose/README.md)).
 
 ## Step 1: Run the Hotel API
 
@@ -59,16 +59,16 @@ The agent reaches it at `http://localhost:9091` when both run on the same machin
 
 ## Step 2: Register the agent
 
-You run the agent yourself; Agent Manager registers it and issues its API key.
+You run the agent yourself; ACP registers it and issues its API key.
 
-1. Sign in to the console at <http://localhost:9000> (the port is `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password `admin`.
+1. Sign in to the console at <http://localhost:9000> (the port is `ACP_API_PORT` in `deployments/compose/.env`) as `admin` with the password `admin`.
 2. A new install has no projects, so create one first: click **Add project** (**Create project** on the organization overview), enter a **Name** and click **Create**.
 3. Open the project, click **New agent**, enter the name `Hotel Booking Agent` and click **Register**.
 4. The **Configure instrumentation** panel opens with an API key already generated. Copy it as `AMP_AGENT_API_KEY`; it is shown only once. To change how long it is valid, pick another **Token Duration** and click **Regenerate**.
 
 ## Step 3: Run the agent
 
-Install the agent with the [AMP instrumentation package](https://choreolabs.com/agent-platform/docs/latest/guides/amp-instrumentation/) and run it through `amp-instrument`:
+Install the agent with the [ACP instrumentation package](https://choreolabs.com/agent-platform/docs/latest/guides/amp-instrumentation/) and run it through `amp-instrument`:
 
 ```bash
 cd samples/hotel-booking-agent/agent
@@ -83,7 +83,7 @@ export HOTEL_API_BASE_URL="http://localhost:9091"
 amp-instrument uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 
-Set these as shell variables, not in a `.env` file, so `amp-instrument` can read them. AMP 2.x does not store traces, so `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL (without `/v1/traces`) of an OpenTelemetry collector you run; see the [user guide](../../docs/user-guide.md).
+Set these as shell variables, not in a `.env` file, so `amp-instrument` can read them. ACP does not store traces, so `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL (without `/v1/traces`) of an OpenTelemetry collector you run; see the [user guide](../../docs/user-guide.md).
 
 ## Step 4: Try it
 
@@ -104,7 +104,7 @@ Book 1 room at Brooklyn Heights Loft Hotel from Feb 7 to Feb 8, 2027 for 1 guest
 
 ## Step 5: Observe the traces
 
-AMP 2.x does not store traces, so the console has no traces page. Open them in the backend behind your collector: each chat turn shows the LangGraph run, the OpenAI calls, and the tool calls to the Hotel API.
+ACP does not store traces, so the console has no traces page. Open them in the backend behind your collector: each chat turn shows the LangGraph run, the OpenAI calls, and the tool calls to the Hotel API.
 
 ## Configuration reference
 
