@@ -142,7 +142,7 @@ export const agentIdentityPlugin: PluginManifest = {
       type: "nav-item",
       id: "agent-identities-nav",
       level: "org",
-      // In the Agents section, after Agents (10). Opens the Roles tab; stays highlighted
+      // In the Agent management section, after Agents (10). Opens the Roles tab; stays highlighted
       // on every agent identity page (Roles, Groups and their create and edit pages).
       section: "agents",
       order: 20,

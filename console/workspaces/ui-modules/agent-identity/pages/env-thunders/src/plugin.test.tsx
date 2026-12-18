@@ -78,7 +78,7 @@ describe("agentIdentityPlugin", () => {
     expect(result.current).toEqual({ countless: true, actionLabel, to });
   });
 
-  it("lists Agent identities in the Agents section, opening its Roles tab", () => {
+  it("lists Agent identities in the Agent management section, opening its Roles tab", () => {
     const nav = contribution("agent-identities-nav");
     expect(nav).toMatchObject({
       section: "agents",

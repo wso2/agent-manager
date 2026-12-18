@@ -495,9 +495,9 @@ describe("OxygenLayout navigation", () => {
     expect(screen.getByRole("link", { name: /Budgets/ })).toBeInTheDocument();
   });
 
-  it("draws a divider above Agent Management and Resources only", () => {
+  it("draws a divider above Agent management and Resources only", () => {
     renderAt("/org/acme/overview");
-    for (const title of ["Agent Management", "Resources"]) {
+    for (const title of ["Agent management", "Resources"]) {
       const category = screen.getByText(title).closest(".MuiBox-root")!;
       expect(category.previousElementSibling).toHaveClass("MuiDivider-root");
     }
@@ -505,14 +505,14 @@ describe("OxygenLayout navigation", () => {
     expect(cost.previousElementSibling).not.toHaveClass("MuiDivider-root");
   });
 
-  it("shows an Agent Management section above Resources holding agents' identities and evaluators", () => {
+  it("shows an Agent management section above Resources holding agents' identities and evaluators", () => {
     renderAt("/org/acme/overview");
-    const agents = screen.getByText("Agent Management").closest(".MuiBox-root")! as HTMLElement;
+    const agents = screen.getByText("Agent management").closest(".MuiBox-root")! as HTMLElement;
     const resources = screen.getByText("Resources").closest(".MuiBox-root")!;
     expect(
       agents.compareDocumentPosition(resources) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Agent Management" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Agent management" })).not.toBeInTheDocument();
     expect(within(agents).getByRole("link", { name: "Agent identities" })).toBeInTheDocument();
     expect(within(agents).queryByText("Evaluation")).not.toBeInTheDocument();
     expect(within(agents).getByRole("link", { name: "Evaluators" })).toHaveAttribute(

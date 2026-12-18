@@ -230,14 +230,14 @@ describe("AgentDetailPage", () => {
     expect(screen.queryByPlaceholderText("Search roles...")).not.toBeInTheDocument();
   });
 
-  it("returns to the agents list on Cancel", async () => {
+  it("returns to the Agent identities page on Cancel", async () => {
     renderPage();
 
     await pickOption("Search roles...", "viewer");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(
-      screen.getByText("at /org/acme/thunder-instances/agents?envName=dev"),
+      screen.getByText("at /org/acme/thunder-instances/roles?envName=dev"),
     ).toBeInTheDocument();
   });
 });

@@ -72,10 +72,11 @@ interface NavSlot {
 
 const NAV_LAYOUT: NavSlot[] = [
   { key: "main" },
-  // Agents, their identities and their evaluators, above the resources they use.
+  // Agent management: agents, their identities and their evaluators, above the resources
+  // they use.
   {
     key: "agents",
-    title: "Agent Management",
+    title: "Agent management",
     icon: <Bot size={20} />,
     collapsible: false,
     dividerBefore: true,

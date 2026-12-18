@@ -17,30 +17,23 @@
  */
 
 import React from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
-import { PageLayout } from "@agent-management-platform/views";
-import { AgentsTab } from "./subComponents/agentIdentity/AgentsTab";
+import { Navigate, Route, Routes, generatePath, useParams, useSearchParams } from "react-router-dom";
+import { absoluteRouteMap } from "@agent-management-platform/types";
 import { AgentDetailPage } from "./subComponents/agentIdentity/AgentDetailPage";
-import { AgentIdentityEnvironmentSelector } from "./subComponents/agentIdentity/AgentIdentityEnvironmentSelector";
 import { AgentIdentityEnvironmentGate } from "./subComponents/agentIdentity/AgentIdentityEnvironmentGate";
+import { withSearchParams } from "./utils/withSearchParams";
 
 const TITLE = "Agents";
 
-function AgentsListPage() {
-  return (
-    <AgentIdentityEnvironmentGate title={TITLE}>
-      {() => (
-        <PageLayout
-          title={TITLE}
-          description="Agents provisioned in the selected environment's identity provider."
-          disableIcon
-          actions={<AgentIdentityEnvironmentSelector />}
-        >
-          <AgentsTab />
-        </PageLayout>
-      )}
-    </AgentIdentityEnvironmentGate>
-  );
+const rolesNode = absoluteRouteMap.children.org.children.thunderInstances.children.roles;
+
+// The agents list is no longer a page of its own: its address opens the Agent identities
+// page (Roles | Groups), keeping the environment. An agent's own page stays.
+function AgentsListRedirect() {
+  const { orgId = "" } = useParams<{ orgId: string }>();
+  const [searchParams] = useSearchParams();
+  const to = withSearchParams(generatePath(rolesNode.path, { orgId }), searchParams);
+  return <Navigate to={to} replace />;
 }
 
 function AgentDetailWrapper() {
@@ -54,7 +47,7 @@ function AgentDetailWrapper() {
 export const AgentsOrganization: React.FC = () => {
   return (
     <Routes>
-      <Route index element={<AgentsListPage />} />
+      <Route index element={<AgentsListRedirect />} />
       <Route path=":projectName/:agentName" element={<AgentDetailWrapper />} />
       <Route path="*" element={<Navigate to="." replace />} />
     </Routes>
