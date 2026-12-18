@@ -114,8 +114,8 @@ func loadSettings(path string, known []backends.Setting) (func(string) string, e
 }
 
 // readSettingsFile reads a YAML mapping of sections, each a mapping of names
-// to scalar values (clickhouse: {url: ...}), as amp.yaml is written. A key is
-// named by its dotted path, clickhouse.url.
+// to scalar values (query: {core_host: ...}), as amp.yaml is written. A key is
+// named by its dotted path, query.core_host.
 func readSettingsFile(path string, known []backends.Setting) (map[string]string, error) {
 	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
 	if err != nil {
@@ -132,7 +132,7 @@ func readSettingsFile(path string, known []backends.Setting) (map[string]string,
 		case raw[section] == nil && !strings.Contains(section, "."):
 			continue
 		case !ok || strings.Contains(section, "."):
-			return nil, fmt.Errorf("observability: settings file %s: unknown setting %q; settings are nested under their section, as clickhouse: then url:", path, section)
+			return nil, fmt.Errorf("observability: settings file %s: unknown setting %q; settings are nested under their section, as query: then core_host:", path, section)
 		}
 		for _, name := range slices.Sorted(maps.Keys(names)) {
 			k := section + "." + name
