@@ -75,6 +75,21 @@ describe("EditMCPServer", () => {
     expect(await screen.findByText("at /org/acme/mcp-servers/view/orders")).toBeInTheDocument();
   });
 
+  it("keeps a project server's project, which the API refuses to change", async () => {
+    hoisted.server = { ...hoisted.server, data: { ...server, projectName: "web" } };
+    renderWithProviders(<EditMCPServer />, {
+      path: "/org/acme/project/web/mcp-servers/view/orders/edit",
+      route: "/org/:orgId/project/:projectId/mcp-servers/view/:mcpServerId/edit",
+    });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Orders API" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalled());
+    expect(hoisted.update.mutateAsync.mock.calls[0][0].body.projectName).toBe("web");
+    expect(
+      await screen.findByText("at /org/acme/project/web/mcp-servers/view/orders"),
+    ).toBeInTheDocument();
+  });
+
   it("needs a name", () => {
     renderPage();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "" } });

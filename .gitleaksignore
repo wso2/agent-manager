@@ -55,3 +55,7 @@ c8186be04d89871e3c9f4d19b5f36a18fa7277c6:deployments/compose/db/postgres/schema.
 c8186be04d89871e3c9f4d19b5f36a18fa7277c6:deployments/compose/db/postgres/schema.sql:generic-api-key:1329
 c8186be04d89871e3c9f4d19b5f36a18fa7277c6:deployments/compose/db/sqlserver/schema.sql:generic-api-key:1658
 c8186be04d89871e3c9f4d19b5f36a18fa7277c6:deployments/compose/db/sqlserver/schema.sql:generic-api-key:1659
+# Agent Discovery test data, not credentials: fake keys in the test that checks error messages are scrubbed of keys.
+e2c9b042815955e10739e1bb5616a7ef9c1ee483:agent-manager-service/modules/shadowaidiscovery/shadowagents/framework_test.go:aws-access-token:407
+e2c9b042815955e10739e1bb5616a7ef9c1ee483:agent-manager-service/modules/shadowaidiscovery/shadowagents/framework_test.go:aws-access-token:409
+e2c9b042815955e10739e1bb5616a7ef9c1ee483:agent-manager-service/modules/shadowaidiscovery/shadowagents/framework_test.go:generic-api-key:562

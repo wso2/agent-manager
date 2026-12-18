@@ -46,6 +46,14 @@ describe("CommandBlock", () => {
     expect(await screen.findByText("Copied")).toBeInTheDocument();
   });
 
+  it("hides the Copy button when asked, still showing the command", () => {
+    render(
+      <CommandBlock display="scan --id <scan-id>" copyLabel="scan command" showCopyButton={false} />,
+    );
+    expect(screen.getByText("scan --id <scan-id>")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy scan command" })).not.toBeInTheDocument();
+  });
+
   it("copies the real value while showing a placeholder", () => {
     render(
       <CommandBlock

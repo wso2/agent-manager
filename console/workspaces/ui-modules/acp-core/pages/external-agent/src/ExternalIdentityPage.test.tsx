@@ -93,7 +93,7 @@ vi.mock("./AgentIdentitySection", () => ({
   },
 }));
 import { ExternalIdentityPage } from "./ExternalIdentityPage";
-import { useCoreAgentIdentity } from "./identityActivation";
+import { useCoreAgentIdentity, useCoreAgentIdentityEdit } from "./identityActivation";
 const identity: AgentExternalIdentity = {
   source: "trusted_idp",
   issuer: "https://issuer.example.com",
@@ -324,5 +324,14 @@ describe("Core Agent ID tab activation", () => {
     h.loading = true;
     render(<Probe />);
     expect(screen.getByText("undefined")).toBeInTheDocument();
+  });
+});
+describe("Core Agent ID edit route activation", () => {
+  const Probe = () => <div>{String(useCoreAgentIdentityEdit())}</div>;
+  it("keeps external setup reachable alongside the legacy module", () => {
+    h.legacy = true;
+    h.agent!.identity = undefined;
+    render(<Probe />);
+    expect(screen.getByText("true")).toBeInTheDocument();
   });
 });

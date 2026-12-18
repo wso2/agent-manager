@@ -318,7 +318,8 @@ func updateGatewayConfigRow(db *gorm.DB, p *gwmodels.LLMProvider, now time.Time)
 // HasAssociatedProxies reports whether any LLM proxy still references the given provider.
 func (r *LLMProviderRepo) HasAssociatedProxies(ctx context.Context, providerUUID uuid.UUID) (bool, error) {
 	var count int64
-	if err := r.db.WithContext(ctx).Table("mod_ai_gateway_llm_proxies").Where("provider_id = ?", providerUUID).
+	if err := r.db.WithContext(ctx).Table("mod_ai_gateway_llm_proxies").
+		Where("provider_id = ? OR id IN (?)", providerUUID, additionalProviderProxies(r.db, providerUUID)).
 		Count(&count).Error; err != nil {
 		return false, err
 	}
@@ -341,7 +342,7 @@ func (r *LLMProviderRepo) BudgetsUsing(ctx context.Context, ouID, handle string)
 func LLMProxiesUsing(db *gorm.DB, orgUUID, providerID string, limit int) ([]string, int64, error) {
 	base := db.Table("mod_ai_gateway_llm_proxies p").
 		Joins("JOIN mod_ai_gateway_artifacts a ON a.id = p.id AND a.org_id = p.org_id").
-		Where("p.org_id = ? AND p.provider_id = ?", orgUUID, providerID)
+		Where("p.org_id = ? AND (p.provider_id = ? OR p.id IN (?))", orgUUID, providerID, additionalProviderProxies(db, providerID))
 	var total int64
 	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -353,4 +354,10 @@ func LLMProxiesUsing(db *gorm.DB, orgUUID, providerID string, limit int) ([]stri
 		}
 	}
 	return handles, total, nil
+}
+
+// additionalProviderProxies selects the proxies that route to the provider as an additional provider.
+func additionalProviderProxies(db *gorm.DB, providerID any) *gorm.DB {
+	return db.Session(&gorm.Session{NewDB: true}).Table("mod_ai_gateway_llm_proxy_providers").
+		Select("proxy_id").Where("provider_id = ?", providerID)
 }

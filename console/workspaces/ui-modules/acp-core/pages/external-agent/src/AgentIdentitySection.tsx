@@ -70,7 +70,9 @@ export function AgentIdentitySection({
       !!candidate.agentId?.enabled &&
       isAgentIdentityIssuer(candidate.issuer),
   );
-  const provider = providers.find((candidate) => candidate.issuer === value.issuer) ?? providers[0];
+  // An existing identity must not silently switch issuer when its provider is disabled.
+  const provider = providers.find((candidate) => candidate.issuer === value.issuer) ??
+    (value.issuer ? undefined : providers[0]);
   const loading = isLoading || isFetching;
   const claimNames = provider?.agentId?.claims ?? [];
   const current =
@@ -129,6 +131,31 @@ export function AgentIdentitySection({
         description="Retry to check which identity provider is configured for AgentID."
         actions={retry}
       />
+    );
+  if (!provider && value.issuer)
+    return (
+      <Stack spacing={2}>
+        <Alert severity="warning">
+          This agent&apos;s identity provider is no longer enabled for Agent ID.
+          Its stored identity is shown below; choose another provider before
+          saving.
+        </Alert>
+        <Typography sx={{ overflowWrap: "anywhere" }}>Issuer: {value.issuer}</Typography>
+        {value.claims.map((row) => (
+          <Typography key={row.claim} sx={{ overflowWrap: "anywhere" }}>
+            {row.claim}: {row.value}
+          </Typography>
+        ))}
+        {!!providers.length && (
+          <Button variant="outlined" disabled={disabled} onClick={() => onChange({
+            ...value,
+            issuer: providers[0].issuer!,
+            claims: (providers[0].agentId?.claims ?? []).map((claim) => ({ claim, value: "" })),
+          })}>
+            Use enabled provider
+          </Button>
+        )}
+      </Stack>
     );
   if (!provider)
     return (

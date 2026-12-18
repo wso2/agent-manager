@@ -4,18 +4,18 @@ Runs AMP 2.x with Docker Compose, with no Kubernetes, Helm or ingress controller
 
 | Service | What it is | Default URL |
 |---|---|---|
-| `thunder` | ThunderID identity provider | http://thunder.amp.localhost:8080 |
 | `amp-api` | Agent Manager API and console | http://localhost:9000 |
 | `amp-api` (internal) | Gateway control plane (WebSocket, self-signed TLS) | https://localhost:9243 |
 | `gateway-runtime` | AI Gateway (agent traffic) | http://default-default.gateway.localhost:19080 |
 
 Startup, in order:
 
-1. `amp-init` (the `amp-api` image, `amp init thunder … ai-gateway … fileauth …`) generates the secrets nothing sets (client secrets, the admin password) into the `amp-secrets` volume, then writes Agent Manager's ThunderID bootstrap resources (its clients, users, roles and resource servers) from `amp.yaml`: public URLs, client IDs and secrets, default users. Scope lists and role grants come from Agent Manager's own permission catalog. On the first run it also creates the gateway's registration token in the `gateway-config` volume, and keeps all of these afterwards.
-2. `thunder-setup` renders ThunderID's own configuration from its service's environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, the `THUNDER_CORS_ORIGINS` browsers may call it from, and its admin account, `THUNDER_ADMIN_*`), and runs ThunderID's setup when that or amp-init's bootstrap differs from the one last applied. A rerun is additive: it updates AMP's clients, roles and settings and keeps everything else in ThunderID's database. It also sets the admin password to the one in `amp-secrets` again.
-3. `amp-api` (`amp serve`) migrates the core's and every module's tables on SQLite (on PostgreSQL it checks the schema instead), starts each module that is on, and, with file sign-in, gives the trial organization (`DEFAULT_ORG_*`) its `default` environment if needed. The `ai-gateway` module, on by default, then registers the default gateway (its `default_gateway_*` settings in `amp.yaml`) with the token from step 1 ([how the default gateway registers itself](../../docs/platform/ai-gateway.md#how-the-default-gateway-registers-itself)).
-4. `gateway-config` (the `gateway-controller` image, `gateway/render.sh`) renders the gateway's `config.toml` from `gateway/config.toml.tmpl` with that token and its service's environment (`GATEWAY_CONTROLPLANE_URL`, `GATEWAY_CONTROLPLANE_INSECURE`, `GATEWAY_AMP_JWKS_URL`, `GATEWAY_HOST`, and the ThunderID issuer from `THUNDER_PUBLIC_URL` and key set it trusts agent identities from). On the first run it also creates the gateway's admin password, encryption key and listener certificate, and keeps them afterwards. Every file is the gateway user's (10001), readable by it alone.
-5. `gateway-controller` connects to `amp-api` with that token and receives its APIs.
+1. `amp-init` (the `amp-api` image, `amp init ai-gateway … fileauth …`) generates the secrets nothing sets (client secrets, the admin password) into the `amp-secrets` volume and writes the file sign-in accounts from `amp.yaml`. On the first run it also creates the gateway's registration token in the `gateway-config` volume, and keeps all of these afterwards.
+2. `amp-api` (`amp serve`) migrates the core's and every module's tables on SQLite (on PostgreSQL it checks the schema instead), starts each module that is on, and, with file sign-in, gives the trial organization (`DEFAULT_ORG_*`) its `default` environment if needed. The `ai-gateway` module, on by default, then registers the default gateway (its `default_gateway_*` settings in `amp.yaml`) with the token from step 1 ([how the default gateway registers itself](../../docs/platform/ai-gateway.md#how-the-default-gateway-registers-itself)).
+3. `gateway-config` (the `gateway-controller` image, `gateway/render.sh`) renders the gateway's `config.toml` from `gateway/config.toml.tmpl` with that token and its service's environment (`GATEWAY_CONTROLPLANE_URL`, `GATEWAY_CONTROLPLANE_INSECURE`, `GATEWAY_AMP_JWKS_URL`, `GATEWAY_HOST`). On the first run it also creates the gateway's admin password, encryption key and listener certificate, and keeps them afterwards. Every file is the gateway user's (10001), readable by it alone.
+4. `gateway-controller` connects to `amp-api` with that token and receives its APIs.
+
+The stack runs no identity provider; [ThunderID](#thunderid-for-development-and-ci) is an overlay for development and CI.
 
 The base stack keeps no traces. `COMPOSE_PROFILES=observability` in `.env` adds the observability data plane, whose OTel collector agents send spans to directly, with a bundled ClickHouse, or your own: see [Traces](#traces).
 
@@ -36,16 +36,16 @@ Copy-Item .env.example .env
 docker compose up -d --wait
 ```
 
-To run the stack on images you build yourself, for example on a Red Hat UBI base, set `AMP_API_IMAGE` (and any of `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE`, `THUNDER_IMAGE`) in `.env`. [image/](image) has the Dockerfile that builds the `amp` image from a release's `amp` binary, and what any `amp` image must provide.
+To run the stack on images you build yourself, for example on a Red Hat UBI base, set `AMP_API_IMAGE` (and either of `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE`) in `.env`. [image/](image) has the Dockerfile that builds the `amp` image from a release's `amp` binary, and what any `amp` image must provide.
 
 Each file configures one thing:
 
 | File | Configures | Read by |
 |---|---|---|
 | [`amp.yaml`](amp.yaml) | Agent Manager (the control plane) and each module's settings | `amp-init`, `amp-api` |
-| `.env` (optional, from [`.env.example`](.env.example)) | What Compose runs: the optional modules, the bundled gateway and ClickHouse, images, host ports, host names and ThunderID's own settings | Compose |
+| `.env` (optional, from [`.env.example`](.env.example)) | What Compose runs: the optional modules, the bundled gateway and ClickHouse, images, host ports and host names | Compose |
 | [`observability.yaml`](observability.yaml) | The observability data plane: its trace store, and who may read traces | `observability-init` |
-| [`gateway/`](gateway), [`thunder/`](thunder) | The bundled gateway's and ThunderID's own configuration templates | `gateway-config`, `thunder-setup` |
+| [`gateway/`](gateway) | The bundled gateway's own configuration templates | `gateway-config` |
 
 Every key `amp.yaml` takes is in the [configuration reference](../../docs/platform/configuration.md); a value can be a `${env:...}` or `${file:...}` reference. Every value in `.env` has a default. `amp-api` gets only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values `amp.yaml` reads with `${env:STACK_...}`, so most ports and hosts changed in `.env` reach it. The API port also appears in `amp.yaml` (`server.public_url`), so change it there too.
 
@@ -62,7 +62,7 @@ The AI Gateway is always on. `COMPOSE_PROFILES` in `.env` names the optional mod
 
 Two workloads are bundled for a first run and can be left out once you bring your own: `BUNDLED_GATEWAY=0` stops the bundled gateway (the AI Gateway module stays on, so your own gateways still connect; also set `default_gateway_name` in `amp.yaml` to empty so none is registered), and `BUNDLED_CLICKHOUSE=0` stops the bundled ClickHouse when `observability.yaml` names your own. A stack with the AI Gateway module off needs `BUNDLED_GATEWAY=0` as well: the controller has nothing to connect to, exits and restarts, so `docker compose up --wait` fails on it. [amp-core](#amp-core-no-ai-gateway) does this for you.
 
-From a source checkout, `make up` at the repository root builds the Agent Manager images and starts the whole stack; `make dev-up` instead runs the API from source under air (hot reload, via `docker-compose.dev.yml`, built without the embedded console) and the console with `make console` on :3000 (Vite, hot reload). `make help` lists the rest (`down`, `logs`, `reset`, `thunder-reset`, …). Without make, run this from `deployments/compose`:
+From a source checkout, `make up` at the repository root builds the Agent Manager images and starts the whole stack; `make dev-up` instead runs the API from source under air (hot reload, via `docker-compose.dev.yml`, built without the embedded console) and the console with `make console` on :3000 (Vite, hot reload). `make help` lists the rest (`down`, `logs`, `reset`, …). Without make, run this from `deployments/compose`:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build --wait
@@ -76,13 +76,13 @@ Sign in to the console (http://localhost:9000, served by `amp-api`) as `admin` w
 
 `amp secret list` names the generated secrets; they live in the `amp-secrets` volume and are kept across restarts. To choose a secret instead, set it in `amp.yaml` (for example `amp: {admin_password: ...}`, or a `${file:...}` reference); a set value always wins.
 
-The console's settings are `console:` keys in `amp.yaml` (`CONSOLE_<NAME>` fills the `$NAME` of the same name in the console's `config.js`); which of its pages run comes from the modules that are on (`GET /api/v1/config`), and a page of a module that is off shows locked. Behind a reverse proxy, set `server.public_url` to the public origin, and set `THUNDER_CORS_ORIGINS` in `.env` to the console's origin so ThunderID accepts its sign-in calls, and observability-query its trace reads (it defaults to `http://localhost:AMP_API_PORT` and the development console, `http://localhost:CONSOLE_PORT`). ThunderID's public URL is `THUNDER_PUBLIC_URL` in `.env` (default `http://THUNDER_HOST:THUNDER_PORT`); ThunderID, `gateway-config` and `amp-api` (`thunder.base_url` in `amp.yaml`, as `STACK_THUNDER_PUBLIC_URL`) all take it from there.
+The console's settings are `console:` keys in `amp.yaml` (`CONSOLE_<NAME>` fills the `$NAME` of the same name in the console's `config.js`); which of its pages run comes from the modules that are on (`GET /api/v1/config`), and a page of a module that is off shows locked. Behind a reverse proxy, set `server.public_url` to the public origin, and set `CONSOLE_ORIGINS` in `.env` to the console's origin so observability-query accepts its trace reads (it defaults to `http://localhost:AMP_API_PORT` and the development console, `http://localhost:CONSOLE_PORT`).
 
 An environment variable of a setting's name still wins over `amp.yaml`, so a setting given on `amp-api`'s `environment:` in an overlay overrides the file.
 
 `auth.mode` decides how sign-in works and ships as `file`: the API checks the password against `/amp/fileauth/users.yaml` (`file.auth_users_path`) and issues its own tokens, with no identity provider involved. `amp-init` regenerates that file on every start from the admin password and `amp.default_users`, so edit `amp.yaml` and restart rather than the file itself. Sessions last `file.auth_token_ttl` (8 hours) and are not renewed.
 
-File mode suits local and single-operator installs. It has no identity provider, so users, groups, roles, profiles and agent identities are off: the console hides them and the API answers their routes with 409 `IDENTITY_PROVIDER_REQUIRED`. For anything shared, set `auth.mode: idp` to hand sign-in to ThunderID, or to [another identity provider](#connecting-another-identity-provider); the key set the API validates tokens with follows the mode, and those features come on. The MCP endpoints need `idp` too; `amctl` signs in either way, with `amctl login --username admin` in file mode. ThunderID still runs in the stack in either mode, but only `idp` uses it.
+File mode suits local and single-operator installs. It has no identity provider, so users, groups, roles, profiles and agent identities are off: the console hides them and the API answers their routes with 409 `IDENTITY_PROVIDER_REQUIRED`. For anything shared, set `auth.mode: idp` to hand sign-in to [an identity provider](#connecting-an-identity-provider); the key set the API validates tokens with follows the mode, and those features come on. The MCP endpoints need `idp` too; `amctl` signs in either way, with `amctl login --username admin` in file mode.
 
 Agent Manager keeps no table of organizations: a request's organization is the one its token names (`ouId`, `ouHandle`). File sign-in names a trial organization, `default.org_ou_id` (`00000000-0000-0000-0000-000000000001`) with handle `default.org_handle`, and the bundled gateway is registered to it. Switching to an identity provider starts in the provider's own organization, which gets its default environment on its first request and has no gateway until one is registered for it; the trial organization's projects, agents, secrets and gateway stay in the database under the trial id and come back if `auth.mode` returns to `file`. Treat the first run as a trial. An organization's handle should not change once it is in use.
 
@@ -90,7 +90,7 @@ Agent Manager keeps no table of organizations: a request's organization is the o
 
 The bundled gateway is registered to file sign-in's trial organization. A stack that signs in through an identity provider from its first start can register it to the provider's organization instead:
 
-1. Find the provider's organization id, the `ouId` its tokens carry. For the bundled ThunderID it is `01900000-0000-7000-8000-000000000001`; for your own ThunderID it is the id of the organization unit your users belong to (its console, `GET /organization-units`, or the `ouId` claim of one of its tokens).
+1. Find the provider's organization id, the `ouId` its tokens carry. For the [development ThunderID](#thunderid-for-development-and-ci) it is `01900000-0000-7000-8000-000000000001`; for your own ThunderID it is the id of the organization unit your users belong to (its console, `GET /organization-units`, or the `ouId` claim of one of its tokens).
 2. Before the first start, set the sign-in mode and the default organization in `amp.yaml`; the gateway is registered in the default organization:
 
    ```yaml
@@ -100,13 +100,13 @@ The bundled gateway is registered to file sign-in's trial organization. A stack 
      org_ou_id: 01900000-0000-7000-8000-000000000001   # the provider's organization id
    ```
 
-3. Start the stack (`make up`), sign in through the provider, and check that **Infrastructure → Gateways** lists *Default AI Gateway* as active.
+3. Start the stack (`make up THUNDER=1` for the development ThunderID, `make up` for a provider outside the stack), sign in through the provider, and check that **Infrastructure → Gateways** lists *Default AI Gateway* as active.
 
 This works only before the bundled gateway has registered elsewhere. After a trial with file sign-in its registration token belongs to the trial organization, and pointing it at another organization leaves the gateway unregistered: the gateway module keeps retrying and logs "its token's prefix belongs to another token". Register a new gateway for the provider's organization from the console instead (**Add gateway**), and leave the bundled one out with `BUNDLED_GATEWAY=0` in `.env` and an empty `default_gateway_name` in `amp.yaml`.
 
-### Connecting another identity provider
+### Connecting an identity provider
 
-`auth.mode: idp` uses the bundled ThunderID unless `idp.issuer` names another OpenID Connect provider. The API then trusts that provider's tokens and nothing of ThunderID's: it finds the provider's key set through its discovery document (`<issuer>/.well-known/openid-configuration`; a `KEY_MANAGER_JWKS_URL` you set wins, so remove one that names ThunderID's keys), accepts its issuer and the audiences in `idp.audience`, and advertises it to MCP clients as their authorization server.
+With `auth.mode: idp`, `idp.issuer` names the OpenID Connect provider operators sign in through (with the [ThunderID overlay](#thunderid-for-development-and-ci) and no `idp.issuer`, it is that ThunderID). The API trusts that provider's tokens: it finds the provider's key set through its discovery document (`<issuer>/.well-known/openid-configuration`; a `KEY_MANAGER_JWKS_URL` you set wins, so remove one that names ThunderID's keys), accepts its issuer and the audiences in `idp.audience`, and advertises it to MCP clients as their authorization server.
 
 ```yaml
 auth:
@@ -126,7 +126,23 @@ The provider's access tokens must be RS256-signed JWTs that carry:
 
 Most providers add such claims with a mapper or a post-login action; one organization can be a fixed value on the client. `platform.admin_ou_id` (`PLATFORM_ADMIN_OU_ID`) has no default with another provider: until it is set, the cross-organization routes refuse everyone. Register the bundled gateway to the same `ouId` as in [Starting with an identity provider](#starting-with-an-identity-provider).
 
-Today this covers the API, `amctl` and MCP clients. The console still signs in with the ThunderID SDK, and users, groups, roles, profiles and agent identities are administered in the bundled ThunderID, so those work only with it for now.
+Today this covers the API, `amctl` and MCP clients. The console still signs in with the ThunderID SDK, and users, groups, roles and profiles are administered in ThunderID, so those work only with a ThunderID for now: your own, set up with the clients `amp init thunder` writes, or the overlay below. Agent identities come from an identity provider an organization registers for them, in the console.
+
+### ThunderID for development and CI
+
+[`.github/compose/thunder.yml`](../../.github/compose/thunder.yml) adds ThunderID to the stack, as the e2e suites and the console's ThunderID sign-in need. It is CI's test infrastructure, kept outside this folder and the release bundle, with ThunderID's own configuration beside it in `.github/compose/thunder/`; the agent-identity module will bundle ThunderID later. From a source checkout, `make up THUNDER=1` (or `make dev-up THUNDER=1`) starts the stack with it, and `make thunder-restart` and `make thunder-reset` restart it or wipe its data. Without make, from this folder:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml -f ../../.github/compose/thunder.yml up -d --build --wait
+```
+
+| Service | What it is | Default URL |
+|---|---|---|
+| `thunder` | ThunderID identity provider | http://thunder.amp.localhost:8080 |
+
+With the overlay, `amp-init` also writes Agent Manager's ThunderID bootstrap resources (its clients, users, roles and resource servers) from `amp.yaml`: public URLs, client IDs and secrets, default users; scope lists and role grants come from Agent Manager's own permission catalog. `thunder-setup` then renders ThunderID's own configuration from its service's environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, the `CONSOLE_ORIGINS` browsers may call it from; its admin account is the fixed `admin` user, with Agent Manager's admin password), and runs ThunderID's setup when that or amp-init's bootstrap differs from the one last applied. A rerun is additive: it updates AMP's clients, roles and settings and keeps everything else in ThunderID's database. It also sets the admin password to the one in `amp-secrets` again. `amp-api` starts once ThunderID is up, and the bundled gateway also trusts ThunderID's tokens for agent identities.
+
+ThunderID's public URL, the issuer of its tokens, is `THUNDER_PUBLIC_URL` in `.env` (default `http://THUNDER_HOST:THUNDER_PORT`, `thunder.amp.localhost:8080`); ThunderID, `gateway-config` and `amp-api` (`thunder.base_url` in `amp.yaml`, as `STACK_THUNDER_PUBLIC_URL`) all take it from there, and `amp-api` dials it at `thunder.resolve_to_host`. `THUNDER_IMAGE` replaces its image. To sign in through it, set `auth.mode: idp` in `amp.yaml`, as [docs/testing.md](../../docs/testing.md#running-the-suites-that-need-a-stack) shows; `.env` doesn't reach `amp-api`. amp-core doesn't run with the overlay.
 
 ### amp-core (no AI Gateway)
 
@@ -292,20 +308,20 @@ The bundled gateway keeps what it has counted (budget spend and request costs) i
 
 ## Host names
 
-Browsers resolve `*.localhost` to 127.0.0.1, so the public URLs above work from the host. Inside Docker, curl and some other clients also pin `*.localhost` to loopback, so containers call each other by service name (`thunder`, `amp-api`, `gateway-runtime`). ThunderID's public URL is still the token issuer everywhere; the API dials it through `thunder.resolve_to_host`.
+Browsers resolve `*.localhost` to 127.0.0.1, so the public URLs above work from the host. Inside Docker, curl and some other clients also pin `*.localhost` to loopback, so containers call each other by service name (`amp-api`, `gateway-runtime`).
 
 ## Stop and reset
 
 ```bash
 docker compose down        # keep data
-docker compose down -v     # delete all data, including ThunderID users and the SQLite database
+docker compose down -v     # delete all data, including the SQLite database
 make down / make reset     # the same, whatever COMPOSE_PROFILES says now
 ```
 
 ## Files
 
 - `secrets/` — files `amp.yaml` reads by `${file:/run/secrets/...}` reference, such as the OpenBao or HashiCorp Vault token; git-ignored.
-- `docker-compose.yml` — every service: Agent Manager, ThunderID, the bundled gateway, and the optional modules' containers in their profiles.
+- `docker-compose.yml` — every service: Agent Manager, the bundled gateway, and the optional modules' containers in their profiles.
 - `amp.yaml` — Agent Manager's settings, read by `amp-init` and `amp-api`.
 - `.env.example` — what Compose runs, images, ports and host names; copy to `.env` to change them.
 - `observability.yaml` — the observability data plane's settings, read by `observability-init`.
@@ -316,6 +332,5 @@ make down / make reset     # the same, whatever COMPOSE_PROFILES says now
 - `docker-compose.core.yml` — the amp-core binary, without the gateway (`make up-core`). Not in the release bundle.
 - `db/postgres/schema.sql` — the PostgreSQL tables, generated by `make schema`; [db/postgres/README.md](db/postgres/README.md) explains how to apply it.
 - `scripts/smoke.sh`, `scripts/smoke-observability.sh` — the smoke tests (`make smoke`, `make smoke-observability`).
-- `thunder/` — ThunderID's own configuration: `entrypoint.sh` renders `deployment.yaml`, its console and gate `config.js` and its CORS, admin and System resource server bootstrap documents (`bootstrap/`) from the service's environment, adds the bootstrap resources `amp-init` generated (templates in `agent-manager-service/ampinit`), and runs ThunderID's setup or server.
 - `gateway/config.toml.tmpl` and `gateway/render.sh` — the gateway's `config.toml`, its `gateway-runtime.toml` (the same with the policy engine's tracing on, which `gateway-runtime` reads with the `observability` profile), and the `gateway-config` service that renders them.
 - `gateway/model_prices.json` — LLM pricing data for the gateway's cost policies.

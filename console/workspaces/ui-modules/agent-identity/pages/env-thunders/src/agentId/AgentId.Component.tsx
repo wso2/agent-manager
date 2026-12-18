@@ -51,10 +51,12 @@ import {
   ShieldOff,
   Trash,
 } from "@wso2/oxygen-ui-icons-react";
-import { useParams, useSearchParams } from "react-router-dom";
-import { IDENTITY_ENV_PARAM, type ThunderGroup, type ThunderRole } from "@agent-management-platform/types";
-import { PageLayout, TextInput } from "@agent-management-platform/views";
+import { Link, generatePath, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { absoluteRouteMap, IDENTITY_ENV_PARAM, type ThunderGroup, type ThunderRole } from "@agent-management-platform/types";
+import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { PageLayout, TextInput, returnToState } from "@agent-management-platform/views";
 import {
+  useRouteAgent,
   useAddAgentIdentityGroupMembers,
   useAddAgentIdentityRoleAssignees,
   useListAgentIdentityAgents,
@@ -729,6 +731,14 @@ export const AgentIdComponent: React.FC = () => {
     agentId: string;
   }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const { data: agent } = useRouteAgent();
+  const { canWrite: canEditAgent } = useResourceAccess("agent");
+  const externalIdentityHref = generatePath(
+    absoluteRouteMap.children.org.children.projects.children.agents.children.agentId
+      .children.edit.path,
+    { orgId: orgId ?? "", projectId: projectId ?? "", agentId: agentId ?? "" },
+  );
 
   const {
     environments: orgEnvs,
@@ -820,7 +830,23 @@ export const AgentIdComponent: React.FC = () => {
         ) : undefined
       }
     >
-      <Stack spacing={2}>{content}</Stack>
+      <Stack spacing={2}>
+        {agent?.provisioning.type === "external" && !agent.identity && (
+          <Alert severity="info" action={canEditAgent ? (
+            <Button
+              component={Link}
+              to={externalIdentityHref}
+              state={returnToState(location)}
+              variant="outlined"
+            >
+              Configure external identity
+            </Button>
+          ) : undefined}>
+            Bring an identity from a trusted provider for this agent.
+          </Alert>
+        )}
+        {content}
+      </Stack>
     </PageLayout>
   );
 };

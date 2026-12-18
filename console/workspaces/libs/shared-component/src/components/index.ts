@@ -31,6 +31,8 @@ export * from "./ManagedBadge";
 export * from "./GatewayHostingChip";
 export * from "./EnvironmentCard";
 export * from "./OverviewSectionCard";
+export * from "./AgentPageParts";
+export * from "./ListFilterBar";
 export * from "./IsolationTierIndicator";
 export * from "./InvokeEndpoints";
 export * from "./ConfirmationDialog";
@@ -109,3 +111,4 @@ export {
 export { EnvironmentVariablesReference } from "./EnvironmentVariablesReference/EnvironmentVariablesReference";
 export * from './LLMProviderForm';
 export * from './MCPLogo';
+export * from './MCPServerConnect';

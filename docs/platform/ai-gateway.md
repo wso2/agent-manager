@@ -53,7 +53,7 @@ What it already does as a module:
   | `GATEWAY_TOKEN` | The registration token; unset, the one `amp init` wrote (below). The standalone gateway (`gateway-standalone/`) sets it. |
   | `GATEWAY_AMP_JWKS_URL` | Agent Manager's public key set, which the gateway checks the tokens Agent Manager issues against. Required. |
   | `GATEWAY_HOST`, `GATEWAY_LISTENER_PORT` | The host agents reach the gateway at, which its listener certificate and MCP authorization name, and the runtime's port (`19080`). The host is required. |
-  | `GATEWAY_THUNDER_ISSUER`, `GATEWAY_THUNDER_JWKS_URL` | The platform ThunderID, trusted for agent identities as the `ThunderKeyManager` key manager. Optional, but set together; Compose sets the issuer from `THUNDER_PUBLIC_URL`, ThunderID's own public URL, which `amp-api` also takes as `thunder.base_url`, so the three cannot drift. Without them the gateway trusts no platform identity provider, so Agent Identity on MCP proxies is unavailable there, as on any self-hosted gateway. |
+  | `GATEWAY_THUNDER_ISSUER`, `GATEWAY_THUNDER_JWKS_URL` | The platform ThunderID, trusted for agent identities as the `ThunderKeyManager` key manager. Optional, but set together; Compose sets them only with the ThunderID overlay (`.github/compose/thunder.yml`), the issuer from `THUNDER_PUBLIC_URL`, ThunderID's own public URL, which `amp-api` also takes as `thunder.base_url`, so the three cannot drift. Without them the gateway trusts no platform identity provider, so Agent Identity on MCP proxies is unavailable there, as on any self-hosted gateway. |
   | `GATEWAY_ADMIN_PASSWORD` | The gateway's admin password; generated on the first run and kept when unset. |
   | `GATEWAY_FILE_OWNER` | The `uid:gid` every file is given (`10001:10001`, the gateway's user). |
 
@@ -176,19 +176,8 @@ Each write of a credential is a new version. Rotating it redeploys the artifacts
 
 ## Console OAuth screens for MCP proxies
 
-For an MCP proxy using an external issuer, Security shows the trusted issuers
-and deployed gateway audience. Authorization has Tools and Claims views. A
-claim is a token key/value pair assigned to one or more tools; a tool can
-require multiple claims. Create and edit use the same drawer, and deleting a
-claim removes that pair from every tool when the page is saved. Claims must be
-assigned to at least one tool because the issuer API stores rules on tools.
-The page's Save action persists issuer and tool-rule changes together.
+For an MCP proxy using an external issuer, Security shows the organization's identity providers and deployed gateway audience. Authorization has Tools and Claims views. A claim is a token key/value pair assigned to one or more tools; a tool can require multiple claims. Create and edit use the same drawer, and deleting a claim removes that pair from every tool when the page is saved. Claims must be assigned to at least one tool because the issuer API stores rules on tools. The page's Save action persists issuer and tool-rule changes together.
 
-Test a token decodes it locally and reports the matching tools with a summary.
-It does not verify the signature or call the gateway. The optional permission
-claim override is for gateways configured to extract permissions from a
-nonstandard token claim; the default check reads `scope` and `scp`.
+Test a token decodes it locally and reports the matching tools with a summary. It does not verify the signature or call the gateway. The optional permission claim override is for gateways configured to extract permissions from a nonstandard token claim; the default check reads `scope` and `scp`.
 
-On an external agent's Agent ID page, MCP access requirements lists each MCP
-the agent is connected to with the claims every tool requires of the agent's
-token.
+On an external agent's Agent ID page, MCP access requirements lists each MCP the agent is connected to with the claims every tool requires of the agent's token.

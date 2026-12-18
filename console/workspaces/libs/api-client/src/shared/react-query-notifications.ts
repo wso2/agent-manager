@@ -493,7 +493,8 @@ export function useApiMutation<
         });
       }
 
-      onSuccess?.(data, variables, onMutateResult, context);
+      // Returned so the mutation settles only once a promise it returns does, such as a refetch.
+      return onSuccess?.(data, variables, onMutateResult, context);
     },
     onError: (error, variables, onMutateResult, context) => {
       // An expired session is handled even when the caller shows errors itself

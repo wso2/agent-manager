@@ -20,6 +20,7 @@ const ampScopes = [
   'amp:llm_provider_template:update amp:llm_provider_template:delete',
   'amp:llm_provider:create amp:llm_provider:read amp:llm_provider:update amp:llm_provider:delete',
   'amp:mcp_server:create amp:mcp_server:read amp:mcp_server:update amp:mcp_server:delete',
+  'amp:catalog_item:read',
   'amp:ai_gateway:gateway:create amp:ai_gateway:gateway:read amp:ai_gateway:gateway:update',
   'amp:ai_gateway:gateway:delete amp:ai_gateway:gateway:token_manage',
   'amp:ai_gateway:llm_provider_gateway:read amp:ai_gateway:llm_provider_gateway:update',
@@ -58,6 +59,8 @@ const ampScopes = [
   'amp:ai_hub:publication:read amp:ai_hub:publication:draft_read amp:ai_hub:publication:draft_update',
   'amp:ai_hub:publication:mcp_proxy_publish',
   'amp:ai_hub:publication:agent_publish',
+  'amp:shadow_ai_discovery:finding:read amp:shadow_ai_discovery:finding:create',
+  'amp:shadow_ai_discovery:finding:update amp:shadow_ai_discovery:finding:delete',
 ].join(' ');
 
 /** A token for the API's machine client, from ThunderID's client_credentials grant. */

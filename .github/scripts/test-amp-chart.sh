@@ -70,6 +70,11 @@ modules() { helm template amp "$chart" "$@" | grep -A1 'name: AMP_MODULES' | sed
 check "modules: default" test "$(modules)" = ai-gateway
 check "modules: observability" test "$(modules -f "$chart/ci/observability-values.yaml")" = ai-gateway,observability
 check "modules: ai-hub" test "$(modules --set modules.ai-hub.enabled=true)" = ai-gateway,ai-hub
+shadow="$(helm template amp "$chart" --set modules.shadow-ai-discovery.enabled=true \
+	--set modules.shadow-ai-discovery.scannerImage=example.com/scanner:1.0.0)"
+check "modules: shadow-ai-discovery" grep -qx '              value: "ai-gateway,shadow-ai-discovery"' <<<"$shadow"
+check "shadow-ai-discovery: its scanner image" grep -q 'scanner_image: example.com/scanner:1.0.0' <<<"$shadow"
+none "shadow-ai-discovery: no scanner image by default" "$(helm template amp "$chart")" -q scanner_image
 check "modules: none" test "$(modules --set modules.ai-gateway.enabled=false)" = none
 refuses "observability needs its URLs" modules.observability --set modules.observability.enabled=true
 obs="$(helm template amp "$chart" -f "$chart/ci/observability-values.yaml")"

@@ -18,17 +18,25 @@
 
 import { PageLayout, StateNotice } from "@agent-management-platform/views";
 import { Network } from "@wso2/oxygen-ui-icons-react";
+import { useParams } from "react-router-dom";
+import { A2AProxyTable } from "./subComponents/A2AProxyTable";
 import { ProxiesTabs } from "./subComponents/ProxiesTabs";
 
+/** The A2A proxies tab: a project's proxies. The organization has no list of them yet. */
 export function A2AProxiesOrganization() {
+  const { projectId } = useParams<{ projectId?: string }>();
   return (
     <PageLayout title="Proxies" disableIcon>
       <ProxiesTabs active="a2a" />
-      <StateNotice
-        icon={Network}
-        title="A2A proxies are coming soon"
-        description="Serve A2A agents through the AI Gateway, with their own policies and keys."
-      />
+      {projectId ? (
+        <A2AProxyTable />
+      ) : (
+        <StateNotice
+          icon={Network}
+          title="A2A proxies are coming soon"
+          description="Serve A2A agents through the AI Gateway, with their own policies and keys."
+        />
+      )}
     </PageLayout>
   );
 }

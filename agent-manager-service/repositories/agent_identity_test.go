@@ -26,6 +26,7 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -556,6 +557,16 @@ func TestFirstIdentityReleasesUnprovisionedBindingsOnly(t *testing.T) {
 		Updates(map[string]any{"attempt_count": 1, "last_error": "response lost"}).Error)
 	require.ErrorIs(t, setIdentity("attempted"), utils.ErrAgentHasAMPCredentials, "a pending binding an attempt reached")
 	assert.Equal(t, 1, rows("attempted"))
+
+	// A manual retry clears the attempt count, but keeps a scheduled retry.
+	// That row may still correspond to an identity already created in Thunder.
+	bind("retried")
+	require.NoError(t, db.GetDB().Model(&models.AgentThunderClient{}).
+		Where("org_id = ? AND agent_id IN (?)", ou,
+			db.GetDB().Model(&models.Agent{}).Select("id").Where("org_id = ? AND name = ?", ou, "retried")).
+		Updates(map[string]any{"attempt_count": 0, "last_error": "", "next_retry_at": time.Now()}).Error)
+	require.ErrorIs(t, setIdentity("retried"), utils.ErrAgentHasAMPCredentials)
+	assert.Equal(t, 1, rows("retried"))
 
 	bind("provisioned")
 	require.NoError(t, db.GetDB().Model(&models.AgentThunderClient{}).

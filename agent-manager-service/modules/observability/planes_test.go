@@ -103,6 +103,13 @@ func (f *fakeHost) RevokeCredential(_ context.Context, id string) error {
 	return nil
 }
 
+// orgFailsCore is planesCore whose organization reads fail.
+type orgFailsCore struct{ planesCore }
+
+func (orgFailsCore) GetOrg(context.Context, string) (modkit.Org, error) {
+	return modkit.Org{}, errors.New("the database is unavailable")
+}
+
 // planesCore is keysCore with organization C, its agent "bot3" and its default environment.
 type planesCore struct{ keysCore }
 
@@ -445,8 +452,12 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 	v := a.planeView(t, orgA)
 	assert.True(t, v.Serving)
 	assert.NotNil(t, v.FirstOpenedAt)
-	assert.Equal(t, []PlaneOrganization{{ID: orgA, Owner: true, JoinedAt: v.Organizations[0].JoinedAt}}, v.Organizations)
+	assert.Equal(t, []PlaneOrganization{{ID: orgA, Handle: "acme", Owner: true, JoinedAt: v.Organizations[0].JoinedAt}}, v.Organizations)
 	assert.NotContains(t, a.call(a.p.getPlane, orgA, "", "").body, made.Credential)
+	a.p.core = func() modkit.CoreAPI { return orgFailsCore{planesCore{}} }
+	assert.Empty(t, a.planeView(t, orgA).Organizations[0].Handle, "with no handle to read the ID shows")
+	assert.Contains(t, a.logs.String(), "reading the plane owner's handle failed")
+	a.p.core = func() modkit.CoreAPI { return planesCore{} }
 
 	second := a.open(t, made.Credential, "q-1")
 	assert.Equal(t, []string{orgA}, a.moved(), "a plane's later connections move nothing")
@@ -524,44 +535,91 @@ func TestEachMessageGoesOnlyToThePlaneThatServesItsOrganization(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
 	a := planesOn(t, db, core, true)
+	// A key request takes its key.sign back when its wait ends, so each call waits until its plane has the message.
+	a.keys.wait = time.Minute
 	ctx := context.Background()
 	shared := a.open(t, core.newCredential(QueryWorkload, ""), "q-shared")
 	_, credA := a.connectPlane(t, orgA)
 	_, credB := a.connectPlane(t, orgB)
 	connA, connB := a.open(t, credA, "q-0"), a.open(t, credB, "q-0")
-	drain(shared)
-	drain(connA)
-	drain(connB)
+	assert.Equal(t, obsproto.KindPlaneOrgs, connA.next().Kind)
+	assert.Equal(t, obsproto.KindPlaneOrgs, connB.next().Kind)
+	cancelled := func() string {
+		msg := shared.next()
+		require.Equal(t, obsproto.KindKeyCancel, msg.Kind)
+		var c obsproto.KeyCancel
+		require.NoError(t, json.Unmarshal(msg.Body, &c))
+		return c.OrgID
+	}
+	assert.ElementsMatch(t, []string{orgA, orgB}, []string{cancelled(), cancelled()},
+		"the shared plane cancels the gateway keys of the organizations that opened their own planes")
+
+	type received struct {
+		conn  *testPlane
+		kinds map[string]int
+	}
+	planes := map[string]received{orgA: {connA, map[string]int{}}, orgB: {connB, map[string]int{}}, orgC: {shared, map[string]int{}}}
+	read := func(org string, msg obsproto.Message) {
+		var named struct {
+			OrgID string `json:"orgId"`
+		}
+		require.NoError(t, json.Unmarshal(msg.Body, &named))
+		assert.Equal(t, org, named.OrgID, "a %s about another organization", msg.Kind)
+		planes[org].kinds[msg.Kind]++
+	}
+	// unanswered runs a key call until the organization's plane gets its key.sign, then gives the call up.
+	unanswered := func(org string, call func(context.Context) error) {
+		callCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- call(callCtx) }()
+		for {
+			msg := planes[org].conn.next()
+			read(org, msg)
+			if msg.Kind == obsproto.KindKeySign {
+				break
+			}
+		}
+		cancel()
+		assert.ErrorIs(t, <-done, spankeyv1.ErrNoAnswer)
+	}
 
 	agents := map[string]string{orgA: "bot", orgB: "other", orgC: "bot3"}
 	agentIDs := map[string]string{orgA: agent1, orgB: agent2, orgC: agent3}
 	for _, org := range []string{orgA, orgB, orgC} {
-		_, err := a.keys.AgentKey(ctx, spankeyv1.AgentKeyRequest{OrgID: org, Project: "shop", Agent: agents[org]})
-		assert.ErrorIs(t, err, spankeyv1.ErrNoAnswer)
-		_, err = a.keys.GatewayKey(ctx, spankeyv1.GatewayKeyRequest{OrgID: org, GatewayID: gateway1})
-		assert.ErrorIs(t, err, spankeyv1.ErrNoAnswer)
+		unanswered(org, func(ctx context.Context) error {
+			_, err := a.keys.AgentKey(ctx, spankeyv1.AgentKeyRequest{OrgID: org, Project: "shop", Agent: agents[org]})
+			return err
+		})
+		unanswered(org, func(ctx context.Context) error {
+			_, err := a.keys.GatewayKey(ctx, spankeyv1.GatewayKeyRequest{OrgID: org, GatewayID: gateway1})
+			return err
+		})
 		require.NoError(t, a.keys.CancelGatewayKeys(ctx, nil, spankeyv1.GatewayKeyCancel{OrgID: org, GatewayID: gateway1}))
 		deleted, err := json.Marshal(map[string]string{"id": agentIDs[org], "orgId": org})
 		require.NoError(t, err)
 		require.NoError(t, deletes{db: a.db, copy: settingsCopy{db: a.db, hub: a.hub}, log: a.log}.agentDeleted(ctx, modkit.Event{ID: uuid.NewString(), OrgID: org, Data: deleted}))
 	}
 
-	for _, tc := range []struct {
-		conn *testPlane
-		org  string
-	}{{connA, orgA}, {connB, orgB}, {shared, orgC}} {
-		kinds := map[string]int{}
-		for _, msg := range drain(tc.conn) {
-			var named struct {
-				OrgID string `json:"orgId"`
-			}
-			require.NoError(t, json.Unmarshal(msg.Body, &named))
-			assert.Equal(t, tc.org, named.OrgID, "a %s about another organization", msg.Kind)
-			kinds[msg.Kind]++
+	want := map[string]int{obsproto.KindKeySign: 2, obsproto.KindKeyCancel: 2, obsproto.KindAgentDeleted: 1}
+	for _, org := range []string{orgA, orgB, orgC} {
+		p := planes[org]
+		for sum(p.kinds) < sum(want) {
+			read(org, p.conn.next())
 		}
-		assert.Equal(t, map[string]int{obsproto.KindKeySign: 2, obsproto.KindKeyCancel: 2, obsproto.KindAgentDeleted: 1}, kinds,
-			"the plane of %s gets an agent key, a gateway key, the abandoned gateway key's cancel, a cancel and a delete", tc.org)
+		p.conn.quiet("a message beyond the ones about its organization")
+		assert.Equal(t, want, p.kinds,
+			"the plane of %s gets an agent key, a gateway key, the abandoned gateway key's cancel, a cancel and a delete", org)
 	}
+}
+
+// sum is the number of messages kinds counts.
+func sum(kinds map[string]int) int {
+	n := 0
+	for _, v := range kinds {
+		n += v
+	}
+	return n
 }
 
 // TestJoinCodes: a join code works once, for an hour, after the plane opened, and not for the plane's own organization
@@ -611,6 +669,8 @@ func TestJoinCodes(t *testing.T) {
 	assert.Equal(t, obsproto.KindPlaneOrgs, orgs.Kind)
 	assert.Equal(t, obsproto.PlaneOrgs{Orgs: []string{orgA, orgB}}, orgsIn(t, orgs.Body))
 
+	assert.Equal(t, http.StatusConflict, a.call(a.p.connect, orgB, connectBodyOf(orgB), "").code,
+		"an organization on another organization's plane")
 	assert.Equal(t, http.StatusBadRequest, join(orgD, code.Code).code, "a used code")
 	expired := a.joinCode(t, orgA)
 	require.NoError(t, db.Model(&plane{}).Where("id = ?", planeA).Update("join_code_expires_at", dbx.Now().Add(-time.Second)).Error)
@@ -622,7 +682,10 @@ func TestJoinCodes(t *testing.T) {
 	owner := a.planeView(t, orgA)
 	require.Len(t, owner.Organizations, 3)
 	assert.Equal(t, []string{orgA, orgB, orgD}, []string{owner.Organizations[0].ID, owner.Organizations[1].ID, owner.Organizations[2].ID})
+	assert.Equal(t, "acme", owner.Organizations[0].Handle, "the owner shows its handle too")
 	assert.Equal(t, "globex", owner.Organizations[1].Handle)
+	assert.Equal(t, "admin-0a", owner.ConnectedBy)
+	assert.Empty(t, a.planeView(t, orgB).ConnectedBy, "a member doesn't see who connected the plane")
 	assert.NotContains(t, a.logs.String(), code.Code)
 }
 
@@ -956,4 +1019,67 @@ func TestEveryConnectionOfAPlaneGetsItsOrganizations(t *testing.T) {
 	assert.ErrorIs(t, err, spankeyv1.ErrNoAnswer)
 	assert.Equal(t, obsproto.KindKeySign, newer.next().Kind)
 	older.quiet("a key request goes to the newest connection only")
+}
+
+// TestPlaneRoutesRefuseACallerThatNamesNoOrganization: every plane route answers 400 without an organization.
+func TestPlaneRoutesRefuseACallerThatNamesNoOrganization(t *testing.T) {
+	a := planesOn(t, queueDB(t), &fakeCore{}, true)
+	for name, call := range map[string]func() answer{
+		"get":        func() answer { return a.call(a.p.getPlane, "no-org", "", "") },
+		"connect":    func() answer { return a.call(a.p.connect, "no-org", connectBodyOf(orgA), "") },
+		"credential": func() answer { return a.call(a.p.newCredential, "no-org", "", "") },
+		"join code":  func() answer { return a.call(a.p.makeJoinCode, "no-org", "", "") },
+		"join":       func() answer { return a.call(a.p.join, "no-org", `{"code":"`+joinCodePrefix+`x"}`, "") },
+		"remove":     func() answer { return a.call(a.p.removeOrg, "no-org", "", orgB) },
+		"disconnect": func() answer { return a.call(a.p.disconnect, "no-org", "", "") },
+	} {
+		got := call()
+		assert.Equal(t, http.StatusBadRequest, got.code, name)
+		assert.Contains(t, got.body, "the caller names no organization", name)
+	}
+}
+
+// TestConnectRefusesAMissingOrOverlongAddress: each address is required and at most maxAddress long.
+func TestConnectRefusesAMissingOrOverlongAddress(t *testing.T) {
+	a := planesOn(t, queueDB(t), &fakeCore{}, true)
+	body := func(otlp string) string {
+		return fmt.Sprintf(`{"name":"plane","otlpEndpoint":%q,"gatewayOtlpEndpoint":"https://gw.example.com:4319","queryUrl":"https://traces.example.com"}`, otlp)
+	}
+	got := a.call(a.p.connect, orgA, body(""), "")
+	assert.Equal(t, http.StatusBadRequest, got.code)
+	assert.Contains(t, got.body, "otlpEndpoint is required")
+	got = a.call(a.p.connect, orgA, body("https://"+strings.Repeat("a", maxAddress)+".example.com"), "")
+	assert.Equal(t, http.StatusBadRequest, got.code)
+	assert.Contains(t, got.body, fmt.Sprintf("otlpEndpoint is longer than %d characters", maxAddress))
+}
+
+// TestJoiningThePlaneTheOrganizationIsOnIsRefused: a second join of the same plane answers 409.
+func TestJoiningThePlaneTheOrganizationIsOnIsRefused(t *testing.T) {
+	a := planesOn(t, queueDB(t), &fakeCore{}, true)
+	_, credential := a.connectPlane(t, orgA)
+	drain(a.open(t, credential, "q-0"))
+	got := a.call(a.p.join, orgB, `{"code":"`+a.joinCode(t, orgA)+`"}`, "")
+	require.Equal(t, http.StatusOK, got.code, got.body)
+	got = a.call(a.p.join, orgB, `{"code":"`+a.joinCode(t, orgA)+`"}`, "")
+	assert.Equal(t, http.StatusConflict, got.code)
+	assert.Contains(t, got.body, "the organization is on this plane already")
+}
+
+// TestThePlaneViewShowsItsLastReport: a plane with no live connection shows when it last reported, and the report.
+func TestThePlaneViewShowsItsLastReport(t *testing.T) {
+	db := queueDB(t)
+	a := planesOn(t, db, &fakeCore{}, true)
+	planeID, _ := a.connectPlane(t, orgA)
+	reported, newest := time.Now().Add(-time.Minute).UTC().Truncate(time.Second), time.Now().Add(-2*time.Minute).UTC().Truncate(time.Second)
+	require.NoError(t, db.Model(&plane{}).Where("id = ?", planeID).Updates(map[string]any{
+		"store": "clickhouse", "store_reachable": false, "reported_at": reported, "newest_span": newest, "report_error": "the store didn't answer",
+	}).Error)
+	v := a.planeView(t, orgA)
+	require.NotNil(t, v.LastSeenAt)
+	assert.True(t, v.LastSeenAt.Equal(reported))
+	assert.False(t, v.Connected)
+	require.NotNil(t, v.Report)
+	require.NotNil(t, v.Report.NewestSpan)
+	assert.True(t, v.Report.NewestSpan.Equal(newest))
+	assert.Equal(t, "the store didn't answer", v.Report.Error)
 }

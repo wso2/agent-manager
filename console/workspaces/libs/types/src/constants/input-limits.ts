@@ -122,3 +122,10 @@ export const INPUT_LIMITS = {
 } as const;
 
 export type InputLimit = (typeof INPUT_LIMITS)[keyof typeof INPUT_LIMITS];
+
+/**
+ * Room a multipart part takes besides its content, its field name and its
+ * file name: the boundary line and the part's header names and quoting.
+ * Real parts take a few hundred bytes.
+ */
+export const MULTIPART_PART_FRAMING_BYTES = 1024;

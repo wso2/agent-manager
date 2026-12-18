@@ -19,7 +19,10 @@
 import {
   projectAnnotations,
   type A2AProxy,
+  type A2AProxyListResponse,
   type A2AProxyPathParams,
+  type ListA2AProxiesPathParams,
+  type ListA2AProxiesQuery,
   type SetA2AProxyRequest,
 } from "@agent-management-platform/types";
 import {
@@ -48,6 +51,21 @@ export function a2aProxyDocument(params: A2AProxyPathParams, body: SetA2AProxyRe
     metadata: { name: agent, annotations: projectAnnotations(params.projName ?? "") },
     spec: { agent, ...(body.upstreamAuth ? { upstream: { auth: body.upstreamAuth } } : {}) },
   };
+}
+
+/** One page of a project's A2A proxies, by name. */
+export async function listA2AProxies(
+  params: ListA2AProxiesPathParams,
+  query: ListA2AProxiesQuery = {},
+  getToken?: () => Promise<string>,
+): Promise<A2AProxyListResponse> {
+  if (!params.projName) throw new Error("projName is required");
+  const token = getToken ? await getToken() : undefined;
+  const searchParams: Record<string, string> = { project: params.projName };
+  if (query.limit !== undefined) searchParams.limit = String(query.limit);
+  if (query.offset !== undefined) searchParams.offset = String(query.offset);
+  const res = await httpGET(PROXIES, { token, searchParams });
+  return res.json();
 }
 
 // A direct environment answers 404, which the http helpers throw with status 404.

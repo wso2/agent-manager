@@ -24,16 +24,30 @@ import {
   Chip,
   Stack,
   Typography,
+  type Theme,
 } from "@wso2/oxygen-ui";
 import { ChevronDown } from "@wso2/oxygen-ui-icons-react";
 
 type CapabilityItem = Record<string, unknown>;
 
+// Separate rounded cards, as the MCP server's page lists the same capabilities.
+const ACCORDION_SX = {
+  borderRadius: "12px",
+  overflow: "hidden",
+  "&::before": { display: "none" },
+  "& > .MuiAccordionSummary-root": { bgcolor: "transparent" },
+};
+
+const ITEM_SX = (theme: Theme) => ({
+  ...ACCORDION_SX,
+  bgcolor: `rgba(${theme.vars?.palette.primary.mainChannel} / 0.08)`,
+  borderColor: `rgba(${theme.vars?.palette.primary.mainChannel} / 0.35)`,
+});
+
 export interface MCPCapabilitiesViewProps {
   tools?: CapabilityItem[];
   resources?: CapabilityItem[];
   prompts?: CapabilityItem[];
-  sectionTitleVariant?: "subtitle1" | "h6";
   // Access-control status for a tool, e.g. from the ACL policy — Resources/Prompts
   // aren't gated by it here, so this only annotates the Tools section.
   getToolStatus?: (tool: CapabilityItem) => "allowed" | "denied" | undefined;
@@ -43,27 +57,17 @@ export function MCPCapabilitiesView({
   tools = [],
   resources = [],
   prompts = [],
-  sectionTitleVariant = "subtitle1",
   getToolStatus,
 }: MCPCapabilitiesViewProps) {
   return (
-    <Stack>
+    <Stack spacing={1.5}>
       <CapabilitySection
         title="Tools"
         items={tools}
-        titleVariant={sectionTitleVariant}
         getItemStatus={getToolStatus}
       />
-      <CapabilitySection
-        title="Resources"
-        items={resources}
-        titleVariant={sectionTitleVariant}
-      />
-      <CapabilitySection
-        title="Prompts"
-        items={prompts}
-        titleVariant={sectionTitleVariant}
-      />
+      <CapabilitySection title="Resources" items={resources} />
+      <CapabilitySection title="Prompts" items={prompts} />
     </Stack>
   );
 }
@@ -71,12 +75,10 @@ export function MCPCapabilitiesView({
 function CapabilitySection({
   title,
   items,
-  titleVariant,
   getItemStatus,
 }: {
   title: string;
   items: CapabilityItem[];
-  titleVariant: "subtitle1" | "h6";
   getItemStatus?: (item: CapabilityItem) => "allowed" | "denied" | undefined;
 }) {
   const [open, setOpen] = useState(false);
@@ -86,18 +88,20 @@ function CapabilitySection({
     <Accordion
       expanded={open}
       onChange={(_, expanded) => setOpen(expanded)}
+      variant="outlined"
       disableGutters
+      sx={ACCORDION_SX}
     >
       <AccordionSummary expandIcon={<ChevronDown size={18} />}>
         <Stack direction="row" spacing={1} alignItems="center">
-          <Typography variant={titleVariant} fontWeight={600}>
+          <Typography variant="body2" fontWeight={600}>
             {title}
           </Typography>
-          <Chip label={`Total: ${items.length}`} size="small" variant="outlined" />
+          <Chip label={`Total: ${items.length}`} size="small" color="primary" variant="outlined" />
         </Stack>
       </AccordionSummary>
       <AccordionDetails>
-        <Stack>
+        <Stack spacing={1.5}>
           {items.length === 0 ? (
             <Typography variant="body2" color="text.secondary">
               No {title.toLowerCase()} found.
@@ -114,6 +118,7 @@ function CapabilitySection({
                 onChange={(_, expanded) => setExpandedItem(expanded ? key : "")}
                 disableGutters
                 variant="outlined"
+                sx={ITEM_SX}
               >
                 <AccordionSummary expandIcon={<ChevronDown size={16} />}>
                   <Stack direction="row" spacing={1} alignItems="center">

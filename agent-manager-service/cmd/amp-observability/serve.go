@@ -238,7 +238,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	// amp-api shows an open channel as connected, so it opens once reads get in.
 	var deleter *query.Deleter
 	if cleaner != nil {
-		deleter = query.NewDeleter(cleaner, log).ServeOnly(orgs)
+		deleter = query.NewDeleter(cleaner, log)
 	} else {
 		log.Warn("observability-query: no cleaner login; deleted agents' spans and scores stay, and their deletes wait in amp-api until one is set")
 	}

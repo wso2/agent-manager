@@ -16,23 +16,35 @@
  * under the License.
  */
 
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
   list: { data: undefined as unknown, isLoading: false, error: null as unknown },
+  projectList: { data: undefined as unknown, isLoading: false, error: null as unknown },
+  listScoped: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
-  useListMCPServers: () => hoisted.list,
+  useListScopedMCPServers: (params: { projName?: string }) => {
+    hoisted.listScoped(params);
+    return params.projName ? hoisted.projectList : hoisted.list;
+  },
+  useListAllProjects: () => ({
+    data: { list: [{ metadata: { name: "web" }, spec: { displayName: "Web shop" } }] },
+  }),
   useDeleteMCPServer: () => ({ mutate: vi.fn() }),
   useDetachMCPServer: () => ({ mutate: vi.fn() }),
+  useFetchMCPServerInfo: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCreateMCPServer: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 import { renderWithProviders } from "./__test__/renderWithProviders";
 import { MCPServersOrganization } from "./MCPServers.Organization";
+
+const rowOf = (name: string) => screen.getByText(name).closest("tr") as HTMLElement;
 
 const renderPage = (access: Record<string, boolean> = { mcp_server_write: true }) =>
   renderWithProviders(<MCPServersOrganization />, {
@@ -64,9 +76,51 @@ describe("MCPServersOrganization with no servers", () => {
     );
   });
 
+  it("returns to the list on Cancel, with the list as where it was opened", () => {
+    renderPage({ mcp_server_write: true, mcp_server_create: true });
+    fireEvent.click(screen.getByRole("link", { name: "Register MCP server" }));
+    expect(screen.getByRole("link", { name: "Back to MCP servers" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("heading", { name: "Register your first MCP server" })).toBeInTheDocument();
+  });
+
   it("keeps the register button from users who cannot add servers", () => {
     renderPage({ mcp_server_write: false });
     expect(screen.getByRole("heading", { name: "Register your first MCP server" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Register MCP server" })).not.toBeInTheDocument();
+  });
+});
+
+describe("MCPServersOrganization in a project", () => {
+  const renderProjectPage = () =>
+    renderWithProviders(<MCPServersOrganization />, {
+      path: "/org/acme/project/web/mcp-servers",
+      route: "/org/:orgId/project/:projectId/mcp-servers/*",
+      access: { mcp_server_write: true },
+    });
+
+  it("lists the project's servers along with the organization's", () => {
+    const item = (id: string, name: string, projectName?: string) => ({
+      id, name, projectName, upstream: { url: "https://x" },
+    });
+    hoisted.projectList = {
+      data: { servers: [item("o", "Org server"), item("p", "Project server", "web")], total: 2 },
+      isLoading: false,
+      error: null,
+    };
+    renderProjectPage();
+    expect(hoisted.listScoped).toHaveBeenCalledWith({ orgName: "acme", projName: "web" });
+    expect(screen.getByRole("columnheader", { name: "Level" })).toBeInTheDocument();
+    expect(within(rowOf("Org server")).getByText("Organization")).toBeInTheDocument();
+    expect(within(rowOf("Project server")).getByText("Project")).toBeInTheDocument();
+  });
+
+  it("registers into the project from its empty state", () => {
+    hoisted.projectList = { data: { servers: [], total: 0 }, isLoading: false, error: null };
+    renderProjectPage();
+    expect(screen.getByRole("link", { name: "Register MCP server" })).toHaveAttribute(
+      "href",
+      "/org/acme/project/web/mcp-servers/add",
+    );
   });
 });

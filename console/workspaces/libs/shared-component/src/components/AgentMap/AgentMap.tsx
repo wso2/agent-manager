@@ -24,6 +24,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
+  useStore,
   type Edge,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
@@ -59,6 +60,8 @@ export interface AgentMapProps extends AgentMapData, AgentMapAddActions {
   actions?: ReactNode;
   /** Height of the canvas in px. Defaults to 640. */
   height?: number;
+  /** Grows to fill a flex column parent; `height` is then the least the canvas takes. */
+  fill?: boolean;
   /**
    * Items shown per list (interfaces, skills, LLM providers, MCP servers). The rest fold into
    * a "+N" node that opens the whole list in a drawer. Defaults to 5.
@@ -111,15 +114,16 @@ function ZoomControls() {
   );
 }
 
-/** Re-fits whenever the map's shape changes (a config added, the card loaded). */
+/** Re-fits when the map's shape changes (a config added, the card loaded) or its canvas does. */
 function FitOnChange({ shape }: { shape: string }) {
   const { fitView } = useReactFlow();
+  const canvas = useStore((state) => `${state.width}x${state.height}`);
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       void fitView(FIT_VIEW_OPTIONS);
     });
     return () => cancelAnimationFrame(frame);
-  }, [shape, fitView]);
+  }, [shape, canvas, fitView]);
   return null;
 }
 
@@ -163,6 +167,7 @@ export function AgentMap({
   summary,
   actions,
   height = 640,
+  fill = false,
   maxVisible = DEFAULT_MAX_VISIBLE,
   sx,
   agent,
@@ -193,7 +198,11 @@ export function AgentMap({
   return (
     <Card
       variant="outlined"
-      sx={[{ overflow: "hidden" }, ...(Array.isArray(sx) ? sx : [sx])]}
+      sx={[
+        { overflow: "hidden" },
+        fill && { flex: 1, display: "flex", flexDirection: "column" },
+        ...(Array.isArray(sx) ? sx : [sx]),
+      ]}
     >
       <Stack
         direction="row"
@@ -214,7 +223,8 @@ export function AgentMap({
         sx={(theme) => {
           const palette = (theme.vars ?? theme).palette;
           return {
-            height,
+            position: "relative",
+            ...(fill ? { flex: 1, minHeight: height } : { height }),
             // Colours come from the theme, so the map follows light and dark mode.
             "& .react-flow": { "--xy-background-pattern-color": palette.divider },
             "& .react-flow__edge-path": { stroke: palette.text.disabled, strokeWidth: 1.25 },
@@ -235,9 +245,12 @@ export function AgentMap({
           };
         }}
       >
-        <ReactFlowProvider>
-          <AgentMapCanvas nodes={nodes} edges={edges} />
-        </ReactFlowProvider>
+        {/* React Flow takes 100% of its parent, which a grown or least height doesn't give it. */}
+        <Box sx={{ position: "absolute", inset: 0 }}>
+          <ReactFlowProvider>
+            <AgentMapCanvas nodes={nodes} edges={edges} />
+          </ReactFlowProvider>
+        </Box>
       </Box>
       <AgentMapListDrawer kind={openList} data={data} onClose={() => setOpenList(null)} />
     </Card>

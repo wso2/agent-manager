@@ -122,6 +122,8 @@ type APIClient struct {
 
 	SetupAPI *SetupAPIService
 
+	ShadowAIDiscoveryAPI *ShadowAIDiscoveryAPIService
+
 	TelemetryAPI *TelemetryAPIService
 }
 
@@ -178,6 +180,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.PlaneAPI = (*PlaneAPIService)(&c.common)
 	c.SettingsAPI = (*SettingsAPIService)(&c.common)
 	c.SetupAPI = (*SetupAPIService)(&c.common)
+	c.ShadowAIDiscoveryAPI = (*ShadowAIDiscoveryAPIService)(&c.common)
 	c.TelemetryAPI = (*TelemetryAPIService)(&c.common)
 
 	return c

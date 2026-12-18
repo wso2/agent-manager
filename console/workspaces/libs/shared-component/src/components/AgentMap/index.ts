@@ -17,7 +17,7 @@
  */
 
 export { AgentMap, type AgentMapProps } from "./AgentMap";
-export { AgentMapSkeleton, type AgentMapSkeletonProps } from "./AgentMapSkeleton";
+export { AgentMapLoading, type AgentMapLoadingProps } from "./AgentMapLoading";
 export { buildAgentMapLayout, summarizeAgentMap } from "./layout";
 export type {
   AgentMapAddActions,
@@ -25,6 +25,7 @@ export type {
   AgentMapData,
   AgentMapInterface,
   AgentMapListKind,
+  AgentMapAvatar,
   AgentMapResource,
   AgentMapSkill,
 } from "./types";

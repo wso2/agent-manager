@@ -27,5 +27,5 @@ export type ConfigureTabKey = (typeof CONFIGURE_TAB_KEYS)[number];
 // Environment selected on the A2A tab, by name.
 export const CONFIGURE_ENV_PARAM = "env";
 // Which add drawer is open on the Configure Agent page ("llm" or "tools"), so a
-// link (e.g. the overview's setup checklist) can open it directly.
+// link (e.g. the overview's agent map) can open it directly.
 export const CONFIGURE_ADD_PARAM = "add";

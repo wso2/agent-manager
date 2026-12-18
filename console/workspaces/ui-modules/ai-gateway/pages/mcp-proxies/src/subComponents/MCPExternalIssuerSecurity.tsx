@@ -40,7 +40,6 @@ import {
 } from "@agent-management-platform/api-client";
 import {
   globalConfig,
-  type GatewayResponse,
   type IdentityProvider,
   type MCPProxyIssuerDocument,
   type MCPProxyIssuerTool,
@@ -94,16 +93,21 @@ const snapshot = (docs: MCPProxyIssuerDocument[]) =>
         d.spec.issuer,
         d.spec.audience ?? null,
         toolKey(d.spec.tools),
+        d.status?.revision ?? null,
       ]),
   );
-const seed = (docs: MCPProxyIssuerDocument[], legacy: boolean): Draft => ({
+const seed = (
+  docs: MCPProxyIssuerDocument[],
+  legacy: boolean,
+  externalConfigured = false,
+): Draft => ({
   issuers: docs.map((d) => d.spec.issuer!).sort(),
   audience: docs[0]?.spec.audience ?? null,
   audienceChanged: false,
   rules: Object.fromEntries(
     docs.map((d) => [d.spec.issuer!, structuredClone(d.spec.tools ?? [])]),
   ),
-  thunder: docs.length === 0 && legacy,
+  thunder: docs.length === 0 && legacy && !externalConfigured,
 });
 const withoutTrailingSlash = (url: string) => url.replace(/\/+$/, "");
 // shortcut: mirrors the server's buildMCPProxyURL for an org-level proxy, used only until an
@@ -113,16 +117,15 @@ export const mcpProxyURL = (host: string, context = "") => {
   const path = context.trim() ? `${withoutTrailingSlash(context.trim())}/mcp` : "/mcp";
   return withoutTrailingSlash(base.includes("://") ? base : `https://${base}`) + path;
 };
-// Organization identity providers with an issuer, one per issuer, once every
-// selected gateway exists. The platform identity provider is left out: the API
-// refuses its issuer, whose rules are the proxy scopes.
-function trustedOnAll(
+// Organization identity providers with an issuer, one per issuer. Gateway
+// placement is validated from the proxy; gateway-read access is optional.
+// This list does not prove that a gateway has a key manager for the issuer.
+// The platform identity provider is left out: the API refuses its issuer.
+function availableOrganizationIssuers(
   names: readonly string[],
-  gateways: GatewayResponse[],
   providers: IdentityProvider[],
 ) {
-  if (!names.length || names.some((name) => !gateways.some((g) => g.name === name)))
-    return [];
+  if (!names.length) return [];
   const platform = withoutTrailingSlash(globalConfig?.authConfig?.baseUrl ?? "");
   return providers.filter(
     (p, i, all) =>
@@ -154,6 +157,15 @@ export function MCPExternalIssuerSecurity({
     update = useUpdateMCPProxyIssuer(),
     remove = useDeleteMCPProxyIssuer();
   const baseline = useRef<MCPProxyIssuerDocument[] | null>(null);
+  // A write was stored but the gateway deployment failed or could not be confirmed. It outlives
+  // Discard, which reloads the draft but confirms nothing about the gateway; only a write that
+  // re-applies the deployment clears it.
+  const deploymentPending = useRef(false);
+  const [deploymentNote, setDeploymentNote] = useState("");
+  const deploymentNoteText = useRef("");
+  // Set when this save's own write left the deployment unapplied or unconfirmed.
+  const deploymentFlagged = useRef(false);
+  const externalAuthMode = useRef(false);
   const [saved, setSaved] = useState<MCPProxyIssuerDocument[] | null>(null);
   const [draft, setDraft] = useState<Draft>(() => seed([], legacyAvailable));
   const [pending, setPending] = useState(false),
@@ -183,7 +195,7 @@ export function MCPExternalIssuerSecurity({
               toolKey(visibleRules(rulesOf(d.spec.issuer!))),
         ))) ||
     pending;
-  const dirty = !!changed;
+  const dirty = !!changed || deploymentNote !== "";
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
@@ -202,18 +214,19 @@ export function MCPExternalIssuerSecurity({
     },
     [controllerRef, onDirtyChange],
   );
-  const adopt = (docs: MCPProxyIssuerDocument[]) => {
+  const adopt = (docs: MCPProxyIssuerDocument[], externalConfigured = false) => {
+    externalAuthMode.current = externalConfigured || docs.length > 0;
     baseline.current = structuredClone(docs);
     setSaved(structuredClone(docs));
-    setDraft(seed(docs, legacyAvailable));
+    setDraft(seed(docs, legacyAvailable, externalAuthMode.current));
     setGeneration((g) => g + 1);
     setPending(false);
     setFailure("");
   };
-  const sourceKey = list.data ? snapshot(list.data.list) : "";
+  const sourceKey = list.data ? `${snapshot(list.data.list)}:${!!list.data.externalAuthConfigured}` : "";
   useEffect(() => {
     if (list.data && !list.error && !dirty && !lock.current && !pending)
-      adopt(list.data.list);
+      adopt(list.data.list, !!list.data.externalAuthConfigured);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- adopt only clean server snapshots
   }, [sourceKey, list.error, dirty, pending, legacyAvailable]);
   const trustNames = [
@@ -229,9 +242,8 @@ export function MCPExternalIssuerSecurity({
         .flatMap((e) => e.gateways ?? []),
     ]),
   ];
-  const trusted = trustedOnAll(
+  const trusted = availableOrganizationIssuers(
     trustNames,
-    gateways.data?.gateways ?? [],
     providers.data?.list ?? [],
   );
   const selectedGateways = (gateways.data?.gateways ?? []).filter((g) =>
@@ -263,14 +275,14 @@ export function MCPExternalIssuerSecurity({
   const loading =
     list.isLoading ||
     providers.isLoading ||
-    gateways.isLoading ||
     saved === null;
-  const loadError = list.error || providers.error || gateways.error;
+  const loadError = list.error || providers.error;
   const blocked = disabled || saving || !canWrite;
   const refresh = async () => {
     const result = await list.refetch();
     if (result.error || !result.data)
       throw new Error("Could not refresh issuer settings. Retry.");
+    externalAuthMode.current = !!result.data.externalAuthConfigured || result.data.list.length > 0;
     return result.data.list;
   };
   const expected = (docs: MCPProxyIssuerDocument[]) => {
@@ -278,6 +290,50 @@ export function MCPExternalIssuerSecurity({
       throw new Error(
         "Issuer settings changed on the server. Discard and reload before saving.",
       );
+  };
+  const flagDeployment = (confirmedFailure: boolean) => {
+    deploymentPending.current = true;
+    deploymentFlagged.current = true;
+    deploymentNoteText.current =
+      (confirmedFailure
+        ? "Issuer settings were saved, but gateway deployment failed."
+        : "Issuer settings were saved, but gateway deployment could not be confirmed.") +
+      " Save again to re-apply it, or redeploy the proxy.";
+    setDeploymentNote(deploymentNoteText.current);
+  };
+  const errorCode = (error: unknown) => (error as { body?: { code?: string } })?.body?.code;
+  const reconcileCommitted = async (
+    previous: MCPProxyIssuerDocument[],
+    target: MCPProxyIssuerDocument | null,
+    expectedSpec?: MCPProxyIssuerDocument["spec"],
+  ) => {
+    try {
+      const current = await refresh();
+      // Only the requested write may differ; never adopt another writer's changes.
+      const oldName = target?.metadata.name;
+      const untouched = previous.filter((d) => d.metadata.name !== oldName);
+      const expectedCount = previous.length + (target ? (expectedSpec ? 0 : -1) : 1);
+      if (current.length !== expectedCount) return false;
+      if (untouched.some((old) => {
+        const next = current.find((d) => d.metadata.name === old.metadata.name);
+        return !next || snapshot([next]) !== snapshot([old]);
+      })) return false;
+      const reconciled = current.filter(
+        (d) => !untouched.some((old) => old.metadata.name === d.metadata.name),
+      );
+      if (expectedSpec) {
+        if (reconciled.length !== 1 ||
+          (target && reconciled[0].metadata.name !== oldName) ||
+          reconciled[0].spec.issuer !== expectedSpec.issuer ||
+          (reconciled[0].spec.audience ?? null) !== (expectedSpec.audience ?? null) ||
+          toolKey(reconciled[0].spec.tools) !== toolKey(expectedSpec.tools)) return false;
+      } else if (reconciled.length) return false;
+      baseline.current = structuredClone(current);
+      setSaved(structuredClone(current));
+      return true;
+    } catch {
+      return false;
+    }
   };
   const save = async () => {
     if (lock.current || !canWrite || disabled)
@@ -289,27 +345,34 @@ export function MCPExternalIssuerSecurity({
     setFailure("");
     setPending(true);
     const done: string[] = [];
+    // A saved-but-not-applied write left the gateway behind: this save must re-apply it, and
+    // every write below re-emits the whole proxy.
+    const redeployNeeded = deploymentPending.current;
+    deploymentFlagged.current = false;
+    let reapplied = false;
     try {
       if (draft.thunder) {
         if (saved.length || draft.issuers.length || !legacyAvailable)
           throw new Error("Thunder cannot be combined with external issuers.");
         expected(await refresh());
+        // Another client may have turned on issuer authorization while this edit was open.
+        if (externalAuthMode.current)
+          throw new Error(
+            "Issuer authorization was configured meanwhile. Discard and reload before saving.",
+          );
         return;
       }
-      const [providerResult, gatewayResult, proxyResult] = await Promise.all([
+      const [providerResult, proxyResult] = await Promise.all([
         providers.refetch(),
-        gateways.refetch(),
         proxy.refetch(),
       ]);
       if (
         providerResult.error ||
-        gatewayResult.error ||
         proxyResult.error ||
         !providerResult.data ||
-        !gatewayResult.data ||
         !proxyResult.data
       )
-        throw new Error("Could not verify gateway trust. Retry.");
+        throw new Error("Could not verify issuer trust and proxy placement. Retry.");
       const currentEndpoint = proxyResult.data.endpoints?.find(
         (e) => e.id === selectedEndpointId,
       );
@@ -334,23 +397,25 @@ export function MCPExternalIssuerSecurity({
             .flatMap((e) => e.gateways ?? []),
         ]),
       ];
-      const allowed = trustedOnAll(
+      const allowed = availableOrganizationIssuers(
         allNames,
-        gatewayResult.data.gateways,
         providerResult.data.list,
       );
-      if (audienceDiffers && !draft.audienceChanged)
+      if (draft.audienceChanged && saved.length > 1 &&
+          saved.some((d) => (d.spec.audience ?? null) !== draft.audience))
+        throw new Error("A shared audience cannot be changed for multiple issuers here.");
+      if (audienceDiffers && draft.issuers.length > 1 && !draft.audienceChanged)
         throw new Error(
-          "Use the default audience so every issuer has the same one before saving.",
+          "Remove issuers until one remains before changing their different audiences.",
         );
       if (!draft.issuers.length)
-        throw new Error("Select at least one trusted issuer.");
+        throw new Error("Select at least one organization identity provider.");
       if (
         draft.issuers.some(
           (issuer) => !allowed.some((p) => p.issuer === issuer),
         )
       )
-        throw new Error("A selected issuer is not trusted on every gateway.");
+        throw new Error("A selected issuer is no longer an organization identity provider.");
       if (
         !draft.issuers.every((issuer) =>
           validateForm({ audience: draft.audience, tools: visibleRules(rulesOf(issuer)) }),
@@ -358,6 +423,40 @@ export function MCPExternalIssuerSecurity({
       )
         throw new Error("Check the audience and claim requirements.");
       expected(await refresh());
+      const removeDropped = async () => {
+        for (const old of [...(baseline.current ?? [])])
+          if (!draft.issuers.includes(old.spec.issuer!)) {
+            const fresh = await refresh();
+            expected(fresh);
+            const current = fresh.find((d) => d.metadata.name === old.metadata.name);
+            if (!current?.status?.revision)
+              throw new Error("The issuer revision is unavailable. Reload before saving.");
+            try {
+              await remove.mutateAsync({
+                params: { ...params, issuerId: old.metadata.name },
+                revision: current.status.revision,
+              });
+            } catch (error) {
+              const code = errorCode(error);
+              if (await reconcileCommitted(fresh, old)) {
+                done.push(old.spec.issuer!);
+                if (code !== "MCP_PROXY_ISSUER_SAVED")
+                  flagDeployment(code === "MCP_PROXY_ISSUER_NOT_APPLIED");
+              } else if (code === "MCP_PROXY_ISSUER_NOT_APPLIED") flagDeployment(true);
+              throw error;
+            }
+            reapplied = true;
+            baseline.current = fresh.filter(
+              (d) => d.metadata.name !== old.metadata.name,
+            );
+            setSaved(structuredClone(baseline.current));
+            done.push(old.spec.issuer!);
+          }
+      };
+      // With different saved audiences the service refuses to update the issuer that stays while
+      // the other still has its own audience, so the removal goes first.
+      const removedFirst = audienceDiffers && saved.length > draft.issuers.length;
+      if (removedFirst) await removeDropped();
       for (const issuer of draft.issuers) {
         const fresh = await refresh();
         expected(fresh);
@@ -388,12 +487,29 @@ export function MCPExternalIssuerSecurity({
           toolKey(previous.spec.tools) === toolKey(spec.tools)
         )
           continue;
-        const result = previous
-          ? await update.mutateAsync({
-              params: { ...params, issuerId: previous.metadata.name },
-              body,
-            })
-          : await create.mutateAsync({ params, body });
+        if (previous && !previous.status?.revision)
+          throw new Error("The issuer revision is unavailable. Reload before saving.");
+        let result: MCPProxyIssuerDocument;
+        try {
+          result = previous
+            ? await update.mutateAsync({
+                params: { ...params, issuerId: previous.metadata.name },
+                body,
+                revision: previous.status?.revision,
+              })
+            : await create.mutateAsync({ params, body });
+        } catch (error) {
+          const code = errorCode(error);
+          // Either way the write is stored: adopt it, so the next Save starts from what is saved.
+          if (await reconcileCommitted(fresh, previous ?? null, spec)) {
+            done.push(issuer);
+            // A lost response says nothing about the deployment, unless the server said it applied.
+            if (code !== "MCP_PROXY_ISSUER_SAVED")
+              flagDeployment(code === "MCP_PROXY_ISSUER_NOT_APPLIED");
+          } else if (code === "MCP_PROXY_ISSUER_NOT_APPLIED") flagDeployment(true);
+          throw error;
+        }
+        reapplied = true;
         baseline.current = previous
           ? fresh.map((d) =>
               d.metadata.name === previous.metadata.name ? result : d,
@@ -402,23 +518,45 @@ export function MCPExternalIssuerSecurity({
         setSaved(structuredClone(baseline.current));
         done.push(issuer);
       }
-      for (const old of [...(baseline.current ?? [])])
-        if (!draft.issuers.includes(old.spec.issuer!)) {
-          const fresh = await refresh();
-          expected(fresh);
-          await remove.mutateAsync({
-            params: { ...params, issuerId: old.metadata.name },
+      if (!removedFirst) await removeDropped();
+      // Nothing above wrote, so nothing re-emitted the proxy: send the first issuer unchanged,
+      // which the service saves and re-applies like any update.
+      if (redeployNeeded && !reapplied) {
+        const fresh = await refresh();
+        expected(fresh);
+        const first = fresh.find((d) => draft.issuers.includes(d.spec.issuer!)) ?? fresh[0];
+        if (!first?.status?.revision)
+          throw new Error("The issuer revision is unavailable. Reload before saving.");
+        try {
+          const result = await update.mutateAsync({
+            params: { ...params, issuerId: first.metadata.name },
+            body: { ...first, status: undefined },
+            revision: first.status.revision,
           });
-          baseline.current = fresh.filter(
-            (d) => d.metadata.name !== old.metadata.name,
+          baseline.current = fresh.map((d) =>
+            d.metadata.name === first.metadata.name ? result : d,
           );
           setSaved(structuredClone(baseline.current));
-          done.push(old.spec.issuer!);
+          reapplied = true;
+        } catch (error) {
+          if (errorCode(error) === "MCP_PROXY_ISSUER_NOT_APPLIED") flagDeployment(true);
+          throw error;
         }
+      }
+      if (reapplied) {
+        deploymentPending.current = false;
+        setDeploymentNote("");
+      }
       expected(await refresh());
     } catch (error) {
-      const message =
-        extractServerErrorMessage(error) ?? "Could not save issuer settings.";
+      // The deployment note when this save's write caused it; otherwise the real error, with the
+      // note after it while an earlier deployment is still unresolved.
+      const reason = extractServerErrorMessage(error) ?? "Could not save issuer settings.";
+      const message = deploymentFlagged.current
+        ? deploymentNoteText.current
+        : deploymentPending.current
+          ? `${reason} ${deploymentNoteText.current}`
+          : reason;
       const detail = done.length
         ? `Partial save: ${done.join(", ")} saved. Remaining changes are kept. ${message}`
         : message;
@@ -440,7 +578,7 @@ export function MCPExternalIssuerSecurity({
     discard: async () => {
       if (lock.current) return;
       try {
-        adopt(await refresh());
+        adopt(await refresh(), externalAuthMode.current);
       } catch {
         setFailure("Could not reload issuer settings. Retry Discard.");
         throw new Error("Could not reload issuer settings.");
@@ -512,14 +650,14 @@ export function MCPExternalIssuerSecurity({
           />
           {audienceDiffers && !draft.audienceChanged && (
             <Alert severity="warning">
-              Issuers have different audiences. Use the default audience to
-              apply one value to all.
+              Issuers have different audiences. Remove issuers until one remains
+              before changing the audience.
             </Alert>
           )}
           {(draft.audience !== null || audienceDiffers) && (
             <Button
               sx={{ alignSelf: "flex-start" }}
-              disabled={blocked}
+              disabled={blocked || (saved?.length ?? 0) > 1}
               onClick={() =>
                 setDraft({ ...draft, audience: null, audienceChanged: true })
               }
@@ -527,6 +665,12 @@ export function MCPExternalIssuerSecurity({
               Use default audience
             </Button>
           )}
+          {(saved?.length ?? 0) > 1 &&
+            (draft.audience !== null || audienceDiffers) && (
+            <Typography variant="body2" color="text.secondary">
+              Change the shared audience only when one issuer is configured.
+            </Typography>
+            )}
         </>
       )}
       <Stack spacing={0.5}>
@@ -543,9 +687,14 @@ export function MCPExternalIssuerSecurity({
         )}
         {trustNames.length > 1 && (
           <Typography variant="body2" color="text.secondary">
-            Trusted on all gateways: {trustNames.join(", ")}
+            Selected gateways: {trustNames.join(", ")}
           </Typography>
         )}
+        <Typography variant="body2" color="text.secondary">
+          These are organization identity providers. Configure each
+          issuer&apos;s key manager on every selected gateway before using its
+          tokens.
+        </Typography>
       </Stack>
       {legacyAvailable && (
         <FormControlLabel
@@ -553,7 +702,12 @@ export function MCPExternalIssuerSecurity({
           control={
             <Checkbox
               checked={draft.thunder}
-              disabled={blocked || !!saved?.length || draft.issuers.length > 0}
+              disabled={
+                blocked ||
+                externalAuthMode.current ||
+                !!saved?.length ||
+                draft.issuers.length > 0
+              }
               onChange={(_, checked) =>
                 setDraft({ ...draft, thunder: checked })
               }
@@ -600,11 +754,14 @@ export function MCPExternalIssuerSecurity({
         ))}
         {!trusted.length && (
           <Typography color="text.secondary">
-            No external issuers are trusted on every selected gateway.
+            No organization identity providers are available for external issuers.
           </Typography>
         )}
       </Stack>
       {errors.tools && <Alert severity="error">{errors.tools}</Alert>}
+      {deploymentNote && !failure.includes(deploymentNote) && (
+        <Alert severity="warning">{deploymentNote}</Alert>
+      )}
       {failure && <Alert severity="error">{failure}</Alert>}
       {testing && draft.issuers.includes(testing) && (
         <MCPTokenTestDrawer

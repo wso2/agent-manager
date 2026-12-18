@@ -213,6 +213,25 @@ func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, upda
 	return s.update(ctx, uuid.Nil, proxyID, ouID, updates)
 }
 
+// MarkDroppedAdditionalProviders marks each additional provider the proxy's configuration no longer names as being
+// released, and returns every record being released, whose keys are then to be revoked.
+func (s *LLMProxyService) MarkDroppedAdditionalProviders(
+	ctx context.Context, ouID string, proxyUUID uuid.UUID,
+) ([]gwmodels.LLMProxyProvider, error) {
+	return s.proxyRepo.MarkDroppedProviders(ctx, ouID, proxyUUID)
+}
+
+// ForgetAdditionalProviders deletes the record and stored key of each released provider whose key is revoked.
+func (s *LLMProxyService) ForgetAdditionalProviders(
+	ctx context.Context, ouID string, proxyUUID uuid.UUID, providerUUIDs []uuid.UUID,
+) error {
+	return s.proxyRepo.ForgetProviders(ctx, ouID, proxyUUID, providerUUIDs)
+}
+
+// errProxyUpdateCommitted marks an update error that came after the update was saved, so the caller restores the
+// prior configuration rather than treating the update as never made.
+var errProxyUpdateCommitted = errors.New("the proxy update was saved")
+
 // UpdateChecked is Update for the proxy with the id the caller checked; one that took the handle since is not found.
 func (s *LLMProxyService) UpdateChecked(
 	ctx context.Context, id uuid.UUID, proxyID, ouID string, updates *gwmodels.LLMProxy,
@@ -292,7 +311,7 @@ func (s *LLMProxyService) update(
 	// Fetch updated proxy
 	updated, err := s.proxyRepo.GetByID(proxyID, ouID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch updated proxy: %w", err)
+		return nil, fmt.Errorf("%w: failed to fetch updated proxy: %w", errProxyUpdateCommitted, err)
 	}
 	if updated == nil {
 		return nil, gwerr.ErrLLMProxyNotFound

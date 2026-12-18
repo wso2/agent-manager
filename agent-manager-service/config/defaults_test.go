@@ -207,3 +207,12 @@ func TestValidateIdentityProviderAudience(t *testing.T) {
 		})
 	}
 }
+
+// With idp sign-in, no provider and no key set, the server would start and
+// refuse every token, so it warns. A key set of its own is enough.
+func TestIdentityProviderMissing(t *testing.T) {
+	assert.True(t, identityProviderMissing(AuthModeIDP, "", ""))
+	assert.False(t, identityProviderMissing(AuthModeIDP, "https://idp.example.com", ""))
+	assert.False(t, identityProviderMissing(AuthModeIDP, "", "https://idp.example.com/jwks"))
+	assert.False(t, identityProviderMissing(AuthModeFile, "", ""))
+}

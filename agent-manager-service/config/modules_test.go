@@ -146,8 +146,9 @@ const composeFile = "../../deployments/compose/amp.yaml"
 // composeStack is what docker-compose.yml works out from .env for amp-api,
 // and the amp.yaml setting each one fills, with its default.
 var composeStack = []struct{ env, key, def, set string }{
-	{"STACK_THUNDER_PUBLIC_URL", "THUNDER_BASE_URL", "http://thunder.amp.localhost:8080", "http://idp.amp.localhost:8081"},
-	{"STACK_THUNDER_DIAL", "THUNDER_RESOLVE_TO_HOST", "thunder:8080", "thunder:8081"},
+	// Empty unless .github/compose/thunder.yml adds ThunderID.
+	{"STACK_THUNDER_PUBLIC_URL", "THUNDER_BASE_URL", "", "http://idp.amp.localhost:8081"},
+	{"STACK_THUNDER_DIAL", "THUNDER_RESOLVE_TO_HOST", "", "thunder:8081"},
 	{"STACK_CONSOLE_ORIGIN", "CORS_ALLOWED_ORIGIN", "http://localhost:3000", "http://localhost:3001"},
 	{"STACK_INTERNAL_URL", "CONSOLE_GATEWAY_CONTROL_PLANE_URL", "https://localhost:9243", "https://localhost:9244"},
 	{"STACK_INTERNAL_URL", "CONSOLE_PORTAL_CONTROL_PLANE_URL", "https://localhost:9243", "https://localhost:9244"},
@@ -155,6 +156,7 @@ var composeStack = []struct{ env, key, def, set string }{
 	{"STACK_OTLP_URL", ModuleConfigKey("observability", "otlp-endpoint"), "http://localhost:4318", "http://localhost:4319"},
 	{"STACK_QUERY_URL", ModuleConfigKey("observability", "query-url"), "http://localhost:9098", "http://localhost:9099"},
 	{"STACK_GATEWAY_SPAN_KEY_FILE", ModuleConfigKey("ai-gateway", "default_gateway_span_key_file"), "", "/amp/gateway-span-key/span-key"},
+	{"STACK_SHADOW_SCANNER_IMAGE", ModuleConfigKey("shadow-ai-discovery", "scanner_image"), "amp-agent-discovery-scanner:dev", "registry.example.com/scanner:1.0.0"},
 }
 
 // loadComposeFile loads the shipped amp.yaml with stack as the STACK_*

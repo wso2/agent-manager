@@ -34,7 +34,7 @@ type ObservabilityPlane struct {
 	Serving bool `json:"serving"`
 	// The ID of the plane's credential. Only the organization that connected the plane sees it.
 	CredentialId *string `json:"credentialId,omitempty"`
-	// The user who connected the plane.
+	// The user who connected the plane. Only the organization that connected the plane sees it.
 	ConnectedBy *string   `json:"connectedBy,omitempty"`
 	ConnectedAt time.Time `json:"connectedAt"`
 	// When the plane first opened its channel. Absent until then.

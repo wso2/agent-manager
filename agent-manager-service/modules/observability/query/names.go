@@ -63,6 +63,8 @@ type Names struct {
 	// waiting are the lookups waiting for amp-api, by ID.
 	waiting map[string]chan obsproto.NamesFound
 	known   map[nameKey]named
+	// asking are the lookups sent and not answered yet, by names.
+	asking map[nameKey]*flight
 }
 
 // nameKey is an organization's project and agent, by name.
@@ -74,18 +76,29 @@ type named struct {
 	until              time.Time
 }
 
+// flight is one lookup sent to amp-api, which every lookup of the same names waits for.
+type flight struct {
+	done chan struct{}
+	// waiters are the lookups waiting for it; the last to give up ends it.
+	waiters int
+	cancel  context.CancelFunc
+	named   named
+	err     error
+}
+
 // NewNames asks amp-api with send, the channel's SendContext.
 func NewNames(send func(ctx context.Context, kind string, body any) error) *Names {
 	return &Names{
 		send: send, wait: lookupWait, now: time.Now,
-		waiting: map[string]chan obsproto.NamesFound{}, known: map[nameKey]named{},
+		waiting: map[string]chan obsproto.NamesFound{}, known: map[nameKey]named{}, asking: map[nameKey]*flight{},
 	}
 }
 
 // lookup is the IDs of org's project and agent. It fails with
 // errNameNotFound when org has no such project and agent, and with
 // errNamesUnavailable when the lookup isn't sent and answered in time or
-// too many lookups wait already; a send still waiting then gives up.
+// too many lookups wait already. Lookups of the same names share one ask,
+// which gives up when its last lookup does.
 func (n *Names) lookup(ctx context.Context, org, project, agent string) (projectID, agentID string, err error) {
 	if org == "" || !namePattern.MatchString(project) || !namePattern.MatchString(agent) {
 		return "", "", errNameNotFound
@@ -99,49 +112,81 @@ func (n *Names) lookup(ctx context.Context, org, project, agent string) (project
 		}
 		return k.projectID, k.agentID, nil
 	}
-	if len(n.waiting) >= maxWaitingLookups {
+	f := n.asking[key]
+	if f == nil {
+		if len(n.waiting) >= maxWaitingLookups {
+			n.mu.Unlock()
+			return "", "", errNamesUnavailable
+		}
+		id := uuid.NewString()
+		answer := make(chan obsproto.NamesFound, 1)
+		n.waiting[id] = answer
+		askCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), n.wait)
+		f = &flight{done: make(chan struct{}), cancel: cancel}
+		n.asking[key] = f
+		go n.ask(askCtx, key, id, answer, f)
+	}
+	f.waiters++
+	n.mu.Unlock()
+	select {
+	case <-f.done:
+		return f.named.projectID, f.named.agentID, f.err
+	case <-ctx.Done():
+		n.mu.Lock()
+		if f.waiters--; f.waiters == 0 {
+			f.cancel()
+			if n.asking[key] == f {
+				delete(n.asking, key)
+			}
+		}
 		n.mu.Unlock()
 		return "", "", errNamesUnavailable
 	}
-	id := uuid.NewString()
-	answer := make(chan obsproto.NamesFound, 1)
-	n.waiting[id] = answer
-	n.mu.Unlock()
-	defer func() {
-		n.mu.Lock()
-		delete(n.waiting, id)
-		n.mu.Unlock()
-	}()
+}
 
-	ctx, cancel := context.WithTimeout(ctx, n.wait)
-	defer cancel()
+// ask runs f: it sends the lookup id for key, waits for its answer until ctx ends, and tells f's lookups.
+func (n *Names) ask(ctx context.Context, key nameKey, id string, answer chan obsproto.NamesFound, f *flight) {
+	defer f.cancel()
+	f.named, f.err = n.exchange(ctx, key, id, answer)
+	n.mu.Lock()
+	delete(n.waiting, id)
+	if n.asking[key] == f {
+		delete(n.asking, key)
+	}
+	n.mu.Unlock()
+	close(f.done)
+}
+
+// exchange sends the lookup id for key and reads amp-api's answer, remembering it.
+func (n *Names) exchange(ctx context.Context, key nameKey, id string, answer chan obsproto.NamesFound) (named, error) {
 	sent := make(chan error, 1)
 	go func() {
-		sent <- n.send(ctx, obsproto.KindNamesLookup, obsproto.NamesLookup{ID: id, OrgID: org, Project: project, Agent: agent})
+		sent <- n.send(ctx, obsproto.KindNamesLookup, obsproto.NamesLookup{ID: id, OrgID: key.org, Project: key.project, Agent: key.agent})
 	}()
 	select {
 	case err := <-sent:
 		if err != nil {
-			return "", "", errNamesUnavailable
+			return named{}, errNamesUnavailable
 		}
 	case <-ctx.Done():
-		return "", "", errNamesUnavailable
+		return named{}, errNamesUnavailable
 	}
 	var found obsproto.NamesFound
 	select {
 	case found = <-answer:
 	case <-ctx.Done():
-		return "", "", errNamesUnavailable
+		return named{}, errNamesUnavailable
 	}
 	switch {
 	case found.Error == obsproto.NamesNotFound:
 		n.remember(key, named{until: n.now().Add(keepNotFound)})
-		return "", "", errNameNotFound
+		return named{}, errNameNotFound
 	case found.Error != "" || !idPattern.MatchString(found.ProjectID) || !idPattern.MatchString(found.AgentID):
-		return "", "", errNamesUnavailable
+		return named{}, errNamesUnavailable
 	}
-	n.remember(key, named{projectID: found.ProjectID, agentID: found.AgentID, until: n.now().Add(keepFound)})
-	return found.ProjectID, found.AgentID, nil
+	k := named{projectID: found.ProjectID, agentID: found.AgentID, until: n.now().Add(keepFound)}
+	n.remember(key, k)
+	return k, nil
 }
 
 // remember keeps an answer, forgetting old ones, or all, when there are too many.

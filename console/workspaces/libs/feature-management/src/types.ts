@@ -85,6 +85,8 @@ export interface FeatureAccessConfig {
   llm_proxy_write: boolean;
   mcp_server_read: boolean;
   mcp_server_write: boolean;
+  /** The organization's catalog of agents across every project; for organization admins. */
+  catalog_item_read: boolean;
   /** Register MCP servers; also needed to fetch a server's tools (fetch-server-info). */
   mcp_server_create: boolean;
   /** Change a registered MCP server (its URL, credential and tools). */
@@ -140,6 +142,14 @@ export interface FeatureAccessConfig {
   webhook_secret_rotate: boolean;
   /** Delete an old version of an API portal's webhook secret. */
   webhook_secret_delete: boolean;
+  /** See Shadow AI Discovery: its sources, scans and the agents they found. */
+  shadow_ai_discovery_finding_read: boolean;
+  /** Add sources, start scans and create source code scan commands. */
+  shadow_ai_discovery_finding_create: boolean;
+  /** Change and test sources, upload scan results and inventory files, cancel scans. */
+  shadow_ai_discovery_finding_update: boolean;
+  /** Delete sources, scans and the agents found. */
+  shadow_ai_discovery_finding_delete: boolean;
   evaluator_read: boolean;
   evaluator_write: boolean;
   monitor_read: boolean;

@@ -16,55 +16,32 @@
  * under the License.
  */
 
-import { type ComponentType, useCallback, useMemo, useRef, useState } from "react";
-import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom";
+import { type ComponentType, useCallback, useMemo, useState } from "react";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { useCreateMCPServer } from "@agent-management-platform/api-client";
 import {
-  useCreateMCPServer,
-  useFetchMCPServerInfo,
-} from "@agent-management-platform/api-client";
-import {
-  absoluteRouteMap,
   INPUT_LIMITS,
   PLUGIN_MOUNT_POINTS,
-  type MCPServerInfoFetchResponse,
   type MCPServerRegisterExtension,
   type MCPServerRegisterPanelProps,
-  type UpstreamAuth,
 } from "@agent-management-platform/types";
 import {
   PageLayout,
   TextInput,
   useExternalComponentModulesByMountPoint,
+  useReturnTo,
 } from "@agent-management-platform/views";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
-  getErrorMessage,
+  MCPServerConnectStep,
+  mcpServerPaths,
+  useMCPServerConnection,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
-import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  CircularProgress,
-  Divider,
-  Grid,
-  Stack,
-  Tooltip,
-  Typography,
-} from "@wso2/oxygen-ui";
-import { ChevronDown, HelpCircle, Zap } from "@wso2/oxygen-ui-icons-react";
-import { UpstreamServerInfo } from "./UpstreamServerInfo";
+import { Button, CircularProgress, Grid, Stack } from "@wso2/oxygen-ui";
 
 // Matches the service's handle rules: lowercase letters, digits and hyphens.
 const MAX_HANDLE_LENGTH = 100;
-
-export const SAMPLE_MCP_SERVER_URL =
-  "https://db720294-98fd-40f4-85a1-cc6a3b65bc9a-prod.e1-us-east-azure.choreoapis.dev/godzilla/mcp-everything-server/v1.0/mcp";
 
 export function toHandle(value: string): string {
   return value
@@ -77,23 +54,15 @@ export function toHandle(value: string): string {
 
 type Step = "connect" | "details";
 
-const ADVANCED_SX = {
-  borderRadius: "12px",
-  overflow: "hidden",
-  "&::before": { display: "none" },
-  "& .MuiAccordionSummary-root": { minHeight: 48, px: 2 },
-  "& .MuiAccordionSummary-content": { my: 1.5 },
-};
-
 /**
- * Registers an MCP server: connect and fetch its info, then name it.
+ * Registers an MCP server, in the project the URL names if any: connect and fetch its info,
+ * then name it.
  */
 export function RegisterMCPServer() {
-  const { orgId = "" } = useParams<{ orgId: string }>();
+  const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
   const navigate = useNavigate();
   // Registering, and the fetch-server-info it starts with, need mcp_server:create.
   const canWrite = useFeatureAccess("mcp_server_create");
-  const fetchInfo = useFetchMCPServerInfo();
   const create = useCreateMCPServer();
 
   const [step, setStep] = useState<Step>("connect");
@@ -101,12 +70,16 @@ export function RegisterMCPServer() {
   const [description, setDescription] = useState("");
   const [version, setVersion] = useState("");
   const [touched, setTouched] = useState({ name: false, version: false });
-  const [url, setUrl] = useState("");
-  const [authHeader, setAuthHeader] = useState("");
-  const [authValue, setAuthValue] = useState("");
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [info, setInfo] = useState<MCPServerInfoFetchResponse | null>(null);
-  const [fetchError, setFetchError] = useState<string | null>(null);
+  // The server's own name and version are the starting point.
+  const connection = useMCPServerConnection(orgId, ({ serverInfo }) => {
+    const { name: serverName, version: serverVersion } = serverInfo ?? {};
+    if (typeof serverName === "string") setName((current) => current || serverName);
+    if (typeof serverVersion === "string" && serverVersion.trim()) {
+      const v = serverVersion.trim();
+      setVersion((current) => current || (v.startsWith("v") ? v : `v${v}`));
+    }
+  });
+  const { info, upstream } = connection;
   const [registering, setRegistering] = useState(false);
   // What modules set up along with the server (e.g. a gateway proxy), by module.
   const panels = useExternalComponentModulesByMountPoint(PLUGIN_MOUNT_POINTS.mcpServerRegister);
@@ -125,49 +98,11 @@ export function RegisterMCPServer() {
     return byModule;
   }, [panels]);
 
-  const listPath = generatePath(absoluteRouteMap.children.org.children.mcpServers.path, {
-    orgId,
-  });
-  const isDirty = Boolean(name || version || description || url || authHeader || authValue);
+  const listPath = mcpServerPaths(orgId, projectId).list;
+  // Cancel and Back go to the page that opened this one, such as the organization overview.
+  const returnTo = useReturnTo(listPath);
+  const isDirty = connection.isDirty || Boolean(name || version || description);
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
-
-  const auth = useMemo<UpstreamAuth | undefined>(() => {
-    const header = authHeader.trim();
-    return header ? { type: "api-key", header, value: authValue.trim() } : undefined;
-  }, [authHeader, authValue]);
-
-  // A change to where or how the server is reached makes the fetched info stale.
-  const resetInfo = () => {
-    setInfo(null);
-    setFetchError(null);
-  };
-
-  // Drops a fetch result for a URL the user has since changed.
-  const urlRef = useRef(url);
-  urlRef.current = url;
-
-  const handleFetch = useCallback(async (target: string, sendAuth = true) => {
-    setFetchError(null);
-    try {
-      const result = await fetchInfo.mutateAsync({
-        params: { orgName: orgId },
-        body: { url: target.trim(), ...(sendAuth && auth ? { auth } : {}) },
-      });
-      if (urlRef.current !== target) return;
-      setInfo(result);
-      const serverName = result.serverInfo?.name;
-      if (!name && typeof serverName === "string") setName(serverName);
-      const serverVersion = result.serverInfo?.version;
-      if (!version && typeof serverVersion === "string" && serverVersion.trim()) {
-        const v = serverVersion.trim();
-        setVersion(v.startsWith("v") ? v : `v${v}`);
-      }
-    } catch (error) {
-      if (urlRef.current !== target) return;
-      setInfo(null);
-      setFetchError(getErrorMessage(error));
-    }
-  }, [auth, fetchInfo, name, orgId, version]);
 
   const handle = toHandle(name);
 
@@ -179,12 +114,13 @@ export function RegisterMCPServer() {
         id: handle,
         name: name.trim(),
         description: description.trim() || undefined,
-        upstream: { url: url.trim(), ...(auth ? { auth } : {}) },
+        upstream,
         mcpSpecVersions: info.supportedVersions,
         tools: info.tools ?? [],
         prompts: info.prompts ?? [],
         resources: info.resources ?? [],
         serverInfo: { ...info.serverInfo, version: version.trim() },
+        projectName: projectId,
       },
     });
     // The server exists either way; a failed step reports its own error.
@@ -193,24 +129,16 @@ export function RegisterMCPServer() {
         .afterRegister({ id: created.id, name: name.trim(), version: version.trim() })
         .catch(() => undefined);
     }
-    allowNavigation(() =>
-      navigate(
-        generatePath(absoluteRouteMap.children.org.children.mcpServers.children.view.path, {
-          orgId,
-          mcpServerId: created.id,
-        }),
-      ),
-    );
+    allowNavigation(() => navigate(mcpServerPaths(orgId, projectId).view(created.id)));
   }, [
-    allowNavigation, auth, create, description, extensions, handle, info, name, navigate, orgId,
-    url, version,
+    allowNavigation, create, description, extensions, handle, info, name, navigate, orgId,
+    projectId, upstream, version,
   ]);
 
   if (!canWrite) {
     return <Navigate to={listPath} replace />;
   }
 
-  const canFetch = Boolean(url.trim()) && !fetchInfo.isPending;
   const extensionsReady = Object.values(extensions).every((ext) => ext.ready);
   const canRegister =
     Boolean(info && name.trim() && handle && version.trim()) &&
@@ -219,105 +147,7 @@ export function RegisterMCPServer() {
     !registering;
   const nameError = touched.name && !name.trim() ? "Enter a name" : undefined;
   const versionError = touched.version && !version.trim() ? "Enter a version" : undefined;
-  const cancel = () => allowNavigation(() => navigate(listPath));
-
-  const connectForm = (
-    <Stack spacing={1}>
-      <Box>
-        <TextInput
-          label="MCP server URL"
-          placeholder="e.g. https://mcp.example.com/mcp"
-          maxLength={INPUT_LIMITS.URL}
-          hideCharacterCount
-          value={url}
-          onChange={(e) => {
-            setUrl(e.target.value);
-            resetInfo();
-          }}
-        />
-        <Button
-          variant="text"
-          size="small"
-          startIcon={<Zap size={16} />}
-          onClick={() => {
-            // Never send the user's credential to the sample host.
-            setUrl(SAMPLE_MCP_SERVER_URL);
-            setAuthHeader("");
-            setAuthValue("");
-            resetInfo();
-            void handleFetch(SAMPLE_MCP_SERVER_URL, false);
-          }}
-          disabled={fetchInfo.isPending}
-          sx={{ mt: 1 }}
-        >
-          Try with sample URL
-        </Button>
-      </Box>
-      <Accordion
-        variant="outlined"
-        disableGutters
-        expanded={advancedOpen}
-        onChange={(_, open) => setAdvancedOpen(open)}
-        sx={ADVANCED_SX}
-      >
-        <AccordionSummary expandIcon={<ChevronDown size={18} />}>
-          <Stack direction="row" spacing={1} alignItems="center">
-            <Typography variant="body2" fontWeight={500}>
-              Advanced configurations
-            </Typography>
-            <Tooltip title="Add a header when the server needs a credential to connect.">
-              <Box
-                component="span"
-                aria-label="About advanced configurations"
-                sx={{ display: "inline-flex", color: "text.secondary" }}
-              >
-                <HelpCircle size={16} />
-              </Box>
-            </Tooltip>
-          </Stack>
-        </AccordionSummary>
-        <AccordionDetails sx={{ px: 2, pt: 0, pb: 2 }}>
-          <Divider sx={{ mx: -2, mb: 2 }} />
-          <Stack spacing={1.5}>
-            <Typography variant="body2" fontWeight={600}>
-              Configure authentication header
-            </Typography>
-            <Grid container spacing={2}>
-              <Grid size={{ xs: 12, sm: 6 }}>
-                <TextInput
-                  label="Header"
-                  placeholder="e.g. Authorization"
-                  maxLength={INPUT_LIMITS.KEY}
-                  hideCharacterCount
-                  value={authHeader}
-                  onChange={(e) => {
-                    setAuthHeader(e.target.value);
-                    resetInfo();
-                  }}
-                />
-              </Grid>
-              <Grid size={{ xs: 12, sm: 6 }}>
-                <TextInput
-                  label="Value"
-                  placeholder="e.g. Bearer <token>"
-                  type="password"
-                  showPasswordToggle
-                  maxLength={INPUT_LIMITS.SECRET}
-                  hideCharacterCount
-                  value={authValue}
-                  onChange={(e) => {
-                    setAuthValue(e.target.value);
-                    resetInfo();
-                  }}
-                />
-              </Grid>
-            </Grid>
-          </Stack>
-        </AccordionDetails>
-      </Accordion>
-      {fetchError && <Alert severity="error">{fetchError}</Alert>}
-    </Stack>
-  );
+  const cancel = () => allowNavigation(() => navigate(returnTo));
 
   const detailsForm = (
     <Grid container spacing={2}>
@@ -362,7 +192,7 @@ export function RegisterMCPServer() {
       <Grid size={{ xs: 12 }}>
         <TextInput
           label="Target"
-          value={url.trim()}
+          value={upstream.url}
           slotProps={{ input: { readOnly: true } }}
         />
       </Grid>
@@ -372,8 +202,8 @@ export function RegisterMCPServer() {
   return (
     <PageLayout
       title="Register an MCP Server"
-      backHref={listPath}
-      backLabel="Back to MCP servers"
+      backHref={returnTo}
+      backLabel={returnTo === listPath ? "Back to MCP servers" : "Back"}
       disableIcon
     >
       <Stack
@@ -387,6 +217,7 @@ export function RegisterMCPServer() {
             <Panel
               key={panel.moduleName}
               orgId={orgId}
+              projectId={projectId}
               serverName={name}
               onChange={panelChange[panel.moduleName]}
               busy={registering}
@@ -413,39 +244,11 @@ export function RegisterMCPServer() {
         </Stack>
       </Stack>
       {step === "connect" && (
-        <Grid container spacing={3} alignItems="flex-start" sx={{ mt: -2 }}>
-          <Grid size={{ xs: 12, md: 6, lg: 5 }}>
-            <Stack spacing={2.5}>
-              <Card variant="outlined">
-                <CardContent sx={{ p: 3 }}>{connectForm}</CardContent>
-              </Card>
-              <Stack direction="row" spacing={1}>
-                <Button variant="outlined" onClick={cancel}>
-                  Cancel
-                </Button>
-                {info ? (
-                  <Button variant="contained" onClick={() => setStep("details")}>
-                    Next
-                  </Button>
-                ) : (
-                  <Button
-                    variant="contained"
-                    onClick={() => void handleFetch(url)}
-                    disabled={!canFetch}
-                    startIcon={fetchInfo.isPending ? <CircularProgress size={16} /> : undefined}
-                  >
-                    Fetch server info
-                  </Button>
-                )}
-              </Stack>
-            </Stack>
-          </Grid>
-          {info && (
-            <Grid size={{ xs: 12, md: 6, lg: 7 }}>
-              <UpstreamServerInfo info={info} />
-            </Grid>
-          )}
-        </Grid>
+        <MCPServerConnectStep
+          connection={connection}
+          onCancel={cancel}
+          onNext={() => setStep("details")}
+        />
       )}
     </PageLayout>
   );

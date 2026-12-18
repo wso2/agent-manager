@@ -95,20 +95,20 @@ export function useUpdateMCPProxyIssuer() {
   return useApiMutation<
     MCPProxyIssuerDocument,
     unknown,
-    { params: MCPProxyIssuerPathParams; body: MCPProxyIssuerDocument }
+    { params: MCPProxyIssuerPathParams; body: MCPProxyIssuerDocument; revision?: string }
   >({
     action: { verb: "update", target: "issuer rules" },
-    mutationFn: ({ params, body }) =>
-      updateMCPProxyIssuer(params, body, getToken),
+    mutationFn: ({ params, body, revision }) =>
+      updateMCPProxyIssuer(params, body, getToken, revision),
     onSuccess: invalidate,
   });
 }
 export function useDeleteMCPProxyIssuer() {
   const { getToken } = useAuthHooks();
   const invalidate = useInvalidateIssuers();
-  return useApiMutation<void, unknown, { params: MCPProxyIssuerPathParams }>({
+  return useApiMutation<void, unknown, { params: MCPProxyIssuerPathParams; revision?: string }>({
     action: { verb: "remove", target: "accepted issuer" },
-    mutationFn: ({ params }) => deleteMCPProxyIssuer(params, getToken),
+    mutationFn: ({ params, revision }) => deleteMCPProxyIssuer(params, getToken, revision),
     onSuccess: invalidate,
   });
 }

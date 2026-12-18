@@ -33,7 +33,7 @@ export interface AgentOverviewPanelProps {
 
 /** Props for buttons at PLUGIN_MOUNT_POINTS.agentOverviewActions. */
 export interface AgentOverviewActionProps extends AgentOverviewPanelProps {
-  /** Outlined in the agent map's header, text in the checklist's. */
+  /** Outlined in the agent map's header. */
   variant: "text" | "outlined";
 }
 

@@ -32,7 +32,6 @@ export { ConfigureComponent } from './Configure.Component';
 export { ProviderDisplay } from './Configure/subComponents/ProviderDisplay';
 export { ViewLLMProviderComponent } from './ViewLLMProvider.Component';
 export { ViewMCPServerComponent } from './ViewMCPServer.Component';
-export { AgentSetupChecklist } from './overview/AgentSetupChecklist';
 export { EnvAgentMap } from './overview/EnvAgentMap';
 
 export * from "./AgentIdentityAccess";

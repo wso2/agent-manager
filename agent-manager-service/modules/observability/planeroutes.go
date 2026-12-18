@@ -36,6 +36,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
@@ -234,7 +235,7 @@ func (p planes) view(ctx context.Context, row plane, org string, owner bool) (Pl
 		ID: row.ID, Name: row.Name, Owner: owner, ConnectedAt: row.ConnectedAt.UTC(),
 		OTLPEndpoint: row.OTLPEndpoint, GatewayOTLPEndpoint: row.GatewayOTLPEndpoint, QueryURL: row.QueryURL,
 	}
-	if row.ConnectedBy != nil {
+	if owner && row.ConnectedBy != nil {
 		v.ConnectedBy = *row.ConnectedBy
 	}
 	if row.FirstOpenedAt != nil {
@@ -277,8 +278,18 @@ func (p planes) view(ctx context.Context, row plane, org string, owner bool) (Pl
 			continue
 		}
 		po := PlaneOrganization{ID: key, Owner: key == row.OwnerOrgID, JoinedAt: o.JoinedAt.UTC()}
-		if o.OrgHandle != nil {
+		switch {
+		case o.OrgHandle != nil:
 			po.Handle = *o.OrgHandle
+		case po.Owner:
+			// The owner moves on at the plane's first open, where no handle is looked up.
+			got, err := p.core().GetOrg(ctx, key)
+			switch {
+			case err == nil && got.Handle != key:
+				po.Handle = got.Handle
+			case err != nil && !errors.Is(err, modkit.ErrNotFound):
+				p.log.WarnContext(ctx, "observability: reading the plane owner's handle failed; showing its ID", "org", key, "plane", row.ID, "error", err)
+			}
 		}
 		v.Organizations = append(v.Organizations, po)
 	}
@@ -352,6 +363,15 @@ func (p planes) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	if owned > 0 {
 		writeError(w, http.StatusConflict, "the organization already connected a plane: make a new credential, or disconnect it first")
+		return
+	}
+	on, err := p.hub.planeFor(ctx, p.db(), org)
+	if err != nil {
+		p.fail(w, r, "reading the organization's plane", err)
+		return
+	}
+	if on != "" && on != obsproto.SharedPlane {
+		writeError(w, http.StatusConflict, "the organization is on another organization's plane: leave it before connecting one of its own")
 		return
 	}
 	subject, cred, err := p.issue(ctx)
