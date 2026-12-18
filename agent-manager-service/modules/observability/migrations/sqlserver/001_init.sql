@@ -42,7 +42,7 @@ CREATE TABLE mod_observability_reports (
     store NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
     store_reachable BIT NULL,
     newest_span DATETIMEOFFSET(6) NULL,
-    keys_file_age_seconds INT NOT NULL,
+    keys_age_seconds INT NOT NULL,
     error NVARCHAR(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
     runner_asked_age_seconds INT NULL,
     runs_waiting INT NULL,

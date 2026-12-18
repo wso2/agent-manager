@@ -53,10 +53,10 @@ func TestReportKeepsEachInstancesLatest(t *testing.T) {
 		assert.Error(t, reportAs(h, "q-0", rep), name)
 	}
 
-	require.NoError(t, reportAs(h, "q-0", obsproto.Report{Store: "clickhouse", StoreReachable: &yes, NewestSpan: &newest, KeysFileAgeSeconds: 30}))
+	require.NoError(t, reportAs(h, "q-0", obsproto.Report{Store: "clickhouse", StoreReachable: &yes, NewestSpan: &newest, KeysAgeSeconds: 30}))
 	no := false
-	require.NoError(t, reportAs(h, "q-0", obsproto.Report{Store: "clickhouse", StoreReachable: &no, Error: obsproto.ErrorTimeout, KeysFileAgeSeconds: 40}))
-	require.NoError(t, reportAs(h, "q-1", obsproto.Report{Store: "clickhouse", StoreReachable: &yes, NewestSpan: &newest, KeysFileAgeSeconds: 10}))
+	require.NoError(t, reportAs(h, "q-0", obsproto.Report{Store: "clickhouse", StoreReachable: &no, Error: obsproto.ErrorTimeout, KeysAgeSeconds: 40}))
+	require.NoError(t, reportAs(h, "q-1", obsproto.Report{Store: "clickhouse", StoreReachable: &yes, NewestSpan: &newest, KeysAgeSeconds: 10}))
 	var rows []healthReport
 	require.NoError(t, db.Order("instance").Find(&rows).Error)
 	require.Len(t, rows, 2, "one row per instance")
@@ -67,12 +67,12 @@ func TestReportKeepsEachInstancesLatest(t *testing.T) {
 	// A negative keys age, from a clock that is ahead, is 0 seconds, and a
 	// report forgets an instance silent for over a day.
 	require.NoError(t, db.Save(&healthReport{Instance: "gone", Store: "clickhouse", ReportedAt: time.Now().UTC().Add(-keepReports - time.Minute)}).Error)
-	require.NoError(t, reportAs(h, "q-1", obsproto.Report{Store: "clickhouse", KeysFileAgeSeconds: -2}))
+	require.NoError(t, reportAs(h, "q-1", obsproto.Report{Store: "clickhouse", KeysAgeSeconds: -2}))
 	rows = nil
 	require.NoError(t, db.Order("instance").Find(&rows).Error)
 	require.Len(t, rows, 2)
 	assert.Equal(t, []string{"q-0", "q-1"}, []string{rows[0].Instance, rows[1].Instance})
-	assert.Zero(t, rows[1].KeysFileAgeSeconds)
+	assert.Zero(t, rows[1].KeysAgeSeconds)
 }
 
 // TestHealthShowsTheRunnerAndTheWaitingRuns: Health says when an evaluation runner last asked for work and how many
@@ -135,15 +135,15 @@ func TestHealthShowsTheNewestReport(t *testing.T) {
 	span := now.Add(-time.Minute)
 	put := func(r healthReport) { require.NoError(t, db.Save(&r).Error) }
 	put(healthReport{Instance: "old", Store: "clickhouse", StoreReachable: &no, Error: obsproto.ErrorUnreachable, ReportedAt: now.Add(-time.Hour)})
-	put(healthReport{Instance: "q-0", Store: "clickhouse", StoreReachable: &yes, NewestSpan: &span, KeysFileAgeSeconds: 5, ReportedAt: now.Add(-10 * time.Second)})
+	put(healthReport{Instance: "q-0", Store: "clickhouse", StoreReachable: &yes, NewestSpan: &span, KeysAgeSeconds: 5, ReportedAt: now.Add(-10 * time.Second)})
 	assert.Equal(t, map[string]any{
-		"store": "clickhouse", "instance": "q-0", "reportedAt": now.Add(-10 * time.Second), "keysFileAgeSeconds": int64(5),
+		"store": "clickhouse", "instance": "q-0", "reportedAt": now.Add(-10 * time.Second), "keysAgeSeconds": int64(5),
 		"storeReachable": true, "newestSpan": span,
 		"otel-collector": "newest span 1 min ago", "keys": "fetched, or observability-query started, 15 s ago",
 		"evaluation-runner": "no runner has asked for work since observability-query started",
 	}, h.health(ctx, now))
 
-	put(healthReport{Instance: "q-0", Store: "clickhouse", StoreReachable: &yes, KeysFileAgeSeconds: 3600, ReportedAt: now.Add(-10 * time.Second)})
+	put(healthReport{Instance: "q-0", Store: "clickhouse", StoreReachable: &yes, KeysAgeSeconds: 3600, ReportedAt: now.Add(-10 * time.Second)})
 	got := h.health(ctx, now.Add(2*time.Minute))
 	assert.ElementsMatch(t, []string{reportIsStale, keysAreStale, noRecentSpans}, got["notes"])
 	assert.Equal(t, "no spans in the last day", got["otel-collector"])
@@ -159,39 +159,39 @@ func TestHealthShowsTheNewestReport(t *testing.T) {
 	// An unreachable store with no code names no collector problem.
 	put(healthReport{Instance: "q-0", Store: "clickhouse", StoreReachable: &no, ReportedAt: now})
 	assert.Equal(t, map[string]any{
-		"store": "clickhouse", "instance": "q-0", "reportedAt": now, "keysFileAgeSeconds": int64(0), "storeReachable": false,
+		"store": "clickhouse", "instance": "q-0", "reportedAt": now, "keysAgeSeconds": int64(0), "storeReachable": false,
 		"otel-collector": "unknown: the store didn't answer", "keys": "fetched, or observability-query started, 0 s ago",
 		"evaluation-runner": "no runner has asked for work since observability-query started",
 	}, h.health(ctx, now))
 
 	// A store with no reachability check and no newest span says nothing of the collector.
-	put(healthReport{Instance: "q-0", Store: "memory", KeysFileAgeSeconds: 12, ReportedAt: now})
+	put(healthReport{Instance: "q-0", Store: "memory", KeysAgeSeconds: 12, ReportedAt: now})
 	got = h.health(ctx, now)
 	assert.Equal(t, "unknown: the store reports no newest span", got["otel-collector"])
 	assert.Equal(t, "fetched, or observability-query started, 12 s ago", got["keys"])
 
 	// The last good fetch has aged since a recent report; only its age in the
 	// report makes it stale, so a missed report doesn't.
-	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysFileAgeSeconds: 20, ReportedAt: now.Add(-30 * time.Second)})
+	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysAgeSeconds: 20, ReportedAt: now.Add(-30 * time.Second)})
 	got = h.health(ctx, now)
 	assert.Equal(t, "fetched, or observability-query started, 50 s ago", got["keys"])
 	assert.Nil(t, got["notes"])
-	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysFileAgeSeconds: 30, ReportedAt: now.Add(-60 * time.Second)})
+	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysAgeSeconds: 30, ReportedAt: now.Add(-60 * time.Second)})
 	got = h.health(ctx, now)
 	assert.Equal(t, "fetched, or observability-query started, 1 min ago", got["keys"])
 	assert.Nil(t, got["notes"])
-	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysFileAgeSeconds: 601, ReportedAt: now.Add(-60 * time.Second)})
+	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysAgeSeconds: 601, ReportedAt: now.Add(-60 * time.Second)})
 	got = h.health(ctx, now)
 	assert.Equal(t, "fetched, or observability-query started, 11 min ago", got["keys"])
 	assert.ElementsMatch(t, []string{keysAreStale}, got["notes"])
 
 	// Past a stale report the keys may have been fetched since, so their age
 	// is only as reported; a report stamped ahead adds nothing.
-	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysFileAgeSeconds: 20, ReportedAt: now.Add(-20 * time.Minute)})
+	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysAgeSeconds: 20, ReportedAt: now.Add(-20 * time.Minute)})
 	got = h.health(ctx, now)
 	assert.Equal(t, "fetched, or observability-query started, 20 s ago at the last report", got["keys"])
 	assert.ElementsMatch(t, []string{reportIsStale}, got["notes"])
-	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysFileAgeSeconds: 20, ReportedAt: now.Add(time.Minute)})
+	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysAgeSeconds: 20, ReportedAt: now.Add(time.Minute)})
 	assert.Equal(t, "fetched, or observability-query started, 20 s ago", h.health(ctx, now)["keys"])
 }
 

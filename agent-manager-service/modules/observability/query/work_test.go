@@ -295,7 +295,7 @@ func TestReporterReportsAggregatesOnly(t *testing.T) {
 
 	rep := r.report(context.Background())
 	if rep.Store != "memory" || rep.StoreReachable == nil || !*rep.StoreReachable || rep.NewestSpan == nil ||
-		!rep.NewestSpan.Equal(now.Add(-time.Hour)) || rep.Error != "" || rep.KeysFileAgeSeconds < 0 || rep.KeysFileAgeSeconds > 60 {
+		!rep.NewestSpan.Equal(now.Add(-time.Hour)) || rep.Error != "" || rep.KeysAgeSeconds < 0 || rep.KeysAgeSeconds > 60 {
 		t.Errorf("report = %+v", rep)
 	}
 	b, _ := json.Marshal(rep)
@@ -322,12 +322,12 @@ func TestReporterReportsAggregatesOnly(t *testing.T) {
 		t.Errorf("a store with no check: report = %+v, want no reachability claimed", rep)
 	}
 	keys.set(keys.keys, now.Add(-90*time.Second))
-	if rep := r.report(context.Background()); rep.KeysFileAgeSeconds != 90 {
-		t.Errorf("keys fetched 90 s ago: age = %d, want 90", rep.KeysFileAgeSeconds)
+	if rep := r.report(context.Background()); rep.KeysAgeSeconds != 90 {
+		t.Errorf("keys fetched 90 s ago: age = %d, want 90", rep.KeysAgeSeconds)
 	}
 	r.now = func() time.Time { return keys.checkedAt().Add(-5 * time.Second) }
-	if rep := r.report(context.Background()); rep.KeysFileAgeSeconds != 0 {
-		t.Errorf("keys fetched after now: age = %d, want 0", rep.KeysFileAgeSeconds)
+	if rep := r.report(context.Background()); rep.KeysAgeSeconds != 0 {
+		t.Errorf("keys fetched after now: age = %d, want 0", rep.KeysAgeSeconds)
 	}
 }
 
@@ -377,12 +377,12 @@ func TestReporterCountsKeysNeverFetched(t *testing.T) {
 	for _, after := range []time.Duration{time.Minute, 11 * time.Minute} {
 		now := start.Add(after)
 		r.now = func() time.Time { return now }
-		if got := r.report(context.Background()).KeysFileAgeSeconds; got != int64(after.Seconds()) {
+		if got := r.report(context.Background()).KeysAgeSeconds; got != int64(after.Seconds()) {
 			t.Errorf("%v after start: age = %d, want %d", after, got, int64(after.Seconds()))
 		}
 	}
 	keys.set(loadKeys(t, querytest.NewSigner(t, "k1")).keys, r.now().Add(-10*time.Second))
-	if got := r.report(context.Background()).KeysFileAgeSeconds; got != 10 {
+	if got := r.report(context.Background()).KeysAgeSeconds; got != 10 {
 		t.Errorf("keys just fetched: age = %d, want 10", got)
 	}
 }

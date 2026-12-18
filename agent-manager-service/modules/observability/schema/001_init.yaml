@@ -62,7 +62,7 @@ tables:
       - {name: store, type: text, size: 64}
       - {name: store_reachable, type: bool, nullable: true}
       - {name: newest_span, type: time, nullable: true}
-      - {name: keys_file_age_seconds, type: int}
+      - {name: keys_age_seconds, type: int}
       - {name: error, type: text, size: 32}
       # How long before the report an evaluation runner last asked for work,
       # and how many monitor runs waited for one.

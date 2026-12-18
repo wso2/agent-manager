@@ -37,7 +37,7 @@ CREATE TABLE mod_observability_reports (
     store VARCHAR(64) NOT NULL,
     store_reachable BOOLEAN,
     newest_span TIMESTAMPTZ,
-    keys_file_age_seconds INTEGER NOT NULL,
+    keys_age_seconds INTEGER NOT NULL,
     error VARCHAR(32) NOT NULL,
     runner_asked_age_seconds INTEGER,
     runs_waiting INTEGER,

@@ -1364,7 +1364,7 @@ CREATE TABLE mod_observability_reports (
     store VARCHAR(64) NOT NULL,
     store_reachable BOOLEAN,
     newest_span TIMESTAMPTZ,
-    keys_file_age_seconds INTEGER NOT NULL,
+    keys_age_seconds INTEGER NOT NULL,
     error VARCHAR(32) NOT NULL,
     runner_asked_age_seconds INTEGER,
     runs_waiting INTEGER,
@@ -1612,7 +1612,7 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'a28c0df3d1dc83e3f38df9f01e7aa258c02e50de819a5562b8471d33a7be3dc2', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '004_mcp_proxy_external_auth', '0df8dd48affae318aeca91ba3a8080bcdc6519a0fbe8604c6368aea4933106bc', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'b4f7c7166a948ce9b28724554a0f6e266083f468b76f642eaaffa2225a89a9db', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '172ddb2605dcf539f76fbaf68395232dba1326169991add42d5c91ec7effce68', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('shadow-ai-discovery', '001_init', '7a41beb0738edc9075ff5aca1888e52e42638c981655f811ffc86dd06b91603c', CURRENT_TIMESTAMP);
 
 COMMIT;

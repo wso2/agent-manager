@@ -164,7 +164,7 @@ func (r *Reporter) Run(ctx context.Context) {
 // before one.
 func (r *Reporter) report(ctx context.Context) obsproto.Report {
 	now := r.now()
-	rep := obsproto.Report{Store: r.name, KeysFileAgeSeconds: max(int64(now.Sub(r.keys.checkedAt()).Seconds()), 0)}
+	rep := obsproto.Report{Store: r.name, KeysAgeSeconds: max(int64(now.Sub(r.keys.checkedAt()).Seconds()), 0)}
 	r.runsWaiting(ctx, &rep, now)
 	reader, ok := r.traces.(store.NewestSpanReader)
 	if !ok {

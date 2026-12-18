@@ -38,7 +38,7 @@ CREATE TABLE mod_observability_reports (
     store TEXT NOT NULL,
     store_reachable INTEGER,
     newest_span TIMESTAMP,
-    keys_file_age_seconds INTEGER NOT NULL,
+    keys_age_seconds INTEGER NOT NULL,
     error TEXT NOT NULL,
     runner_asked_age_seconds INTEGER,
     runs_waiting INTEGER,

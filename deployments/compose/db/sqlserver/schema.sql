@@ -1704,7 +1704,7 @@ CREATE TABLE mod_observability_reports (
     store NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
     store_reachable BIT NULL,
     newest_span DATETIMEOFFSET(6) NULL,
-    keys_file_age_seconds INT NOT NULL,
+    keys_age_seconds INT NOT NULL,
     error NVARCHAR(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
     runner_asked_age_seconds INT NULL,
     runs_waiting INT NULL,
@@ -2012,7 +2012,7 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'47679a1c8bb18f1f39d4a28b6fc29021bb1b9e9ff3f2d1177518b6bd3d32c734', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'004_mcp_proxy_external_auth', N'7907e27855aa49eed01ac31e7b6f1ae01a678144fbef13be8853c73b6e4a6459', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'73d16c8d65a46f7c7a881da56ce47e0857b9fd2c01bfec82dbe6aece955e186b', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'6f37f638ca714588c92f5d1a960b5c7b434ca8a7ac86c2f58d9d8b40c3d21fb6', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'b2ffbb07adbe8c693503cf1e92844501a14b96435b033257b651471f5b1ac1bf', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'shadow-ai-discovery', N'001_init', N'c22913db457c768e2f9c83a448f60f70a07e3c11941adab4ce5ace870d501a86', SYSUTCDATETIME());
 
 COMMIT TRANSACTION;

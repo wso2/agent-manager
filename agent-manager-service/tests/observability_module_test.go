@@ -506,7 +506,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	// Its report on the channel is the module's health detail.
 	reachable := true
 	eventually(t, "the report sent", func() bool {
-		return plane.Send(obsproto.KindHealthReport, obsproto.Report{Store: "clickhouse", StoreReachable: &reachable, KeysFileAgeSeconds: 12}) == nil
+		return plane.Send(obsproto.KindHealthReport, obsproto.Report{Store: "clickhouse", StoreReachable: &reachable, KeysAgeSeconds: 12}) == nil
 	})
 	eventually(t, "the report kept", func() bool {
 		h, err = w.host.Health(ctx, observability.Name)

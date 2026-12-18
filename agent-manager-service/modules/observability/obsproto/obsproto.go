@@ -81,10 +81,10 @@ type Report struct {
 	// NewestSpan is the start of the newest span of the last day, if the
 	// store reports it and has one.
 	NewestSpan *time.Time `json:"newestSpan,omitempty"`
-	// KeysFileAgeSeconds is how long ago the public keys that check user
+	// KeysAgeSeconds is how long ago the public keys that check user
 	// tokens, amp-api's or the identity provider's, were last fetched good;
 	// before the first good fetch, how long ago observability-query started.
-	KeysFileAgeSeconds int64 `json:"keysFileAgeSeconds"`
+	KeysAgeSeconds int64 `json:"keysAgeSeconds"`
 	// Error is a code when the store didn't answer: ErrorUnreachable or
 	// ErrorTimeout. Never the store's own text.
 	Error string `json:"error,omitempty"`
