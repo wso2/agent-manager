@@ -22,7 +22,6 @@
 import type { ComponentType } from "react";
 import {
   ChartColumn,
-  Cpu,
   House,
   LayoutDashboard,
 } from "@wso2/oxygen-ui-icons-react";
@@ -52,9 +51,9 @@ interface ComingSoonEntry {
 
 const COMING_SOON: ComingSoonEntry[] = [
   { id: "analytics", label: "Analytics", icon: ChartColumn, route: orgNav.analytics, section: "observability", order: 10 },
-  { id: "models", label: "Models", icon: Cpu, route: orgNav.models, section: "resources", order: 40 },
 ];
 
+// Models are the models plugin's pages, under the Models section, so they have no placeholder here.
 // Items of optional modules (Agent identities, Groups, Roles, Evaluators, and the org-wide
 // Traces, Logs, Metrics and Monitors placeholders) are not listed
 // here: the shell keeps the items of a module's plugin in the menu, locked, while the

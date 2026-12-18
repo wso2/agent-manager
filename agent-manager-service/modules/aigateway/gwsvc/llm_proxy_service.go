@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -120,6 +121,12 @@ func (s *LLMProxyService) Create(ctx context.Context, ouID, createdBy string, pr
 	}
 	if providerModel == nil {
 		return nil, gwerr.ErrLLMProviderNotFound
+	}
+	if err := refuseModelsOnly(providerModel); err != nil {
+		return nil, err
+	}
+	if c := proxy.Configuration.Context; c != nil && IsReservedModelContext(*c) {
+		return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, gwerr.ErrModelEndpointReserved)
 	}
 
 	// Check if proxy already exists
@@ -319,7 +326,15 @@ func (s *LLMProxyService) update(
 		if providerModel == nil {
 			return nil, gwerr.ErrLLMProviderNotFound
 		}
+		if err := refuseModelsOnly(providerModel); err != nil {
+			return nil, err
+		}
 		updates.ProviderUUID = providerModel.UUID
+	}
+	// The built-in model endpoint's context is reserved on every gateway, so a proxy can't move onto it either. A
+	// proxy already there keeps its context: refusing every update would also refuse the provider's auth-header sync.
+	if c := updates.Configuration.Context; c != nil && IsReservedModelContext(*c) && !sameContext(existing, *c) {
+		return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, gwerr.ErrModelEndpointReserved)
 	}
 
 	if err := updates.Configuration.Resilience.Validate(); err != nil {
@@ -537,4 +552,13 @@ func lockLLMProxy(ctx context.Context, tx *gorm.DB, id uuid.UUID) error {
 		return gwerr.ErrLLMProxyNotFound
 	}
 	return nil
+}
+
+// sameContext reports whether the proxy's stored context is c, compared as the gateway routes it.
+func sameContext(proxy *gwmodels.LLMProxy, c string) bool {
+	if proxy == nil || proxy.Configuration.Context == nil {
+		return false
+	}
+	trim := func(v string) string { return "/" + strings.Trim(strings.TrimSpace(v), "/") }
+	return trim(*proxy.Configuration.Context) == trim(c)
 }

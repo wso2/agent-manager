@@ -359,6 +359,32 @@ func TestIsGuardrailPolicy(t *testing.T) {
 	assert.False(t, IsGuardrailPolicy("model-round-robin"))
 }
 
+// The Model catalog is the guardrails plus the Model rate limits, even when the hub files a rate limit under another
+// category; the guardrail catalog leaves the limits out.
+func TestModelPolicyCatalog(t *testing.T) {
+	installed := installedPolicies{ByName: map[string][]llmPolicyManifestItem{}}
+	for _, name := range []string{"token-based-ratelimit", "basic-ratelimit", "llm-cost-based-ratelimit", "word-count-guardrail", "jwt-auth"} {
+		installed.ByName[name] = []llmPolicyManifestItem{{Name: name, Version: "v1.0.0"}}
+	}
+	hub := []HubPolicy{
+		{Name: "basic-ratelimit", Version: "v1.0.0", Categories: []string{"Traffic Control"}},
+		{Name: "token-based-ratelimit", Version: "v1.0.0", Categories: []string{"Traffic Control"}},
+		{Name: "word-count-guardrail", Version: "v1.0.0", Categories: []string{hubCategoryGuardrails}},
+	}
+	names := func(kind gwmodels.PolicyCatalogKind, hubOK bool) []string {
+		var out []string
+		for _, p := range keepCatalogKind(kind, buildPolicyCatalog(kind, installed, hub, hubOK)) {
+			out = append(out, p.Name)
+		}
+		return out
+	}
+	for _, hubOK := range []bool{true, false} {
+		assert.ElementsMatch(t, []string{"basic-ratelimit", "token-based-ratelimit", "word-count-guardrail"},
+			names(gwmodels.PolicyCatalogKindModel, hubOK), "hub available: %v", hubOK)
+		assert.Equal(t, []string{"word-count-guardrail"}, names(gwmodels.PolicyCatalogKindLLM, hubOK), "hub available: %v", hubOK)
+	}
+}
+
 // ListAvailableLLMPolicies with a provider: the catalog a provider's guardrails
 // are checked against, chosen by placement, not by whether the provider's list
 // is empty.

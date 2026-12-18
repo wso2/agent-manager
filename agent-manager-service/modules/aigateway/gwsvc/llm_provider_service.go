@@ -207,6 +207,12 @@ func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID,
 	return buildCatalogResponse(ctx, gwmodels.PolicyCatalogKindLLM, s.gatewayRepo, s.deploymentRepo, s.policyHub, ouID, artifactUUIDs)
 }
 
+// ListAvailableModelPolicies is the policy catalog of Models: the guardrails and Model rate limits on the
+// organization's active managed gateways, merged with the policy hub.
+func (s *LLMProviderService) ListAvailableModelPolicies(ctx context.Context, ouID string) (*gwmodels.PolicyCatalogResponse, error) {
+	return buildCatalogResponse(ctx, gwmodels.PolicyCatalogKindModel, s.gatewayRepo, s.deploymentRepo, s.policyHub, ouID, nil)
+}
+
 // policyProvider resolves the provider a policy catalog is scoped to.
 func (s *LLMProviderService) policyProvider(ctx context.Context, providerID, ouID string) (*gwmodels.LLMProvider, error) {
 	provider, err := s.resolveProvider(ctx, providerID, ouID)
@@ -249,6 +255,12 @@ func (s *LLMProviderService) Get(ctx context.Context, providerID, ouID string) (
 	return provider, nil
 }
 
+// ListModelsOnlyProviderHandles lists the handles of the organization's Models-only LLM providers, in handle
+// order. Every other provider has its own route.
+func (s *LLMProviderService) ListModelsOnlyProviderHandles(ctx context.Context, ouID string) ([]string, error) {
+	return gwrepo.ModelsOnlyProviderHandles(ctx, s.db, ouID)
+}
+
 // SaveGatewayConfig saves the gateway config of updates (the core's provider, named by id or handle, with the
 // gateway settings to keep) without touching its placement. Turning API key security off revokes the provider's
 // user-managed keys.
@@ -270,6 +282,12 @@ func (s *LLMProviderService) SaveGatewayConfig(ctx context.Context, providerID, 
 			return nil, gwerr.ErrLLMProviderNotFound
 		}
 		return nil, fmt.Errorf("failed to read provider before update: %w", err)
+	}
+	if err := validateProviderExposure(updates.Configuration); err != nil {
+		return nil, err
+	}
+	if err := s.checkExposureChange(ctx, existing, updates.Configuration); err != nil {
+		return nil, err
 	}
 	apiKeyAuthWasEnabled := existing.HasGatewayConfig() && isAPIKeyAuthEnabled(existing.Configuration.Security)
 	providerID = existing.UUID.String()
@@ -298,6 +316,7 @@ func (s *LLMProviderService) SaveGatewayConfig(ctx context.Context, providerID, 
 	saved.Configuration.RateLimiting = updates.Configuration.RateLimiting
 	saved.Configuration.Policies = updates.Configuration.Policies
 	saved.Configuration.Security = updates.Configuration.Security
+	saved.Configuration.Exposure = updates.Configuration.Exposure
 	applyDefaultProxyAPIKeyHeader(&saved)
 
 	if err := s.providerRepo.SaveGatewayConfig(ctx, &saved); err != nil {
@@ -326,6 +345,39 @@ func (s *LLMProviderService) SaveGatewayConfig(ctx context.Context, providerID, 
 	return updated, nil
 }
 
+// refuseModelGatewayRemovals refuses a placement that drops a gateway where a Model targeting the provider is
+// deployed. It reads the placement itself, so it runs before the update saves anything.
+func (s *LLMProviderService) refuseModelGatewayRemovals(
+	ctx context.Context, providerID, ouID string, gatewayIDs []string, deploymentService *LLMProviderDeploymentService,
+) error {
+	existing, err := s.resolveProvider(ctx, providerID, ouID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return gwerr.ErrLLMProviderNotFound
+		}
+		return fmt.Errorf("failed to read provider before update: %w", err)
+	}
+	current, err := deploymentService.deploymentRepo.PlacedGateways(ctx, ouID, existing.UUID)
+	if err != nil {
+		return err
+	}
+	kept := make(map[string]bool, len(gatewayIDs))
+	for _, id := range gatewayIDs {
+		if u, err := uuid.Parse(id); err == nil {
+			kept[u.String()] = true
+		}
+	}
+	for _, gatewayID := range current {
+		if kept[gatewayID] {
+			continue
+		}
+		if err := deploymentService.modelsOnGateway(ctx, ouID, existing.UUID, gatewayID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ErrAllGatewayDeploymentsFailed is returned by UpdateAndSync when every gateway deployment it attempted failed. The
 // provider update is already saved by then: gateways it was deployed to keep serving the previous configuration.
 var ErrAllGatewayDeploymentsFailed = errors.New("all gateway deployments failed")
@@ -337,6 +389,14 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 		return nil, err
 	}
 	gatewayIDs = uniqueGatewayIDs(gatewayIDs)
+
+	// A gateway being dropped must not still run a Model that targets this provider, whatever the provider's
+	// exposure: a Models-only provider stays where its Models are. Refused before anything is saved or revoked.
+	if updates != nil && deploymentService != nil {
+		if err := s.refuseModelGatewayRemovals(ctx, providerID, ouID, gatewayIDs, deploymentService); err != nil {
+			return nil, err
+		}
+	}
 
 	// First, save the gateway config
 	updated, err := s.SaveGatewayConfig(ctx, providerID, ouID, updates)

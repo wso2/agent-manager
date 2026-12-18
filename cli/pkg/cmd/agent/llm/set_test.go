@@ -59,8 +59,8 @@ func Test_runSet_createsWhenAbsent(t *testing.T) {
 	if posted["kind"] != "AgentModelConfig" {
 		t.Errorf("posted kind = %v", posted["kind"])
 	}
-	if spec := specOf(posted); spec["providerName"] != "openai" {
-		t.Errorf("spec.providerName = %v, want openai", spec["providerName"])
+	if spec := specOf(posted); spec["provider"] != "openai" {
+		t.Errorf("spec.provider = %v, want openai", spec["provider"])
 	}
 	if !strings.Contains(errOut.String(), "created") {
 		t.Errorf("expected 'created' confirmation, got %q", errOut.String())
@@ -85,8 +85,8 @@ func Test_runSet_updateKeepsStoredFields(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	spec := specOf(put)
-	if spec["providerName"] != "cohere" {
-		t.Errorf("spec.providerName = %v, want cohere", spec["providerName"])
+	if spec["provider"] != "cohere" {
+		t.Errorf("spec.provider = %v, want cohere", spec["provider"])
 	}
 	if spec["description"] != "primary openai binding" {
 		t.Errorf("description = %v, want the stored one", spec["description"])

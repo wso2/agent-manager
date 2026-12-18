@@ -238,7 +238,7 @@ export function useCreateMCPConfigAPIKey() {
     unknown,
     { params: CreateMCPConfigAPIKeyPathParams; body: CreateMCPConfigAPIKeyRequest }
   >({
-    action: { verb: "create", target: "MCP config api key" },
+    action: { verb: "create", target: "MCP config API key" },
     mutationFn: ({ params, body }) =>
       createMCPConfigAPIKey(params, body, getToken),
     onSuccess: () => {
@@ -257,7 +257,7 @@ export function useRotateMCPConfigAPIKey() {
     unknown,
     { params: RotateMCPConfigAPIKeyPathParams; body: RotateMCPConfigAPIKeyRequest }
   >({
-    action: { verb: "rotate", target: "MCP config api key" },
+    action: { verb: "rotate", target: "MCP config API key" },
     mutationFn: ({ params, body }) =>
       rotateMCPConfigAPIKey(params, body, getToken),
     onSuccess: () => {
@@ -272,7 +272,7 @@ export function useRevokeMCPConfigAPIKey() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, RevokeMCPConfigAPIKeyPathParams>({
-    action: { verb: "revoke", target: "MCP config api key" },
+    action: { verb: "revoke", target: "MCP config API key" },
     mutationFn: (params) => revokeMCPConfigAPIKey(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({

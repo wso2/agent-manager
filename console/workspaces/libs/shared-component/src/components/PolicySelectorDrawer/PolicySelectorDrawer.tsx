@@ -205,6 +205,11 @@ export type PolicySelectorDrawerProps = {
   /** When set, skip the catalog list and go directly to editing this policy (name@version) */
   editPolicyKey?: string;
   /**
+   * Picking a policy submits it at once, with no settings: for policies chosen by name and
+   * version only, such as a model endpoint's transformers.
+   */
+  selectOnly?: boolean;
+  /**
    * Finds the catalog item for the policy being edited; defaults to comparing
    * `name@version` with `editPolicyKey`. Only installed items are matched.
    */
@@ -242,6 +247,7 @@ export function PolicySelectorDrawer({
   availabilityScope: availabilityScopeProp,
   existingSettings,
   editPolicyKey,
+  selectOnly = false,
   matchEdit,
   unavailablePolicy,
   title = "Policies",
@@ -517,7 +523,11 @@ export function PolicySelectorDrawer({
                     selected={added}
                     disabled={added}
                     aria-disabled={added}
-                    onClick={() => !added && setSelectedPolicy(policy)}
+                    onClick={() => {
+                      if (added) return;
+                      if (selectOnly) onSubmit(policy, {});
+                      else setSelectedPolicy(policy);
+                    }}
                     sx={{
                       width: "100%",
                       justifyContent: "flex-start",

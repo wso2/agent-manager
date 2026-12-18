@@ -114,3 +114,40 @@ func TestDeploymentAckHandlerPassesItsAfterLiveHook(t *testing.T) {
 	require.NoError(t, calls[0].AfterLive(context.Background(), nil, gwmodels.Placement{}, uuid.Nil))
 	assert.True(t, called)
 }
+
+// The gateway acknowledges Models and model endpoints as "model" and "modelendpoint"; an ack left unapplied would let
+// the deployment time out as failed though the gateway serves it.
+func TestAckAcceptsModelResourceTypes(t *testing.T) {
+	for _, resourceType := range []string{"model", "modelendpoint"} {
+		repo := recordingAckRepo()
+		msg := `{"type":"deployment.ack","payload":{"deploymentId":"d-1","artifactId":"a-1","resourceType":"` +
+			resourceType + `","action":"deploy","status":"success"}}`
+
+		assert.True(t, NewDeploymentAckHandler(repo, nil, nil).HandleMessage("gw-1", []byte(msg)))
+		assert.Len(t, repo.ApplyAckCalls(), 1, resourceType)
+	}
+}
+
+// servingRepo is a deployment repository that records model.serving reports.
+type servingRepo struct {
+	*gwrepomocks.DeploymentRepositoryMock
+	got []gwmodels.ModelServing
+}
+
+func (r *servingRepo) ApplyModelServing(_ context.Context, _ string, s gwmodels.ModelServing) (bool, error) {
+	r.got = append(r.got, s)
+	return true, nil
+}
+
+// A gateway's model.serving report reaches the repository, which records the endpoints a deployed Model is left off.
+func TestDeploymentAckHandlerRecordsModelServing(t *testing.T) {
+	repo := &servingRepo{DeploymentRepositoryMock: recordingAckRepo()}
+	msg := `{"type":"model.serving","payload":{"artifactId":"a-1","handle":"sonnet",` +
+		`"notServed":[{"endpoint":"partners","reason":"no transformer"}]}}`
+
+	assert.True(t, NewDeploymentAckHandler(repo, nil, nil).HandleMessage("gw-1", []byte(msg)))
+	require.Len(t, repo.got, 1)
+	assert.Equal(t, "sonnet", repo.got[0].Handle)
+	assert.Equal(t, []gwmodels.ModelNotServed{{Endpoint: "partners", Reason: "no transformer"}}, repo.got[0].NotServed)
+	assert.Empty(t, repo.ApplyAckCalls())
+}

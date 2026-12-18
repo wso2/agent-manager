@@ -133,6 +133,9 @@ const coreModule: UIModuleManifest = {
         nav("Settings", "org", "/org/:orgId/settings", { section: "footer", pinBottom: true }),
         nav("Help", "org", "/org/:orgId/help", { section: "footer", dividerBefore: true }),
         nav("Gateways", "org", "/org/:orgId/gateways", { section: "resources" }),
+        // Listed out of order: a section sorts its items by order.
+        nav("Model catalog", "org", "/org/:orgId/models", { section: "models", order: 20 }),
+        nav("LLM providers", "org", "/org/:orgId/llm-providers", { section: "models", order: 10 }),
         nav("Orphan", "org", "/org/:orgId/orphan", { section: "no-such-slot" }),
         nav("Secrets", "org", "/org/:orgId/secrets", {
           section: "resources",
@@ -494,6 +497,32 @@ describe("OxygenLayout navigation", () => {
     expect(category.previousElementSibling).toHaveClass("MuiDivider-root");
     const cost = screen.getByRole("button", { name: "Cost" }).closest(".MuiBox-root")!;
     expect(cost.previousElementSibling).not.toHaveClass("MuiDivider-root");
+  });
+
+  it("nests LLM providers and the model catalog under a Models item in Resources", () => {
+    renderAt("/org/acme/overview");
+    const resources = screen.getByText("Resources").closest(".MuiBox-root")!;
+    const group = within(resources as HTMLElement).getByText("Models");
+    expect(screen.queryByRole("link", { name: "LLM providers" })).not.toBeInTheDocument();
+    fireEvent.click(group);
+    const links = within(resources as HTMLElement)
+      .getAllByRole("link")
+      .map((l) => l.textContent);
+    expect(links).toEqual(expect.arrayContaining(["LLM providers", "Model catalog"]));
+    expect(links.indexOf("LLM providers")).toBeLessThan(links.indexOf("Model catalog"));
+    expect(screen.getByRole("link", { name: "Model catalog" })).toHaveAttribute(
+      "href",
+      "/org/acme/models",
+    );
+  });
+
+  it("opens the Models item on one of its pages", () => {
+    renderAt("/org/acme/models");
+    expect(screen.getByRole("link", { name: "Model catalog" })).toHaveAttribute(
+      "href",
+      "/org/acme/models",
+    );
+    expect(screen.getByRole("link", { name: "LLM providers" })).toBeInTheDocument();
   });
 
   it("shows Resources as a plain title that always stays open", () => {

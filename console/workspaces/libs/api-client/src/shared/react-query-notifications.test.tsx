@@ -341,6 +341,17 @@ describe("useApiMutation success", () => {
     );
   });
 
+  it("keeps a target written with its own capitals", async () => {
+    const hook = await mutation({
+      action: { verb: "rotate", target: "model endpoint API key" },
+      mutationFn: async () => "ok",
+    });
+    await run(hook);
+    expect(ui.pushSnackBar.mock.calls[0][0].message).toBe(
+      "Model endpoint API key rotated successfully",
+    );
+  });
+
   it("prefers a caller's success message, static or computed", async () => {
     const hook = await mutation({
       action: { verb: "create", target: "agent" },
@@ -455,6 +466,15 @@ describe("useApiMutation errors", () => {
       operation: "unknown",
       status: 0,
     });
+  });
+
+  it("skips only the errors shouldShowError declines", async () => {
+    const refusal = httpError(409, { body: { message: "In use", code: "MODEL_IN_USE" } });
+    const quietRefusals = {
+      shouldShowError: (e: unknown) => (e as { body?: { code?: string } }).body?.code !== "MODEL_IN_USE",
+    };
+    expect(await failWith(refusal, quietRefusals)).toEqual([]);
+    expect(await failWith(httpError(500), quietRefusals)).toEqual(["Failed to submit agent"]);
   });
 
   it("stays quiet for an abort, for showError false, for 401 and when signed out", async () => {

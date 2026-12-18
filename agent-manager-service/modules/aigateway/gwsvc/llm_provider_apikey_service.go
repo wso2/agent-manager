@@ -90,6 +90,9 @@ func (s *LLMProviderAPIKeyService) CreateAPIKey(
 		return nil, fmt.Errorf("failed to get LLM provider: %w", err)
 	}
 	providerID = provider.UUID.String()
+	if err := refuseModelsOnly(provider); err != nil {
+		return nil, err // 409 PROVIDER_MODELS_ONLY, as the proxy routes answer it
+	}
 
 	annotateAPIKey(ctx, apiKeyAuditTarget{
 		OwnerType: gwaudit.APIKeyOwnerLLMProvider,

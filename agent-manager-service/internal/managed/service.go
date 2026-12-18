@@ -55,12 +55,15 @@ func NewService(
 	db *gorm.DB,
 	templates services.LLMProviderTemplateService, providers services.LLMProviderService, servers services.MCPServerService,
 	templateRepo repositories.LLMProviderTemplateRepository, providerRepo repositories.LLMProviderRepository,
-	serverRepo repositories.MCPServerRepository,
+	serverRepo repositories.MCPServerRepository, modelSvc services.ModelService, endpointRepo repositories.ModelEndpointRepository,
+	modelRepo repositories.ModelRepository,
 ) *Service {
 	return &Service{db: db, adapters: map[string]adapter{
 		models.ManagedKindLLMProviderTemplate: templateAdapter{svc: templates, repo: templateRepo},
 		models.ManagedKindLLMProvider:         providerAdapter{svc: providers, repo: providerRepo, templates: templates},
 		models.ManagedKindMCPServer:           serverAdapter{svc: servers, repo: serverRepo},
+		models.ManagedKindModelEndpoint:       modelEndpointAdapter{svc: modelSvc, repo: endpointRepo},
+		models.ManagedKindModel:               modelAdapter{svc: modelSvc, repo: modelRepo},
 	}}
 }
 
@@ -237,6 +240,8 @@ var detachAudit = map[string]struct {
 	models.ManagedKindLLMProviderTemplate: {audit.ResourceLLMProviderTemplate, utils.ErrLLMProviderTemplateNotFound},
 	models.ManagedKindLLMProvider:         {audit.ResourceLLMProvider, utils.ErrLLMProviderNotFound},
 	models.ManagedKindMCPServer:           {audit.ResourceMCPServer, utils.ErrMCPServerNotFound},
+	models.ManagedKindModelEndpoint:       {audit.ResourceModelEndpoint, utils.ErrModelEndpointNotFound},
+	models.ManagedKindModel:               {audit.ResourceModel, utils.ErrModelNotFound},
 }
 
 // AdminDetach ends whichever module's management of the row with the handle, for an administrator: the row stays,
@@ -246,6 +251,10 @@ func (s *Service) AdminDetach(ctx context.Context, ouID, kind, handle string) er
 	a, err := s.adapter(kind)
 	if err != nil {
 		return err
+	}
+	// The built-in endpoint stands for what each gateway provisions, so no user may take it over.
+	if kind == models.ManagedKindModelEndpoint && handle == models.BuiltInModelEndpointHandle {
+		return utils.ErrModelEndpointBuiltIn
 	}
 	orgID, err := repositories.EnsureOrg(ctx, s.db, ouID)
 	if err != nil {

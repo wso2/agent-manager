@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
@@ -62,6 +64,17 @@ func writeProviderError(w http.ResponseWriter, err error, fallbackMsg string) {
 	case errors.Is(err, utils.ErrLLMProviderExists):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"LLM provider already exists", err.Error(), utils.ErrCodeProviderAlreadyExists)
+	case errors.Is(err, utils.ErrLLMProviderUsedByModels):
+		var used *repositories.LLMProviderUsedByModelsError
+		var data any
+		if errors.As(err, &used) {
+			models := make([]map[string]string, 0, len(used.Models))
+			for _, m := range used.Models {
+				models = append(models, map[string]string{"model": m})
+			}
+			data = map[string]any{"models": models} // the shape the endpoint 409s send
+		}
+		httpx.WriteErrorResponseWithData(w, http.StatusConflict, err.Error(), "", utils.ErrCodeLLMProviderUsedByModels, data)
 	default:
 		HandleCommonErrors(w, err, fallbackMsg)
 	}
@@ -80,9 +93,9 @@ func listParams(w http.ResponseWriter, r *http.Request) (limit, offset int, ok b
 		}
 	}
 	if v := query.Get("offset"); v != "" {
-		if offset, err = strconv.Atoi(v); err != nil || offset < utils.MinOffset {
+		if offset, err = strconv.Atoi(v); err != nil || offset < utils.MinOffset || offset > math.MaxInt32 {
 			httpx.WriteErrorResponse(w, http.StatusBadRequest,
-				fmt.Sprintf("Invalid offset parameter: must be %d or greater", utils.MinOffset))
+				fmt.Sprintf("Invalid offset parameter: must be between %d and %d", utils.MinOffset, math.MaxInt32))
 			return 0, 0, false
 		}
 	}

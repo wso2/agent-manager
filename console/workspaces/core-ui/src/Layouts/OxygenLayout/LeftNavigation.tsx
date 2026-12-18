@@ -39,6 +39,11 @@ import type { PluginNavRequirement } from "@agent-management-platform/types";
 import { ModuleRequiredDialog } from "@agent-management-platform/views";
 
 export interface NavigationItem {
+  /**
+   * Identifies the item in the menu when its label is not unique, e.g. a "Models" group that
+   * holds a "Models" page. Defaults to the label.
+   */
+  id?: string;
   label: string;
   icon?: ReactNode;
   href?: string;
@@ -144,6 +149,9 @@ const requirementReason = (requires?: PluginNavRequirement) => {
 /** An item whose feature needs a module that isn't on or installed: it opens the dialog. */
 const needsModule = (item: NavigationItem) => !!item.requires;
 
+/** The item's id in the menu: its id, or else its label. */
+export const navItemId = (item: NavigationItem): string => item.id ?? item.label;
+
 /**
  * Renders linked leaf items with tooltips when collapsed, and parent items as
  * submenu toggles. Real anchors preserve middle-click and open-in-new-tab behavior.
@@ -152,8 +160,8 @@ function renderItem(item: NavigationItem, collapsed = false) {
   const isLeaf = !item.children?.length;
   return (
     <Sidebar.Item
-      id={item.label}
-      key={item.label}
+      id={navItemId(item)}
+      key={navItemId(item)}
       // A locked item is dimmed, icon, label and lock alike.
       sx={item.locked ? LOCKED_ITEM_SX : undefined}
       // An item whose module isn't on opens the dialog (handleSelect), not a page.
@@ -180,15 +188,15 @@ function renderItem(item: NavigationItem, collapsed = false) {
   );
 }
 
-function findParentLabel(items: NavigationItem[], childLabel: string): string | undefined {
+function findParentId(items: NavigationItem[], childId: string): string | undefined {
   for (const item of items) {
-    if (item.children?.some((child) => child.label === childLabel)) {
-      return item.label;
+    if (item.children?.some((child) => navItemId(child) === childId)) {
+      return navItemId(item);
     }
     if (item.children) {
-      const nestedParentLabel = findParentLabel(item.children, childLabel);
-      if (nestedParentLabel) {
-        return nestedParentLabel;
+      const nestedParentId = findParentId(item.children, childId);
+      if (nestedParentId) {
+        return nestedParentId;
       }
     }
   }
@@ -242,9 +250,9 @@ export function LeftNavigation({
       return;
     }
     lastExpandedForRef.current = activeItem;
-    const parentLabel = findParentLabel(allItems, activeItem);
-    if (parentLabel) {
-      setExpandedMenus((prev) => (prev[parentLabel] ? prev : { ...prev, [parentLabel]: true }));
+    const parentId = findParentId(allItems, activeItem);
+    if (parentId) {
+      setExpandedMenus((prev) => (prev[parentId] ? prev : { ...prev, [parentId]: true }));
     }
   }, [activeItem, allItems]);
 
@@ -279,7 +287,7 @@ export function LeftNavigation({
       onToggleCollapse();
       return;
     }
-    const item = flatItems.find((i) => i.label === id);
+    const item = flatItems.find((i) => navItemId(i) === id);
     if (item && needsModule(item)) {
       setModuleItem(item);
       return;
@@ -387,7 +395,7 @@ export function LeftNavigation({
           );
         })}
         {separatedItems.map((item) => (
-          <Sidebar.Category key={item.label}>
+          <Sidebar.Category key={navItemId(item)}>
             {renderItem(item, collapsed)}
           </Sidebar.Category>
         ))}

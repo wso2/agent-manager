@@ -151,6 +151,10 @@ func (s *agentConfigurationService) resolveRouting(
 			return nil, nil, fmt.Errorf("%w: provider %q of template %q cannot be a routing target", httpx.ErrInvalidInput,
 				handle, p.TemplateHandle)
 		}
+		// A Models-only provider has no route of its own for the agent's proxy to call, as for the primary.
+		if err := refuseModelsOnly(p); err != nil {
+			return nil, nil, fmt.Errorf("%w: provider %s: %w", httpx.ErrConflict, handle, err)
+		}
 		byHandle[handle] = p
 		additional = append(additional, p)
 	}

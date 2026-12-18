@@ -124,6 +124,8 @@ func (c *llmProviderAPIKeyController) CreateAPIKey(w http.ResponseWriter, r *htt
 	response, err := c.apiKeyService.CreateAPIKey(ctx, ouID, providerID, req)
 	if err != nil {
 		switch {
+		case writeProviderModelRuleError(w, err):
+			log.Warn("CreateLLMProviderAPIKey: refused for a Models-only provider", "ouID", ouID, "providerID", providerID)
 		case errors.Is(err, httpx.ErrBadRequest):
 			log.Warn("CreateLLMProviderAPIKey: invalid request", "ouID", ouID, "providerID", providerID, "error", err)
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())

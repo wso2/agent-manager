@@ -17,6 +17,7 @@
 package gwmodels
 
 import (
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -108,6 +109,13 @@ type IssueTestAPIKeyResponse struct {
 
 // APIKeyInfo is a masked, read-only view of a stored API key for listing.
 // The plain key value is never returned; only the masked representation.
+// APIKeyManagedBy is the agent model configuration that owns a Model key.
+type APIKeyManagedBy struct {
+	AgentName         string `json:"agentName"`
+	ConfigurationName string `json:"configurationName"`
+	ProjectName       string `json:"projectName,omitempty"`
+}
+
 type APIKeyInfo struct {
 	// Name is the unique name of the API key
 	Name string `json:"name"`
@@ -126,6 +134,9 @@ type APIKeyInfo struct {
 
 	// ExpiresAt is the optional expiration time in RFC3339 format
 	ExpiresAt *string `json:"expiresAt,omitempty"`
+
+	// ManagedBy names the agent model configuration a Model key was issued to; nil for any other key.
+	ManagedBy *APIKeyManagedBy `json:"managedBy,omitempty"`
 }
 
 // ListAPIKeysResponse represents the response when listing an artifact's API keys.
@@ -138,9 +149,21 @@ type ListAPIKeysResponse struct {
 // representation. Only user-managed keys are surfaced; console-managed and test
 // keys are hidden. Timestamps are formatted as RFC3339.
 func ToUserManagedAPIKeyInfos(stored []StoredAPIKey) []APIKeyInfo {
+	return toAPIKeyInfos(stored, func(k StoredAPIKey) bool { return k.Purpose == APIKeyPurposeUserManaged })
+}
+
+// ToModelAPIKeyInfos is ToUserManagedAPIKeyInfos plus the keys AMP issued to agents for a Model, so a Model's key
+// list shows every key that can call it. Agent keys are named agent-<agent>-<config>-<env>.
+func ToModelAPIKeyInfos(stored []StoredAPIKey) []APIKeyInfo {
+	return toAPIKeyInfos(stored, func(k StoredAPIKey) bool {
+		return k.Purpose == APIKeyPurposeUserManaged || strings.HasPrefix(k.Name, "agent-")
+	})
+}
+
+func toAPIKeyInfos(stored []StoredAPIKey, keep func(StoredAPIKey) bool) []APIKeyInfo {
 	keys := make([]APIKeyInfo, 0, len(stored))
 	for _, k := range stored {
-		if k.Purpose != APIKeyPurposeUserManaged {
+		if !keep(k) {
 			continue
 		}
 		info := APIKeyInfo{

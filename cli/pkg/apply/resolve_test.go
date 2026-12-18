@@ -235,7 +235,7 @@ func TestResolveIdentityScope(t *testing.T) {
 		"spec": map[string]any{
 			"modelConfigs": []any{map[string]any{
 				"metadata": map[string]any{"name": "${env:CHOREO_AM_CFG}"},
-				"spec":     map[string]any{"providerName": "${env:CHOREO_AM_UNSET}"},
+				"spec":     map[string]any{"provider": "${env:CHOREO_AM_UNSET}"},
 			}},
 			"mcpConfigs": []any{map[string]any{"metadata": map[string]any{"name": "${env:CHOREO_AM_MCP}"}}},
 		},
@@ -252,7 +252,7 @@ func TestResolveIdentityScope(t *testing.T) {
 	}
 	spec := docs[0].Body["spec"].(map[string]any)
 	mc := spec["modelConfigs"].([]any)[0].(map[string]any)
-	if mc["metadata"].(map[string]any)["name"] != "primary-llm" || mc["spec"].(map[string]any)["providerName"] != "${env:CHOREO_AM_UNSET}" {
+	if mc["metadata"].(map[string]any)["name"] != "primary-llm" || mc["spec"].(map[string]any)["provider"] != "${env:CHOREO_AM_UNSET}" {
 		t.Errorf("model config = %v", mc)
 	}
 	if n := spec["mcpConfigs"].([]any)[0].(map[string]any)["metadata"].(map[string]any)["name"]; n != "github" {
