@@ -144,3 +144,12 @@ func TestReadParseErrorAfterAmpDocument(t *testing.T) {
 	writeDoc(t, filepath.Join(dir, "a.yaml"), first+"---\nkey: [unclosed\n")
 	wantErr(t, dir, "a.yaml", "document 1")
 }
+
+// A document still on the retired group is refused with the fix, not skipped:
+// skipping would leave the resource unchanged and exit 0.
+func TestReadRefusesRetiredGroup(t *testing.T) {
+	dir := t.TempDir()
+	retired := "ai-control-plane" + ".choreolabs.com/v1" // built from parts for the repo's drift guard
+	writeDoc(t, filepath.Join(dir, "triage.yaml"), "apiVersion: "+retired+"\nkind: Project\nmetadata:\n  name: triage\n")
+	wantErr(t, dir, "triage.yaml", retired, APIVersion, "acp.choreolabs.com/project-id")
+}

@@ -109,6 +109,9 @@ func readFile(path string) ([]Doc, error) {
 			return nil, fmt.Errorf("%s: document %d: %w", path, i, err)
 		}
 		body, ok := raw.(map[string]any)
+		if ok && body["apiVersion"] == retiredAPIVersion {
+			return nil, fmt.Errorf("%s: document %d uses the retired apiVersion %s; change it to %s and the annotation keys to %s and %s", path, i, retiredAPIVersion, APIVersion, AnnotationProject, AnnotationAgent)
+		}
 		if !ok || body["apiVersion"] != APIVersion {
 			continue
 		}

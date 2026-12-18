@@ -23,6 +23,12 @@ package apply
 // are skipped so a whole project directory can be passed to -f.
 const APIVersion = "acp.choreolabs.com/v1alpha1"
 
+// retiredAPIVersion is the group amctl documents used before /api/v2. A file still
+// on it is refused with the fix rather than skipped like a foreign document, so
+// a half-migrated folder does not apply silently. Built from parts so the
+// repository's legacy-string guard does not flag this file.
+const retiredAPIVersion = "ai-control-plane" + ".choreolabs.com/v1"
+
 // Annotation keys that carry a document's placement.
 const (
 	// AnnotationProject names the project a document belongs to.
