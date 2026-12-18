@@ -28,15 +28,20 @@ const REAUTHENTICATE = "amp.oidc.reauthenticate";
 /** The sign-out URL's parameter that carries the marker when storage refuses it. */
 const REAUTHENTICATE_PARAM = "reauthenticate";
 
-/** Takes the sign-out marker, from this tab's storage or the sign-out URL. */
+/** The marker, kept here when a sign-in that took it failed and storage refused it back. */
+let markedInMemory = false;
+
+/** Takes the sign-out marker, from this tab's storage, memory or the sign-out URL. */
 const readMarker = (): boolean => {
   const inURL = new URLSearchParams(window.location.search).get(REAUTHENTICATE_PARAM) === "1";
+  const inMemory = markedInMemory;
+  markedInMemory = false;
   try {
     const marked = window.sessionStorage.getItem(REAUTHENTICATE) !== null;
     if (marked) window.sessionStorage.removeItem(REAUTHENTICATE);
-    return marked || inURL;
+    return marked || inMemory || inURL;
   } catch {
-    return inURL;
+    return inMemory || inURL;
   }
 };
 
@@ -63,7 +68,8 @@ const signOutURL = (stored: boolean): string => {
 export const useAuthHooks = (): AuthHooks => {
   const context = useContext(OIDCContext);
   if (!context) throw new Error("useAuthHooks needs the OIDC AuthProvider");
-  const { manager, user, isLoading, returnPath, signInError, renew, fail } = context;
+  const { manager, user, isLoading, returnPath, signInError } = context;
+  const { renew, fail, adopt, exclusive } = context;
 
   // An expired token with a refresh token is renewed; without one the session is over.
   const isAuthenticated = !!user && (!user.expired || !!user.refresh_token);
@@ -72,11 +78,15 @@ export const useAuthHooks = (): AuthHooks => {
   const getToken = useCallback(async (): Promise<string> => {
     const current = await manager.getUser();
     if (!current) return "";
-    if (!current.expired) return current.access_token;
+    if (!current.expired) {
+      // Another tab may have renewed it: show its claims and scopes too.
+      adopt(current);
+      return current.access_token;
+    }
     if (!current.refresh_token) return "";
     const renewed = await renew(current.access_token);
     return renewed?.access_token ?? "";
-  }, [manager, renew]);
+  }, [manager, renew, adopt]);
 
   const login = useCallback(
     (returnTo?: string) => {
@@ -85,21 +95,26 @@ export const useAuthHooks = (): AuthHooks => {
       const reauthenticate = readMarker();
       const request = reauthenticate ? { state: { returnTo }, prompt: "login" } : { state: { returnTo } };
       // Discovery or the redirect can fail before the user leaves; the Login
-      // page shows why, with Try again.
-      manager.signinRedirect(request).catch(fail);
+      // page shows why, with Try again, which still needs the marker.
+      manager.signinRedirect(request).catch((error: unknown) => {
+        if (reauthenticate && !writeMarker()) markedInMemory = true;
+        fail(error);
+      });
     },
     [manager, fail],
   );
 
   const logout = useCallback(async () => {
     const endSession = await manager.metadataService.getEndSessionEndpoint().catch(() => undefined);
+    // Both ways remove the stored session; under the renewal lock, so a
+    // renewal in another tab cannot store it back afterwards.
     if (endSession) {
-      await manager.signoutRedirect();
+      await exclusive(() => manager.signoutRedirect());
       return;
     }
-    await manager.removeUser();
+    await exclusive(() => manager.removeUser());
     window.location.assign(signOutURL(writeMarker()));
-  }, [manager]);
+  }, [manager, exclusive]);
 
   const trySignInSilently = useCallback(async (): Promise<unknown> => {
     if (!user?.refresh_token) return false;

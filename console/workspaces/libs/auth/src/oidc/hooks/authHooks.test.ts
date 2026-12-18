@@ -187,11 +187,35 @@ describe("OIDC auth hooks", () => {
   });
 
   it("shows the provider's error instead of sending the user back to it", async () => {
+    oidc.manager.signinRedirectCallback.mockRejectedValue(
+      new ErrorResponse({ error: "access_denied", error_description: "Not assigned" }),
+    );
     await mount("?error=access_denied&error_description=Not%20assigned&state=s");
+
+    expect(latest!.isAuthenticated).toBe(false);
+    expect(latest!.signInError).toBe("Not assigned");
+    expect(window.location.search).toBe("");
+  });
+
+  it("keeps the page a sign-in the provider refused was returning to", async () => {
+    oidc.manager.signinRedirectCallback.mockRejectedValue(
+      new ErrorResponse({
+        error: "access_denied",
+        error_description: "Not assigned",
+        userState: { returnTo: "/org/default/agents" },
+      }),
+    );
+    await mount("?error=access_denied&error_description=Not%20assigned&state=s");
+
+    expect(latest!.signInError).toBe("Not assigned");
+    expect(latest!.returnPath).toBe("/org/default/agents");
+  });
+
+  it("shows a provider error that carries no sign-in state", async () => {
+    await mount("?error=access_denied&error_description=Not%20assigned");
 
     expect(oidc.manager.signinRedirectCallback).not.toHaveBeenCalled();
     expect(latest!.signInError).toBe("Not assigned");
-    expect(window.location.search).toBe("");
   });
 
   it("signs out when the token expires and there is no refresh token", async () => {
@@ -303,6 +327,9 @@ describe("OIDC auth hooks", () => {
   });
 
   it("keeps the provider's error under StrictMode", async () => {
+    oidc.manager.signinRedirectCallback.mockRejectedValue(
+      new ErrorResponse({ error: "access_denied", error_description: "Not assigned" }),
+    );
     await mount("?error=access_denied&error_description=Not%20assigned&state=s", true);
 
     expect(latest!.signInError).toBe("Not assigned");
@@ -422,5 +449,92 @@ describe("OIDC auth hooks", () => {
     await latest!.getToken();
     expect(removedWhileLocked).toBe(true);
     Reflect.deleteProperty(navigator, "locks");
+  });
+  it("signs out under the tabs' shared lock, after a renewal holding it", async () => {
+    let locked = false;
+    const locks = {
+      request: vi.fn(async (_name: string, run: () => Promise<unknown>) => {
+        locked = true;
+        try {
+          return await run();
+        } finally {
+          locked = false;
+        }
+      }),
+    };
+    Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
+    oidc.manager.getUser.mockResolvedValue(signedIn());
+    const assign = vi.fn();
+    const location = vi
+      .spyOn(window, "location", "get")
+      .mockReturnValue({ ...window.location, assign } as Location);
+    const lockedAt: Record<string, boolean> = {};
+    oidc.manager.signoutRedirect.mockImplementation(async () => {
+      lockedAt.signoutRedirect = locked;
+    });
+    oidc.manager.removeUser.mockImplementation(async () => {
+      lockedAt.removeUser = locked;
+    });
+    await mount();
+
+    oidc.manager.metadataService.getEndSessionEndpoint.mockResolvedValue("https://idp/end");
+    await latest!.logout();
+    oidc.manager.metadataService.getEndSessionEndpoint.mockResolvedValue(undefined);
+    await latest!.logout();
+    location.mockRestore();
+    Reflect.deleteProperty(navigator, "locks");
+
+    expect(lockedAt).toEqual({ signoutRedirect: true, removeUser: true });
+  });
+
+  it("shows the session another tab renewed when it uses that tab's token", async () => {
+    oidc.manager.getUser.mockResolvedValue(signedIn({ access_token: "old", profile: { sub: "admin" } }));
+    await mount();
+    oidc.manager.getUser.mockResolvedValue(
+      signedIn({ access_token: "new", profile: { sub: "admin", email: "admin@example.com" } }),
+    );
+
+    await act(async () => {
+      await expect(latest!.getToken()).resolves.toBe("new");
+    });
+
+    expect(latest!.userInfo.email).toBe("admin@example.com");
+    expect(oidc.manager.signinSilent).not.toHaveBeenCalled();
+  });
+
+  it("shows the session another tab renewed while this one waited to renew", async () => {
+    oidc.manager.getUser
+      .mockResolvedValueOnce(signedIn({ expired: true }))
+      .mockResolvedValueOnce(signedIn({ expired: true }))
+      .mockResolvedValue(signedIn({ access_token: "new", profile: { sub: "admin", email: "admin@example.com" } }));
+    await mount();
+
+    await act(async () => {
+      await expect(latest!.getToken()).resolves.toBe("new");
+    });
+
+    expect(latest!.userInfo.email).toBe("admin@example.com");
+  });
+
+  it("still asks for the sign-in form when the first try after sign-out could not start", async () => {
+    oidc.manager.getUser.mockResolvedValue(signedIn());
+    oidc.manager.metadataService.getEndSessionEndpoint.mockResolvedValue(undefined);
+    const assign = vi.fn();
+    const location = vi
+      .spyOn(window, "location", "get")
+      .mockReturnValue({ ...window.location, assign } as Location);
+    await mount();
+    await latest!.logout();
+    location.mockRestore();
+    oidc.manager.signinRedirect.mockRejectedValueOnce(new Error("discovery failed"));
+    // Storage refuses the marker back, too: it is kept in memory.
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("quota");
+    });
+    await act(async () => latest!.login("/"));
+    setItem.mockRestore();
+
+    latest!.login("/");
+    expect(oidc.manager.signinRedirect).toHaveBeenLastCalledWith({ state: { returnTo: "/" }, prompt: "login" });
   });
 });

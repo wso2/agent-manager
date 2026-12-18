@@ -125,6 +125,13 @@ describe("Login", () => {
     expect(login).toHaveBeenCalledWith("/org/default/projects");
   });
 
+  it("tries again toward the page the failed sign-in was returning to", () => {
+    mocks.auth = { ...mocks.auth, signInError: "Not assigned", returnPath: "/org/default/agents" };
+    renderLogin();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(login).toHaveBeenCalledWith("/org/default/agents");
+  });
+
   it("keeps the query and fragment of where the user was going", () => {
     window.history.replaceState({}, "", "/login");
     render(

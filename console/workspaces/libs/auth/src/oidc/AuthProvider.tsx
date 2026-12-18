@@ -44,15 +44,20 @@ export type OIDCState = Session & {
   renew: (staleToken?: string) => Promise<User | null>;
   /** Records why sign-in could not start. */
   fail: (error: unknown) => void;
+  /** Shows a session read from storage, such as one another tab renewed. */
+  adopt: (user: User) => void;
+  /** Runs fn under the tabs' renewal lock, so no renewal stores tokens meanwhile. */
+  exclusive: <T>(fn: () => Promise<T>) => Promise<T>;
 };
 
 export const OIDCContext = createContext<OIDCState | null>(null);
 
 /** Drops ?code, ?state or ?error, so a reload doesn't replay them. */
-const clearQuery = () => window.history.replaceState(null, "", window.location.pathname);
+const clearQuery = () => window.history.replaceState(window.history.state, "", window.location.pathname);
 
-const savedReturnPath = (user: User): string | undefined => {
-  const returnTo = (user.state as { returnTo?: unknown } | undefined)?.returnTo;
+/** The page the sign-in state asked to return to, when it is on this site. */
+const savedReturnPath = (state: unknown): string | undefined => {
+  const returnTo = (state as { returnTo?: unknown } | undefined)?.returnTo;
   return isLocalPath(returnTo) ? returnTo : undefined;
 };
 
@@ -62,19 +67,23 @@ export const messageOf = (error: unknown): string =>
 /** Picks up the session: the provider's redirect back, the error it sent, or the session kept. */
 function startSession(manager: UserManager): Promise<Session> {
   const params = new URLSearchParams(window.location.search);
+  // The callback also reads an error the provider sent, and with it the page
+  // the sign-in was returning to, so Try again goes there.
+  if (params.has("state") && (params.has("code") || params.has("error"))) {
+    return manager
+      .signinRedirectCallback()
+      .then((user) => ({ user, returnPath: savedReturnPath(user.state) }))
+      .catch((error: unknown) => {
+        clearQuery();
+        const returnPath =
+          error instanceof ErrorResponse ? savedReturnPath(error.state) : undefined;
+        return { user: null, returnPath, signInError: messageOf(error) };
+      });
+  }
   if (params.has("error")) {
     clearQuery();
     const signInError = params.get("error_description") || params.get("error") || undefined;
     return Promise.resolve({ user: null, signInError });
-  }
-  if (params.has("code") && params.has("state")) {
-    return manager
-      .signinRedirectCallback()
-      .then((user) => ({ user, returnPath: savedReturnPath(user) }))
-      .catch((error: unknown) => {
-        clearQuery();
-        return { user: null, signInError: messageOf(error) };
-      });
   }
   return manager
     .getUser()
@@ -122,6 +131,12 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   const started = useRef<Promise<Session> | null>(null);
   const renewing = useRef<Promise<User | null> | null>(null);
 
+  const adopt = useCallback((user: User) => {
+    setState((current) =>
+      current.user?.access_token === user.access_token ? current : { ...current, user },
+    );
+  }, []);
+
   const renew = useCallback(
     (staleToken?: string): Promise<User | null> => {
       // The access token this renewal set out to replace.
@@ -130,7 +145,10 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       // under one lock, so no tab stores new tokens in between.
       renewing.current ??= acrossTabs(async () => {
         const stored = await manager.getUser();
-        if (stored && !stored.expired && stored.access_token !== staleToken) return stored;
+        if (stored && !stored.expired && stored.access_token !== staleToken) {
+          adopt(stored);
+          return stored;
+        }
         // Without a refresh token signinSilent would load the provider's page
         // in a hidden frame; another tab may have signed out meanwhile.
         if (!stored?.refresh_token) return null;
@@ -152,7 +170,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         });
       return renewing.current;
     },
-    [manager],
+    [manager, adopt],
   );
 
   const fail = useCallback((error: unknown) => {
@@ -194,7 +212,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   }, [manager, renew]);
 
   return (
-    <OIDCContext.Provider value={{ manager, renew, fail, ...state }}>
+    <OIDCContext.Provider value={{ manager, renew, fail, adopt, exclusive: acrossTabs, ...state }}>
       {children}
     </OIDCContext.Provider>
   );

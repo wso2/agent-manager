@@ -121,7 +121,7 @@ export function Login() {
           title="Sign-in failed"
           description={signInError}
           actions={
-            <Button variant="contained" onClick={() => login(safeRedirectPath)}>
+            <Button variant="contained" onClick={() => login(returnPath ?? safeRedirectPath)}>
               Try again
             </Button>
           }
