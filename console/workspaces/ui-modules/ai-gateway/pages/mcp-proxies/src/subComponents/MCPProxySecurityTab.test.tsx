@@ -65,10 +65,14 @@ vi.mock("./MCPExternalIssuerSecurity", () => ({
     onExternalModeChange,
     onDirtyChange,
     controllerRef,
+    deploymentNote,
+    onDeploymentChange,
   }: {
     onExternalModeChange: (external: boolean) => void;
     onDirtyChange: (dirty: boolean) => void;
     controllerRef: { current: unknown };
+    deploymentNote?: string;
+    onDeploymentChange?: (note: string) => void;
   }) => {
     controllerRef.current = {
       save: hoisted.issuerSave,
@@ -81,6 +85,10 @@ vi.mock("./MCPExternalIssuerSecurity", () => ({
     return (
       <div>
         external issuer form<button onClick={() => onDirtyChange(true)}>Change audience</button>
+        <button onClick={() => onDeploymentChange?.("Issuer settings were saved, but it failed.")}>
+          Flag deployment
+        </button>
+        <span data-testid="editor-note">{deploymentNote}</span>
       </div>
     );
   },
@@ -345,6 +353,35 @@ describe("MCPProxySecurityTab with OAuth security", () => {
     const props = hoisted.drawerProps[hoisted.drawerProps.length - 1];
     expect(props.tools).toEqual(["search", "delete_repo"]);
     expect([...(props.blockedTools as Set<string>)]).toEqual(["delete_repo"]);
+  });
+});
+
+describe("an unapplied issuer deployment", () => {
+  it("survives Discard switching the endpoint back to another authentication type", async () => {
+    hoisted.identityInstalled = false;
+    hoisted.externalReady = true;
+    renderTab(apiKeyConfig, { isOnSelfHostedGateway: true });
+    chooseOption(0, "OAuth 2.0");
+    hoisted.addConfirmation.mock.calls[0][0].onConfirm();
+    fireEvent.click(await screen.findByRole("button", { name: "Flag deployment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(hoisted.issuerDiscard).toHaveBeenCalledOnce());
+    // The OAuth editor is gone, but the warning is not.
+    await waitFor(() => expect(screen.queryByText("external issuer form")).not.toBeInTheDocument());
+    expect(screen.getByText(/Issuer settings were saved, but it failed\./)).toBeInTheDocument();
+    expect(screen.getByText(/Choose OAuth and save to re-apply it/)).toBeInTheDocument();
+    // Choosing OAuth again hands the warning back to the editor, so its Save re-applies it.
+    chooseOption(0, "OAuth 2.0");
+    hoisted.addConfirmation.mock.calls[1][0].onConfirm();
+    expect(await screen.findByTestId("editor-note")).toHaveTextContent(
+      "Issuer settings were saved, but it failed.",
+    );
+    expect(screen.queryByText(/Choose OAuth and save to re-apply it/)).not.toBeInTheDocument();
+  });
+  it("shows no warning when nothing is unapplied", () => {
+    hoisted.identityInstalled = false;
+    renderTab(apiKeyConfig);
+    expect(screen.queryByText(/Choose OAuth and save to re-apply it/)).not.toBeInTheDocument();
   });
 });
 
