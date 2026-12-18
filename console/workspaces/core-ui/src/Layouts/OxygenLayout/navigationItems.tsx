@@ -19,11 +19,10 @@
 import type { ReactNode } from "react";
 import {
   Activity,
+  Bot,
   Boxes,
   CircleDollarSign,
   Cpu,
-  ClipboardCheck as EvaluationOutline,
-  IdCard,
   Server,
   Settings2,
 } from "@wso2/oxygen-ui-icons-react";
@@ -73,6 +72,15 @@ interface NavSlot {
 
 const NAV_LAYOUT: NavSlot[] = [
   { key: "main" },
+  // Agent management: agents, their identities and their evaluators, above the resources
+  // they use.
+  {
+    key: "agents",
+    title: "Agent management",
+    icon: <Bot size={20} />,
+    collapsible: false,
+    dividerBefore: true,
+  },
   {
     key: "resources",
     title: "Resources",
@@ -83,9 +91,7 @@ const NAV_LAYOUT: NavSlot[] = [
   // LLM providers and the model catalog, nested under one Models item in Resources, after MCP
   // servers (20).
   { key: "models", title: "Models", icon: <Cpu size={20} />, parent: "resources", order: 30 },
-  { key: "agent-identities", title: "Identity & access", icon: <IdCard /> },
   { key: "observability", title: "Observability", icon: <Activity size={20} /> },
-  { key: "evaluation", title: "Evaluation", icon: <EvaluationOutline /> },
   { key: "cost", title: "Cost", icon: <CircleDollarSign size={20} /> },
   { key: "infrastructure", title: "Infrastructure", icon: <Server /> },
   // Organization-wide settings that modules contribute, such as subscription plans.

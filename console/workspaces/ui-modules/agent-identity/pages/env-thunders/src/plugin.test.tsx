@@ -78,12 +78,26 @@ describe("agentIdentityPlugin", () => {
     expect(result.current).toEqual({ countless: true, actionLabel, to });
   });
 
-  it("shows the groups and roles nav items only to users who can read identities", () => {
-    for (const id of ["groups-nav", "roles-nav"]) {
-      const useActivation = contribution(id).useActivation as () => boolean;
-      const { result } = renderHook(() => useActivation());
-      expect(result.current).toBe(true);
-    }
+  it("lists Agent identities in the Agent management section, opening its Roles tab", () => {
+    const nav = contribution("agent-identities-nav");
+    expect(nav).toMatchObject({
+      section: "agents",
+      order: 20,
+      label: "Agent identities",
+      route: {
+        path: "/org/:orgId/thunder-instances/roles",
+        wildPath: "/org/:orgId/thunder-instances/*",
+      },
+    });
+    const useActivation = nav.useActivation as () => boolean;
+    const { result } = renderHook(() => useActivation());
+    expect(result.current).toBe(true);
+  });
+
+  it("has no separate Groups or Roles menu items: they are tabs of Agent identities", () => {
+    const ids = agentIdentityPlugin.contributions.map((c) => c.id);
+    expect(ids).not.toContain("groups-nav");
+    expect(ids).not.toContain("roles-nav");
   });
 
   it.each([

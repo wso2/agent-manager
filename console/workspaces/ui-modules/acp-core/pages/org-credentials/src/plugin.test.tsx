@@ -58,7 +58,7 @@ describe("credentialsPlugin", () => {
     expect(activated()).toBe(true);
   });
 
-  it("loads the page on demand and lists it under Identity & access", async () => {
+  it("loads the page on demand and lists it on its own, before Analytics", async () => {
     const route = credentialsPlugin.contributions.find((c) => c.type === "route") as {
       path: string;
       load: () => Promise<{ default: unknown }>;
@@ -67,7 +67,9 @@ describe("credentialsPlugin", () => {
     const { CredentialsOrganization } = await import("./Credentials.Organization");
     await expect(route.load()).resolves.toEqual({ default: CredentialsOrganization });
     expect(credentialsPlugin.contributions.find((c) => c.type === "nav-item")).toMatchObject({
-      section: "agent-identities",
+      section: "footer",
+      order: 3,
+      dividerBefore: true,
       label: "Credentials",
     });
   });
