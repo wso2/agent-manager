@@ -62,7 +62,7 @@ func confirmed(t *testing.T, p *testPlane, id string) {
 	}
 }
 
-// lastRunWorld is the evaluation routes and a served hub that keeps run reports, with observability-query connected.
+// lastRunWorld is the evaluation routes and a served hub that keeps run reports, with observability-controller connected.
 func lastRunWorld(t *testing.T) (evalWorld, *testPlane) {
 	t.Helper()
 	w := newEvalWorld(t)
@@ -70,7 +70,7 @@ func lastRunWorld(t *testing.T) (evalWorld, *testPlane) {
 	h := startHub(t, w.db, core, func(h *hub) {
 		h.on(obsproto.KindRunReport, lastRuns{db: w.rt.DB, hub: h, log: w.rt.Logger()}.report)
 	})
-	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	p := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	p.fullCopy()
 	return w, p
 }

@@ -510,7 +510,7 @@ func with(doc map[string]any, key string, value any) map[string]any {
 	return doc
 }
 
-// TestMonitorCopyIsAtMostOneMebibyte: a monitor whose copy for observability-query is over 1 MiB once each evaluator's
+// TestMonitorCopyIsAtMostOneMebibyte: a monitor whose copy for observability-controller is over 1 MiB once each evaluator's
 // settings are filled in is refused, when it is made and when it is changed, and nothing of it is kept.
 func TestMonitorCopyIsAtMostOneMebibyte(t *testing.T) {
 	w := newEvalWorld(t)

@@ -25,35 +25,35 @@ import (
 	"github.com/wso2/agent-manager/acp/rbac"
 )
 
-// TestUserTracesScope: the scope observability-query asks of a user token is
-// the module's permission to read traces.
+// TestUserTracesScope: the scope observability-controller asks of a user
+// token is the module's permission to read traces.
 func TestUserTracesScope(t *testing.T) {
 	if got := rbac.Permission(TracesRead).Scope(); got != obsproto.UserTracesScope {
-		t.Errorf("a user token carries %q, observability-query asks for %q", got, obsproto.UserTracesScope)
+		t.Errorf("a user token carries %q, observability-controller asks for %q", got, obsproto.UserTracesScope)
 	}
 }
 
-// TestUserScoresScope: the scope observability-query asks of a user token to read scores is the module's permission.
+// TestUserScoresScope: the scope observability-controller asks of a user token to read scores is the module's permission.
 func TestUserScoresScope(t *testing.T) {
 	if got := rbac.Permission(ScoreRead).Scope(); got != obsproto.UserScoresScope {
-		t.Errorf("a user token carries %q, observability-query asks for %q", got, obsproto.UserScoresScope)
+		t.Errorf("a user token carries %q, observability-controller asks for %q", got, obsproto.UserScoresScope)
 	}
 }
 
-// TestUserMonitorScope: the scope observability-query asks of a user token
+// TestUserMonitorScope: the scope observability-controller asks of a user token
 // on its run routes is the module's permission to read monitors.
 func TestUserMonitorScope(t *testing.T) {
 	if got := rbac.Permission(MonitorRead).Scope(); got != obsproto.UserMonitorReadScope {
-		t.Errorf("a user token carries %q, observability-query asks for %q", got, obsproto.UserMonitorReadScope)
+		t.Errorf("a user token carries %q, observability-controller asks for %q", got, obsproto.UserMonitorReadScope)
 	}
 }
 
-// TestWorkloads: observability-query of the shared plane and of a connected plane are the workloads; neither is
+// TestWorkloads: observability-controller of the shared plane and of a connected plane are the workloads; neither is
 // required, so no shared plane is no fault, and each holds only the channel's scope, never traces.read.
 func TestWorkloads(t *testing.T) {
 	ws := (module{}).Manifest().Workloads
-	if len(ws) != 2 || ws[0].Name != QueryWorkload || ws[1].Name != PlaneWorkload {
-		t.Fatalf("workloads = %+v, want observability-query and observability-plane", ws)
+	if len(ws) != 2 || ws[0].Name != ControllerWorkload || ws[1].Name != PlaneWorkload {
+		t.Fatalf("workloads = %+v, want observability-controller and observability-plane", ws)
 	}
 	for _, w := range ws {
 		if w.Required {

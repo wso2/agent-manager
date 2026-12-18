@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-// apiPrefix is where observability-query serves its trace routes, under the query URL.
+// apiPrefix is where observability-controller serves its trace routes, under its URL.
 const apiPrefix = "/api/v1"
 
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -58,7 +58,7 @@ func WithRequestEditor(fn RequestEditorFn) Option {
 }
 
 // WithAgent names the project and agent every request reads, by ID, as
-// observability-query needs.
+// observability-controller needs.
 func WithAgent(projectID, agentID string) Option {
 	return func(c *Client) { c.projectID, c.agentID = projectID, agentID }
 }
@@ -191,8 +191,8 @@ func (c *Client) ListTraces(ctx context.Context, p *ListTracesParams) (*TraceOve
 		q.Set("cursor", p.Cursor)
 	}
 	var out struct {
-		List       []TraceOverview `json:"list"`
-		Pagination *queryPaging    `json:"pagination"`
+		List       []TraceOverview   `json:"list"`
+		Pagination *controllerPaging `json:"pagination"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/traces", q, &out); err != nil {
 		return nil, err
@@ -204,14 +204,14 @@ func (c *Client) ListTraces(ctx context.Context, p *ListTracesParams) (*TraceOve
 	return res, nil
 }
 
-// queryPaging is the pagination object of an observability-query list.
-type queryPaging struct {
+// controllerPaging is the pagination object of an observability-controller list.
+type controllerPaging struct {
 	Total      *int   `json:"total"`
 	NextCursor string `json:"nextCursor"`
 }
 
 // totalCount is the total sent, or the page's count when the server doesn't know it.
-func (p *queryPaging) totalCount(page int) int {
+func (p *controllerPaging) totalCount(page int) int {
 	if p.Total == nil {
 		return page
 	}
@@ -223,10 +223,10 @@ func (c *Client) ExportTraces(ctx context.Context, p *ExportTracesParams) (*Trac
 	q := url.Values{}
 	setCommonParams(q, p)
 	var out struct {
-		List           []FullTrace  `json:"list"`
-		Pagination     *queryPaging `json:"pagination"`
-		SpansTruncated bool         `json:"spansTruncated"`
-		FailedTraceIDs []string     `json:"failedTraceIds"`
+		List           []FullTrace       `json:"list"`
+		Pagination     *controllerPaging `json:"pagination"`
+		SpansTruncated bool              `json:"spansTruncated"`
+		FailedTraceIDs []string          `json:"failedTraceIds"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/traces/export", q, &out); err != nil {
 		return nil, err
@@ -249,8 +249,8 @@ func (c *Client) GetTraceSpans(ctx context.Context, traceID string, p *GetTraceS
 	}
 	setOptionalString(q, "sortOrder", p.SortOrder)
 	var out struct {
-		List       []SpanSummary `json:"list"`
-		Pagination *queryPaging  `json:"pagination"`
+		List       []SpanSummary     `json:"list"`
+		Pagination *controllerPaging `json:"pagination"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/traces/"+url.PathEscape(traceID)+"/spans", q, &out); err != nil {
 		return nil, err

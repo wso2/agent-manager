@@ -49,7 +49,7 @@ export function NewPlaneCredential({ credential }: { credential: string }) {
         copyLabel=".env line"
         language="text"
       />
-      <Text>Then restart observability-query there:</Text>
+      <Text>Then restart observability-controller there:</Text>
       <CommandBlock display={shown.restart} copyLabel="restart command" />
     </Stack>
   );

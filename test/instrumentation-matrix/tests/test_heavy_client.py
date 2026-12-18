@@ -21,7 +21,7 @@ from heavy.traces import TraceScope, poll_traces  # noqa: E402
 _AMP_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,23}[a-z0-9]$")
 
 BASE = "http://acp.test"
-QUERY = "http://query.test"
+CONTROLLER = "http://controller.test"
 TOKEN_URL = "http://idp.test/oauth2/token"
 
 
@@ -173,16 +173,16 @@ def test_resource_ids_reads_project_and_agent_uids():
 
 
 def _scope():
-    return TraceScope(QUERY, "pid", "aid")
+    return TraceScope(CONTROLLER, "pid", "aid")
 
 
 @responses.activate
 def test_poll_traces_assembles_validator_spans():
     _mock_token()
-    responses.add(responses.GET, f"{QUERY}/api/v1/traces", json={"traces": [{"traceId": "t1"}]}, status=200)
-    responses.add(responses.GET, f"{QUERY}/api/v1/traces/t1/spans", json={"spans": [{"spanId": "s1"}]}, status=200)
+    responses.add(responses.GET, f"{CONTROLLER}/api/v1/traces", json={"traces": [{"traceId": "t1"}]}, status=200)
+    responses.add(responses.GET, f"{CONTROLLER}/api/v1/traces/t1/spans", json={"spans": [{"spanId": "s1"}]}, status=200)
     responses.add(
-        responses.GET, f"{QUERY}/api/v1/traces/t1/spans/s1",
+        responses.GET, f"{CONTROLLER}/api/v1/traces/t1/spans/s1",
         json={
             "traceId": "t1", "spanId": "s1", "name": "openai.chat", "kind": "CLIENT",
             "attributes": {"gen_ai.request.model": "gpt-4o-mini", "traceloop.span.kind": "llm"},
@@ -197,9 +197,9 @@ def test_poll_traces_assembles_validator_spans():
     assert s["kind"] == "CLIENT"
     assert s["attributes"]["traceloop.span.kind"] == "llm"
     assert s["traceId"] == "t1" and s["spanId"] == "s1"
-    # Every read names the project and agent by ID, as observability-query requires.
+    # Every read names the project and agent by ID, as observability-controller requires.
     import urllib.parse as _u
-    reads = [c for c in responses.calls if c.request.url.startswith(QUERY)]
+    reads = [c for c in responses.calls if c.request.url.startswith(CONTROLLER)]
     assert len(reads) == 3
     for c in reads:
         q = _u.parse_qs(_u.urlparse(c.request.url).query)
@@ -212,14 +212,14 @@ def test_poll_traces_assembles_validator_spans():
 @responses.activate
 def test_poll_traces_empty_when_no_traces():
     _mock_token()
-    responses.add(responses.GET, f"{QUERY}/api/v1/traces", json={"traces": []}, status=200)
+    responses.add(responses.GET, f"{CONTROLLER}/api/v1/traces", json={"traces": []}, status=200)
     assert poll_traces(_client(), _scope(), timeout_s=1) == []
 
 
 @responses.activate
 def test_poll_traces_raises_when_every_list_fails():
     _mock_token()
-    responses.add(responses.GET, f"{QUERY}/api/v1/traces", json={"message": "a valid user token is required"}, status=401)
+    responses.add(responses.GET, f"{CONTROLLER}/api/v1/traces", json={"message": "a valid user token is required"}, status=401)
     with pytest.raises(RuntimeError, match="401"):
         poll_traces(_client(), _scope(), timeout_s=1)
 

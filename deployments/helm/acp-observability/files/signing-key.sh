@@ -1,5 +1,5 @@
 # signing_key FILE: writes a new P-256 private key to FILE in PKCS #8 PEM, the
-# form observability-query reads: 32 random bytes below the curve's order
+# form observability-controller reads: 32 random bytes below the curve's order
 # after the fixed DER header of such a key. The kubectl image has no openssl.
 signing_key() {
   while :; do
@@ -18,8 +18,9 @@ signing_key() {
   rm -f "$1.d"
 }
 
-# encryption_key FILE: writes a new key for the judge keys observability-query
-# stores to FILE: 32 random bytes in base64, the form it reads.
+# encryption_key FILE: writes a new key for the judge keys
+# observability-controller stores to FILE: 32 random bytes in base64, the
+# form it reads.
 encryption_key() {
   head -c 32 /dev/urandom | base64 > "$1"
 }

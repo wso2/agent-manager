@@ -747,11 +747,11 @@ func checkPlaneAddresses(a planeAddresses) (planeAddresses, error) {
 	if err = addressError("spec.gatewayOtlpEndpoint", a.GatewayOTLPEndpoint, gateway, err); err != nil {
 		return planeAddresses{}, err
 	}
-	query, err := checkBaseURL("query_url", a.QueryURL)
-	if err = addressError("spec.queryUrl", a.QueryURL, query, err); err != nil {
+	controller, err := checkBaseURL("controller_url", a.QueryURL)
+	if err = addressError("spec.queryUrl", a.QueryURL, controller, err); err != nil {
 		return planeAddresses{}, err
 	}
-	return planeAddresses{OTLPEndpoint: otlp, GatewayOTLPEndpoint: gateway, QueryURL: query}, nil
+	return planeAddresses{OTLPEndpoint: otlp, GatewayOTLPEndpoint: gateway, QueryURL: controller}, nil
 }
 
 // addressError is why field's address raw, checked as v with err, is refused, or nil.

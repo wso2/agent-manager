@@ -1,13 +1,13 @@
 # The runner protocol
 
-How `evaluation-runner` gets work from observability-query. The runner calls out, asks for work and
+How `evaluation-runner` gets work from observability-controller. The runner calls out, asks for work and
 waits. The server never calls the runner. `main.py` is the runner's side of this file.
 
 ## What the runner is given
 
 | Variable | Meaning |
 |---|---|
-| `EVALUATION_CONTROLLER_URL` | The server's address, `http://` or `https://`: observability-query's runner port. It may end in a path. |
+| `EVALUATION_CONTROLLER_URL` | The server's address, `http://` or `https://`: observability-controller's runner port. It may end in a path. |
 | `EVALUATION_RUNNER_TOKEN` | The runner token. |
 | `EVALUATION_RUNNER_TOKEN_FILE` | Instead of `EVALUATION_RUNNER_TOKEN`: the path of a file that holds the runner token. |
 
@@ -113,7 +113,7 @@ What one job carries: the evaluators of a monitor run, the judge connection and 
 | `judge.model` | The model for a judge that names none. |
 | `judge.apiKey` | The judge key. It lives only while the batch is scored and never reaches custom code. |
 | `judge.apiKeyHeader` | The header that carries the key. `api-key` when left out. |
-| `traces` | 1 to `EVALUATION_RUNNER_MAX_TRACES` (20), with different `traceId`s. Each is a trace with its spans, as observability-query returns it. |
+| `traces` | 1 to `EVALUATION_RUNNER_MAX_TRACES` (20), with different `traceId`s. Each is a trace with its spans, as observability-controller returns it. |
 
 ## The answer
 

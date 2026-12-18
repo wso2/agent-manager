@@ -30,7 +30,7 @@ import (
 	"github.com/wso2/agent-manager/acp/pkg/dbx"
 )
 
-// PlaneWorkload is observability-query of a plane an organization's admin connected: its credential names the plane.
+// PlaneWorkload is observability-controller of a plane an organization's admin connected: its credential names the plane.
 const PlaneWorkload = "observability-plane"
 
 // planeSubjectPrefix starts a connected plane's credential subject; a new UUID follows, so each credential's is its own.
@@ -111,7 +111,7 @@ func (h *hub) planeOf(ctx context.Context, wl modkit.Workload) (string, bool, er
 		if len(ids) == 1 {
 			return ids[0], true, nil
 		}
-	case QueryWorkload:
+	case ControllerWorkload:
 		return obsproto.SharedPlane, h.shared, nil
 	}
 	return "", false, nil

@@ -317,10 +317,10 @@ func TestPlaneOfIsTheCredentialsPlane(t *testing.T) {
 		{modkit.Workload{Name: PlaneWorkload, Subject: subject}, false, planeA},
 		{modkit.Workload{Name: PlaneWorkload, Subject: subject, OrgID: orgA}, true, ""},
 		{modkit.Workload{Name: PlaneWorkload, Subject: planeSubjectPrefix + uuid.NewString()}, true, ""},
-		{modkit.Workload{Name: QueryWorkload}, true, obsproto.SharedPlane},
-		{modkit.Workload{Name: QueryWorkload, Subject: subject}, true, obsproto.SharedPlane},
-		{modkit.Workload{Name: QueryWorkload}, false, ""},
-		{modkit.Workload{Name: QueryWorkload, OrgID: orgA}, true, ""},
+		{modkit.Workload{Name: ControllerWorkload}, true, obsproto.SharedPlane},
+		{modkit.Workload{Name: ControllerWorkload, Subject: subject}, true, obsproto.SharedPlane},
+		{modkit.Workload{Name: ControllerWorkload}, false, ""},
+		{modkit.Workload{Name: ControllerWorkload, OrgID: orgA}, true, ""},
 	} {
 		h.shared = tc.shared
 		got, known, err := h.planeOf(ctx, tc.wl)
@@ -357,7 +357,7 @@ func TestNoSharedPlaneQueuesNothing(t *testing.T) {
 	ctx := context.Background()
 	none := AgentSetup{Plane: setupNone}
 
-	status, code, _ := refusal(t, a.url, planeHeaders(core.newCredential(QueryWorkload, ""), "q-0"))
+	status, code, _ := refusal(t, a.url, planeHeaders(core.newCredential(ControllerWorkload, ""), "q-0"))
 	assert.Equal(t, http.StatusUnauthorized, status, "the shared plane's credential with no shared plane")
 	assert.Equal(t, obsproto.CredentialRefused, code)
 	assert.Equal(t, none, a.setupOf(t, none, orgA))
@@ -413,7 +413,7 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 	core := &fakeCore{}
 	a := planesOn(t, db, core, true)
 	shared := AgentSetup{Plane: setupShared, OTLPEndpoint: "http://localhost:4318", QueryURL: "http://localhost:9098"}
-	sharedConn := a.open(t, core.newCredential(QueryWorkload, ""), "q-shared")
+	sharedConn := a.open(t, core.newCredential(ControllerWorkload, ""), "q-shared")
 
 	got := a.call(a.p.connect, orgA, connectBodyOf(orgA), "")
 	require.Equal(t, http.StatusCreated, got.code, got.body)
@@ -558,7 +558,7 @@ func TestEachMessageGoesOnlyToThePlaneThatServesItsOrganization(t *testing.T) {
 	// A key request takes its key.sign back when its wait ends, so each call waits until its plane has the message.
 	a.keys.wait = time.Minute
 	ctx := context.Background()
-	shared := a.open(t, core.newCredential(QueryWorkload, ""), "q-shared")
+	shared := a.open(t, core.newCredential(ControllerWorkload, ""), "q-shared")
 	_, credA := a.connectPlane(t, orgA)
 	_, credB := a.connectPlane(t, orgB)
 	connA, connB := a.open(t, credA, "q-0"), a.open(t, credB, "q-0")
@@ -965,7 +965,7 @@ func TestAPlaneHasAtMostConnsPerPlaneConnectionsToACopy(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
 	a := planesOn(t, db, core, true)
-	shared := core.newCredential(QueryWorkload, "")
+	shared := core.newCredential(ControllerWorkload, "")
 	// given back: no connection is still holding a place while it opens.
 	givenBack := func() bool {
 		a.hub.mu.Lock()

@@ -93,7 +93,7 @@ func countPostgresOnly(t *testing.T, root string) map[string]int {
 		if strings.HasPrefix(rel, "modules/observability/store/clickhouse/") {
 			return nil
 		}
-		// observability-query's own database is PostgreSQL or SQLite, never the control plane's: planedb opens and
+		// observability-controller's own database is PostgreSQL or SQLite, never the control plane's: planedb opens and
 		// migrates it, with a PostgreSQL lock while copies start together.
 		if strings.HasPrefix(rel, "modules/observability/planedb/") {
 			return nil

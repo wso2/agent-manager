@@ -56,7 +56,7 @@ type lastRunRow struct {
 
 func (lastRunRow) TableName() string { return lastRunsTable }
 
-// LatestRun is the last run of a monitor that observability-query reported, with its totals for each evaluator.
+// LatestRun is the last run of a monitor that observability-controller reported, with its totals for each evaluator.
 type LatestRun struct {
 	ID           string                  `json:"id"`
 	TraceStart   time.Time               `json:"traceStart"`

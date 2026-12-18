@@ -44,7 +44,7 @@ ORDER BY (org_id, agent_id, toDateTime(Timestamp), TraceId)
 SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1;
 
 -- Evaluation scores, one row per organization, monitor, evaluator, trace and
--- scored span; span_id is empty for a trace's own score. observability-query's
+-- scored span; span_id is empty for a trace's own score. observability-controller's
 -- run worker inserts them as the scorer login, and every query filters on
 -- org_id first. The sort key is a score's identity: of the rows of one key the
 -- engine keeps the one with the newest run_created_at, the time the run was

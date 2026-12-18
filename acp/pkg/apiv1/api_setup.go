@@ -49,7 +49,7 @@ func (r ApiCreateSpanKeyRequest) Execute() (*TokenResponse, *http.Response, erro
 CreateSpanKey Make a span key for an agent
 
 A span key for one agent of the caller's organization: the key the agent sends its
-spans to the OTel collector with, as `Authorization: Bearer`. observability-query
+spans to the OTel collector with, as `Authorization: Bearer`. observability-controller
 signs it, with the issuer `acp-obs-plane` and the audience `acp-agent-spans`, which
 the collector checks; acp-api passes the request on and waits up to 10 seconds. The
 key is returned once and stored nowhere. The organization is the caller's; the body
@@ -241,10 +241,10 @@ GetAgentSetup Where agents and gateways send traces, and where traces are read
 The plane that serves the caller's organization: `own` for a plane the organization
 connected or joined, else `shared` for the plane the install's settings name, else
 `none`. With a plane, the OTLP/HTTP endpoint agents send their spans to, with their
-agent key as `Authorization: Bearer`, the URL of observability-query, where traces are
+agent key as `Authorization: Bearer`, the URL of observability-controller, where traces are
 read with a sign-in token, and, when known, the OTLP/gRPC address AI gateways send their
 spans to with their gateway key. The shared plane's come from the module's
-`otlp_endpoint`, `query_url` and `gateway_otlp_endpoint` settings. Any signed-in user of
+`otlp_endpoint`, `controller_url` and `gateway_otlp_endpoint` settings. Any signed-in user of
 the organization may read it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().

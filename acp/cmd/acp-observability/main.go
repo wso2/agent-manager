@@ -43,7 +43,7 @@ const usage = `usage: acp-observability <command> [--config FILE]
 Commands:
   init DIR   write the data plane's files into DIR, one folder per reader
   migrate    apply the trace store's schema
-  serve      run observability-query, which serves traces to signed-in users
+  serve      run observability-controller, which serves traces to signed-in users
 
 Settings come from --config, a YAML file of keys and values, and from
 MODULE_OBSERVABILITY_<KEY> or MODULE_OBSERVABILITY_<KEY>_FILE, which win.
@@ -169,8 +169,8 @@ func initDir(dir string, config func(string) string) error {
 	if s.Settings == nil {
 		s.Settings = map[string]map[string]string{}
 	}
-	if s.Settings[obsinit.QueryDir] == nil {
-		s.Settings[obsinit.QueryDir] = map[string]string{}
+	if s.Settings[obsinit.ControllerDir] == nil {
+		s.Settings[obsinit.ControllerDir] = map[string]string{}
 	}
 	for _, q := range serveSettings {
 		// A secret stays out of the file: serve reads it from its own environment.
@@ -178,7 +178,7 @@ func initDir(dir string, config func(string) string) error {
 			continue
 		}
 		if v := cmp.Or(config(q.Key), q.Default); v != "" {
-			s.Settings[obsinit.QueryDir][q.Key] = v
+			s.Settings[obsinit.ControllerDir][q.Key] = v
 		}
 	}
 	cfg := obsinit.Config{
@@ -196,7 +196,7 @@ func fileOwners(config func(string) string) (map[string]*initfiles.Owner, error)
 	owners := map[string]*initfiles.Owner{}
 	var errs []error
 	for _, f := range []struct{ dir, key string }{
-		{obsinit.QueryDir, "query.file_owner"},
+		{obsinit.ControllerDir, "controller.file_owner"},
 		{obsinit.MigrateDir, "migrate.file_owner"},
 		{obsinit.StoreDir, "store.file_owner"},
 		{obsinit.CollectorDir, "collector.file_owner"},

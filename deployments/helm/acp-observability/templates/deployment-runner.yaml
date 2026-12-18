@@ -2,7 +2,7 @@
 {{- $s := include "obs.secretNames" . | fromYaml -}}
 {{- $f := include "obs.fullname" . -}}
 {{- $r := .Values.runner -}}
-# The evaluation runners: each asks observability-query's runner port for a
+# The evaluation runners: each asks observability-controller's runner port for a
 # batch of a monitor run, scores it and sends the scores back, with the runner
 # token from the Secret only they mount. Built-in evaluators and LLM judges
 # run in the harness, custom code in its sandbox (evaluation-job/README.md).
@@ -59,7 +59,7 @@ spec:
           imagePullPolicy: {{ $r.image.pullPolicy }}
           env:
             - name: EVALUATION_CONTROLLER_URL
-              value: {{ printf "http://%s-query-runner:8081" $f | quote }}
+              value: {{ printf "http://%s-controller-runner:8081" $f | quote }}
             - name: EVALUATION_RUNNER_TOKEN_FILE
               value: /acp/runner/runner-token
             {{- with $r.extraEnv }}

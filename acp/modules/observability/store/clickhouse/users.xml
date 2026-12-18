@@ -14,14 +14,14 @@
                 history it keeps. No reads or writes of spans or scores.
   acp_writer    INSERT on the span table, for the OTel collector.
   acp_reader    SELECT on the span and score tables and the schema history,
-                for observability-query. Its profile, acp_reader_profile, is
-                read-only, stops a read after 25 s (the query client gives
-                up at 30 s), refuses a max_execution_time outside 1-25 s and
-                cancels a read when the client disconnects.
-  acp_scorer    INSERT on the score table, for observability-query to save
+                for observability-controller. Its profile, acp_reader_profile, is
+                read-only, stops a read after 25 s (observability-controller's
+                client gives up at 30 s), refuses a max_execution_time outside
+                1-25 s and cancels a read when the client disconnects.
+  acp_scorer    INSERT on the score table, for observability-controller to save
                 the scores of the monitor runs it scores. No reads, and no
                 writes of spans.
-  acp_cleaner   DELETE on the span and score tables, for observability-query
+  acp_cleaner   DELETE on the span and score tables, for observability-controller
                 to remove a deleted agent's spans and scores.
 
   The grants name the otel database. Mounted as is with another

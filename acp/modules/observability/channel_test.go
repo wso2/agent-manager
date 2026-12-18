@@ -171,7 +171,7 @@ func dial(url string, headers map[string]string) (*websocket.Conn, *http.Respons
 	return websocket.DefaultDialer.Dial(url, h)
 }
 
-// planeHeaders are the headers observability-query opens the channel with.
+// planeHeaders are the headers observability-controller opens the channel with.
 func planeHeaders(credential, instance string) map[string]string {
 	return map[string]string{
 		"Authorization": "Bearer " + credential, obsproto.HeaderInstance: instance,
@@ -352,8 +352,8 @@ func refusal(t *testing.T, url string, headers map[string]string) (int, string, 
 func TestChannelOpensOnlyForThePlanesCredential(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
-	good := core.newCredential(QueryWorkload, "")
-	otherPlane := core.newCredential(QueryWorkload, orgA)
+	good := core.newCredential(ControllerWorkload, "")
+	otherPlane := core.newCredential(ControllerWorkload, orgA)
 	otherWorkload := core.newCredential("other-workload", "")
 	wrong := uuid.NewString() + "." + uuid.NewString()
 	h := startHub(t, db, core, nil)
@@ -382,7 +382,7 @@ func TestChannelOpensOnlyForThePlanesCredential(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, status, "no protocol")
 	assert.Equal(t, "invalid_request", code)
 	old := planeHeaders(good, "q-0")
-	old[obsproto.HeaderProtocol] = "observability-query.v0"
+	old[obsproto.HeaderProtocol] = "observability-controller.v0"
 	status, code, _ = refusal(t, h.url, old)
 	assert.Equal(t, http.StatusConflict, status, "a protocol acp-api doesn't speak")
 	assert.Equal(t, obsproto.ProtocolRefused, code)
@@ -419,9 +419,9 @@ func TestChannelSendsWaitingMessagesOnceInOrder(t *testing.T) {
 	ids := queued(t, h, 3)
 	require.NoError(t, h.queue(ctx, obsproto.SharedPlane, outbound{ID: ids[1], Kind: "test.work", Body: "again"}), "a second message with a waiting one's ID")
 	assert.Equal(t, ids, waiting(t, db, obsproto.SharedPlane))
-	assert.Equal(t, "not connected: 3 messages wait for observability-query", channelHealth(ctx, db, time.Now()))
+	assert.Equal(t, "not connected: 3 messages wait for observability-controller", channelHealth(ctx, db, time.Now()))
 
-	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	p := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	assert.Equal(t, int64(4), p.fullCopy().Seq, "the copy says the number of the newest message made before it")
 	for i, id := range ids {
 		assert.Equal(t, obsproto.Message{ID: id, Kind: "test.work", Seq: int64(i + 1), Body: json.RawMessage(fmt.Sprintf(`{"n":%d}`, i))}, p.next())
@@ -486,7 +486,7 @@ func TestChannelNumbersAPlanesFirstMessagesFromTwoCopies(t *testing.T) {
 func TestChannelSendsAgainWhatWasNotConfirmed(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
-	credential := core.newCredential(QueryWorkload, "")
+	credential := core.newCredential(ControllerWorkload, "")
 	h := startHub(t, db, core, nil)
 
 	ids := queued(t, h, 3)
@@ -499,7 +499,7 @@ func TestChannelSendsAgainWhatWasNotConfirmed(t *testing.T) {
 	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 2 }, 5*time.Second, 10*time.Millisecond)
 	_ = p.ws.Close()
 	require.Eventually(t, func() bool { return h.connected() == 0 }, 5*time.Second, 10*time.Millisecond)
-	assert.Equal(t, "not connected: 2 messages wait for observability-query", channelHealth(context.Background(), db, time.Now().Add(seenFor+time.Second)), "once seen_at goes stale")
+	assert.Equal(t, "not connected: 2 messages wait for observability-controller", channelHealth(context.Background(), db, time.Now().Add(seenFor+time.Second)), "once seen_at goes stale")
 
 	again := h.connect(t, credential, "q-0", true)
 	again.fullCopy()
@@ -525,7 +525,7 @@ func TestChannelTriesThriceToRemoveAConfirmedMessage(t *testing.T) {
 		}
 	}))
 	core := &fakeCore{}
-	credential := core.newCredential(QueryWorkload, "")
+	credential := core.newCredential(ControllerWorkload, "")
 	h := startHub(t, db, core, nil)
 
 	ids := queued(t, h, 2)
@@ -561,7 +561,7 @@ func TestChannelTriesThriceToRemoveAConfirmedMessage(t *testing.T) {
 func TestChannelAcrossTwoCopiesOfAcpAPI(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
-	credential := core.newCredential(QueryWorkload, "")
+	credential := core.newCredential(ControllerWorkload, "")
 	a, b := startHub(t, db, core, nil), startHub(t, db, core, nil)
 	ctx := context.Background()
 
@@ -599,7 +599,7 @@ func TestChannelAcrossTwoCopiesOfAcpAPI(t *testing.T) {
 func TestChannelSendsTheFullCopyFirst(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
-	credential := core.newCredential(QueryWorkload, "")
+	credential := core.newCredential(ControllerWorkload, "")
 	var mu sync.Mutex
 	limit, failing := 1, false
 	h := startHub(t, db, core, func(h *hub) {
@@ -640,7 +640,7 @@ func TestChannelSendsTheFullCopyFirst(t *testing.T) {
 func TestChannelKeepsPlanesApart(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
-	shared := core.newCredential(QueryWorkload, "")
+	shared := core.newCredential(ControllerWorkload, "")
 	planeA, own := addPlane(t, db, core, orgA)
 	h := startHub(t, db, core, nil)
 	ctx := context.Background()
@@ -671,7 +671,7 @@ func TestChannelKeepsPlanesApart(t *testing.T) {
 func TestChannelClosesAConnectionItNoLongerTrusts(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
-	credential := core.newCredential(QueryWorkload, "")
+	credential := core.newCredential(ControllerWorkload, "")
 	h := startHub(t, db, core, func(h *hub) { h.pingEvery, h.pongWait = 20*time.Millisecond, 5*time.Second })
 
 	first := h.connect(t, credential, "q-0", true)
@@ -697,7 +697,7 @@ func TestChannelClosesAConnectionItNoLongerTrusts(t *testing.T) {
 	assert.NotContains(t, h.logs.String(), credential)
 
 	silent := startHub(t, db, core, func(h *hub) { h.pingEvery, h.pongWait = 20*time.Millisecond, 60*time.Millisecond })
-	mute := silent.connect(t, core.newCredential(QueryWorkload, ""), "q-0", false)
+	mute := silent.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", false)
 	mute.fullCopy()
 	assert.Equal(t, websocket.CloseGoingAway, mute.gone(), "a plane that answers no ping")
 }
@@ -714,7 +714,7 @@ func TestChannelKeepsAPlaneWhoseFullCopyIsSlow(t *testing.T) {
 			return send(map[string]any{"slow": true})
 		})
 	})
-	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	p := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	p.fullCopy()
 	require.Eventually(t, func() bool { return h.connected() == 1 }, 5*time.Second, 10*time.Millisecond)
 	time.Sleep(500 * time.Millisecond)
@@ -726,7 +726,7 @@ func TestChannelKeepsAPlaneWhoseFullCopyIsSlow(t *testing.T) {
 // check-in, which would record the instance, and before any upgrade.
 func TestChannelLimitsHowOftenAPlaneConnects(t *testing.T) {
 	core := &fakeCore{}
-	credential := core.newCredential(QueryWorkload, "")
+	credential := core.newCredential(ControllerWorkload, "")
 	h := startHub(t, queueDB(t), core, nil)
 	key := credentialKey(credential)
 	for range connectsPerMinute {
@@ -780,7 +780,7 @@ func TestChannelHandlesWhatAPlaneSends(t *testing.T) {
 			return nil
 		})
 	})
-	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-7", true)
+	p := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-7", true)
 	p.fullCopy()
 
 	require.NoError(t, p.ws.WriteMessage(websocket.TextMessage, []byte("not a message")))
@@ -808,7 +808,7 @@ func TestChannelHealthLine(t *testing.T) {
 	assert.Equal(t, channelNotConnected, channelHealth(ctx, db, now.Add(time.Second)), "an acp-api copy that stopped without closing leaves seen_at to go stale")
 	require.NoError(t, db.Create(&planeMessage{ID: uuid.NewString(), PlaneID: obsproto.SharedPlane, Seq: 1, Kind: "test.work", Body: "{}", CreatedAt: now}).Error)
 	require.NoError(t, db.Create(&planeMessage{ID: uuid.NewString(), PlaneID: orgA, Seq: 1, Kind: "test.work", Body: "{}", CreatedAt: now}).Error)
-	assert.Equal(t, "not connected: 1 message waits for observability-query", channelHealth(ctx, db, now.Add(time.Second)))
+	assert.Equal(t, "not connected: 1 message waits for observability-controller", channelHealth(ctx, db, now.Add(time.Second)))
 	require.NoError(t, db.Migrator().DropTable(&planeMessage{}))
 	assert.Equal(t, "unknown: counting the plane's messages failed", channelHealth(ctx, db, now.Add(time.Second)), "a failed count is no empty queue")
 }

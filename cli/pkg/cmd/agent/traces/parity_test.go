@@ -446,9 +446,9 @@ func TestListTraces_JSONCursorPages(t *testing.T) {
 	}
 }
 
-// queryPagingServer serves ids in pages of limit as observability-query
+// controllerPagingServer serves ids in pages of limit as observability-controller
 // does: paging in a pagination object, with the total, and a cursor while more remain.
-func queryPagingServer(ids []string) http.HandlerFunc {
+func controllerPagingServer(ids []string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))
@@ -476,14 +476,14 @@ func queryPagingServer(ids []string) http.HandlerFunc {
 	}
 }
 
-// amctl pages observability-query's list by its nextCursor and reports its total.
-func TestListTraces_PagesTheQueryServicesCursor(t *testing.T) {
+// amctl pages observability-controller's list by its nextCursor and reports its total.
+func TestListTraces_PagesTheControllersCursor(t *testing.T) {
 	ids := []string{"trace-a", "trace-b", "trace-c"}
 	args := append(slices.Clone(listArgs), "--limit", "2", "--start", testStart, "--end", testEnd)
 	var got []any
 	var cursor string
 	for page := 1; page <= 2; page++ {
-		run := runAmctl(t, queryPagingServer(ids), true, append(slices.Clone(args), cursorArgs(cursor)...)...)
+		run := runAmctl(t, controllerPagingServer(ids), true, append(slices.Clone(args), cursorArgs(cursor)...)...)
 		if run.err != nil {
 			t.Fatalf("page %d: %v", page, run.err)
 		}
@@ -501,7 +501,7 @@ func TestListTraces_PagesTheQueryServicesCursor(t *testing.T) {
 	if len(got) != 3 || got[2].(map[string]any)["traceId"] != "trace-c" {
 		t.Errorf("paged %v, want every trace once", got)
 	}
-	run := runAmctl(t, queryPagingServer(ids), false, append(slices.Clone(listArgs), "--cursor", "not-a-cursor")...)
+	run := runAmctl(t, controllerPagingServer(ids), false, append(slices.Clone(listArgs), "--cursor", "not-a-cursor")...)
 	var flagErr *cmdutil.FlagError
 	if !errors.As(run.err, &flagErr) || !strings.Contains(run.err.Error(), "--cursor") {
 		t.Errorf("err = %v, want a flag error naming --cursor", run.err)
@@ -549,8 +549,9 @@ func TestShellQuote(t *testing.T) {
 }
 
 // The --show-models, --show-tools and --show-mcp-servers columns fill from the
-// lists observability-query sends on every trace; a trace with none shows "-".
-func TestListTraces_ShowColumnsFromTheQueryService(t *testing.T) {
+// lists observability-controller sends on every trace; a trace with none shows
+// "-".
+func TestListTraces_ShowColumnsFromTheController(t *testing.T) {
 	none := []string{}
 	body := map[string]any{
 		"count": 2,

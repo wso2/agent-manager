@@ -347,7 +347,7 @@ func (k keyRequests) createSpanKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "too many span keys are waiting for this organization; try again")
 	case errors.Is(err, spankeyv1.ErrNoAnswer):
 		w.Header().Set("Retry-After", "5")
-		writeError(w, http.StatusServiceUnavailable, "the observability data plane didn't answer; check that observability-query is running and try again")
+		writeError(w, http.StatusServiceUnavailable, "the observability data plane didn't answer; check that observability-controller is running and try again")
 	case err != nil:
 		k.log.ErrorContext(ctx, "observability: making a span key failed", "org", orgID, "agent", agentName, "error", err)
 		writeError(w, http.StatusInternalServerError, "making the span key failed")

@@ -40,7 +40,7 @@ import {
   Repeat,
 } from "@wso2/oxygen-ui-icons-react";
 import {
-  isQueryUnreachable,
+  isControllerUnreachable,
   useGetMonitorRun,
   useListMonitorRuns,
   useRerunMonitor,
@@ -268,7 +268,7 @@ export default function MonitorRunList({ monitor, monitorPath }: MonitorRunListP
     [palette?.error.main, palette?.success.main, palette?.warning.main],
   );
 
-  if (isQueryUnreachable(error)) {
+  if (isControllerUnreachable(error)) {
     return (
       <ListingTable.Container>
         <PlaneUnavailableNotice compact onRetry={() => void refetch()} />

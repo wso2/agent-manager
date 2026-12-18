@@ -1,13 +1,13 @@
 # The observability data plane of Choreo AI and Agent Management on
-# Kubernetes: the OTel collector, observability-query and, for trials, a
+# Kubernetes: the OTel collector, observability-controller and, for trials, a
 # bundled ClickHouse. It runs on its own, in another namespace or another
 # cluster than ACP, as deployments/compose/observability runs it on
 # a host of its own. README.md describes every setting below. Every name
 # follows the release: release acp-observability runs the Services
-# acp-observability-query and acp-observability-collector.
+# acp-observability-controller and acp-observability-collector.
 
-# The acp-observability image: init, the schema Job and observability-query.
-# A release pins it to its own published image.
+# The acp-observability image: init, the schema Job and
+# observability-controller. A release pins it to its own published image.
 image:
   repository: acp-observability
   tag: dev
@@ -17,12 +17,13 @@ imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
 
-# ACP, which observability-query connects to. internalUrl and
+# ACP, which observability-controller connects to. internalUrl and
 # credential.existingSecret are required.
 agentManager:
-  # ACP's internal server as observability-query reaches it,
+  # ACP's internal server as observability-controller reaches it,
   # https://<host>:<port>: https://acp.acp.svc:9243 for the acp chart's
-  # release acp in namespace acp. observability-query opens its channel there.
+  # release acp in namespace acp. observability-controller opens its channel
+  # there.
   internalUrl: ""
   # A Secret in this namespace (key ca.crt) with the CA that signed the
   # internal server's certificate (the acp chart's internalTls). Empty: the
@@ -31,22 +32,22 @@ agentManager:
   # Skips checking the internal server's certificate: only for a trial against
   # the certificate ACP generates, self-signed for localhost.
   insecureSkipVerify: false
-  # observability-query's workload credential: a Secret you make once in this
-  # namespace from `acp module credential observability observability-query`
-  # (README.md).
+  # observability-controller's workload credential: a Secret you make once
+  # in this namespace from `acp module credential observability
+  # observability-controller` (README.md).
   credential:
     existingSecret: ""
     key: credential
 
 # observability.yaml: the data plane's settings, which the init Job writes
 # into each reader's Secret (docs/platform/observability.md lists every key),
-# each nested under its section as in that file: query.keys_url is keys_url
-# under query (--set config.query.keys_url=...). No password goes here. The
+# each nested under its section as in that file: controller.keys_url is keys_url
+# under controller (--set config.controller.keys_url=...). No password goes here. The
 # chart sets the keys only it knows: the bundled ClickHouse's URL, Agent
-# Manager's channel, the credential's file and observability-query's keys URL
+# Manager's channel, the credential's file and observability-controller's keys URL
 # for the collector.
 config:
-  query:
+  controller:
     # ACP's public keys, which check signed-in users' tokens with
     # file sign-in: <public URL>/auth/external/jwks.json, or, with both in one
     # cluster, http://acp.acp.svc:8080/auth/external/jwks.json. Whoever
@@ -89,18 +90,18 @@ migrate:
   timeoutSeconds: 900
   resources: {}
 
-# observability-query: serves traces to signed-in users, signs agents' span
+# observability-controller: serves traces to signed-in users, signs agents' span
 # keys and serves their public keys to the collector.
-query:
+controller:
   # Above 1 needs database.url: SQLite takes one copy. Keep it 1 with
   # runner.enabled: a runner must reach one copy.
   replicas: 1
-  # observability-query's own database: its copy of the evaluation settings,
-  # when each monitor runs next, and the runs. Unset url: SQLite on the
-  # PersistentVolumeClaim below. Set: your PostgreSQL, a database of its own,
-  # postgres://host[:port]/name?sslmode=verify-full with no login; user is its
-  # login, and existingSecret a Secret in this namespace with the login's
-  # password under the key password.
+  # observability-controller's own database: its copy of the evaluation
+  # settings, when each monitor runs next, and the runs. Unset url: SQLite on
+  # the PersistentVolumeClaim below. Set: your PostgreSQL, a database of its
+  # own, postgres://host[:port]/name?sslmode=verify-full with no login; user
+  # is its login, and existingSecret a Secret in this namespace with the
+  # login's password under the key password.
   database:
     url: ""
     user: ""
@@ -110,7 +111,7 @@ query:
     size: 1Gi
     storageClass: ""
   # For browsers and amctl outside the cluster: type LoadBalancer, or the
-  # Ingress below. The acp chart's modules.observability.queryUrl names it.
+  # Ingress below. The acp chart's modules.observability.controllerUrl names it.
   service:
     type: ClusterIP
     port: 8080

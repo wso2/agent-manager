@@ -37,8 +37,8 @@ const (
 // Packages under moduleDir: the data plane's, which only acp-observability
 // links, and the test-only ones, which only tests link.
 var (
-	dataPlane = []string{"query", "store", "obsinit", "planedb"}
-	testOnly  = []string{"store/memory", "query/querytest"}
+	dataPlane = []string{"controller", "store", "obsinit", "planedb"}
+	testOnly  = []string{"store/memory", "controller/controllertest"}
 )
 
 // deps lists the packages pkgs link, as go list -deps does.
@@ -59,8 +59,8 @@ func under(pkg, dir string) bool {
 }
 
 // TestAcpLinksNoDataPlane: acp's builds link the control part but no store,
-// query or data-plane init package, so no span content, store login or store
-// client can be in acp.
+// controller or data-plane init package, so no span content, store login or
+// store client can be in acp.
 func TestAcpLinksNoDataPlane(t *testing.T) {
 	for _, cmd := range []string{"./cmd/acp", "./cmd/acp-core"} {
 		linked := deps(t, cmd)

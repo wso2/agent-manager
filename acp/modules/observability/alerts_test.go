@@ -117,7 +117,7 @@ func alertWorld(t *testing.T) (evalWorld, *testPlane, *fakeNotifier) {
 	h := startHub(t, w.db, core, func(h *hub) {
 		h.on(obsproto.KindRunReport, w.reportHandler(h, notifierOf(w.rt)))
 	})
-	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	p := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	p.fullCopy()
 	return w, p, w.rt.notifier
 }
@@ -407,7 +407,7 @@ func TestPlaneCopyCarriesNoAlerts(t *testing.T) {
 	w := newEvalWorld(t)
 	w.rt.notifier = newNotifier()
 	h, core := servedCopy(t, w)
-	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	p := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	p.fullCopy()
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, alerting("quality"), nil))
 	msg := p.next()

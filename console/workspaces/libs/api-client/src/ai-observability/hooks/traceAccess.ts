@@ -30,7 +30,10 @@ import type { TraceReader, TraceScope } from "../apis/traceAccess";
  */
 const CACHED = { staleTime: 8000, retry: false } as const;
 
-/** The project's ID and the query URL, sharing the cache of useGetProject and useAgentSetup. */
+/**
+ * The project's ID and observability-controller's URL, sharing the cache of useGetProject and
+ * useAgentSetup.
+ */
 async function projectSource(
   queryClient: QueryClient,
   getToken: () => Promise<string>,
@@ -60,7 +63,7 @@ async function access(
 ) {
   if (!projectId || !agentId || !queryUrl) {
     throw new Error(
-      "The project or the agent has no ID, or the observability module gave no query URL",
+      "The project or the agent has no ID, or the observability module gave no observability-controller URL",
     );
   }
   return { queryUrl, projectId, agentId, token: await getToken() };

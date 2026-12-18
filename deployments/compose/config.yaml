@@ -161,14 +161,15 @@ modules:
       # (docker-compose.yml sets it). Empty writes none.
       default_gateway_key_file: ${env:STACK_GATEWAY_KEY_FILE:-}
   # Traces: agents send spans to the OTel collector and the console reads
-  # them from observability-query (ACP_OTLP_PORT and ACP_QUERY_PORT). AI
-  # gateways send theirs to the collector's port 4319, which gateway-runtime
-  # reaches on the observability-gateway network. The data plane's own
-  # settings are in observability.yaml.
+  # them from observability-controller (ACP_OTLP_PORT and
+  # ACP_OBSERVABILITY_CONTROLLER_PORT). AI gateways send theirs to the
+  # collector's port 4319, which gateway-runtime reaches on the
+  # observability-gateway network. The data plane's own settings are in
+  # observability.yaml.
   - name: observability
     config:
       otlp_endpoint: ${env:STACK_OTLP_URL:-http://localhost:4318}
-      query_url: ${env:STACK_QUERY_URL:-http://localhost:9098}
+      controller_url: ${env:STACK_CONTROLLER_URL:-http://localhost:9098}
       gateway_otlp_endpoint: http://otel-collector:4319
   # Developer portals: the API portals MCP proxies are published to, and the
   # subscriptions (and plans) the portals send by webhook. Subscription plans

@@ -54,7 +54,7 @@ func TestNamesLookupAnswersOnTheConnection(t *testing.T) {
 	h := startHub(t, queueDB(t), core, func(h *hub) {
 		h.on(obsproto.KindNamesLookup, newNames(keysCore{}, h, slog.New(slog.DiscardHandler)).lookup)
 	})
-	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-1", true)
+	p := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-1", true)
 	p.fullCopy()
 
 	assert.Equal(t, obsproto.NamesFound{ProjectID: projectA, AgentID: agent1}, without(ask(t, p, orgA, "shop", "bot")))
@@ -101,7 +101,7 @@ func TestNamesLookupThatFailsIsUnavailable(t *testing.T) {
 	h := startHub(t, queueDB(t), core, func(h *hub) {
 		h.on(obsproto.KindNamesLookup, newNames(failing, h, slog.New(slog.DiscardHandler)).lookup)
 	})
-	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-1", true)
+	p := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-1", true)
 	p.fullCopy()
 
 	assert.Equal(t, obsproto.NamesFound{Error: obsproto.NamesUnavailable}, without(ask(t, p, orgA, "shop", "bot")))
@@ -129,7 +129,7 @@ func TestNamesLookupsRunBesideTheReads(t *testing.T) {
 	h := startHub(t, queueDB(t), core, func(h *hub) {
 		h.on(obsproto.KindNamesLookup, newNames(blocked, h, slog.New(slog.DiscardHandler)).lookup)
 	})
-	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-1", true)
+	p := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-1", true)
 	p.fullCopy()
 	for range maxLookups {
 		body, err := json.Marshal(obsproto.NamesLookup{ID: uuid.NewString(), OrgID: orgA, Project: "shop", Agent: "bot"})

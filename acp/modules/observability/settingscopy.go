@@ -259,7 +259,7 @@ func newSettingsPiece() obsproto.Settings {
 
 // judgeUnread logs that orgID's judge key could not be read, once for each time it was needed.
 func (s settingsCopy) judgeUnread(ctx context.Context, orgID string, err error) {
-	s.hub.log.WarnContext(ctx, "observability: an organization's judge key could not be read; observability-query keeps the judge connection it holds",
+	s.hub.log.WarnContext(ctx, "observability: an organization's judge key could not be read; observability-controller keeps the judge connection it holds",
 		"org", orgID, "error", err)
 }
 

@@ -133,14 +133,14 @@ func TestEnvNamesKeepTheirNames(t *testing.T) {
 		"CLICKHOUSE_URL", "CLICKHOUSE_DATABASE", "CLICKHOUSE_READER_USER", "CLICKHOUSE_READER_PASSWORD",
 		"CLICKHOUSE_CLEANER_USER", "CLICKHOUSE_CLEANER_PASSWORD", "CLICKHOUSE_SCORER_USER", "CLICKHOUSE_SCORER_PASSWORD",
 		"CLICKHOUSE_MIGRATOR_USER", "CLICKHOUSE_MIGRATOR_PASSWORD", "CLICKHOUSE_TTL_DAYS",
-		"QUERY_CORE_INSECURE_SKIP_VERIFY",
-		"QUERY_FILE_OWNER", "MIGRATE_FILE_OWNER", "STORE_FILE_OWNER", "COLLECTOR_FILE_OWNER", "RUNNER_FILE_OWNER",
+		"CONTROLLER_CORE_INSECURE_SKIP_VERIFY",
+		"CONTROLLER_FILE_OWNER", "MIGRATE_FILE_OWNER", "STORE_FILE_OWNER", "COLLECTOR_FILE_OWNER", "RUNNER_FILE_OWNER",
 		"COLLECTOR_KEYS_URL",
-		"QUERY_LISTEN", "QUERY_RUNNER_LISTEN", "QUERY_RUNNER_TOKEN_FILE", "QUERY_RUNNER_BATCH_TRACES", "QUERY_RUNNER_BATCH_MB",
-		"QUERY_JUDGE_HOSTS", "QUERY_CORE_HOST", "QUERY_ALLOWED_ORIGINS", "QUERY_SIGNING_KEY_FILE", "QUERY_ORGS_FILE",
-		"QUERY_ENCRYPTION_KEY_FILE", "QUERY_DATABASE_FILE", "QUERY_DATABASE_URL", "QUERY_DATABASE_USER", "QUERY_DATABASE_PASSWORD",
-		"QUERY_KEYS_URL", "QUERY_KEY_MANAGER_JWKS_URL", "QUERY_KEY_MANAGER_ISSUER", "QUERY_KEY_MANAGER_AUDIENCE",
-		"QUERY_PUBLIC_URL", "QUERY_MCP_AUTHORIZATION_SERVER", "QUERY_CHANNEL_URL", "QUERY_CREDENTIAL_FILE",
+		"CONTROLLER_LISTEN", "CONTROLLER_RUNNER_LISTEN", "CONTROLLER_RUNNER_TOKEN_FILE", "CONTROLLER_RUNNER_BATCH_TRACES", "CONTROLLER_RUNNER_BATCH_MB",
+		"CONTROLLER_JUDGE_HOSTS", "CONTROLLER_CORE_HOST", "CONTROLLER_ALLOWED_ORIGINS", "CONTROLLER_SIGNING_KEY_FILE", "CONTROLLER_ORGS_FILE",
+		"CONTROLLER_ENCRYPTION_KEY_FILE", "CONTROLLER_DATABASE_FILE", "CONTROLLER_DATABASE_URL", "CONTROLLER_DATABASE_USER", "CONTROLLER_DATABASE_PASSWORD",
+		"CONTROLLER_KEYS_URL", "CONTROLLER_KEY_MANAGER_JWKS_URL", "CONTROLLER_KEY_MANAGER_ISSUER", "CONTROLLER_KEY_MANAGER_AUDIENCE",
+		"CONTROLLER_PUBLIC_URL", "CONTROLLER_MCP_AUTHORIZATION_SERVER", "CONTROLLER_CHANNEL_URL", "CONTROLLER_CREDENTIAL_FILE",
 	}, got)
 }
 
@@ -286,7 +286,7 @@ func TestInitWritesClickHousesLoginsAndTheSchemaStepsSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"query/reader-password", "query/cleaner-password", "query/scorer-password", "migrate/migrator-password", "collector/writer-password"} {
+	for _, f := range []string{"controller/reader-password", "controller/cleaner-password", "controller/scorer-password", "migrate/migrator-password", "collector/writer-password"} {
 		b, err := os.ReadFile(filepath.Join(dir, f))
 		if err != nil || len(b) != 64 {
 			t.Fatalf("%s: %d bytes, %v; want a generated password", f, len(b), err)
@@ -367,7 +367,7 @@ func TestInitRefusals(t *testing.T) {
 		want string
 	}{
 		"no store":     {want: "MODULE_OBSERVABILITY_CLICKHOUSE_URL"},
-		"bad owner":    {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_FILE_OWNER": "10002"}, want: "MODULE_OBSERVABILITY_QUERY_FILE_OWNER"},
+		"bad owner":    {env: map[string]string{"MODULE_OBSERVABILITY_CONTROLLER_FILE_OWNER": "10002"}, want: "MODULE_OBSERVABILITY_CONTROLLER_FILE_OWNER"},
 		"bad ttl-days": {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS": "0"}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -418,13 +418,13 @@ func oidcProvider(t *testing.T, c map[string]any) map[string]any {
 
 // TestInitRendersTheCollectorConfigFromSettings: the exporter writes to the
 // configured ClickHouse and database as the writer login, reading the password
-// init wrote for it, and the collector accepts observability-query's agent
+// init wrote for it, and the collector accepts observability-controller's agent
 // keys from the configured keys URL, with no keys file.
 func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE", "traces")
-	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_KEYS_URL", "https://query.example.com/keys")
+	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_KEYS_URL", "https://controller.example.com/keys")
 	dir := t.TempDir()
 	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
@@ -439,27 +439,27 @@ func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 	}
 	p := oidcProvider(t, c)
 	if p["issuer_url"] != obsproto.KeyIssuer || p["audience"] != obsproto.AgentKeyAudience ||
-		p["jwks_url"] != "https://query.example.com/keys" || p["public_keys_file"] != nil || len(p) != 3 {
-		t.Errorf("provider = %v, want observability-query's issuer and audience and the configured keys URL only", p)
+		p["jwks_url"] != "https://controller.example.com/keys" || p["public_keys_file"] != nil || len(p) != 3 {
+		t.Errorf("provider = %v, want observability-controller's issuer and audience and the configured keys URL only", p)
 	}
 	conf, err := os.ReadFile(filepath.Join(dir, "collector", "config.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"migrate/migrator-password", "query/reader-password", "query/cleaner-password", "query/scorer-password", "collector/writer-password"} {
+	for _, f := range []string{"migrate/migrator-password", "controller/reader-password", "controller/cleaner-password", "controller/scorer-password", "collector/writer-password"} {
 		if b, _ := os.ReadFile(filepath.Join(dir, f)); bytes.Contains(conf, b) {
 			t.Errorf("the collector's config holds %s", f)
 		}
 	}
 
-	// Unset, the keys URL is observability-query's in Compose.
+	// Unset, the keys URL is observability-controller's in Compose.
 	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_KEYS_URL", "")
 	dir = t.TempDir()
 	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := oidcProvider(t, collectorConfig(t, dir))["jwks_url"]; got != "http://observability-query:8080/keys" {
-		t.Errorf("default keys URL = %v, want observability-query's in Compose", got)
+	if got := oidcProvider(t, collectorConfig(t, dir))["jwks_url"]; got != "http://observability-controller:8080/keys" {
+		t.Errorf("default keys URL = %v, want observability-controller's in Compose", got)
 	}
 }
 
@@ -469,14 +469,14 @@ func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 func TestInitAlwaysTakesGatewaySpans(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
-	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_KEYS_URL", "https://query.example/keys")
+	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_KEYS_URL", "https://controller.example/keys")
 	dir := t.TempDir()
 	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	c := collectorConfig(t, dir)
 	providers := c["extensions"].(map[string]any)["oidc/gateway"].(map[string]any)["providers"].([]any)
-	want := map[string]any{"issuer_url": obsproto.KeyIssuer, "audience": obsproto.GatewayKeyAudience, "jwks_url": "https://query.example/keys"}
+	want := map[string]any{"issuer_url": obsproto.KeyIssuer, "audience": obsproto.GatewayKeyAudience, "jwks_url": "https://controller.example/keys"}
 	if len(providers) != 1 || !reflect.DeepEqual(providers[0], want) {
 		t.Errorf("gateway key providers = %v, want %v", providers, want)
 	}
@@ -485,10 +485,11 @@ func TestInitAlwaysTakesGatewaySpans(t *testing.T) {
 	}
 }
 
-// TestInitGivesEachReaderOnlyItsPasswords: observability-query's folder holds
-// the reader, cleaner and scorer passwords, the schema step's only the migrator's,
-// the collector's only the writer's, and the store's none. Init makes no
-// signing folder: observability-query's image does.
+// TestInitGivesEachReaderOnlyItsPasswords: observability-controller's
+// folder holds the reader, cleaner and scorer passwords, the schema step's
+// only the migrator's, the collector's only the writer's, and the store's
+// none. Init makes no signing folder: observability-controller's image
+// does.
 func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
@@ -497,10 +498,10 @@ func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
 		t.Fatal(err)
 	}
 	for folder, want := range map[string][]string{
-		"query":     {"cleaner-password", "reader-password", "scorer-password"},
-		"migrate":   {"migrator-password"},
-		"collector": {"writer-password"},
-		"store":     nil,
+		"controller": {"cleaner-password", "reader-password", "scorer-password"},
+		"migrate":    {"migrator-password"},
+		"collector":  {"writer-password"},
+		"store":      nil,
 	} {
 		entries, err := os.ReadDir(filepath.Join(dir, folder))
 		if err != nil {

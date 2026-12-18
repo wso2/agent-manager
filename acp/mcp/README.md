@@ -155,7 +155,7 @@ The `ai-hub` module adds these while it is active. No tool takes or returns an A
 
 ### Observability (`acp` only)
 
-The `observability` module adds these while it is active. Traces and scores are read from observability-query's own `/mcp` (`list_traces`, `get_traces`, `get_trace_details`, `get_span_details`, `get_trace_scores`, `list_monitor_runs`, `get_monitor_scores`); see [Observability](../../docs/platform/observability.md#from-an-mcp-client).
+The `observability` module adds these while it is active. Traces and scores are read from observability-controller's own `/mcp` (`list_traces`, `get_traces`, `get_trace_details`, `get_span_details`, `get_trace_scores`, `list_monitor_runs`, `get_monitor_scores`); see [Observability](../../docs/platform/observability.md#from-an-mcp-client).
 
 | Tool | Purpose |
 | --- | --- |

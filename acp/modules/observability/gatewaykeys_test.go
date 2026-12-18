@@ -104,7 +104,7 @@ func TestGatewayKeyComesBackNamedAfterItsRequest(t *testing.T) {
 	k, h := keysOn(t, db, core, 5*time.Second, slog.New(slog.NewJSONHandler(&logs, nil)))
 	_, other := keysOn(t, db, core, 5*time.Second, slog.New(slog.DiscardHandler))
 	plane := newFakePlane(t)
-	plane.serve(t, other, core.newCredential(QueryWorkload, ""))
+	plane.serve(t, other, core.newCredential(ControllerWorkload, ""))
 
 	key, err := k.GatewayKey(context.Background(), spankeyv1.GatewayKeyRequest{OrgID: orgA, GatewayID: gateway1})
 	require.NoError(t, err)
@@ -140,7 +140,7 @@ func TestGatewayKeyFromAPlaneTheOrganizationLeftIsCancelledThere(t *testing.T) {
 	plane.gatewayClaims = func(jwt.MapClaims) {
 		assert.NoError(t, db.Create(&planeOrg{OrgID: orgA, PlaneID: own, JoinedAt: dbx.Now()}).Error)
 	}
-	plane.serve(t, h, core.newCredential(QueryWorkload, ""))
+	plane.serve(t, h, core.newCredential(ControllerWorkload, ""))
 
 	_, err := k.GatewayKey(context.Background(), spankeyv1.GatewayKeyRequest{OrgID: orgA, GatewayID: gateway1})
 	require.Error(t, err)
@@ -166,7 +166,7 @@ func TestGatewayKeyThatNamesAnythingElseIsRefusedAndCancelled(t *testing.T) {
 			k, h := keysOn(t, db, core, 5*time.Second, slog.New(slog.DiscardHandler))
 			plane := newFakePlane(t)
 			plane.gatewayClaims = edit
-			plane.serve(t, h, core.newCredential(QueryWorkload, ""))
+			plane.serve(t, h, core.newCredential(ControllerWorkload, ""))
 			_, err := k.GatewayKey(context.Background(), spankeyv1.GatewayKeyRequest{OrgID: orgA, GatewayID: gateway1})
 			require.Error(t, err)
 			assert.NotErrorIs(t, err, spankeyv1.ErrNoAnswer)
@@ -189,7 +189,7 @@ func TestGatewayKeyWithNoPlaneLeavesNothing(t *testing.T) {
 	assert.Less(t, time.Since(start), 2*time.Second)
 	nothingLeft(t, db)
 
-	conn := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	conn := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	conn.fullCopy()
 	conn.quiet("no call waits for a gateway key")
 }
@@ -199,7 +199,7 @@ func TestGatewayKeyNotReadIsCancelled(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
 	k, h := keysOn(t, db, core, 300*time.Millisecond, slog.New(slog.DiscardHandler))
-	conn := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	conn := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	conn.fullCopy()
 	require.Eventually(t, func() bool {
 		connected, err := seenConnected(context.Background(), h.db(), obsproto.SharedPlane, dbx.Now())
@@ -251,7 +251,7 @@ func TestGatewayKeyCancelsWaitForAPlane(t *testing.T) {
 	require.NoError(t, db.Model(&planeMessage{}).Where("kind = ? AND expires_at IS NOT NULL", obsproto.KindKeyCancel).Count(&expiring).Error)
 	assert.Zero(t, expiring, "a cancel expires")
 
-	credential := core.newCredential(QueryWorkload, "")
+	credential := core.newCredential(ControllerWorkload, "")
 	got := func(conn *testPlane) []obsproto.Message {
 		conn.fullCopy()
 		msgs := []obsproto.Message{conn.next(), conn.next()}
@@ -279,7 +279,7 @@ func TestGatewayKeyMessagesGoToTheGatewaysPlane(t *testing.T) {
 		k.hub = h
 		h.on(obsproto.KindKeySigned, k.signed)
 	})
-	shared := h.connect(t, core.newCredential(QueryWorkload, ""), "q-1", true)
+	shared := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-1", true)
 	shared.fullCopy()
 	planeB, credential := addPlane(t, db, core, orgB)
 	own := h.connect(t, credential, "q-0", true)

@@ -181,15 +181,15 @@ box("obs", 1380, 590, 620, 456, ORANGE, fill="#FFFBF2", arc=2, dashed=True)
 text("obs_lbl", 1400, 598, 580, 20, "OBSERVABILITY DATA PLANE", size=13, color=ORANGE, bold=True, valign="middle")
 text("obs_sub", 1400, 620, 580, 18,
      "profile observability (COMPOSE_PROFILES) · also turns the module on · settings in observability.yaml", size=11)
-sub("o_query", 1400, 650, 280, 120,
-    "<b>observability-query</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here), "
+sub("o_controller", 1400, 650, 280, 120,
+    "<b>observability-controller</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here), "
     "with the AI Gateway's spans joined in by trace ID; "
     "signs span and gateway keys and serves their public keys at /keys; "
     "keeps a WebSocket to acp-api's internal port: told which keys to sign or cancel and whose spans to delete, reports the store's health",
     ORANGE, "#FFFFFF")
-reg("o_query", 1400, 650, 280, 120)
+reg("o_controller", 1400, 650, 280, 120)
 sub("o_coll", 1700, 650, 280, 120,
-    "<b>otel-collector</b> · :4318 OTLP/HTTP<br/>checks each span key against observability-query's keys URL, "
+    "<b>otel-collector</b> · :4318 OTLP/HTTP<br/>checks each span key against observability-controller's keys URL, "
     "then writes the spans<br/><br/>"
     ":4319 OTLP/gRPC, internal: takes only gateway keys, checked against the same keys URL",
     ORANGE, "#FFFFFF")
@@ -202,12 +202,12 @@ text("o_ch_t", 1640, 808, 330, 60,
 reg("o_ch", 1400, 800, 580, 74)
 text("obs_helpers", 1400, 886, 580, 76,
      "<b>observability-init</b> writes each reader's files · <b>observability-migrate</b> applies the trace store's schema · "
-     "once acp-api is healthy, <b>observability-credential</b> mints observability-query's workload "
-     "credential; observability-query makes its signing key on a first start, and with file sign-in "
+     "once acp-api is healthy, <b>observability-credential</b> mints observability-controller's workload "
+     "credential; observability-controller makes its signing key on a first start, and with file sign-in "
      "fetches acp-api's public keys every 5 minutes · it schedules and serves monitor runs from "
      "<b>its own database</b> (SQLite in the observability-data volume, or your PostgreSQL) · "
      "with docker-compose.evaluation.yml, <b>evaluation-runner</b> asks its runner port for runs to score, "
-     "and observability-query keeps each score in ClickHouse beside the spans",
+     "and observability-controller keeps each score in ClickHouse beside the spans",
      size=11)
 
 # ---------------------------------------------------------------- startup order
@@ -278,13 +278,13 @@ edge("f_mod_core", [(870, 584), (810, 584)], GREEN, "modhost", "core")
 label("l_modkit", 812, 536, 56, "modkit", GREEN, align="center", fill="#F2FBF7", h=16)
 edge("f_gw_api", [(1400, 450), (1320, 450)], GREEN, "gw", "amapi")
 label("l_gwcfg", 1322, 410, 76, "internal<br/>:9243", GREEN, align="center", fill="#FFFFFF", h=30)
-edge("f_q_api", [(1400, 700), (1320, 700)], GREEN, "o_query", "amapi")
+edge("f_c_api", [(1400, 700), (1320, 700)], GREEN, "o_controller", "amapi")
 label("l_qapi", 1322, 660, 76, "internal<br/>:9243", GREEN, align="center", fill="#FFFFFF", h=30)
 edge("f_sso", [(420, 852), (420, 896)], RED, "amapi", "signin", dashed=True)
 label("l_sso", 428, 866, 100, "sign-in", RED)
 edge("f_api_db", [(300, 460), (226, 460)], BLUE, "amapi", "sqldb")
 label("l_data", 226, 426, 34, "read<br/>write", BLUE, align="center", fill="#FFFFFF", h=28)
-edge("f_q_ch", [(1540, 770), (1540, 800)], BLUE, "o_query", "o_ch")
+edge("f_c_ch", [(1540, 770), (1540, 800)], BLUE, "o_controller", "o_ch")
 edge("f_c_ch", [(1840, 770), (1840, 800)], BLUE, "o_coll", "o_ch")
 
 # startup order

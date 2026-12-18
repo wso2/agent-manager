@@ -139,7 +139,7 @@ function PlaneStatus({ plane }: { plane: ObservabilityPlane }) {
     line = "It hasn't connected yet. Start it with the credential shown when it was connected.";
   else if (!plane.connected)
     line =
-      "Its channel to ACP is closed. Check that observability-query runs with the current credential.";
+      "Its channel to ACP is closed. Check that observability-controller runs with the current credential.";
   return (
     <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
       <Chip
@@ -265,7 +265,7 @@ function ConnectedPlane({ plane }: { plane: ObservabilityPlane }) {
       title: "Make a new credential?",
       description:
         "The current credential stops working at once, and the plane's channel closes. Until you put the new one in " +
-        "the plane's .env and restart observability-query, it gets no new work; spans and reads go on.",
+        "the plane's .env and restart observability-controller, it gets no new work; spans and reads go on.",
       confirmButtonText: "Make a new credential",
       onConfirm: () => {
         setError(undefined);

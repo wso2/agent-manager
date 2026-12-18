@@ -1,5 +1,5 @@
 module: observability
-# The observability plane's own database, which only observability-query
+# The observability plane's own database, which only observability-controller
 # opens: its copy of the evaluation settings acp-api owns, the runs its
 # schedule makes from that copy, each run's totals for each evaluator, span
 # label and hour, every score of a monitor run, and the gateway keys' public
@@ -65,7 +65,7 @@ tables:
 
   # An organization's judge connection: the address and model its LLM judges
   # call, and the header its key is sent in. sealed_api_key is the key encrypted with the plane's own key, which
-  # is in a file only observability-query reads; empty when no key is set.
+  # is in a file only observability-controller reads; empty when no key is set.
   - name: mod_observability_copy_judges
     columns:
       - {name: org_id, type: id}
@@ -130,8 +130,8 @@ tables:
     foreign_keys:
       - {columns: [org_id, run_id], references: mod_observability_runs, ref_columns: [org_id, id], on_delete: cascade}
 
-  # Worker leases: of several observability-query copies on one database, one
-  # at a time makes the schedule's runs.
+  # Worker leases: of several observability-controller copies on one
+  # database, one at a time makes the schedule's runs.
   - name: mod_observability_locks
     columns:
       - {name: name, type: text, size: 128}
@@ -143,7 +143,7 @@ tables:
 
   # A gateway key's public half, as a JWK, which the keys URL serves until the
   # key is cancelled. Its private half is never kept. Every copy of
-  # observability-query on this database signs, serves and cancels the same
+  # observability-controller on this database signs, serves and cancels the same
   # keys.
   - name: mod_observability_gateway_keys
     columns:

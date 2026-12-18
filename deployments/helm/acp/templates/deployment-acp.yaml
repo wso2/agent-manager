@@ -2,8 +2,8 @@
 {{- $s := include "acp.secretNames" . | fromYaml -}}
 {{- include "acp.checkGateway" . -}}
 {{- $obs := index .Values.modules "observability" | default dict -}}
-{{- if and $obs.enabled (not (and $obs.otlpEndpoint $obs.queryUrl)) -}}
-{{- fail "modules.observability.enabled needs modules.observability.otlpEndpoint and queryUrl: where agents send spans and where the console reads traces (the observability data plane runs outside this chart)" -}}
+{{- if and $obs.enabled (not (and $obs.otlpEndpoint $obs.controllerUrl)) -}}
+{{- fail "modules.observability.enabled needs modules.observability.otlpEndpoint and controllerUrl: where agents send spans and where the console reads traces (the observability data plane runs outside this chart)" -}}
 {{- end -}}
 {{- if gt (int (.Values.replicaCount | default 1)) 1 -}}
 {{- fail "replicaCount: ACP runs one replica on SQLite" -}}

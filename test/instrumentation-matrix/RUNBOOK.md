@@ -240,8 +240,8 @@ The heavy tier (`nox -s heavy`, `heavy/driver.py`) is a **pipeline test**: per
 cell it registers an external agent with a real ACP stack, runs the
 cell's sample on the runner under `amp-instrument` from the cell's pinned
 `amp-instrumentation` release and Python (`heavy/local_agent.py`), invokes it,
-polls observability-query, and checks that the spans survive the full path
-(instrumentation → observability collector → trace store → observability-query)
+polls observability-controller, and checks that the spans survive the full path
+(instrumentation → observability collector → trace store → observability-controller)
 and validate against the `traceloop/v1` contract.
 
 It has a **per-framework axis for frameworks that ship a runnable sample**.
@@ -305,11 +305,11 @@ values the dev bring-up exposes (overridable, never required):
 | `HEAVY_CELL_ID` | filter | run only this one heavy-subset cell, ignoring the `FILTER_*` vars. Empty = the whole (filtered) subset |
 
 The driver signs in as the admin with file sign-in (`POST /auth/login`), as
-observability-query reads traces only with a signed-in user's token; the
+observability-controller reads traces only with a signed-in user's token; the
 client refreshes the token before it expires. External agents are registered
 through `acp`'s REST API, which also gives the collector's
-OTLP endpoint and observability-query's URL (`GET /api/v2/observability/setup`)
-and the project and agent IDs observability-query reads by.
+OTLP endpoint and observability-controller's URL (`GET /api/v2/observability/setup`)
+and the project and agent IDs observability-controller reads by.
 
 ### Per-cell flow
 
@@ -327,7 +327,7 @@ teardown_agent(deployed)    # always (finally)
 validate(spans) + write report
 ```
 
-Span fetch reuses the emission validator: observability-query's span route
+Span fetch reuses the emission validator: observability-controller's span route
 (`GET /api/v1/traces/{traceId}/spans/{spanId}`) returns a raw `attributes` map
 identical in shape to what the emission tier validates, so there's no
 separate heavy contract. The trace store keeps every attribute as a string,
@@ -346,7 +346,7 @@ set the `ACP_MATRIX_HEAVY_TIER` repository variable for the nightly.
 The client and the trace reads have mocked-HTTP unit tests
 (`tests/test_heavy_client.py`) but haven't run against a live stack. On the
 first run, confirm the agent's `/chat` route and `{session_id, message}` body,
-and that the collector and observability-query answer on the URLs the setup
+and that the collector and observability-controller answer on the URLs the setup
 route gives (`http://localhost:4318`, `http://localhost:9098`).
 
 ## 8. Where the schemas come from
@@ -354,7 +354,7 @@ route gives (`http://localhost:4318`, `http://localhost:9098`).
 The JSON-schema contract under `contracts/traceloop/v1/` is **generated**,
 not hand-written, from `acp/cmd/gen-instrumentation-contract`:
 an in-Go description of the attributes the observability module reads on each
-kind of span (`modules/observability/query/acp.go`), with the rationale in its
+kind of span (`modules/observability/controller/acp.go`), with the rationale in its
 `attribute-map.md`.
 
 ```bash

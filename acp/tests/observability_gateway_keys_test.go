@@ -53,17 +53,17 @@ import (
 	"github.com/wso2/agent-manager/acp/modules/aigateway/gwtracing"
 	"github.com/wso2/agent-manager/acp/modules/aigateway/websocket"
 	"github.com/wso2/agent-manager/acp/modules/observability"
+	"github.com/wso2/agent-manager/acp/modules/observability/controller"
 	"github.com/wso2/agent-manager/acp/modules/observability/obsproto"
-	"github.com/wso2/agent-manager/acp/modules/observability/query"
 )
 
-// planeKeys runs observability-query's channel with its key signer on signer, which signs gateway keys and carries out gateway key cancels, until stop is called.
-func (w obsWorld) planeKeys(t *testing.T, signer *query.Signer) (stop func()) {
+// planeKeys runs observability-controller's channel with its key signer on signer, which signs gateway keys and carries out gateway key cancels, until stop is called.
+func (w obsWorld) planeKeys(t *testing.T, signer *controller.Signer) (stop func()) {
 	t.Helper()
 	target, cfg := w.channelServer(t)
 	log := slog.New(slog.NewTextHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	c := query.NewChannel(target, w.credential(t), "q-0", "test", cfg, log)
-	query.NewKeySigner(c, signer, log).Register()
+	c := controller.NewChannel(target, w.credential(t), "q-0", "test", cfg, log)
+	controller.NewKeySigner(c, signer, log).Register()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -112,7 +112,7 @@ func (w obsWorld) waitingKeyCancels(t *testing.T) []obsproto.KeyCancel {
 // gatewayKeyAt checks token against the keys URL's key set as the collector's
 // gateway port does, with the gateway issuer and audience, and returns its
 // claims.
-func gatewayKeyAt(t *testing.T, signer *query.Signer, token string) (jwt.MapClaims, bool) {
+func gatewayKeyAt(t *testing.T, signer *controller.Signer, token string) (jwt.MapClaims, bool) {
 	t.Helper()
 	set, err := signer.KeySet(context.Background())
 	require.NoError(t, err)
@@ -155,7 +155,7 @@ func (o fixedOrg) DefaultOrgID(context.Context) string { return string(o) }
 
 // TestObservabilityGatewayKeys: the AI Gateway module's gateway keys are asked
 // for and cancelled over the observability module's channel to
-// observability-query: it signs each key with a key pair of its own, names
+// observability-controller: it signs each key with a key pair of its own, names
 // the gateway and its organization, and serves the public half at the keys
 // URL until a cancel reaches it, also one made while it was away. With no
 // plane a key request gets "didn't answer" and leaves nothing. Keys outlive
@@ -176,7 +176,7 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	w = w.restart(observability.Name)
 	signingKey := filepath.Join(t.TempDir(), "signing-key.pem")
 	plane := newObsPlane(t)
-	signer, err := query.LoadSigner(signingKey, plane.db)
+	signer, err := controller.LoadSigner(signingKey, plane.db)
 	require.NoError(t, err)
 
 	// With no plane connected the request gets "didn't answer" within its wait and leaves nothing.
@@ -209,7 +209,7 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	_, ok = gatewayKeyAt(t, signer, first.Key)
 	assert.True(t, ok, "another organization cancelled the key")
 
-	// A cancel made while observability-query is away arrives once it
+	// A cancel made while observability-controller is away arrives once it
 	// connects again, after a restart that keeps the keys made before.
 	second, err := keys.Make(ctx, w.a.id, gw.UUID.String())
 	require.NoError(t, err)
@@ -218,7 +218,7 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	_, ok = gatewayKeyAt(t, signer, first.Key)
 	assert.True(t, ok, "a cancel was carried out with no data plane")
-	restarted, err := query.LoadSigner(signingKey, plane.db)
+	restarted, err := controller.LoadSigner(signingKey, plane.db)
 	require.NoError(t, err)
 	_, ok = gatewayKeyAt(t, restarted, second.Key)
 	assert.True(t, ok, "a gateway key made before the restart doesn't verify")
@@ -287,27 +287,27 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	assert.ElementsMatch(t, []string{"id", "org_id", "gateway_id", "created_at", "sent"}, cols, "the list holds no key")
 }
 
-// controller records what acp-api sends one gateway controller.
-type controller struct {
+// gatewayController records what acp-api sends one gateway controller.
+type gatewayController struct {
 	mu   sync.Mutex
 	sent [][]byte
 }
 
-func (c *controller) Send(m []byte) error {
+func (c *gatewayController) Send(m []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.sent = append(c.sent, append([]byte(nil), m...))
 	return nil
 }
 
-func (*controller) Close(int, string) error              { return nil }
-func (*controller) SetReadDeadline(time.Time) error      { return nil }
-func (*controller) SetWriteDeadline(time.Time) error     { return nil }
-func (*controller) EnablePongHandler(func(string) error) {}
-func (*controller) SendPing() error                      { return nil }
+func (*gatewayController) Close(int, string) error              { return nil }
+func (*gatewayController) SetReadDeadline(time.Time) error      { return nil }
+func (*gatewayController) SetWriteDeadline(time.Time) error     { return nil }
+func (*gatewayController) EnablePongHandler(func(string) error) {}
+func (*gatewayController) SendPing() error                      { return nil }
 
 // tracing is the tracing events sent so far, as their payloads; any other message fails the test.
-func (c *controller) tracing(t *testing.T) []gwtracing.Payload {
+func (c *gatewayController) tracing(t *testing.T) []gwtracing.Payload {
 	t.Helper()
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -325,7 +325,7 @@ func (c *controller) tracing(t *testing.T) []gwtracing.Payload {
 }
 
 // TestObservabilityGatewayTracingEvent: a gateway controller that accepts it
-// is sent the collector's address with a gateway key observability-query
+// is sent the collector's address with a gateway key observability-controller
 // signed over the channel; cancelling that key sends a new one, and the
 // cancel reaches the data plane. With the module off, or with no address for
 // gateways, it is sent no address and no key, and uses its own settings. A
@@ -350,8 +350,8 @@ func TestObservabilityGatewayTracingEvent(t *testing.T) {
 	keys.UseChanged(gwsvc.NewGatewayEventsService(hub).PublishTracingChanged)
 	pusher := gwtracing.New(keys, log)
 	manager.UseTracing(pusher.Changed)
-	connect := func(gatewayID string, accepts bool) *controller {
-		c := &controller{}
+	connect := func(gatewayID string, accepts bool) *gatewayController {
+		c := &gatewayController{}
 		require.NoError(t, hub.RegisterGateway(gatewayID))
 		conn, err := manager.Register(gatewayID, c, "")
 		require.NoError(t, err)
@@ -381,7 +381,7 @@ func TestObservabilityGatewayTracingEvent(t *testing.T) {
 
 	t.Setenv("MODULE_OBSERVABILITY_GATEWAY_OTLP_ENDPOINT", "http://otel-collector:4319")
 	w = w.restart(observability.Name)
-	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
+	signer, err := controller.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
 	require.NoError(t, err)
 	w.planeKeys(t, signer)
 

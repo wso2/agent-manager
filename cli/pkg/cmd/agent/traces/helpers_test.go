@@ -50,7 +50,7 @@ func newTraceTestClient(t *testing.T, status int, body any) (func(context.Contex
 	return func(context.Context, string, string) (*observersvc.Client, error) { return client, nil }, server.Close
 }
 
-// wire is body as observability-query sends it: a trace or span list as {count, list, pagination}.
+// wire is body as observability-controller sends it: a trace or span list as {count, list, pagination}.
 func wire(body any) any {
 	switch b := body.(type) {
 	case observersvc.TraceOverviewResponse:

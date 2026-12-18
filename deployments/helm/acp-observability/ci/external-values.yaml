@@ -7,14 +7,14 @@ clickhouse:
 agentManager:
   internalUrl: https://acp-internal.example.com:443
   credential:
-    existingSecret: observability-query-credential
+    existingSecret: observability-controller-credential
 config:
   clickhouse:
     url: https://clickhouse.example.com:8443
     ttl_days: 14
-  query:
+  controller:
     core_host: acp.example.com
-query:
+controller:
   ingress:
     enabled: true
     className: nginx

@@ -82,7 +82,7 @@ func TestReferenceSaysWhatGoesWhere(t *testing.T) {
 	for _, want := range []string{
 		"ThunderID", "THUNDER_PUBLIC_URL", "thunder/entrypoint.sh",
 		"bundled gateway", "GATEWAY_", "gateway/render.sh", "config.toml",
-		"observability data plane", "observability.yaml", "otlp_endpoint", "query_url",
+		"observability data plane", "observability.yaml", "otlp_endpoint", "controller_url",
 		"COMPOSE_PROFILES", "BUNDLED_GATEWAY", "BUNDLED_CLICKHOUSE",
 		"ACP_CONFIG", "ACP_DATA_DIR", "ACP_MODULES", "STACK_",
 	} {
