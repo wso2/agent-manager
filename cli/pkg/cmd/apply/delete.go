@@ -100,6 +100,8 @@ var userFacing = map[string]bool{
 	applypkg.KindMcpServer:     true,
 	applypkg.KindMcpProxy:      true,
 	applypkg.KindMcpProxyScope: true,
+	applypkg.KindModel:         true,
+	applypkg.KindModelEndpoint: true,
 }
 
 func runDelete(ctx context.Context, opts *DeleteOptions, defaultProject string) error {

@@ -29,15 +29,13 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/tableprinter"
 )
 
-// defaultListLimit is the page size requested by `list`, matching `project list`.
-const defaultListLimit = 50
-
 type ListOptions struct {
 	IO        *iostreams.IOStreams
 	Client    func(context.Context) (*amsvc.ClientWithResponses, error)
 	MakeScope func(org, proj string) render.Scope
 
 	Scope render.Scope
+	Page  cmdutil.Page
 }
 
 func NewListCmd(f *cmdutil.Factory) *cobra.Command {
@@ -46,7 +44,7 @@ func NewListCmd(f *cmdutil.Factory) *cobra.Command {
 		Client:    f.AIGateway,
 		MakeScope: f.Scope,
 	}
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List the LLM providers in your organization",
 		Args:  cobra.NoArgs,
@@ -56,18 +54,21 @@ func NewListCmd(f *cmdutil.Factory) *cobra.Command {
 			return runList(cmd.Context(), opts)
 		},
 	}
+	cmdutil.AddPageFlags(cmd, &opts.Page)
+	return cmd
 }
 
 func runList(ctx context.Context, o *ListOptions) error {
+	if err := o.Page.Validate(); err != nil {
+		return render.Error(o.IO, o.Scope, err)
+	}
 	client, err := o.Client(ctx)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
 
-	// Request a 50-item page to match `project list`; --limit/--offset paging
-	// is not exposed yet.
-	limit := int32(defaultListLimit)
-	resp, err := client.ListLLMProvidersWithResponse(ctx, &amsvc.ListLLMProvidersParams{Limit: &limit})
+	limit, offset := o.Page.Query()
+	resp, err := client.ListLLMProvidersWithResponse(ctx, &amsvc.ListLLMProvidersParams{Limit: limit, Offset: offset})
 	if err != nil {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 	}
@@ -96,5 +97,9 @@ func runList(ctx context.Context, o *ListOptions) error {
 		tp.AddField(created, tableprinter.WithColor(cs.Gray))
 		tp.EndRow()
 	}
-	return tp.Render()
+	if err := tp.Render(); err != nil {
+		return render.Error(o.IO, o.Scope, err)
+	}
+	cmdutil.PrintMore(o.IO, o.Page, len(resp.JSON200.List), resp.JSON200.Pagination)
+	return nil
 }

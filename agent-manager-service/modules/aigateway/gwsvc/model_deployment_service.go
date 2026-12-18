@@ -416,8 +416,7 @@ func (s *ModelDeploymentService) prerequisites(
 			return nil, err
 		}
 		if !ok {
-			return nil, fmt.Errorf("%w: endpoint %s is not deployed on gateway %s; deploy it there first",
-				gwerr.ErrModelNotOnGateway, handle, gateway.Name)
+			return nil, &gwerr.PrerequisiteError{Endpoints: []string{handle}, Gateway: gateway.Name}
 		}
 	}
 	providers, err := s.repo.Providers(ctx, ouID, providerIDs)
@@ -458,8 +457,7 @@ func (s *ModelDeploymentService) prerequisites(
 			gwerr.ErrModelNotOnGateway, strings.Join(unconfigured, ", "))
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("%w: providers %s are not deployed on gateway %s; deploy them first",
-			gwerr.ErrModelNotOnGateway, strings.Join(missing, ", "), gateway.Name)
+		return nil, &gwerr.PrerequisiteError{Providers: missing, Gateway: gateway.Name}
 	}
 	return providers, nil
 }

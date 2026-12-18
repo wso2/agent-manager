@@ -98,7 +98,11 @@ export interface ModelTarget {
   alias?: string;
 }
 
-export type ModelRoutingPolicyName = "model-round-robin" | "model-weighted-round-robin";
+/**
+ * A routing policy's name: any policy the routing catalog lists (for=routing). The routers the
+ * gateways ship, model-round-robin and model-weighted-round-robin, are named at v1.
+ */
+export type ModelRoutingPolicyName = string;
 
 /** One entry of a router's `models` param; `model` names a target by alias (or name). */
 export interface ModelRoutingTargetParam {
@@ -116,7 +120,8 @@ export interface ModelRoutingParams {
 
 /** Chooses a target per request. Required with 2+ targets. */
 export interface ModelRouting {
-  policy: { name: ModelRoutingPolicyName; version: "v1" };
+  /** version is the policy's major version, such as "v1". */
+  policy: { name: ModelRoutingPolicyName; version: string };
   params?: ModelRoutingParams;
 }
 

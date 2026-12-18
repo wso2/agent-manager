@@ -24,7 +24,12 @@ import (
 	"time"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/clierr"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 )
+
+// defaultPage is what the --limit and --offset defaults parse to.
+var defaultPage = cmdutil.Page{Limit: cmdutil.DefaultPageLimit}
 
 func sampleListResponse() amsvc.LLMProviderListResponse {
 	created := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
@@ -43,7 +48,7 @@ func TestList_SuccessJSON(t *testing.T) {
 	defer closeFn()
 
 	err := runList(context.Background(), &ListOptions{
-		IO: io, Client: clientFn, Scope: baseScope(),
+		IO: io, Client: clientFn, Scope: baseScope(), Page: defaultPage,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -72,7 +77,7 @@ func TestList_RequestsPageSize50(t *testing.T) {
 	defer closeFn()
 
 	err := runList(context.Background(), &ListOptions{
-		IO: io, Client: clientFn, Scope: baseScope(),
+		IO: io, Client: clientFn, Scope: baseScope(), Page: defaultPage,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -89,7 +94,7 @@ func TestList_Table(t *testing.T) {
 	defer closeFn()
 
 	err := runList(context.Background(), &ListOptions{
-		IO: io, Client: clientFn, Scope: baseScope(),
+		IO: io, Client: clientFn, Scope: baseScope(), Page: defaultPage,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -111,7 +116,7 @@ func TestList_ServerError(t *testing.T) {
 	defer closeFn()
 
 	err := runList(context.Background(), &ListOptions{
-		IO: io, Client: clientFn, Scope: baseScope(),
+		IO: io, Client: clientFn, Scope: baseScope(), Page: defaultPage,
 	})
 	if err == nil {
 		t.Fatal("expected error for 500")
@@ -119,5 +124,41 @@ func TestList_ServerError(t *testing.T) {
 	env := decodeEnvelope(t, out.String())
 	if _, ok := env["error"]; !ok {
 		t.Fatalf("expected error envelope, got %v", env)
+	}
+}
+
+func TestList_PagePassesThroughAndHintsMore(t *testing.T) {
+	io, _, errOut := newTestIO(false)
+	io.JSON = false
+	resp := sampleListResponse()
+	total := int32(30)
+	resp.Pagination = &amsvc.Pagination{Total: &total}
+	clientFn, captured, closeFn := newTestClient(t, http.StatusOK, resp)
+	defer closeFn()
+
+	err := runList(context.Background(), &ListOptions{
+		IO: io, Client: clientFn, Scope: baseScope(), Page: cmdutil.Page{Limit: 1, Offset: 10},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if q := captured.rawQuery; !strings.Contains(q, "limit=1") || !strings.Contains(q, "offset=10") {
+		t.Errorf("query = %q", q)
+	}
+	if want := "Showing 11-11 of 30; use --offset 11 for more."; !strings.Contains(errOut.String(), want) {
+		t.Errorf("stderr = %q, want %q", errOut.String(), want)
+	}
+}
+
+func TestList_RefusesBadPage(t *testing.T) {
+	for _, p := range []cmdutil.Page{{Limit: 0}, {Limit: 101}, {Limit: 5, Offset: -1}} {
+		io, out, _ := newTestIO(true)
+		err := runList(context.Background(), &ListOptions{IO: io, Client: unreachableClient, Scope: baseScope(), Page: p})
+		if err == nil {
+			t.Fatalf("%+v: want a flag error", p)
+		}
+		if code := decodeEnvelope(t, out.String())["error"].(map[string]any)["code"]; code != clierr.InvalidFlag {
+			t.Errorf("%+v: code = %v", p, code)
+		}
 	}
 }

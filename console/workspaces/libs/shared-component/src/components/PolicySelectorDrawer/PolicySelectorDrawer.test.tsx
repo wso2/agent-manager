@@ -200,6 +200,19 @@ describe("PolicySelectorDrawer", () => {
     expect(screen.getByPlaceholderText("Search policies")).toBeInTheDocument();
   });
 
+  it("decides per policy whether a pick submits at once or opens its settings", () => {
+    const { onSubmit } = renderDrawer({
+      catalogData: catalog([inlinePolicy, hubPolicy]),
+      selectOnly: (p) => p.name === "word-count",
+    });
+    fireEvent.click(screen.getByText("word-count"));
+    expect(onSubmit).toHaveBeenCalledWith(hubPolicy, {});
+
+    fireEvent.click(screen.getByText("PII Masking"));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
+  });
+
   it("submits a picked policy at once, with no settings, in select-only mode", () => {
     const { onSubmit } = renderDrawer({ selectOnly: true });
     fireEvent.click(screen.getByText("PII Masking"));

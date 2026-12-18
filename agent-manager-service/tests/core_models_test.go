@@ -202,9 +202,14 @@ func TestCoreModelsAndEndpoints(t *testing.T) {
 			modelDocument("badv", "badv", [][2]string{{"openai-main", "gpt-4o"}}, map[string]any{"version": "1"}), http.StatusBadRequest, "",
 		},
 		{
-			"an unknown router", http.MethodPost, modelsPath(""),
+			"a router with no name", http.MethodPost, modelsPath(""),
 			modelDocument("rr", "rr", [][2]string{{"openai-main", "a"}, {"openai-backup", "b"}},
-				map[string]any{"routing": map[string]any{"policy": map[string]any{"name": "random", "version": "v1"}}}), http.StatusBadRequest, "",
+				map[string]any{"routing": map[string]any{"policy": map[string]any{"name": "", "version": "v1"}}}), http.StatusBadRequest, "",
+		},
+		{
+			"a known router at another version", http.MethodPost, modelsPath(""),
+			modelDocument("rr", "rr", [][2]string{{"openai-main", "a"}, {"openai-backup", "b"}},
+				map[string]any{"routing": map[string]any{"policy": map[string]any{"name": "model-round-robin", "version": "v0"}}}), http.StatusBadRequest, "",
 		},
 		{
 			"an endpoint handle taken", http.MethodPost, endpointsPath(""),

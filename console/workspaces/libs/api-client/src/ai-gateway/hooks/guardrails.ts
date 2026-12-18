@@ -155,10 +155,28 @@ export function useModelPoliciesCatalog(orgName?: string, enabled = true) {
   return usePoliciesCatalog(orgName, enabled, { for: "model" });
 }
 
+/**
+ * The policies a Model routes its requests with: those filed under the Routing category, plus
+ * the Model routers the gateways ship. Every row carries the Routing category.
+ */
+export function useModelRoutingPoliciesCatalog(orgName?: string, enabled = true) {
+  return usePoliciesCatalog(orgName, enabled, { for: "routing" });
+}
+
+/** The policy catalog category of routing policies. */
+export const ROUTING_POLICY_CATEGORY = "Routing";
+
+/** The rows of a catalog filed under the Routing category. */
+export function filterRoutingPolicies(
+  policies: GuardrailDefinition[],
+): GuardrailDefinition[] {
+  return policies.filter((p) => p.categories.includes(ROUTING_POLICY_CATEGORY));
+}
+
 function usePoliciesCatalog(
   orgName: string | undefined,
   enabled: boolean,
-  query: { providerId?: string; for?: "model" },
+  query: { providerId?: string; for?: "model" | "routing" },
 ) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
   const { getToken } = useAuthHooks();
@@ -168,7 +186,7 @@ function usePoliciesCatalog(
       "LLM gateway policies catalog",
       orgName,
       query.providerId,
-      // Only the Model catalog adds an element, so the guardrail catalog keeps its key.
+      // Only the Model and routing catalogs add an element, so the guardrail catalog keeps its key.
       ...(query.for ? [query.for] : []),
     ],
     enabled: gatewayPresent && enabled && Boolean(orgName),

@@ -289,3 +289,18 @@ func TestModelLifecycleReachesTheGateway(t *testing.T) {
 	require.Eventually(t, func() bool { return teardowns(endpointUID) == 0 }, 15*time.Second, 100*time.Millisecond,
 		"the endpoint's teardown is sent and cleared")
 }
+
+// The routing catalog a Model's routing drawer reads is for=routing: every row it lists is filed under Routing, and it
+// is the org's, so it can't be scoped to a provider. Another for is refused.
+func TestRoutingPolicyCatalogRoute(t *testing.T) {
+	a := newRouteAPIWithRealCore(t)
+	gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
+
+	got := expectInto[apiv1.PolicyCatalogResponse](t, a.do(http.MethodGet, "/llm-providers/policies?for=routing", nil), http.StatusOK)
+	for _, p := range got.List {
+		assert.Contains(t, p.Categories, "Routing", "%s is in the routing catalog", p.Name)
+	}
+
+	expect(t, a.do(http.MethodGet, "/llm-providers/policies?for=routing&providerId="+uuid.NewString(), nil), http.StatusBadRequest)
+	expect(t, a.do(http.MethodGet, "/llm-providers/policies?for=transformers", nil), http.StatusBadRequest)
+}

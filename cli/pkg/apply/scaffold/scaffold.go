@@ -228,6 +228,66 @@ var scopesExample = []byte(`# Scopes of this folder's MCP proxy, one McpProxySco
 #     - get_issue
 `)
 
+// ModelTarget is one target of a Model folder: an LLM provider and the model
+// name it knows.
+type ModelTarget struct {
+	Provider, Name string
+}
+
+// Model renders an org-level Model folder served by targets through the
+// built-in openai endpoint, placed on the gateway default. Two or more targets
+// get round-robin routing, which the server requires for them; one target gets
+// the routing as a comment.
+func Model(name string, targets []ModelTarget) Files {
+	aliases := targetAliases(targets)
+	var b strings.Builder
+	b.WriteString(header)
+	fmt.Fprintf(&b, `kind: Model
+metadata:
+  name: %[1]s
+spec:
+  displayName: %[1]s
+  version: v1.0
+  modelName: %[1]s                  # the name clients send in "model"; unique in the organization
+  endpoints:                        # model endpoints that serve it; openai is built into every gateway
+    - openai
+  targets:                          # the first is the default
+`, q(name))
+	for i, t := range targets {
+		fmt.Fprintf(&b, `    - provider: %s                 # the LLM provider folder, or one already on the server
+      name: %s                     # the model name that provider knows
+`, q(t.Provider), q(t.Name))
+		if a := aliases[i]; a != "" {
+			fmt.Fprintf(&b, "      alias: %s                    # another target has the name; routing names it by this\n", q(a))
+		}
+	}
+	if len(targets) > 1 {
+		b.WriteString(`  routing:                          # required with two or more targets
+    policy:
+      name: model-round-robin       # or model-weighted-round-robin, with params
+      version: v1
+    # params:
+    #   models:                     # each target by alias, or by name when it is unique
+    #     - model: <alias or name>
+    #       weight: 3
+`)
+	} else {
+		b.WriteString(`  # A second target needs routing:
+  # routing:
+  #   policy:
+  #     name: model-round-robin     # or model-weighted-round-robin, with params
+  #     version: v1
+`)
+	}
+	b.WriteString(`  gatewayConfig:                    # leave out to keep the server's gateway settings
+    # Where the control plane deploys it: handles from "amctl gateway list", one per environment.
+    # Each must already serve the Model's endpoints and target providers.
+    gateways:
+      - default
+`)
+	return withCommon("model.yaml", b.String())
+}
+
 // Agent renders a project-level Agent folder with one model config per LLM
 // provider and one MCP config per proxy. The lists are left out entirely when
 // empty: an empty list in a file would delete every config on apply.
@@ -307,4 +367,37 @@ func Write(dir string, f Files) error {
 		}
 	}
 	return nil
+}
+
+// aliasUnsafe is what a target alias may not hold: the server takes letters,
+// digits, '-' and '_' only.
+var aliasUnsafe = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+
+// targetAliases gives each target whose name an earlier target already has an
+// alias made from its provider and name, as the server requires targets to be
+// told apart by alias or name. Other targets get none.
+func targetAliases(targets []ModelTarget) []string {
+	used := map[string]bool{}
+	for _, t := range targets {
+		used[t.Name] = true
+	}
+	seen := map[string]bool{}
+	out := make([]string, len(targets))
+	for i, t := range targets {
+		if !seen[t.Name] {
+			seen[t.Name] = true
+			continue
+		}
+		base := strings.Trim(aliasUnsafe.ReplaceAllString(t.Provider+"-"+t.Name, "-"), "-")
+		if len(base) > 90 {
+			base = base[:90]
+		}
+		alias := base
+		for n := 2; used[alias]; n++ {
+			alias = fmt.Sprintf("%s-%d", base, n)
+		}
+		used[alias] = true
+		out[i] = alias
+	}
+	return out
 }

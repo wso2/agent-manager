@@ -72,18 +72,20 @@ func NewModelService(m repositories.ModelRepository, e repositories.ModelEndpoin
 	}}
 }
 
-// Routing policies a Model may name, by the version gateways ship. Other routers ship at v0 only.
+// The Model routers the gateways ship, at the only version a Model may name them by; their v0 takes other params.
+// Any other routing policy is accepted at any major version: the policy catalog (for=routing) is what offers them.
 var modelRouters = map[string]string{
 	"model-round-robin":          "v1",
 	"model-weighted-round-robin": "v1",
 }
 
 var (
-	modelHandlePattern  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	modelVersionPattern = regexp.MustCompile(`^v\d+\.\d+$`)
-	modelNamePattern    = regexp.MustCompile(`^[a-zA-Z0-9\-_\. ]{1,100}$`)
-	modelAliasPattern   = regexp.MustCompile(`^[a-zA-Z0-9\-_]{1,100}$`)
-	modelContextPattern = regexp.MustCompile(`^\/([a-zA-Z0-9_\-\/]*[^\/])?$`)
+	modelHandlePattern    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	modelVersionPattern   = regexp.MustCompile(`^v\d+\.\d+$`)
+	modelNamePattern      = regexp.MustCompile(`^[a-zA-Z0-9\-_\. ]{1,100}$`)
+	modelAliasPattern     = regexp.MustCompile(`^[a-zA-Z0-9\-_]{1,100}$`)
+	modelContextPattern   = regexp.MustCompile(`^\/([a-zA-Z0-9_\-\/]*[^\/])?$`)
+	routingVersionPattern = regexp.MustCompile(`^v\d+$`)
 )
 
 const (
@@ -161,13 +163,15 @@ func checkModel(in *repositories.ModelInput) error {
 		return invalidModel("spec.routing is required when a Model has more than one target")
 	}
 	if in.Routing != nil {
-		version, ok := modelRouters[in.Routing.Policy.Name]
-		if !ok {
-			return invalidModel("spec.routing.policy.name %q is not a supported router; use model-round-robin or model-weighted-round-robin",
-				in.Routing.Policy.Name)
+		name, version := in.Routing.Policy.Name, in.Routing.Policy.Version
+		if strings.TrimSpace(name) == "" {
+			return invalidModel("spec.routing.policy.name is required")
 		}
-		if in.Routing.Policy.Version != version {
-			return invalidModel("spec.routing.policy.version must be %s for %s", version, in.Routing.Policy.Name)
+		if want, ok := modelRouters[name]; ok && version != want {
+			return invalidModel("spec.routing.policy.version must be %s for %s", want, name)
+		}
+		if !routingVersionPattern.MatchString(version) {
+			return invalidModel("spec.routing.policy.version must be a major version such as v1")
 		}
 		if err := checkRoutingNames(in.Routing.Params, names); err != nil {
 			return err

@@ -50,7 +50,21 @@ const (
 	KindMcpServer                = "McpServer"
 	KindMcpProxy                 = "McpProxy"
 	KindMcpProxyScope            = "McpProxyScope"
+	// KindModelEndpoint is an API clients call to reach Models; KindModel is a
+	// name clients send in `model`, served by LLM provider targets.
+	KindModelEndpoint = "ModelEndpoint"
+	KindModel         = "Model"
+	// KindModelEndpointGatewayConfig and KindModelGatewayConfig are internal,
+	// made by Expand from the spec.gatewayConfig of a ModelEndpoint or Model; a
+	// file may not contain them.
+	KindModelEndpointGatewayConfig = "ModelEndpointGatewayConfig"
+	KindModelGatewayConfig         = "ModelGatewayConfig"
 )
+
+// BuiltInModelEndpoint is the handle of the model endpoint every gateway that
+// serves Models provisions itself. The server refuses to create, change or
+// delete it, so apply refuses a document naming it before any request.
+const BuiltInModelEndpoint = "openai"
 
 // Doc is one amp-2.x document read from a file, with its placement resolved.
 type Doc struct {

@@ -2115,39 +2115,6 @@ func (e ModelEndpointSpecInboundFormat) Valid() bool {
 	}
 }
 
-// Defines values for ModelRoutingPolicyName.
-const (
-	ModelRoundRobin         ModelRoutingPolicyName = "model-round-robin"
-	ModelWeightedRoundRobin ModelRoutingPolicyName = "model-weighted-round-robin"
-)
-
-// Valid indicates whether the value is a known member of the ModelRoutingPolicyName enum.
-func (e ModelRoutingPolicyName) Valid() bool {
-	switch e {
-	case ModelRoundRobin:
-		return true
-	case ModelWeightedRoundRobin:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for ModelRoutingPolicyVersion.
-const (
-	V1 ModelRoutingPolicyVersion = "v1"
-)
-
-// Valid indicates whether the value is a known member of the ModelRoutingPolicyVersion enum.
-func (e ModelRoutingPolicyVersion) Valid() bool {
-	switch e {
-	case V1:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ModuleDisabledResponseCode.
 const (
 	ModuleDisabledResponseCodeModuleDisabled ModuleDisabledResponseCode = "module_disabled"
@@ -2933,13 +2900,16 @@ func (e ListGatewaysParamsStatus) Valid() bool {
 
 // Defines values for ListAvailableLLMPoliciesParamsFor.
 const (
-	ListAvailableLLMPoliciesParamsForModel ListAvailableLLMPoliciesParamsFor = "model"
+	ListAvailableLLMPoliciesParamsForModel   ListAvailableLLMPoliciesParamsFor = "model"
+	ListAvailableLLMPoliciesParamsForRouting ListAvailableLLMPoliciesParamsFor = "routing"
 )
 
 // Valid indicates whether the value is a known member of the ListAvailableLLMPoliciesParamsFor enum.
 func (e ListAvailableLLMPoliciesParamsFor) Valid() bool {
 	switch e {
 	case ListAvailableLLMPoliciesParamsForModel:
+		return true
+	case ListAvailableLLMPoliciesParamsForRouting:
 		return true
 	default:
 		return false
@@ -7457,17 +7427,13 @@ type ModelRouting struct {
 	// Params The router's own parameters. Model fields name targets by alias or name.
 	Params *map[string]interface{} `json:"params,omitempty"`
 	Policy struct {
-		// Name Routing policy. Only the routers gateways ship at v1.
-		Name    ModelRoutingPolicyName    `json:"name"`
-		Version ModelRoutingPolicyVersion `json:"version"`
+		// Name Routing policy, one the policy catalog lists for=routing. Required. A name the gateway doesn't have fails when the Model is deployed. model-round-robin and model-weighted-round-robin must be at v1.
+		Name string `json:"name"`
+
+		// Version The routing policy's major version, such as v1 (v followed by digits).
+		Version string `json:"version"`
 	} `json:"policy"`
 }
-
-// ModelRoutingPolicyName Routing policy. Only the routers gateways ship at v1.
-type ModelRoutingPolicyName string
-
-// ModelRoutingPolicyVersion defines model for ModelRouting.Policy.Version.
-type ModelRoutingPolicyVersion string
 
 // ModelSpec defines model for ModelSpec.
 type ModelSpec struct {
@@ -10166,10 +10132,10 @@ type ListLLMProvidersParams struct {
 
 // ListAvailableLLMPoliciesParams defines parameters for ListAvailableLLMPolicies.
 type ListAvailableLLMPoliciesParams struct {
-	// For What the policies are for. model lists the policies a Model takes, its rate limits included.
+	// For What the policies are for. model lists the policies a Model takes, its rate limits included. routing lists the policies a Model routes its requests with. Neither can be combined with providerId.
 	For *ListAvailableLLMPoliciesParamsFor `form:"for,omitempty" json:"for,omitempty"`
 
-	// ProviderId When set, scope the result to the gateways this LLM provider is deployed to, instead of every active gateway in the organization.
+	// ProviderId When set, scope the result to the gateways this LLM provider is deployed to, instead of every active gateway in the organization. Not allowed with for=model or for=routing.
 	ProviderId *openapi_types.UUID `form:"providerId,omitempty" json:"providerId,omitempty"`
 }
 

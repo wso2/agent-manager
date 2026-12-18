@@ -412,8 +412,14 @@ func (c *llmController) ListAvailableLLMPolicies(w http.ResponseWriter, r *http.
 			return
 		}
 		resp, err = c.providerService.ListAvailableModelPolicies(ctx, ouID)
+	case "routing":
+		if providerID != "" {
+			httpx.WriteErrorResponse(w, http.StatusBadRequest, "providerId can't be combined with for=routing")
+			return
+		}
+		resp, err = c.providerService.ListAvailableRoutingPolicies(ctx, ouID)
 	default:
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "for must be model")
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "for must be model or routing")
 		return
 	}
 	if err != nil {
