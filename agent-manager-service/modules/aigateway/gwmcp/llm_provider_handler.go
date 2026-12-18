@@ -148,7 +148,9 @@ func (h *LLMProviderHandler) DeployLLMProvider(
 			return nil, err
 		}
 	}
-	resp, err := h.providerSvc.UpdateAndSync(ctx, provider.UUID.String(), ouID, provider, requested, h.deploymentSvc)
+	// The check above held for this placement: the save refuses if another call changed it since, rather than undeploy
+	// a gateway the check did not see.
+	resp, err := h.providerSvc.UpdateAndSync(gwsvc.ExpectPlacement(ctx, placed), provider.UUID.String(), ouID, provider, requested, h.deploymentSvc)
 	if err != nil {
 		return nil, err
 	}

@@ -107,7 +107,7 @@ claude mcp add --transport http agent-manager http://localhost:9000/mcp \
 | `list_llm_provider_templates`, `get_llm_provider_template` | The templates a provider is created from |
 | `list_mcp_servers`, `get_mcp_server` | The organization's MCP servers and one server's details (upstream URL, whether a credential is set, MCP versions, tools, prompts and resources) |
 | `fetch_mcp_server_info` | Preview a server's tools, prompts and resources before adding it. It probes without credentials |
-| `create_mcp_server`, `update_mcp_server`, `delete_mcp_server` | Add, change and delete an MCP server. They take no credential: a server that needs one is set up in the console, and an update keeps the stored credential and refuses to move it to a new URL |
+| `create_mcp_server`, `update_mcp_server`, `delete_mcp_server` | Add, change and delete an MCP server. They take no credential: a server that needs one is set up in the console, and an update keeps the stored credential and refuses to move it to a new URL. Given the current URL, an update of a server with no stored credential asks the server for its tools again. When the server doesn't answer the tools list, the result says so |
 
 ### Subscription plans
 

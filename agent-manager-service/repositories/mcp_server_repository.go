@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -52,6 +53,9 @@ type MCPServerInput struct {
 	Resources    json.RawMessage
 	ServerInfo   json.RawMessage
 	CreatedBy    string
+	// ExpectedUpdatedAt, when set, is the revision the update was built from: Update refuses with
+	// utils.ErrStaleUpdate when the stored server has changed since. Zero applies the update as given.
+	ExpectedUpdatedAt time.Time
 }
 
 // MCPServerRepository stores an organization's MCP servers. Their credentials
@@ -432,6 +436,9 @@ func (r *mcpServerRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UU
 	s, err := r.LockTx(ctx, tx, orgID, in.Handle)
 	if err != nil {
 		return nil, err
+	}
+	if !in.ExpectedUpdatedAt.IsZero() && !s.UpdatedAt.Equal(in.ExpectedUpdatedAt) {
+		return nil, utils.ErrStaleUpdate
 	}
 	if err := guardManagedUpdate(ctx, tx, models.ManagedKindMCPServer, s.ID, func() []string {
 		return serverChanges(s, in)

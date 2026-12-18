@@ -21,6 +21,9 @@ import (
 	"strings"
 	"testing"
 
+	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
@@ -146,10 +149,8 @@ func agentConfigManageToolSpecs() []toolTestSpec {
 			expectedMethod: "UpdateAgentConfig",
 			validateCall: func(t *testing.T, args []interface{}) {
 				req := args[4].(gwmodels.UpdateAgentModelConfigRequest)
-				env, ok := req.EnvMappings[testEnvName]
-				// The stored name, provider and guardrails are kept; only the description changes.
-				if req.Name != "cfg" || req.Description != "new" || !ok || env.ProviderName != testProviderID ||
-					len(env.Configuration.Policies) != 1 || env.Configuration.Policies[0].Name != testGuardrailName {
+				// The stored name is kept, and a description change sends no mappings, so no environment is touched.
+				if req.Name != "cfg" || req.Description != "new" || req.EnvMappings != nil {
 					t.Errorf("request: got %+v", req)
 				}
 			},
@@ -217,9 +218,10 @@ func TestAgentConfigToolsNeverReturnKeys(t *testing.T) {
 	for _, tool := range []string{"list_agent_llm_configs", "list_agent_mcp_configs"} {
 		assertNoSecret(t, mustCall(t, s, tool, map[string]any{"project_name": testProjectName, "agent_name": testAgentName}))
 	}
-	for _, tool := range []string{"get_agent_llm_config", "get_agent_mcp_config", "update_agent_llm_config", "detach_llm_provider_from_agent"} {
+	for _, tool := range []string{"get_agent_llm_config", "get_agent_mcp_config", "detach_llm_provider_from_agent"} {
 		assertNoSecret(t, mustCall(t, s, tool, configRef(nil)))
 	}
+	assertNoSecret(t, mustCall(t, s, "update_agent_llm_config", configRef(map[string]any{"description": "new"})))
 }
 
 func TestAgentConfigToolsValidateAndMapErrors(t *testing.T) {
@@ -262,7 +264,7 @@ func (m hostedAgentConfigMock) UpdateAgentConfig(
 func TestUpdateAgentConfigExplainsHostedAgents(t *testing.T) {
 	mock := hostedAgentConfigMock{NewMockToolsetHandler()}
 	s := setupTestServerWithToolsets(t, &Tools{AgentConfigs: mock, Core: mock, LLMProviders: mock})
-	if msg := mustFail(t, s, "update_agent_llm_config", configRef(nil)); !strings.Contains(msg, "not supported for this agent") {
+	if msg := mustFail(t, s, "update_agent_llm_config", configRef(map[string]any{"description": "new"})); !strings.Contains(msg, "not supported for this agent") {
 		t.Errorf("got %q", msg)
 	}
 }
@@ -274,4 +276,96 @@ func TestParseConfigID(t *testing.T) {
 	if _, err := parseConfigID("../x"); err == nil {
 		t.Error("a non-UUID was accepted")
 	}
+}
+
+// multiEnvConfigMock stores an LLM configuration in dev, with fallback routing, and in prod, a production environment.
+type multiEnvConfigMock struct{ *MockToolsetHandler }
+
+func (m multiEnvConfigMock) GetAgentConfig(
+	_ context.Context, ouID, projectName, agentName, configType, configID string,
+) (*gwmodels.AgentModelConfigResponse, error) {
+	m.recordCall("GetAgentConfig", ouID, projectName, agentName, configType, configID)
+	cfg := testAgentConfig(configType)
+	dev := cfg.EnvModelConfig[testEnvName]
+	routed := *dev.LLMProxy
+	routed.Routing = &gwmodels.LLMRoutingConfig{Strategy: "fallback", Targets: []gwmodels.LLMRoutingTarget{{ProviderName: testProviderID}}}
+	prod := *dev.LLMProxy
+	cfg.EnvModelConfig = map[string]gwmodels.EnvModelConfigResponse{
+		"dev":  {EnvironmentName: "dev", LLMProxy: &routed},
+		"prod": {EnvironmentName: "prod", LLMProxy: &prod},
+	}
+	return cfg, nil
+}
+
+func (multiEnvConfigMock) ListEnvironments(context.Context, string) ([]modkit.Environment, error) {
+	return []modkit.Environment{{Name: "dev"}, {Name: "prod", IsProduction: true}}, nil
+}
+
+func callUpdateLLMConfig(t *testing.T, m multiEnvConfigMock, extraScopes string, args map[string]any) (bool, string) {
+	t.Helper()
+	session := setupTestServerWithScopes(t, &Tools{AgentConfigs: m, Core: m, LLMProviders: m}, strings.TrimSpace(unionScopes()+" "+extraScopes))
+	res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: "update_agent_llm_config", Arguments: configRef(args)})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	return res.IsError, res.Content[0].(*gomcp.TextContent).Text
+}
+
+// The service replaces the whole set of environments, so a change to one sends the others as stored, routing
+// included, and a description change sends none.
+func TestUpdateAgentLLMConfigKeepsOtherEnvironmentsAndRouting(t *testing.T) {
+	prodScope := gwperm.Scope(gwperm.DeployProduction)
+
+	t.Run("a guardrails change in dev keeps prod and dev's routing", func(t *testing.T) {
+		m := multiEnvConfigMock{NewMockToolsetHandler()}
+		failed, text := callUpdateLLMConfig(t, m, prodScope, map[string]any{"environments": []any{"dev"}, "guardrails": []any{}})
+		if failed {
+			t.Fatalf("tool failed: %s", text)
+		}
+		req := m.calls["UpdateAgentConfig"][0].([]interface{})[4].(gwmodels.UpdateAgentModelConfigRequest)
+		dev, prod := req.EnvMappings["dev"], req.EnvMappings["prod"]
+		if len(req.EnvMappings) != 2 || dev.Routing == nil || dev.Routing.Strategy != "fallback" || len(dev.Configuration.Policies) != 0 ||
+			prod.ProviderName != testProviderID || len(prod.Configuration.Policies) != 1 {
+			t.Errorf("request: got %+v", req)
+		}
+		if !strings.Contains(text, `"updated_environments":["dev"]`) {
+			t.Errorf("got %s", text)
+		}
+	})
+
+	t.Run("a description change touches no environment and needs no production scope", func(t *testing.T) {
+		m := multiEnvConfigMock{NewMockToolsetHandler()}
+		if failed, text := callUpdateLLMConfig(t, m, "", map[string]any{"description": "new"}); failed {
+			t.Fatalf("tool failed: %s", text)
+		}
+		if req := m.calls["UpdateAgentConfig"][0].([]interface{})[4].(gwmodels.UpdateAgentModelConfigRequest); req.EnvMappings != nil {
+			t.Errorf("request: got %+v", req)
+		}
+	})
+
+	t.Run("a change that redeploys prod needs the production scope", func(t *testing.T) {
+		m := multiEnvConfigMock{NewMockToolsetHandler()}
+		failed, text := callUpdateLLMConfig(t, m, "", map[string]any{"environments": []any{"dev"}, "guardrails": []any{}})
+		if !failed || !strings.Contains(text, prodScope) || !strings.Contains(text, "prod") {
+			t.Fatalf("want a refusal naming %s, got failed=%v: %s", prodScope, failed, text)
+		}
+		if len(m.calls["UpdateAgentConfig"]) != 0 {
+			t.Error("the update reached the service")
+		}
+	})
+
+	t.Run("a provider change is refused where routing is set", func(t *testing.T) {
+		m := multiEnvConfigMock{NewMockToolsetHandler()}
+		failed, text := callUpdateLLMConfig(t, m, prodScope, map[string]any{"environments": []any{"dev"}, "provider_id": "other"})
+		if !failed || !strings.Contains(text, "routes requests across several providers") {
+			t.Fatalf("got failed=%v: %s", failed, text)
+		}
+	})
+
+	t.Run("nothing to change is refused", func(t *testing.T) {
+		m := multiEnvConfigMock{NewMockToolsetHandler()}
+		if failed, text := callUpdateLLMConfig(t, m, prodScope, nil); !failed || !strings.Contains(text, "nothing to change") {
+			t.Fatalf("got failed=%v: %s", failed, text)
+		}
+	})
 }

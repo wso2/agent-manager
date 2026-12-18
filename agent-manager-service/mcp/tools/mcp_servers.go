@@ -27,6 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -71,6 +72,21 @@ type fetchMCPServerInfoOutput struct {
 	Tools             []mcpToolItem `json:"tools"`
 	Prompts           []string      `json:"prompts,omitempty"`
 	Resources         []string      `json:"resources,omitempty"`
+	// ToolsListed is false when the server gave no answer to its tools list, so an empty tools list may be
+	// incomplete rather than a server without tools.
+	ToolsListed bool   `json:"tools_listed"`
+	Note        string `json:"note,omitempty"`
+}
+
+// toolsNotListedNote is the next step when a server gave no answer to its tools list.
+const toolsNotListedNote = "The server did not answer its tools list (it failed, or the server offers no tools), " +
+	"so the tools shown may be incomplete. Call fetch_mcp_server_info again to retry; " +
+	"for a stored server, call update_mcp_server with its current url to ask it again."
+
+// writtenMCPServerOutput is a created or updated server, with a note when its tools list may be incomplete.
+type writtenMCPServerOutput struct {
+	Server mcpServerItem `json:"server"`
+	Note   string        `json:"note,omitempty"`
 }
 
 type deletedMCPServerOutput struct {
@@ -155,7 +171,7 @@ func (t *Toolsets) registerMCPServerTools(server *gomcp.Server, reg *toolRegistr
 	addTool(reg, server, &gomcp.Tool{
 		Name: "update_mcp_server",
 		Description: "Change an MCP server's display name, description or URL. A field left out keeps its current value, " +
-			"and a stored credential is kept untouched. A new URL is asked what it offers and the stored tools are refreshed; " +
+			"and a stored credential is kept untouched. A url, even the current one, is asked what it offers and the stored tools are refreshed; " +
 			"the URL of a server with a stored credential can only be changed in the Agent Manager console.",
 		Annotations: writeTool(),
 		InputSchema: createSchema(map[string]any{
@@ -189,11 +205,16 @@ func requireUpstreamURL(raw string) (string, error) {
 		return "", fmt.Errorf("url must not carry credentials (user info, a key or token query parameter, or a fragment). " +
 			"Add a server that needs a credential in the Agent Manager console")
 	}
+	// Refused before anything else reads it: a parse error quotes the URL, and with it any credential it carries,
+	// so the refusal says only what is wrong, and no probe, log or audit record sees the cause.
+	if _, err := ssrf.ValidateURLShape(raw); err != nil {
+		return "", fmt.Errorf("url must be an absolute http(s) URL with a host and no user info: %w", ssrf.ErrInvalidURL)
+	}
 	return raw, nil
 }
 
 // urlCarriesCredential reports whether raw has user info, a fragment or a credential-named query parameter, which
-// redactURL would take out. A URL that does not parse is left to the service to refuse.
+// redactURL would take out. A URL that does not parse is false here, and refused by requireUpstreamURL after.
 func urlCarriesCredential(raw string) bool {
 	u, err := neturl.Parse(raw)
 	if err != nil {
@@ -224,6 +245,10 @@ func toFetchMCPServerInfoOutput(info *models.MCPServerInfo) fetchMCPServerInfoOu
 	}
 	out.Prompts = namesOf(info.Prompts)
 	out.Resources = namesOf(info.Resources)
+	out.ToolsListed = info.Listed.Tools
+	if !info.Listed.Tools {
+		out.Note = toolsNotListedNote
+	}
 	return out
 }
 
@@ -343,8 +368,18 @@ func createMCPServer(handler MCPServerToolsetHandler) func(context.Context, *gom
 		if s == nil {
 			return nil, nil, fmt.Errorf("create_mcp_server: MCP server service returned an empty response")
 		}
-		return handleToolResult(map[string]any{"server": toMCPServerItem(s)}, nil)
+		return handleToolResult(writtenMCPServerOutputOf(s, info), nil)
 	}
+}
+
+// writtenMCPServerOutputOf is the server as written, with a note when probed, which info is, and its tools list got
+// no answer. Without a probe, info is nil.
+func writtenMCPServerOutputOf(s *models.MCPServerResponse, info *models.MCPServerInfo) writtenMCPServerOutput {
+	out := writtenMCPServerOutput{Server: toMCPServerItem(s)}
+	if info != nil && !info.Listed.Tools {
+		out.Note = toolsNotListedNote
+	}
+	return out
 }
 
 // hasStoredCredential reports whether the server sends a stored credential upstream.
@@ -371,10 +406,13 @@ func updateMCPServer(handler MCPServerToolsetHandler) func(context.Context, *gom
 		if stored == nil {
 			return nil, nil, fmt.Errorf("update_mcp_server: MCP server service returned an empty response")
 		}
+		// The update is built from this read, so it is applied only if the server has not changed since: the
+		// repository compares the revision when it locks the row, after any probe, and refuses a stale one.
 		in := repositories.MCPServerInput{
 			Handle: stored.Handle, Project: stored.ProjectName, DisplayName: stored.DisplayName,
 			Description: stored.Description, Upstream: stored.Upstream, SpecVersions: stored.SpecVersions,
 			Tools: stored.Tools, Prompts: stored.Prompts, Resources: stored.Resources, ServerInfo: stored.ServerInfo,
+			ExpectedUpdatedAt: stored.UpdatedAt,
 		}
 		if a := stored.Upstream.Auth; a != nil {
 			in.Upstream.Auth = &models.MCPServerAuth{Type: a.Type, Header: a.Header, SecretID: a.SecretID}
@@ -388,19 +426,24 @@ func updateMCPServer(handler MCPServerToolsetHandler) func(context.Context, *gom
 		if input.Description != nil {
 			in.Description = strings.TrimSpace(*input.Description)
 		}
+		var info *models.MCPServerInfo
 		if input.URL != nil {
 			url, err := requireUpstreamURL(*input.URL)
 			if err != nil {
 				return nil, nil, err
 			}
-			if url != stored.Upstream.URL {
-				// The stored credential would be sent to the new URL, so only the console, where the credential
-				// can be re-entered, may move it.
-				if hasStoredCredential(stored) {
-					return nil, nil, fmt.Errorf("update_mcp_server: this server has a stored credential, which would be sent to the new URL. " +
-						"Change its URL in the Agent Manager console")
-				}
-				info, err := probeMCPServer(ctx, handler, "update_mcp_server", ouID, url)
+			moved := url != stored.Upstream.URL
+			// The stored credential would be sent to the new URL, so only the console, where the credential
+			// can be re-entered, may move it.
+			if moved && hasStoredCredential(stored) {
+				return nil, nil, fmt.Errorf("update_mcp_server: this server has a stored credential, which would be sent to the new URL. " +
+					"Change its URL in the Agent Manager console")
+			}
+			// A new URL is asked what it offers. So is the current one, which retries a probe whose tools list got
+			// no answer, unless the server has a stored credential: this probe sends none, so the server would
+			// refuse it, and the stored lists stay as they are.
+			if moved || !hasStoredCredential(stored) {
+				info, err = probeMCPServer(ctx, handler, "update_mcp_server", ouID, url)
 				if err != nil {
 					return nil, nil, wrapToolError("update_mcp_server", err)
 				}
@@ -417,7 +460,7 @@ func updateMCPServer(handler MCPServerToolsetHandler) func(context.Context, *gom
 		if s == nil {
 			return nil, nil, fmt.Errorf("update_mcp_server: MCP server service returned an empty response")
 		}
-		return handleToolResult(map[string]any{"server": toMCPServerItem(s)}, nil)
+		return handleToolResult(writtenMCPServerOutputOf(s, info), nil)
 	}
 }
 

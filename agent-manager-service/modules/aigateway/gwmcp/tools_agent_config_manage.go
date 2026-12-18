@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -108,6 +109,11 @@ type detachConfigOutput struct {
 
 const agentConfigListMaxLimit = 100
 
+// updateProductionNote says when an update needs the production scope: whenever the configuration is in a production
+// environment and the change is more than the description, since every environment is redeployed.
+const updateProductionNote = "If the configuration is in a production environment, any change but the description needs " +
+	"amp:ai_gateway:deploy:production as well, named or not."
+
 func agentConfigProps(extra map[string]any) map[string]any {
 	props := map[string]any{
 		"project_name": stringProperty("Required. Project the agent belongs to."),
@@ -149,14 +155,15 @@ func (t *Tools) registerAgentConfigManageTools(reg Registrar) {
 	addTool(reg, toolDef{
 		Name: "update_agent_llm_config",
 		Description: "Change an agent's LLM provider configuration: its description, the provider it uses, or its agent-level guardrails, in some or all of its environments. " +
-			"Environments not changed keep their settings. The per-agent proxy is redeployed. Call list_agent_llm_configs for `config_id`, list_llm_providers for `provider_id` " +
+			"A description change alone touches no environment. A provider or guardrails change redeploys every environment of the configuration; " +
+			"those not named keep their settings, including routing. An environment that routes across several providers cannot change provider here. Call list_agent_llm_configs for `config_id`, list_llm_providers for `provider_id` " +
 			"and list_llm_guardrails for `guardrails`. Only agents that run outside the platform (external agents) can be updated this way.",
 		InputSchema: createSchema(agentConfigProps(map[string]any{
 			"config_id":   stringProperty("Required. Configuration `config_id` from list_agent_llm_configs."),
 			"description": stringProperty("Optional. New description. Omit to keep the current one."),
 			"provider_id": stringProperty("Optional. LLM provider `id` to switch to. Omit to keep each environment's provider."),
 			"environments": arrayProperty("Optional. Environment names to change. Defaults to every environment of the configuration. "+
-				productionEnvironmentsNote, map[string]any{"type": "string"}),
+				updateProductionNote, map[string]any{"type": "string"}),
 			"guardrails": arrayProperty("Optional. The agent's guardrails, replacing the current ones; an empty list removes them. Omit to keep them.", guardrailSchema()),
 		}), []string{"project_name", "agent_name", "config_id"}),
 	}, gwaudit.AgentConfigUpdate, updateAgentLLMConfig(t), gwperm.AgentUpdate)
@@ -164,14 +171,15 @@ func (t *Tools) registerAgentConfigManageTools(reg Registrar) {
 	addTool(reg, toolDef{
 		Name: "update_agent_mcp_config",
 		Description: "Change an agent's MCP proxy configuration: its description or the MCP proxy it uses, in some or all of its environments. " +
-			"Environments not changed keep their settings. Call list_agent_mcp_configs for `config_id` and list_mcp_proxies for `proxy_id`. " +
+			"A description change alone touches no environment. A proxy change redeploys every environment of the configuration; those not named keep their settings. " +
+			"Call list_agent_mcp_configs for `config_id` and list_mcp_proxies for `proxy_id`. " +
 			"Only agents that run outside the platform (external agents) can be updated this way.",
 		InputSchema: createSchema(agentConfigProps(map[string]any{
 			"config_id":   stringProperty("Required. Configuration `config_id` from list_agent_mcp_configs."),
 			"description": stringProperty("Optional. New description. Omit to keep the current one."),
 			"proxy_id":    stringProperty("Optional. MCP proxy `id` to switch to. Omit to keep each environment's proxy."),
 			"environments": arrayProperty("Optional. Environment names to change. Defaults to every environment of the configuration. "+
-				productionEnvironmentsNote, map[string]any{"type": "string"}),
+				updateProductionNote, map[string]any{"type": "string"}),
 		}), []string{"project_name", "agent_name", "config_id"}),
 	}, gwaudit.AgentConfigUpdate, updateAgentMCPConfig(t), gwperm.AgentUpdate)
 
@@ -294,9 +302,11 @@ func updateAgentMCPConfig(t *Tools) func(context.Context, updateAgentMCPConfigIn
 	}
 }
 
-// updateAgentConfig builds the update the REST PUT builds from a document, for each environment changed: the given
-// target, or the stored one, with the given guardrails, or the stored guardrails and resilience. The stored name is
-// kept, and environments left out are left alone.
+// updateAgentConfig builds the update the REST PUT builds from a document. The service treats the environment
+// mappings it is given as the whole set, removing any stored environment left out and redeploying every one sent.
+// So a change to the description alone sends no mappings and touches no environment, and a change to the target or
+// the guardrails sends every stored environment: the ones asked for with the change, the rest as stored, with their
+// guardrails, resilience and routing. The stored name is kept.
 func updateAgentConfig(
 	ctx context.Context, t *Tools, toolName, configType string, ref agentConfigRefInput,
 	description *string, target string, environments []string, policies *[]gwmodels.LLMPolicy,
@@ -305,72 +315,33 @@ func updateAgentConfig(
 	if err != nil {
 		return nil, err
 	}
+	targetArg := "provider_id"
+	if configType == gwmodels.AgentConfigTypeMCP {
+		targetArg = "proxy_id"
+	}
+	target = strings.TrimSpace(target)
+	if target == "" && policies == nil && description == nil {
+		changes := "description or " + targetArg
+		if configType == gwmodels.AgentConfigTypeLLM {
+			changes = "description, provider_id or guardrails"
+		}
+		return nil, fmt.Errorf("%s: nothing to change; pass %s", toolName, changes)
+	}
 	ouID := modkit.OrgID(ctx)
 	stored, err := t.AgentConfigs.GetAgentConfig(ctx, ouID, ref.ProjectName, ref.AgentName, configType, ref.ConfigID)
 	if err != nil {
 		return nil, wrapConfigError(toolName, configType, err)
 	}
-	named := hasEnvironmentNames(environments)
-	var envNames []string
-	if named {
-		for _, e := range environments {
-			if e = strings.TrimSpace(e); e != "" {
-				envNames = append(envNames, e)
-			}
-		}
-	} else {
-		for env := range stored.EnvModelConfig {
-			envNames = append(envNames, env)
-		}
-		sort.Strings(envNames)
-	}
-	if len(envNames) == 0 {
-		return nil, fmt.Errorf("%s: the configuration has no environments; pass environments", toolName)
-	}
-	envNames, skipped, err := requireProductionTier(ctx, toolName, t, ouID, envNames, named)
-	if err != nil {
-		return nil, err
-	}
-	target = strings.TrimSpace(target)
-	if target != "" && policies != nil && configType == gwmodels.AgentConfigTypeLLM {
-		if err := requireAvailableGuardrails(ctx, toolName, t.LLMProviders, ouID, target, *policies); err != nil {
-			return nil, err
-		}
-	}
-	mappings := make(map[string]gwmodels.EnvModelConfigRequest, len(envNames))
-	for _, env := range envNames {
-		var current *gwmodels.LLMProxyInfo
-		if e, ok := stored.EnvModelConfig[env]; ok {
-			current = e.LLMProxy
-		}
-		envTarget := target
-		cfg := gwmodels.EnvProviderConfiguration{}
-		if current != nil {
-			if envTarget == "" && current.ProviderName != nil {
-				envTarget = *current.ProviderName
-			}
-			cfg = gwmodels.EnvProviderConfiguration{Policies: current.Policies, Resilience: current.Resilience}
-		}
-		if envTarget == "" {
-			arg := "provider_id"
-			if configType == gwmodels.AgentConfigTypeMCP {
-				arg = "proxy_id"
-			}
-			return nil, fmt.Errorf("%s: environment %q is not configured yet; pass %s to set what it uses", toolName, env, arg)
-		}
-		if policies != nil {
-			if target == "" && len(*policies) > 0 {
-				if err := requireAvailableGuardrails(ctx, toolName, t.LLMProviders, ouID, envTarget, *policies); err != nil {
-					return nil, err
-				}
-			}
-			cfg.Policies = *policies
-		}
-		mappings[env] = gwmodels.EnvModelConfigRequest{ProviderName: envTarget, Configuration: cfg}
-	}
-	req := gwmodels.UpdateAgentModelConfigRequest{Name: stored.Name, Description: stored.Description, EnvMappings: mappings}
+	req := gwmodels.UpdateAgentModelConfigRequest{Name: stored.Name, Description: stored.Description}
 	if description != nil {
 		req.Description = *description
+	}
+	var envNames []string
+	if target != "" || policies != nil {
+		envNames, req.EnvMappings, err = changedEnvMappings(ctx, t, toolName, targetArg, ouID, stored, target, environments, policies)
+		if err != nil {
+			return nil, err
+		}
 	}
 	updated, err := t.AgentConfigs.UpdateAgentConfig(ctx, ouID, ref.ProjectName, ref.AgentName, ref.ConfigID, req)
 	if err != nil {
@@ -379,12 +350,109 @@ func updateAgentConfig(
 	if updated == nil {
 		return nil, fmt.Errorf("%s: configuration service returned an empty response", toolName)
 	}
+	if envNames == nil {
+		envNames = []string{}
+	}
 	out := struct {
 		agentConfigItem
-		UpdatedEnvironments           []string `json:"updated_environments"`
-		SkippedProductionEnvironments []string `json:"skipped_production_environments,omitempty"`
-	}{toAgentConfigItem(updated), envNames, skipped}
+		UpdatedEnvironments []string `json:"updated_environments"`
+	}{toAgentConfigItem(updated), envNames}
 	return out, nil
+}
+
+// changedEnvMappings returns the environments to change and the mappings to send: those environments with the new
+// target or guardrails, and every other stored environment as stored. Sending an environment redeploys it, so a
+// production environment among them needs the production scope even when it is sent unchanged.
+func changedEnvMappings(
+	ctx context.Context, t *Tools, toolName, targetArg, ouID string, stored *gwmodels.AgentModelConfigResponse,
+	target string, environments []string, policies *[]gwmodels.LLMPolicy,
+) ([]string, map[string]gwmodels.EnvModelConfigRequest, error) {
+	var envNames []string
+	if hasEnvironmentNames(environments) {
+		for _, e := range environments {
+			if e = strings.TrimSpace(e); e != "" && !slices.Contains(envNames, e) {
+				envNames = append(envNames, e)
+			}
+		}
+	} else {
+		for env := range stored.EnvModelConfig {
+			envNames = append(envNames, env)
+		}
+	}
+	sort.Strings(envNames)
+	if len(envNames) == 0 {
+		return nil, nil, fmt.Errorf("%s: the configuration has no environments; pass environments", toolName)
+	}
+	sent := slices.Clone(envNames)
+	for env := range stored.EnvModelConfig {
+		if !slices.Contains(sent, env) {
+			sent = append(sent, env)
+		}
+	}
+	sort.Strings(sent)
+	refused, err := productionWithoutScope(ctx, toolName, t, ouID, sent)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(refused) > 0 {
+		return nil, nil, fmt.Errorf("%s: %s is required: the configuration is in production environment %s, which this change "+
+			"redeploys, because a change to any environment sends every environment. Use a token with that scope, "+
+			"or change only the description", toolName, gwperm.Scope(gwperm.DeployProduction), strings.Join(refused, ", "))
+	}
+	if target != "" && policies != nil && stored.Type == gwmodels.AgentConfigTypeLLM {
+		if err := requireAvailableGuardrails(ctx, toolName, t.LLMProviders, ouID, target, *policies); err != nil {
+			return nil, nil, err
+		}
+	}
+	mappings := make(map[string]gwmodels.EnvModelConfigRequest, len(sent))
+	for _, env := range sent {
+		var current *gwmodels.LLMProxyInfo
+		if e, ok := stored.EnvModelConfig[env]; ok {
+			current = e.LLMProxy
+		}
+		storedTarget := ""
+		mapping := gwmodels.EnvModelConfigRequest{}
+		if current != nil {
+			if current.ProviderName != nil {
+				storedTarget = *current.ProviderName
+			}
+			mapping = gwmodels.EnvModelConfigRequest{
+				ProviderName:  storedTarget,
+				Configuration: gwmodels.EnvProviderConfiguration{Policies: current.Policies, Resilience: current.Resilience},
+				Routing:       current.Routing,
+			}
+		}
+		if !slices.Contains(envNames, env) {
+			if storedTarget == "" {
+				return nil, nil, fmt.Errorf("%s: environment %q has no stored target to keep; name it in environments with %s",
+					toolName, env, targetArg)
+			}
+			mappings[env] = mapping
+			continue
+		}
+		if target != "" && target != storedTarget {
+			// Routing names the primary provider among the providers it spreads requests over, and this tool cannot
+			// set routing, so a provider change is refused rather than leaving routing that no longer fits.
+			if mapping.Routing != nil {
+				return nil, nil, fmt.Errorf("%s: environment %q routes requests across several providers; "+
+					"change its provider where the routing can be set as well, in the console or the REST API", toolName, env)
+			}
+			mapping.ProviderName = target
+		}
+		if mapping.ProviderName == "" {
+			return nil, nil, fmt.Errorf("%s: environment %q is not configured yet; pass %s to set what it uses", toolName, env, targetArg)
+		}
+		if policies != nil {
+			if target == "" && len(*policies) > 0 {
+				if err := requireAvailableGuardrails(ctx, toolName, t.LLMProviders, ouID, mapping.ProviderName, *policies); err != nil {
+					return nil, nil, err
+				}
+			}
+			mapping.Configuration.Policies = *policies
+		}
+		mappings[env] = mapping
+	}
+	return envNames, mappings, nil
 }
 
 func detachAgentConfig(t *Tools, toolName, configType string) func(context.Context, agentConfigRefInput) (any, error) {

@@ -27,6 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -236,7 +237,9 @@ func TestCreateLLMProviderWithoutACredential(t *testing.T) {
 		t.Fatalf("create_llm_provider: %s", text)
 	}
 	in := lastCall(mock, "CreateLLMProvider")[1].(repositories.LLMProviderInput)
-	if in.Upstream.Main != nil || in.Upstream.Sandbox != nil || in.ModelProviders != nil {
+	// The template's URL is checked here and sent as the provider's own; no auth block, so no credential.
+	if in.Upstream.Main == nil || in.Upstream.Main.URL != testLLMProviderTemplate().Metadata.EndpointURL || in.Upstream.Main.Auth != nil ||
+		in.Upstream.Sandbox != nil || in.ModelProviders != nil {
 		t.Errorf("left-out fields were set: %+v", in)
 	}
 	var out writtenLLMProviderOutput
@@ -439,7 +442,9 @@ func TestDeleteLLMProvider(t *testing.T) {
 		want string
 	}{
 		{utils.ErrLLMProviderNotFound, "list_llm_providers"},
-		{errors.New("the provider is attached to agent a1"), "attached to agent a1"},
+		// A module's refusal is written for the caller; anything else is not shown.
+		{&modkit.Error{Status: 409, Message: "LLM provider \"p\" is used by 1 LLM proxy(ies): px; delete them first"}, "delete them first"},
+		{errors.New("pq: relation llm_providers is locked"), "failed on the server"},
 	} {
 		mock := NewMockToolsetHandler()
 		mock.errs["DeleteLLMProvider"] = tc.err
@@ -475,5 +480,32 @@ func TestLLMProviderTemplateTools(t *testing.T) {
 	mock.errs["ListLLMProviderTemplates"] = utils.ErrOrganizationNotFound
 	if text, isErr := callToolWithMock(t, mock, "list_llm_provider_templates", map[string]any{}); !isErr || !strings.Contains(text, "Re-authenticate") {
 		t.Errorf("list error: %s", text)
+	}
+}
+
+// A template whose default URL would not be accepted as upstream_url is not used as the provider's URL unchecked.
+func TestCreateLLMProviderChecksTheTemplateURL(t *testing.T) {
+	for _, bad := range []string{"https://api.example.com/v1?api_key=sk-must-never-be-returned", "ftp://api.example.com/v1"} {
+		template := testLLMProviderTemplate()
+		template.Metadata.EndpointURL = bad
+		mock := NewMockToolsetHandler()
+		mock.llmTemplate = template
+		text, isErr := callToolWithMock(t, mock, "create_llm_provider", map[string]any{
+			"provider_id": "my-openai", "display_name": "My OpenAI", "template": testTemplateID,
+		})
+		if !isErr || !strings.Contains(text, "upstream_url") || strings.Contains(text, "sk-must-never-be-returned") {
+			t.Errorf("%s: %s", bad, text)
+		}
+		if len(mock.calls["CreateLLMProvider"]) != 0 {
+			t.Errorf("%s was stored", bad)
+		}
+		// An upstream_url of its own makes the template's unused.
+		mock = NewMockToolsetHandler()
+		mock.llmTemplate = template
+		if text, isErr := callToolWithMock(t, mock, "create_llm_provider", map[string]any{
+			"provider_id": "my-openai", "display_name": "My OpenAI", "template": testTemplateID, "upstream_url": "https://api.example.com/v1",
+		}); isErr {
+			t.Errorf("with upstream_url: %s", text)
+		}
 	}
 }

@@ -54,7 +54,7 @@ func (m *MockToolsetHandler) GetAgentCard(_ context.Context, ouID, projectName, 
 		return nil, gwerr.ErrAgentCardNotFound
 	}
 	return &gwmodels.A2AAgentCard{
-		Source: "platform", Status: "fetched", SourceURL: "https://agent.example.com/.well-known/agent-card.json",
+		Source: "platform", Status: "fetched", SourceURL: "https://agent.example.com/.well-known/agent-card.json?token=" + testSecret,
 		Card: []byte(`{"name":"helper","version":"1.0","securitySchemes":{"bearer":{"type":"http","token":"` + testSecret + `"}}}`),
 	}, nil
 }
@@ -152,7 +152,8 @@ func TestGetAgentCardRedactsCredentials(t *testing.T) {
 	s, _ := setupTestServer(t)
 	text := mustCall(t, s, "get_agent_card", agentArgs(map[string]any{"agent_name": testA2AAgent}))
 	assertNoSecret(t, text)
-	if !strings.Contains(text, `"token":"[redacted]"`) || !strings.Contains(text, `"name":"helper"`) {
+	if !strings.Contains(text, `"token":"[redacted]"`) || !strings.Contains(text, `"name":"helper"`) ||
+		!strings.Contains(text, `"source_url":"https://agent.example.com/.well-known/agent-card.json"`) {
 		t.Errorf("got %s", text)
 	}
 	if msg := mustFail(t, s, "get_agent_card", agentArgs(nil)); !strings.Contains(msg, "refresh_agent_card") {
@@ -189,8 +190,14 @@ func TestRedactDocument(t *testing.T) {
 		"enableApiKeySecurity": true,
 		"apiKey":               map[string]any{"value": testSecret, "rotate": false},
 		"accessTokens":         []any{testSecret},
+		"refreshToken":         testSecret,
+		"oauth":                map[string]any{"refresh_token": testSecret, "flow": "code"},
 		"name":                 "helper",
 	})
+	oauth := got["oauth"].(map[string]any)
+	if got["refreshToken"] != redactedValue || oauth["refresh_token"] != redactedValue || oauth["flow"] != "code" {
+		t.Errorf("refresh tokens are not hidden: %v", got)
+	}
 	key := got["apiKey"].(map[string]any)
 	if got["enableApiKeySecurity"] != true || key["value"] != redactedValue || key["rotate"] != false ||
 		got["accessTokens"].([]any)[0] != redactedValue || got["name"] != "helper" {

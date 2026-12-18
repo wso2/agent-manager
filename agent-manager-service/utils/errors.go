@@ -49,6 +49,9 @@ var (
 	ErrMCPServerNotFound        = errors.New("MCP server not found")
 	ErrMCPServerExists          = errors.New("an MCP server with this handle already exists")
 	ErrMCPServerProjectFixed    = errors.New("an MCP server's project-id annotation cannot change")
+	// ErrStaleUpdate means the resource changed after the caller read it, so an update built from that read was
+	// not applied. Only callers that send the revision they read get it; read again and retry.
+	ErrStaleUpdate = errors.New("the resource changed since it was read")
 	// The answers of an MCP server probe that are the server's, or the probe limit's, not the caller's input.
 	ErrMCPServerUnreachable   = errors.New("MCP server URL is unreachable")
 	ErrMCPServerUnauthorized  = errors.New("MCP server unauthorized")

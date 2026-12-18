@@ -280,7 +280,7 @@ func (t *Toolsets) registerLLMProviderWriteTools(server *gomcp.Server, reg *tool
 			"upstream_url":    stringProperty("Optional. " + upstreamURL + "; left out, the template's URL is used."),
 			"model_providers": modelProvidersSchema("Optional. The vendors and models the provider serves."),
 		}, []string{"provider_id", "display_name", "template"}),
-	}, audit.ActionLLMProviderCreate, createLLMProvider(t.LLMProviderToolset), rbac.LLMProviderCreate)
+	}, audit.ActionLLMProviderCreate, createLLMProvider(t.LLMProviderToolset, t.LLMProviderTemplateToolset), rbac.LLMProviderCreate)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "update_llm_provider",
@@ -295,7 +295,7 @@ func (t *Toolsets) registerLLMProviderWriteTools(server *gomcp.Server, reg *tool
 			"upstream_url":    stringProperty("Optional. New " + upstreamURL + "."),
 			"model_providers": modelProvidersSchema("Optional. Replaces the vendors and models the provider serves; an empty list clears them."),
 		}, []string{"provider_id"}),
-	}, audit.ActionLLMProviderUpdate, updateLLMProvider(t.LLMProviderToolset), rbac.LLMProviderUpdate)
+	}, audit.ActionLLMProviderUpdate, updateLLMProvider(t.LLMProviderToolset, t.LLMProviderTemplateToolset), rbac.LLMProviderUpdate)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "delete_llm_provider",
@@ -399,7 +399,29 @@ func toWrittenLLMProviderOutput(p *models.LLMProviderResponse) writtenLLMProvide
 	return out
 }
 
-func createLLMProvider(handler LLMProviderToolsetHandler) func(context.Context, *gomcp.CallToolRequest, createLLMProviderInput) (*gomcp.CallToolResult, any, error) {
+// templateUpstreamURL is the upstream URL the template gives a provider that brings none, refused as an upstream_url
+// given here would be: the service would otherwise store it unchecked. Empty when the template gives none. The URL
+// is never quoted in a refusal.
+func templateUpstreamURL(ctx context.Context, templates LLMProviderTemplateToolsetHandler, toolName, ouID, template string) (string, error) {
+	if templates == nil {
+		return "", fmt.Errorf("%s: give upstream_url: the template's default URL cannot be checked here", toolName)
+	}
+	t, err := templates.GetLLMProviderTemplate(ctx, ouID, template)
+	if err != nil {
+		return "", wrapToolError(toolName, err)
+	}
+	if t == nil || t.Metadata == nil || strings.TrimSpace(t.Metadata.EndpointURL) == "" {
+		return "", nil
+	}
+	url, err := requireLLMUpstreamURL(t.Metadata.EndpointURL)
+	if err != nil {
+		return "", fmt.Errorf("%s: the default upstream URL of template %q is not an absolute http(s) URL, or carries what could be a credential, "+
+			"so it cannot be used here. Give upstream_url, or create the provider in the Agent Manager console", toolName, template)
+	}
+	return url, nil
+}
+
+func createLLMProvider(handler LLMProviderToolsetHandler, templates LLMProviderTemplateToolsetHandler) func(context.Context, *gomcp.CallToolRequest, createLLMProviderInput) (*gomcp.CallToolResult, any, error) {
 	return func(ctx context.Context, _ *gomcp.CallToolRequest, input createLLMProviderInput) (*gomcp.CallToolResult, any, error) {
 		handle := strings.TrimSpace(input.ProviderID)
 		if err := utils.ValidateResourceName(handle, "LLM provider"); err != nil {
@@ -416,8 +438,18 @@ func createLLMProvider(handler LLMProviderToolsetHandler) func(context.Context, 
 		in := repositories.LLMProviderInput{
 			Handle: handle, DisplayName: displayName, Description: strings.TrimSpace(input.Description), Template: template,
 		}
-		if input.UpstreamURL != "" {
-			url, err := requireLLMUpstreamURL(input.UpstreamURL)
+		ouID := resolveOUID(ctx)
+		url := input.UpstreamURL
+		if url == "" {
+			// The template's URL is checked here and sent as the provider's own, so what is stored is what was
+			// checked, even if the template changes meanwhile.
+			var err error
+			if url, err = templateUpstreamURL(ctx, templates, "create_llm_provider", ouID, template); err != nil {
+				return nil, nil, err
+			}
+		}
+		if url != "" {
+			url, err := requireLLMUpstreamURL(url)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -428,9 +460,9 @@ func createLLMProvider(handler LLMProviderToolsetHandler) func(context.Context, 
 			return nil, nil, err
 		}
 		in.ModelProviders = raw
-		// The service fills the template's URL and auth block, the latter with no value, so no credential is stored,
-		// and sets the creator from the token, as for the REST create.
-		p, err := handler.CreateLLMProvider(ctx, resolveOUID(ctx), in)
+		// The service fills the template's auth block with no value, so no credential is stored, and sets the
+		// creator from the token, as for the REST create.
+		p, err := handler.CreateLLMProvider(ctx, ouID, in)
 		if err != nil {
 			return nil, nil, wrapToolError("create_llm_provider", err)
 		}
@@ -453,7 +485,7 @@ func copyLLMEndpoint(e *models.LLMProviderEndpoint) *models.LLMProviderEndpoint 
 	return out
 }
 
-func updateLLMProvider(handler LLMProviderToolsetHandler) func(context.Context, *gomcp.CallToolRequest, updateLLMProviderInput) (*gomcp.CallToolResult, any, error) {
+func updateLLMProvider(handler LLMProviderToolsetHandler, templates LLMProviderTemplateToolsetHandler) func(context.Context, *gomcp.CallToolRequest, updateLLMProviderInput) (*gomcp.CallToolResult, any, error) {
 	return func(ctx context.Context, _ *gomcp.CallToolRequest, input updateLLMProviderInput) (*gomcp.CallToolResult, any, error) {
 		providerID := strings.TrimSpace(input.ProviderID)
 		if providerID == "" {
@@ -478,6 +510,9 @@ func updateLLMProvider(handler LLMProviderToolsetHandler) func(context.Context, 
 				Main: copyLLMEndpoint(stored.Upstream.Main), Sandbox: copyLLMEndpoint(stored.Upstream.Sandbox),
 			},
 			ModelProviders: stored.ModelProviders, OpenAPI: stored.OpenAPI,
+			// Built from this read, so applied only if the provider has not changed since: the repository compares
+			// the revision when it locks the row, and refuses a stale one, credential check included.
+			ExpectedUpdatedAt: stored.UpdatedAt,
 		}
 		if input.DisplayName != nil {
 			in.DisplayName = strings.TrimSpace(*input.DisplayName)
@@ -514,6 +549,20 @@ func updateLLMProvider(handler LLMProviderToolsetHandler) func(context.Context, 
 				return nil, nil, err
 			}
 			in.ModelProviders = raw
+		}
+		// A provider with no upstream would take its template's URL in the service, unchecked; it is checked here.
+		if main := in.Upstream.Main; main == nil || (main.URL == "" && main.Ref == "") {
+			url, err := templateUpstreamURL(ctx, templates, "update_llm_provider", ouID, in.Template)
+			if err != nil {
+				return nil, nil, err
+			}
+			if url != "" {
+				if main == nil {
+					main = &models.LLMProviderEndpoint{}
+					in.Upstream.Main = main
+				}
+				main.URL = url
+			}
 		}
 		// The REST update sets no creator either: the repository keeps the stored one.
 		p, err := handler.UpdateLLMProvider(ctx, ouID, in)

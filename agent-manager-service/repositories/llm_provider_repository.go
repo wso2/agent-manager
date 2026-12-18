@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -47,6 +48,9 @@ type LLMProviderInput struct {
 	ModelProviders json.RawMessage
 	OpenAPI        string
 	CreatedBy      string
+	// ExpectedUpdatedAt, when set, is the revision the update was built from: Update refuses with
+	// utils.ErrStaleUpdate when the stored provider has changed since. Zero applies the update as given.
+	ExpectedUpdatedAt time.Time
 }
 
 // LLMProviderRepository stores an organization's LLM providers. Their
@@ -332,6 +336,9 @@ func (r *llmProviderRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.
 	p, err := r.LockTx(ctx, tx, orgID, in.Handle)
 	if err != nil {
 		return nil, err
+	}
+	if !in.ExpectedUpdatedAt.IsZero() && !p.UpdatedAt.Equal(in.ExpectedUpdatedAt) {
+		return nil, utils.ErrStaleUpdate
 	}
 	stored, err := llmProviderResponse(p)
 	if err != nil {

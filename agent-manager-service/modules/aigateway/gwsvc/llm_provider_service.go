@@ -338,6 +338,13 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 	}
 	gatewayIDs = uniqueGatewayIDs(gatewayIDs)
 
+	// A caller that authorized the change against a placement it read refuses before saving if it no longer holds.
+	if updates != nil && updates.UUID != uuid.Nil {
+		if err := requireExpectedPlacement(ctx, deploymentService, ouID, updates.UUID); err != nil {
+			return nil, err
+		}
+	}
+
 	// First, save the gateway config
 	updated, err := s.SaveGatewayConfig(ctx, providerID, ouID, updates)
 	if err != nil {
@@ -378,6 +385,11 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 	currentGateways, err := deploymentService.deploymentRepo.PlacedGateways(ctx, ouID, providerUUID)
 	if err != nil {
 		slog.Error("LLMProviderService.UpdateAndSync: failed to get deployed gateways", "providerID", providerID, "error", err)
+		return nil, err
+	}
+	// The gateways undeployed below are those placed now, not those the caller authorized against: refuse when they
+	// differ, so no gateway is taken off that the caller's check did not see.
+	if err := checkExpectedPlacement(ctx, currentGateways); err != nil {
 		return nil, err
 	}
 
@@ -913,6 +925,53 @@ const (
 	// failed: the proxy stays on it.
 	placementRemovalSkipped = "removal skipped because a deployment failed; the proxy is still placed there"
 )
+
+// ErrPlacementChanged is UpdateAndSync's refusal when the provider's placement is not the one ExpectPlacement gave.
+var ErrPlacementChanged = fmt.Errorf("%w: the gateways the provider is placed on changed while the change was checked; "+
+	"read the placement again and retry", httpx.ErrConflict)
+
+type expectedPlacementKey struct{}
+
+// ExpectPlacement makes UpdateAndSync refuse with ErrPlacementChanged unless the provider is placed on exactly these
+// gateways, as GetProviderGatewayMapping read them when the caller authorized its change. Without it UpdateAndSync
+// takes the placement as it finds it, as REST does.
+func ExpectPlacement(ctx context.Context, placed []string) context.Context {
+	set := make(map[string]bool, len(placed))
+	for _, g := range placed {
+		set[strings.ToLower(g)] = true
+	}
+	return context.WithValue(ctx, expectedPlacementKey{}, set)
+}
+
+func checkExpectedPlacement(ctx context.Context, current []string) error {
+	want, ok := ctx.Value(expectedPlacementKey{}).(map[string]bool)
+	if !ok {
+		return nil
+	}
+	got := make(map[string]bool, len(current))
+	for _, g := range current {
+		g = strings.ToLower(g)
+		if !want[g] {
+			return ErrPlacementChanged
+		}
+		got[g] = true
+	}
+	if len(got) != len(want) {
+		return ErrPlacementChanged
+	}
+	return nil
+}
+
+func requireExpectedPlacement(ctx context.Context, deploymentService *LLMProviderDeploymentService, ouID string, providerUUID uuid.UUID) error {
+	if _, ok := ctx.Value(expectedPlacementKey{}).(map[string]bool); !ok || deploymentService == nil {
+		return nil
+	}
+	current, err := deploymentService.deploymentRepo.PlacedGateways(ctx, ouID, providerUUID)
+	if err != nil {
+		return err
+	}
+	return checkExpectedPlacement(ctx, current)
+}
 
 // GetProviderGatewayMapping is the gateways the provider is placed on, whatever their status: a client that edits
 // the list and sends it back to UpdateAndSync must not drop a gateway whose deploy is still DEPLOYING.

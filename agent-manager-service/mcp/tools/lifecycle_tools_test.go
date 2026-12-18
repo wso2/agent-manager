@@ -27,6 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -276,6 +277,106 @@ func TestUpdateMCPServerNewURLRefreshes(t *testing.T) {
 	}
 }
 
+// A probe whose tools list got no answer says so, instead of passing for a server with no tools, and the current URL
+// can be given again to ask once more. A server with a stored credential is not asked: the probe sends none.
+func TestMCPServerToolsListNotAnswered(t *testing.T) {
+	unanswered := testMCPServerInfo()
+	unanswered.Tools, unanswered.Listed.Tools = nil, false
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"fetch_mcp_server_info", map[string]any{"url": testMCPServerURL}},
+		{"create_mcp_server", map[string]any{"server_id": "docs", "display_name": "Docs", "url": testMCPServerURL}},
+	} {
+		mock := NewMockToolsetHandler()
+		mock.mcpServerInfo = unanswered
+		text, isErr := callToolWithMock(t, mock, tc.tool, tc.args)
+		if isErr || !strings.Contains(text, "did not answer its tools list") {
+			t.Errorf("%s: %s", tc.tool, text)
+		}
+	}
+	if text, _ := callTool(t, "fetch_mcp_server_info", map[string]any{"url": testMCPServerURL}); !strings.Contains(text, `"tools_listed":true`) || strings.Contains(text, "did not answer") {
+		t.Errorf("an answered list: %s", text)
+	}
+
+	open := testMCPServer()
+	open.Upstream = models.MCPServerUpstream{URL: testMCPServerURL}
+	mock := NewMockToolsetHandler()
+	mock.mcpServer = open
+	if text, isErr := callToolWithMock(t, mock, "update_mcp_server", map[string]any{"server_id": testMCPServerID, "url": testMCPServerURL}); isErr {
+		t.Fatalf("update_mcp_server: %s", text)
+	}
+	if got := lastCall(mock, "FetchMCPServerInfo"); got == nil || got[1] != testMCPServerURL {
+		t.Errorf("the current URL was not asked again: %v", got)
+	}
+
+	mock = NewMockToolsetHandler()
+	withCredential := testMCPServer()
+	withCredential.Upstream.URL = testMCPServerURL
+	mock.mcpServer = withCredential
+	if text, isErr := callToolWithMock(t, mock, "update_mcp_server", map[string]any{"server_id": testMCPServerID, "url": testMCPServerURL}); isErr {
+		t.Fatalf("update_mcp_server: %s", text)
+	}
+	if len(mock.calls["FetchMCPServerInfo"]) != 0 {
+		t.Error("a server with a stored credential was probed without it")
+	}
+}
+
+// An update is built from what was read, so it carries that revision, and a change since is refused for a retry.
+func TestUpdatesCarryTheRevisionRead(t *testing.T) {
+	stamp := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	server := testMCPServer()
+	server.UpdatedAt = stamp
+	mock := NewMockToolsetHandler()
+	mock.mcpServer = server
+	if text, isErr := callToolWithMock(t, mock, "update_mcp_server", map[string]any{"server_id": testMCPServerID, "display_name": "x"}); isErr {
+		t.Fatalf("update_mcp_server: %s", text)
+	}
+	if in := lastCall(mock, "UpdateMCPServer")[1].(repositories.MCPServerInput); !in.ExpectedUpdatedAt.Equal(stamp) {
+		t.Errorf("update_mcp_server sent revision %v, want %v", in.ExpectedUpdatedAt, stamp)
+	}
+
+	provider := testLLMProvider()
+	provider.UpdatedAt = stamp
+	mock = NewMockToolsetHandler()
+	mock.llmProvider = provider
+	if text, isErr := callToolWithMock(t, mock, "update_llm_provider", map[string]any{"provider_id": testProviderID, "description": "x"}); isErr {
+		t.Fatalf("update_llm_provider: %s", text)
+	}
+	if in := lastCall(mock, "UpdateLLMProvider")[1].(repositories.LLMProviderInput); !in.ExpectedUpdatedAt.Equal(stamp) {
+		t.Errorf("update_llm_provider sent revision %v, want %v", in.ExpectedUpdatedAt, stamp)
+	}
+
+	mock = NewMockToolsetHandler()
+	mock.errs["UpdateLLMProvider"] = utils.ErrStaleUpdate
+	if text, isErr := callToolWithMock(t, mock, "update_llm_provider", map[string]any{"provider_id": testProviderID, "description": "x"}); !isErr || !strings.Contains(text, "Call the tool again") {
+		t.Errorf("stale update: %s", text)
+	}
+}
+
+// A URL that does not parse is refused without quoting it, so a credential in it reaches no result or record.
+func TestMCPServerToolsRefuseMalformedURLsUnquoted(t *testing.T) {
+	const malformed = "https://user:hunter2@docs.example.com/%zz"
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"fetch_mcp_server_info", map[string]any{"url": malformed}},
+		{"create_mcp_server", map[string]any{"server_id": "docs", "display_name": "Docs", "url": malformed}},
+		{"update_mcp_server", map[string]any{"server_id": testMCPServerID, "url": malformed}},
+	} {
+		mock := NewMockToolsetHandler()
+		text, isErr := callToolWithMock(t, mock, tc.tool, tc.args)
+		if !isErr || strings.Contains(text, "hunter2") || !strings.Contains(text, "http(s) URL") {
+			t.Errorf("%s: %s", tc.tool, text)
+		}
+		if len(mock.calls["FetchMCPServerInfo"]) != 0 {
+			t.Errorf("%s probed a malformed URL", tc.tool)
+		}
+	}
+}
+
 func TestUpdateMCPServerValidationAndErrors(t *testing.T) {
 	for _, tc := range []struct {
 		args map[string]any
@@ -444,7 +545,8 @@ func TestProjectLifecycleToolErrors(t *testing.T) {
 		{"update_project", map[string]any{"project_name": testProjectName}, "", nil, "give display_name"},
 		{"update_project", map[string]any{"project_name": testProjectName, "display_name": " "}, "", nil, "display name"},
 		{"update_project", map[string]any{"project_name": "gone", "display_name": "x"}, "GetProject", utils.ErrProjectNotFound, "list_projects"},
-		{"update_project", map[string]any{"project_name": testProjectName, "display_name": "x"}, "UpdateProject", errors.New("boom"), "boom"},
+		{"update_project", map[string]any{"project_name": testProjectName, "display_name": "x"}, "UpdateProject", errors.New("boom"), "failed on the server"},
+		{"update_project", map[string]any{"project_name": testProjectName, "display_name": "x"}, "UpdateProject", httpx.NewInvalidInputError("Invalid display name", "too long"), "too long"},
 		{"delete_project", map[string]any{"project_name": testProjectName}, "DeleteProject", utils.ErrProjectHasAssociatedAgents, "delete_agent"},
 		{"delete_project", map[string]any{"project_name": " "}, "", nil, "list_projects"},
 	} {

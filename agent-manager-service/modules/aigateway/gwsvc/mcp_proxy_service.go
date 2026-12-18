@@ -554,6 +554,27 @@ func (s *MCPProxyService) Get(ctx context.Context, orgUUID, proxyID string) (*gw
 // Update modifies an existing MCP proxy and redeploys it to active gateways. Returns
 // the DTO for the response and the underlying model so the caller can cascade further
 // work (e.g. redeploying agent-scoped mapping artifacts).
+type expectedMCPProxyRevisionKey struct{}
+
+// ExpectMCPProxyRevision makes Update refuse with a conflict unless the proxy was last updated at updatedAt, the
+// updatedAt of the read its request was built from. A caller that fills the fields it leaves unchanged from that read
+// uses it, so a change saved since is not written back over. Without it Update applies the request as REST does.
+func ExpectMCPProxyRevision(ctx context.Context, updatedAt time.Time) context.Context {
+	return context.WithValue(ctx, expectedMCPProxyRevisionKey{}, updatedAt)
+}
+
+func checkExpectedMCPProxyRevision(ctx context.Context, proxy *gwmodels.MCPProxy) error {
+	want, ok := ctx.Value(expectedMCPProxyRevisionKey{}).(time.Time)
+	if !ok {
+		return nil
+	}
+	if proxy.Artifact == nil || !proxy.Artifact.UpdatedAt.Equal(want) {
+		return fmt.Errorf("%w: the MCP proxy was changed after it was read for this update; read it again and retry",
+			httpx.ErrConflict)
+	}
+	return nil
+}
+
 func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, req *gwmodels.MCPProxyDTO) (*gwmodels.MCPProxyDTO, error) {
 	if req == nil {
 		return nil, httpx.ErrInvalidInput
@@ -673,6 +694,9 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 		}
 		if proxy.PublishedFromAgent() {
 			return gwerr.ErrMCPProxyProjectOwned
+		}
+		if err := checkExpectedMCPProxyRevision(ctx, proxy); err != nil {
+			return err
 		}
 		// Left out, the gateways are the ones read before the lock: an update that placed or undeployed the proxy
 		// since would be undone, so it is refused and the caller reads the proxy again.

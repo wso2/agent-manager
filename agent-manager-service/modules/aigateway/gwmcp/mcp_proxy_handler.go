@@ -65,8 +65,8 @@ func (h *MCPProxyHandler) CreateMCPProxy(ctx context.Context, ouID string, req *
 	return h.proxySvc.Create(ctx, ouID, "system", req)
 }
 
-// UpdateMCPProxy saves the proxy as read with change applied. The read carries no upstream credential, and an update
-// that leaves it out keeps the stored one. Agents already promoted into an environment the update binds are then
+// UpdateMCPProxy saves the proxy as read with change applied, refusing as a conflict if the proxy changed after the
+// read. The read carries no upstream credential, and an update that leaves it out keeps the stored one. Agents already promoted into an environment the update binds are then
 // bound in the background, as after the REST update.
 func (h *MCPProxyHandler) UpdateMCPProxy(
 	ctx context.Context, ouID string, proxyID string, change func(*gwmodels.MCPProxyDTO) error,
@@ -79,7 +79,13 @@ func (h *MCPProxyHandler) UpdateMCPProxy(
 	if err := change(req); err != nil {
 		return nil, err
 	}
-	resp, err := h.proxySvc.Update(ctx, ouID, proxyID, req)
+	// The fields the change leaves alone come from this read: the update refuses if the proxy changed since, rather
+	// than write those fields back over the newer ones. The check runs under the update's row lock.
+	updateCtx := ctx
+	if current.UpdatedAt != nil {
+		updateCtx = gwsvc.ExpectMCPProxyRevision(ctx, *current.UpdatedAt)
+	}
+	resp, err := h.proxySvc.Update(updateCtx, ouID, proxyID, req)
 	if err != nil {
 		return nil, err
 	}

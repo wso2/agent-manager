@@ -662,7 +662,7 @@ func guardrailMajor(version string) string {
 var credentialParamNames = []string{
 	"apikey", "secret", "password", "passwd", "passphrase", "credential",
 	"accesskey", "privatekey", "subscriptionkey", "accountkey",
-	"accesstoken", "authtoken", "bearertoken",
+	"accesstoken", "authtoken", "bearertoken", "refreshtoken", "idtoken", "sessiontoken",
 }
 
 // credentialParam returns the dotted path of the first parameter in params

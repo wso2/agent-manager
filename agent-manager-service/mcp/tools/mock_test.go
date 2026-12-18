@@ -40,6 +40,9 @@ type MockToolsetHandler struct {
 	mcpServer *models.MCPServerResponse
 	// llmProvider, when set, is what GetLLMProvider returns.
 	llmProvider *models.LLMProviderResponse
+	// llmTemplate and mcpServerInfo, when set, are what GetLLMProviderTemplate and FetchMCPServerInfo return.
+	llmTemplate   *models.LLMProviderTemplateResponse
+	mcpServerInfo *models.MCPServerInfo
 }
 
 func NewMockToolsetHandler() *MockToolsetHandler {
@@ -228,6 +231,9 @@ func (m *MockToolsetHandler) GetLLMProviderTemplate(ctx context.Context, ouID, h
 	if handle != testTemplateID {
 		return nil, utils.ErrLLMProviderTemplateNotFound
 	}
+	if m.llmTemplate != nil {
+		return m.llmTemplate, nil
+	}
 	return testLLMProviderTemplate(), nil
 }
 
@@ -298,6 +304,9 @@ func (m *MockToolsetHandler) FetchMCPServerInfo(ctx context.Context, ouID, url s
 	m.recordCall("FetchMCPServerInfo", ouID, url)
 	if err := m.errs["FetchMCPServerInfo"]; err != nil {
 		return nil, err
+	}
+	if m.mcpServerInfo != nil {
+		return m.mcpServerInfo, nil
 	}
 	return testMCPServerInfo(), nil
 }

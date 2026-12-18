@@ -247,7 +247,7 @@ func getAgentCard(t *Tools) func(context.Context, agentRefInput) (any, error) {
 		}
 		out := agentCardOutput{
 			ProjectName: project, AgentName: agent, Environment: "default",
-			Source: string(card.Source), Status: string(card.Status), SourceURL: card.SourceURL, LastError: card.LastError, FetchedAt: card.FetchedAt,
+			Source: string(card.Source), Status: string(card.Status), SourceURL: redactURL(card.SourceURL), LastError: card.LastError, FetchedAt: card.FetchedAt,
 		}
 		if len(card.Card) > 0 {
 			var body map[string]any
