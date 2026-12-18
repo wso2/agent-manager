@@ -23950,7 +23950,7 @@ components:
           type: string
           format: uri
           maxLength: 2048
-          description: The plane's observability-query URL as browsers reach it; https unless its host is this machine.
+          description: The plane's observability-query URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
           example: https://traces.acme.example.com
     ObservabilityPlaneStatus:
       type: object

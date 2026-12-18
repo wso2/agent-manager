@@ -7857,7 +7857,7 @@ type ObservabilityPlaneSpec struct {
 	// OtlpEndpoint The plane's OTLP/HTTP base URL as agents reach it, without `/v1/traces`; no login, query or fragment.
 	OtlpEndpoint string `json:"otlpEndpoint"`
 
-	// QueryUrl The plane's observability-query URL as browsers reach it; https unless its host is this machine.
+	// QueryUrl The plane's observability-query URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
 	QueryUrl string `json:"queryUrl"`
 }
 

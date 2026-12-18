@@ -38,7 +38,7 @@ import (
 // controlSettings are the keys the control part reads.
 var controlSettings = []modkit.Setting{
 	{Key: "otlp_endpoint", Description: "The shared plane's OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. Set it and query_url to have a shared plane, which every organization that connected no plane of its own uses; leave both unset for none."},
-	{Key: "query_url", Description: "The shared plane's observability-query URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. Set together with otlp_endpoint."},
+	{Key: "query_url", Description: "The shared plane's observability-query URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). Its base URL, without /api/v1, with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. Set together with otlp_endpoint."},
 	{Key: "gateway_otlp_endpoint", Description: "The shared plane's OTel collector OTLP/gRPC address as AI gateways reach it, its port 4319: http://<host>:<port>, or https:// when TLS is in front of it, with no path, login, query or fragment (GET /api/v1/observability/setup). amp-api sends it, with a gateway key, to each gateway controller that accepts it. Unset, the setup leaves it out and gateways keep their own settings. Needs otlp_endpoint and query_url."},
 }
 
@@ -67,6 +67,9 @@ func checkBaseURL(key, raw string) (string, error) {
 	}
 	if key == "otlp_endpoint" && strings.HasSuffix(u.Path, "/v1/traces") {
 		return "", errors.New("must be the base URL, without /v1/traces")
+	}
+	if key == "query_url" && strings.HasSuffix(u.Path, "/api/v1") {
+		return "", errors.New("must be the base URL, without /api/v1")
 	}
 	if key == "query_url" && u.Scheme != "https" && !onThisMachine(u.Hostname()) {
 		return "", errors.New("must be https unless its host is this machine: localhost, a .localhost name or a loopback address")
