@@ -1,4 +1,4 @@
-import { type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { oidcURL } from '../support/env';
 
 // The mock OpenID Connect provider's login form (.github/compose/oidc.yml),
@@ -12,7 +12,9 @@ export class MockOidcSignInPage {
   }
 
   async waitFor(): Promise<void> {
-    await this.page.waitForURL((url) => url.href.startsWith(`${oidcURL}/authorize`));
+    // The console leaves /login for the provider before /login finishes
+    // loading; waitForURL fails on that aborted load, so poll the URL.
+    await expect(this.page).toHaveURL((url) => url.href.startsWith(`${oidcURL}/authorize`));
     await this.username.waitFor();
   }
 
