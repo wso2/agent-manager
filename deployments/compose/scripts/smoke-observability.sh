@@ -924,10 +924,10 @@ if [ "$KUBERNETES" = no ]; then
     : > "$DIR/passwords"
   in_volumes_of "$CONTROLLER_C" cat /acp/credential/observability-controller > "$DIR/credential" || : > "$DIR/credential"
 else
-  kubectl -n "$KUBE_OBS" get secrets -l app.kubernetes.io/name=observability-controller -o json |
+  kubectl -n "$KUBE_OBS" get secrets -l app.kubernetes.io/name=observability-plane -o json |
     jq -r '.items[].data // {} | to_entries[] | select(.key | endswith("-password")) | .value | @base64d' > "$DIR/passwords" ||
     : > "$DIR/passwords"
-  controller_pod=$(kubectl -n "$KUBE_OBS" get pods -o name -l app.kubernetes.io/name=observability-controller,app.kubernetes.io/component=controller | head -1)
+  controller_pod=$(kubectl -n "$KUBE_OBS" get pods -o name -l app.kubernetes.io/name=observability-plane,app.kubernetes.io/component=controller | head -1)
   kubectl -n "$KUBE_OBS" exec "$controller_pod" -- cat /acp/credential/credential > "$DIR/credential" || : > "$DIR/credential"
 fi
 check secrets-store-passwords yes "$(yes_no test "$(nonblank "$DIR/passwords")" -ge 4)"

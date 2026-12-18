@@ -20,7 +20,7 @@
 # keys at its keys URL. The collector starts once it answers and checks agent
 # keys against that URL.
 
-name: observability-controller
+name: observability-plane
 
 x-observability: &observability
   image: ${OBSERVABILITY_CONTROLLER_IMAGE:-observability-controller:dev}
