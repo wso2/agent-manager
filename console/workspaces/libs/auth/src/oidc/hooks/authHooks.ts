@@ -106,13 +106,18 @@ export const useAuthHooks = (): AuthHooks => {
 
   const logout = useCallback(async () => {
     const endSession = await manager.metadataService.getEndSessionEndpoint().catch(() => undefined);
-    // Both ways remove the stored session; under the renewal lock, so a
-    // renewal in another tab cannot store it back afterwards.
+    // The stored session is removed under the renewal lock, so a renewal in
+    // another tab cannot store it back afterwards. The redirect runs outside
+    // it: a navigation the user stops would otherwise hold the lock.
+    const idToken = await exclusive(async () => {
+      const current = await manager.getUser();
+      await manager.removeUser();
+      return current?.id_token;
+    });
     if (endSession) {
-      await exclusive(() => manager.signoutRedirect());
+      await manager.signoutRedirect({ id_token_hint: idToken });
       return;
     }
-    await exclusive(() => manager.removeUser());
     window.location.assign(signOutURL(writeMarker()));
   }, [manager, exclusive]);
 

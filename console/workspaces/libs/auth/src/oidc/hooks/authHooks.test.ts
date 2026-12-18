@@ -219,13 +219,27 @@ describe("OIDC auth hooks", () => {
   });
 
   it("signs out when the token expires and there is no refresh token", async () => {
-    oidc.manager.getUser.mockResolvedValue(signedIn({ refresh_token: undefined }));
+    oidc.manager.getUser.mockResolvedValue(signedIn({ refresh_token: undefined, expired: true }));
     await mount();
 
     const expired = oidc.manager.events.addAccessTokenExpired.mock.calls[0][0] as () => void;
     await act(async () => expired());
 
     expect(oidc.manager.removeUser).toHaveBeenCalled();
+  });
+
+  it("keeps a session another tab stored when an old session's expiry fires", async () => {
+    oidc.manager.getUser.mockResolvedValue(signedIn({ refresh_token: undefined }));
+    await mount();
+    oidc.manager.getUser.mockResolvedValue(
+      signedIn({ access_token: "new", refresh_token: undefined, profile: { sub: "admin", email: "admin@example.com" } }),
+    );
+
+    const expired = oidc.manager.events.addAccessTokenExpired.mock.calls[0][0] as () => void;
+    await act(async () => expired());
+
+    expect(oidc.manager.removeUser).not.toHaveBeenCalled();
+    expect(latest!.userInfo.email).toBe("admin@example.com");
   });
 
   it("renews with the refresh token before the token expires", async () => {
@@ -451,6 +465,59 @@ describe("OIDC auth hooks", () => {
     Reflect.deleteProperty(navigator, "locks");
   });
   it("signs out under the tabs' shared lock, after a renewal holding it", async () => {
+    // A lock that queues callers by name, as Web Locks do.
+    const queues = new Map<string, Promise<unknown>>();
+    const requested: string[] = [];
+    const locks = {
+      request: vi.fn((name: string, run: () => Promise<unknown>) => {
+        requested.push(name);
+        const result = (queues.get(name) ?? Promise.resolve()).then(run);
+        queues.set(name, result.catch(() => undefined));
+        return result;
+      }),
+    };
+    Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
+    const assign = vi.fn();
+    const location = vi
+      .spyOn(window, "location", "get")
+      .mockReturnValue({ ...window.location, assign } as Location);
+
+    for (const endSession of ["https://idp/end", undefined]) {
+      oidc.manager = makeManager();
+      oidc.manager.getUser.mockResolvedValue(signedIn({ expired: true, id_token: "id" }));
+      oidc.manager.metadataService.getEndSessionEndpoint.mockResolvedValue(endSession);
+      let finishRenewal!: (user: unknown) => void;
+      oidc.manager.signinSilent.mockReturnValue(new Promise((resolve) => (finishRenewal = resolve)));
+      await mount();
+
+      const token = latest!.getToken();
+      await act(async () => {});
+      const leaving = latest!.logout();
+      await act(async () => {});
+      expect(oidc.manager.removeUser).not.toHaveBeenCalled();
+
+      finishRenewal(signedIn({ access_token: "renewed" }));
+      await act(async () => {
+        await token;
+        await leaving;
+      });
+      expect(oidc.manager.removeUser).toHaveBeenCalled();
+      if (endSession) {
+        // The redirect itself runs outside the lock, so a navigation the user
+        // stops cannot hold it.
+        expect(oidc.manager.signoutRedirect).toHaveBeenCalledWith({ id_token_hint: "id" });
+      } else {
+        expect(assign).toHaveBeenCalled();
+      }
+      act(() => root?.unmount());
+    }
+    expect(new Set(requested)).toEqual(new Set(["amp-oidc-renew"]));
+    expect(requested.length).toBe(4);
+    location.mockRestore();
+    Reflect.deleteProperty(navigator, "locks");
+  });
+
+  it("does not hold the tabs' lock while the sign-out redirect is pending", async () => {
     let locked = false;
     const locks = {
       request: vi.fn(async (_name: string, run: () => Promise<unknown>) => {
@@ -464,27 +531,19 @@ describe("OIDC auth hooks", () => {
     };
     Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
     oidc.manager.getUser.mockResolvedValue(signedIn());
-    const assign = vi.fn();
-    const location = vi
-      .spyOn(window, "location", "get")
-      .mockReturnValue({ ...window.location, assign } as Location);
-    const lockedAt: Record<string, boolean> = {};
-    oidc.manager.signoutRedirect.mockImplementation(async () => {
-      lockedAt.signoutRedirect = locked;
-    });
-    oidc.manager.removeUser.mockImplementation(async () => {
-      lockedAt.removeUser = locked;
+    oidc.manager.metadataService.getEndSessionEndpoint.mockResolvedValue("https://idp/end");
+    let lockedDuringRedirect: boolean | undefined;
+    oidc.manager.signoutRedirect.mockImplementation(() => {
+      lockedDuringRedirect = locked;
+      return new Promise(() => {});
     });
     await mount();
 
-    oidc.manager.metadataService.getEndSessionEndpoint.mockResolvedValue("https://idp/end");
-    await latest!.logout();
-    oidc.manager.metadataService.getEndSessionEndpoint.mockResolvedValue(undefined);
-    await latest!.logout();
-    location.mockRestore();
+    void latest!.logout();
+    await act(async () => {});
     Reflect.deleteProperty(navigator, "locks");
 
-    expect(lockedAt).toEqual({ signoutRedirect: true, removeUser: true });
+    expect(lockedDuringRedirect).toBe(false);
   });
 
   it("shows the session another tab renewed when it uses that tab's token", async () => {

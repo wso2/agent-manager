@@ -192,10 +192,12 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       });
     };
     // Without a refresh token the session is over: signing out sends the user
-    // to sign in again, instead of leaving pages whose calls all fail.
+    // to sign in again, instead of leaving pages whose calls all fail. The
+    // timer may be an old session's, so a session still valid is kept.
     const expired = () => {
       void manager.getUser().then((user) => {
-        if (!user?.refresh_token) void manager.removeUser();
+        if (user && !user.expired) adopt(user);
+        else if (!user?.refresh_token) void manager.removeUser();
       });
     };
     manager.events.addUserLoaded(loaded);
@@ -209,7 +211,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       manager.events.removeAccessTokenExpiring(expiring);
       manager.events.removeAccessTokenExpired(expired);
     };
-  }, [manager, renew]);
+  }, [manager, renew, adopt]);
 
   return (
     <OIDCContext.Provider value={{ manager, renew, fail, adopt, exclusive: acrossTabs, ...state }}>
