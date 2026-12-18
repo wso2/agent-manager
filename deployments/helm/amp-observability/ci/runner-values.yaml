@@ -7,7 +7,8 @@ agentManager:
   credential:
     existingSecret: observability-query-credential
 config:
-  query.keys-url: http://amp.amp.svc:8080/auth/external/jwks.json
-  query.allowed-origins: http://localhost:9000
+  query:
+    keys_url: http://amp.amp.svc:8080/auth/external/jwks.json
+    allowed_origins: http://localhost:9000
 runner:
   enabled: true

@@ -271,7 +271,7 @@ refuses "a CA and no check" "set one" -f "$defaults" --set agentManager.insecure
 refuses "no user keys" config.query.keys_url -f "$defaults" --set 'config.query.keys_url='
 refuses "the chart's channel" "set agentManager.internalUrl" -f "$defaults" --set 'config.query.channel_url=wss://x:1/y'
 refuses "a flat dotted config key" "config.query.allowed_origins is not a section" -f "$defaults" --set 'config.query\.allowed_origins=https://x'
-refuses "a config value that is no single value" "config.query.allowed_origins.x is not a single value" -f "$defaults" --set config.query.allowed_origins.x.y=https://x
+refuses "a config value that is no single value" "config.query.public_url is not a single value" -f "$defaults" --set config.query.public_url.x=https://x
 refuses "a URL beside the bundled ClickHouse" clickhouse.bundled -f "$defaults" --set 'config.clickhouse.url=https://ch:8443'
 refuses "logins beside the bundled ClickHouse" clickhouse.existingSecret -f "$defaults" --set clickhouse.existingSecret=x
 refuses "your own ClickHouse without its URL" config.clickhouse.url -f "$defaults" --set clickhouse.bundled=false --set clickhouse.existingSecret=x

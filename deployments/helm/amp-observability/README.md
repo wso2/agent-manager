@@ -196,14 +196,14 @@ Evaluation runners score monitor runs: each asks observability-query for a batch
      --set runner.image.tag=<tag>
    ```
 
-2. For LLM judges, name the AI Gateway in `query.judge-hosts`, as `host:port`, the way a judge connection names it: the address the console shows for an LLM proxy. Unset, every LLM judge fails, and built-in and custom code evaluators still run. The product chart's bundled gateway answers at `http://<release>-gateway-runtime:8080` by default, a name only Agent Manager's own namespace resolves. For a data plane in another namespace, give the gateway its full name in the product chart, then name it here:
+2. For LLM judges, name the AI Gateway in `query.judge_hosts`, as `host:port`, the way a judge connection names it: the address the console shows for an LLM proxy. Unset, every LLM judge fails, and built-in and custom code evaluators still run. The product chart's bundled gateway answers at `http://<release>-gateway-runtime:8080` by default, a name only Agent Manager's own namespace resolves. For a data plane in another namespace, give the gateway its full name in the product chart, then name it here:
 
    ```bash
    helm upgrade amp <chart> -n amp --reuse-values \
      --set aiGateway.defaultGateway.vhost=http://amp-gateway-runtime.amp.svc:8080 \
      --set gateway.listener.host=amp-gateway-runtime.amp.svc
    helm upgrade amp-observability <chart> -n observability --reuse-values \
-     --set 'config.query\.judge-hosts=amp-gateway-runtime.amp.svc:8080'
+     --set config.query.judge_hosts=amp-gateway-runtime.amp.svc:8080
    ```
 
 What the chart runs, and where it differs from Compose:

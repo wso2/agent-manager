@@ -42,7 +42,7 @@ spec:
               done
           env:
             - name: KEYS_URL
-              value: {{ get (include "obs.chartSettings" . | fromYaml) "collector.keys_url" | quote }}
+              value: {{ index (include "obs.chartSettings" . | fromYaml) "collector" "keys_url" | quote }}
           securityContext:
             {{- include "obs.restricted" . | nindent 12 }}
       containers:
