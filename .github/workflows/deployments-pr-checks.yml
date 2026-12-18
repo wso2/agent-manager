@@ -526,6 +526,8 @@ jobs:
           # The collector checks agent keys at observability-query's keys URL.
           grep -q 'jwks_url: .*http://observability-query:8080/keys' "$work/out/collector/config.yaml"
           grep -q 'issuer_url: .*amp-obs-plane' "$work/out/collector/config.yaml"
+          grep -q 'audience: .*amp-agent-spans' "$work/out/collector/config.yaml"
+          test -z "$(grep ignore_audience "$work/out/collector/config.yaml" || true)"
           # Port 4319 takes gateway keys, checked at the same keys URL with
           # the gateway issuer and audience.
           grep -q '0.0.0.0:4319' "$work/out/collector/config.yaml"

@@ -587,6 +587,7 @@ CREATED=yes
 if agent_key "$DIR/agent.jwt"; then check agent-key ok ok; else check agent-key ok none; exit 1; fi
 bearer "$DIR/agent.jwt" "$DIR/agent.h"
 check agent-key-issuer amp-obs-plane "$(claims_of "$DIR/agent.jwt" | jq -r .iss)"
+check agent-key-audience amp-agent-spans "$(claims_of "$DIR/agent.jwt" | jq -r '.aud | join(",")')"
 HEADER=$(header_of "$DIR/agent.jwt")
 CLAIMS=$(claims_of "$DIR/agent.jwt")
 claim() { jq -r --arg c "$1" '.[$c] // empty' <<<"$CLAIMS"; }

@@ -364,8 +364,9 @@ func TestCollectorConfig(t *testing.T) {
 
 	// Agent keys are observability-query's, from its keys URL: no keys file,
 	// no discovery.
-	assert.Equal(t, []any{map[string]any{"issuer_url": obsproto.AgentKeyIssuer, "jwks_url": cfg.KeysURL, "ignore_audience": true}},
-		dig(t, c, "extensions", "oidc", "providers"))
+	assert.Equal(t, []any{map[string]any{
+		"issuer_url": obsproto.AgentKeyIssuer, "audience": obsproto.AgentKeyAudience, "jwks_url": cfg.KeysURL,
+	}}, dig(t, c, "extensions", "oidc", "providers"))
 
 	protocols := dig(t, c, "receivers", "otlp", "protocols").(map[string]any)
 	require.Len(t, protocols, 1, "only OTLP over HTTP")
@@ -414,6 +415,49 @@ func TestCollectorConfig(t *testing.T) {
 	assert.Equal(t, []any{"health_check", "oidc", "oidc/gateway"}, dig(t, c, "service", "extensions"))
 }
 
+// takes reports whether a collector provider entry takes a key of this issuer
+// and audience: both must match, and a key with no audience passes only an
+// entry that ignores it.
+func takes(provider any, issuer string, audience ...string) bool {
+	p := provider.(map[string]any)
+	if p["issuer_url"] != issuer {
+		return false
+	}
+	if p["ignore_audience"] == true {
+		return true
+	}
+	want, _ := p["audience"].(string)
+	return want != "" && slices.Contains(audience, want)
+}
+
+// TestCollectorChecksEachKeysAudience: the agent port takes a span key only
+// with the span key audience and the gateway port a gateway key only with the
+// gateway's, so a key with the right issuer and no audience, or the other
+// port's, is refused.
+func TestCollectorChecksEachKeysAudience(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, Write(testConfig(nil), dir))
+	var c map[string]any
+	require.NoError(t, yaml.Unmarshal([]byte(readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile))), &c))
+	agents := dig(t, c, "extensions", "oidc", "providers").([]any)
+	gateways := dig(t, c, "extensions", "oidc/gateway", "providers").([]any)
+	require.Len(t, agents, 1)
+	require.Len(t, gateways, 1)
+	agent, gateway := agents[0], gateways[0]
+	assert.NotContains(t, agent, "ignore_audience")
+	assert.NotContains(t, gateway, "ignore_audience")
+
+	assert.True(t, takes(agent, obsproto.AgentKeyIssuer, obsproto.AgentKeyAudience))
+	assert.False(t, takes(agent, obsproto.AgentKeyIssuer), "a span key with no audience")
+	assert.False(t, takes(agent, obsproto.AgentKeyIssuer, obsproto.GatewayKeyAudience), "a span key with the gateway audience")
+	assert.False(t, takes(agent, obsproto.GatewayKeyIssuer, obsproto.GatewayKeyAudience), "a gateway key on the agent port")
+
+	assert.True(t, takes(gateway, obsproto.GatewayKeyIssuer, obsproto.GatewayKeyAudience))
+	assert.False(t, takes(gateway, obsproto.GatewayKeyIssuer), "a gateway key with no audience")
+	assert.False(t, takes(gateway, obsproto.GatewayKeyIssuer, obsproto.AgentKeyAudience), "a gateway key with the span key audience")
+	assert.False(t, takes(gateway, obsproto.AgentKeyIssuer, obsproto.AgentKeyAudience), "a span key on the gateway port")
+}
+
 // TestCollectorGatewayIntake: port 4319 takes gateway keys alone, checked
 // against the same keys URL as agent keys with an exact issuer and audience,
 // so neither port takes the other's keys, and keeps only the gateway's top
@@ -429,8 +473,9 @@ func TestCollectorGatewayIntake(t *testing.T) {
 	assert.Equal(t, []any{map[string]any{
 		"issuer_url": obsproto.GatewayKeyIssuer, "audience": obsproto.GatewayKeyAudience, "jwks_url": cfg.KeysURL,
 	}}, dig(t, c, "extensions", "oidc/gateway", "providers"))
-	assert.Equal(t, []any{map[string]any{"issuer_url": obsproto.AgentKeyIssuer, "jwks_url": cfg.KeysURL, "ignore_audience": true}},
-		dig(t, c, "extensions", "oidc", "providers"))
+	assert.Equal(t, []any{map[string]any{
+		"issuer_url": obsproto.AgentKeyIssuer, "audience": obsproto.AgentKeyAudience, "jwks_url": cfg.KeysURL,
+	}}, dig(t, c, "extensions", "oidc", "providers"))
 	assert.NotEqual(t, obsproto.AgentKeyIssuer, obsproto.GatewayKeyIssuer)
 	assert.Equal(t, map[string]any{"authenticator": "oidc"}, dig(t, c, "receivers", "otlp", "protocols", "http", "auth"))
 

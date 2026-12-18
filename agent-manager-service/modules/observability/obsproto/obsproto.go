@@ -51,6 +51,10 @@ const ScopeChannel = "channel"
 // for agents, which the collector's port 4318 accepts.
 const AgentKeyIssuer = "amp-obs-plane"
 
+// AgentKeyAudience is a span key's audience, which the collector's port 4318
+// checks.
+const AgentKeyAudience = "amp-agent-spans"
+
 // PathKeys is where observability-query serves its public keys, with no
 // sign-in: the collector's keys URL.
 const PathKeys = "/keys"

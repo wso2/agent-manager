@@ -689,7 +689,8 @@ func verifiesAt(t *testing.T, signer *query.Signer, token string) bool {
 		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, x...), y...))
 		require.NoError(t, err)
 		_, err = jwt.Parse(token, func(*jwt.Token) (any, error) { return pub, nil },
-			jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.AgentKeyIssuer), jwt.WithExpirationRequired())
+			jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.AgentKeyIssuer),
+			jwt.WithAudience(obsproto.AgentKeyAudience), jwt.WithExpirationRequired())
 		if err == nil {
 			return true
 		}
@@ -736,9 +737,10 @@ func TestObservabilitySpanKeys(t *testing.T) {
 	assert.Equal(t, int64(720*3600), key.ExpiresAt-key.IssuedAt)
 	assert.True(t, verifiesAt(t, signer, key.Token), "the span key doesn't verify at the keys URL")
 
-	// Its claims name the agent, under the plane's issuer.
+	// Its claims name the agent, under the plane's issuer and audience.
 	claims := claimsOf(t, key.Token)
 	assert.Equal(t, obsproto.AgentKeyIssuer, claims["iss"])
+	assert.Equal(t, []any{obsproto.AgentKeyAudience}, claims["aud"])
 	assert.Equal(t, w.a.id, claims["org_id"])
 	assert.Equal(t, w.a.projectID, claims["project_uid"])
 	assert.Equal(t, w.a.agentID, claims["component_uid"])

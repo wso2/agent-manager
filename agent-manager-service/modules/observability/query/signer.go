@@ -284,6 +284,7 @@ func (s *Signer) SignAgentKey(k AgentKey, lifetime time.Duration) (string, error
 	tok := jwt.NewWithClaims(jwt.SigningMethodES256, agentKeyClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer: obsproto.AgentKeyIssuer, Subject: k.Agent, ID: uuid.NewString(),
+			Audience: jwt.ClaimStrings{obsproto.AgentKeyAudience},
 			IssuedAt: jwt.NewNumericDate(now), NotBefore: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(lifetime)),
 		},
 		ComponentUID: k.AgentID, EnvironmentUID: k.EnvironmentID, ProjectUID: k.ProjectID, OrgID: k.OrgID,

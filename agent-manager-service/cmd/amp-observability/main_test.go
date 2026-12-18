@@ -370,8 +370,9 @@ func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 		t.Errorf("exporter = %v, want %v", got, want)
 	}
 	p := oidcProvider(t, c)
-	if p["issuer_url"] != obsproto.AgentKeyIssuer || p["jwks_url"] != "https://query.example.com/keys" || p["public_keys_file"] != nil {
-		t.Errorf("provider = %v, want observability-query's issuer and the configured keys URL only", p)
+	if p["issuer_url"] != obsproto.AgentKeyIssuer || p["audience"] != obsproto.AgentKeyAudience ||
+		p["jwks_url"] != "https://query.example.com/keys" || p["public_keys_file"] != nil || len(p) != 3 {
+		t.Errorf("provider = %v, want observability-query's issuer and audience and the configured keys URL only", p)
 	}
 	conf, err := os.ReadFile(filepath.Join(dir, "collector", "config.yaml"))
 	if err != nil {

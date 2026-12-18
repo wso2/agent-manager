@@ -250,8 +250,9 @@ func RenderCollectorConfig(cfg Config) ([]byte, error) {
 func render(name, text string, data any) ([]byte, error) {
 	tmpl, err := template.New(name).Option("missingkey=error").Funcs(template.FuncMap{
 		"q": initfiles.Quote, "indent": indent, "labelClaims": labelClaims,
-		"agentKeyIssuer": func() string { return obsproto.AgentKeyIssuer },
-		"gateway":        func() gatewayKey { return gatewayKeySpec },
+		"agentKeyIssuer":   func() string { return obsproto.AgentKeyIssuer },
+		"agentKeyAudience": func() string { return obsproto.AgentKeyAudience },
+		"gateway":          func() gatewayKey { return gatewayKeySpec },
 	}).Parse(text)
 	if err != nil {
 		return nil, err
