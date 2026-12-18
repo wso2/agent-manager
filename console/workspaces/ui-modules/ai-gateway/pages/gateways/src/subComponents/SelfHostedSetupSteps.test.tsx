@@ -58,9 +58,9 @@ vi.mock("@agent-management-platform/api-client", () => ({
 // The block itself (copy feedback, failures) is tested in shared-component; here, what
 // each step shows and what it copies.
 vi.mock("@agent-management-platform/shared-component", () => ({
-  getAgentManagerUrl: () => "https://amp.example.com",
+  getAgentManagerUrl: () => "https://acp.example.com",
   getInstalledChartVersion: () => "2.0.0-m1",
-  getAmpChartRegistry: () => "",
+  getAcpChartRegistry: () => "",
   shellQuote: (value: string) => `'${value.replace(/'/g, `'"'"'`)}'`,
   CommandBlock: ({
     display,
@@ -122,7 +122,7 @@ describe("SelfHostedSetupSteps", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/controlPlane\.url='https:\/\/localhost:9243'/)).toBeInTheDocument();
     expect(
-      screen.getByText(/amp\.jwksUrl='https:\/\/amp\.example\.com\/auth\/external\/jwks\.json'/),
+      screen.getByText(/acp\.jwksUrl='https:\/\/acp\.example\.com\/auth\/external\/jwks\.json'/),
     ).toBeInTheDocument();
     expect(screen.getByText(/listener\.host='gw\.example\.com'/)).toBeInTheDocument();
     expect(

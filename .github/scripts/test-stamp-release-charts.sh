@@ -28,7 +28,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/repo"
 cp -R "$REPO_ROOT/deployments" "$REPO_ROOT/.github" "$work/repo/"
-rm -rf "$work/repo/deployments/helm/amp/charts" "$work/repo/deployments/helm/amp/Chart.lock"
+rm -rf "$work/repo/deployments/helm/acp/charts" "$work/repo/deployments/helm/acp/Chart.lock"
 cd "$work/repo"
 fail=0
 check() { # check <description> <command...>
@@ -45,44 +45,54 @@ gateway_tag="$(tr -d '[:space:]' <deployments/gateway-version)"
 # A pre-release: the docs check passes without the network.
 bash .github/scripts/stamp-release.sh "$version" ghcr.io/wso2 >/dev/null
 check "gateway chart version stamped" grep -qx "version: $version" deployments/helm/gateway/Chart.yaml
-check "product chart version stamped" grep -qx "version: $version" deployments/helm/amp/Chart.yaml
-check "product chart's gateway dependency stamped" grep -qx "    version: $version" deployments/helm/amp/Chart.yaml
+check "product chart version stamped" grep -qx "version: $version" deployments/helm/acp/Chart.yaml
+check "product chart's gateway dependency stamped" grep -qx "    version: $version" deployments/helm/acp/Chart.yaml
 check "gateway appVersion" grep -qx "appVersion: \"$gateway_tag\"" deployments/helm/gateway/Chart.yaml
-check "observability chart version stamped" grep -qx "version: $version" deployments/helm/amp-observability/Chart.yaml
-check "observability chart image pinned" test "$(sed -n '/^image:/,/^[^ ]/p' deployments/helm/amp-observability/values.yaml |
-	grep -cxE "  (repository: ghcr.io/wso2/amp-observability|tag: v$version)")" = 2
+check "observability chart version stamped" grep -qx "version: $version" deployments/helm/acp-observability/Chart.yaml
+check "observability chart image pinned" test "$(sed -n '/^image:/,/^[^ ]/p' deployments/helm/acp-observability/values.yaml |
+	grep -cxE "  (repository: ghcr.io/wso2/acp-observability|tag: v$version)")" = 2
+check "observability chart runner image pinned" test "$(sed -n '/^runner:/,/^[^ ]/p' deployments/helm/acp-observability/values.yaml |
+	grep -cxE "    (repository: ghcr.io/wso2/amp-evaluation-runner|tag: v$version)")" = 2
+for f in deployments/compose/.env.example deployments/compose/observability/.env.example; do
+	check "$f runner image pinned" grep -qx "ACP_EVALUATION_RUNNER_IMAGE=ghcr.io/wso2/amp-evaluation-runner:v$version" "$f"
+done
+for f in deployments/compose/docker-compose.evaluation.yml deployments/compose/observability/docker-compose.evaluation.yml; do
+	check "$f takes the runner image from .env" grep -qF "image: \${ACP_EVALUATION_RUNNER_IMAGE:-" "$f"
+done
 check "product chart's scanner image pinned" \
-	grep -qx "    scannerImage: ghcr.io/wso2/acp-agent-discovery-scanner:v$version" deployments/helm/amp/values.yaml
+	grep -qx "    scannerImage: ghcr.io/wso2/acp-agent-discovery-scanner:v$version" deployments/helm/acp/values.yaml
 check "bundle's scanner image pinned" \
 	grep -qx "ACP_AGENT_DISCOVERY_SCANNER_IMAGE=ghcr.io/wso2/acp-agent-discovery-scanner:v$version" deployments/compose/.env.example
 # The release commit's chart builds as the docs say: no stale lock to refuse it.
-check "product chart builds at the release version" helm dependency build deployments/helm/amp >/dev/null
+check "product chart builds at the release version" helm dependency build deployments/helm/acp >/dev/null
 
 bash .github/scripts/package-charts.sh "$version" out >/dev/null
-check "product package" test -f "out/amp-$version.tgz"
+check "product package" test -f "out/acp-$version.tgz"
 # The gateway chart ships only inside the product chart; the observability
 # data plane's chart beside it.
-check "the product and observability charts are packaged" test "$(ls out | tr '\n' ' ')" = "amp-$version.tgz amp-observability-$version.tgz "
-if [ -f "out/amp-$version.tgz" ]; then
+check "the product and observability charts are packaged" test "$(ls out | tr '\n' ' ')" = "acp-$version.tgz acp-observability-$version.tgz "
+if [ -f "out/acp-$version.tgz" ]; then
 	check "bundled gateway appVersion" \
-		grep -qxE "appVersion: \"?$gateway_tag\"?" <<<"$(tar -xzOf "out/amp-$version.tgz" amp/charts/gateway/Chart.yaml)"
+		grep -qxE "appVersion: \"?$gateway_tag\"?" <<<"$(tar -xzOf "out/acp-$version.tgz" acp/charts/gateway/Chart.yaml)"
 	check "product package bundles the gateway chart" \
-		grep -qx "version: $version" <<<"$(tar -xzOf "out/amp-$version.tgz" amp/charts/gateway/Chart.yaml)"
-	check "product package appVersion" test "$(helm show chart "out/amp-$version.tgz" | sed -n 's/^appVersion: //p')" = "$version"
+		grep -qx "version: $version" <<<"$(tar -xzOf "out/acp-$version.tgz" acp/charts/gateway/Chart.yaml)"
+	check "product package appVersion" test "$(helm show chart "out/acp-$version.tgz" | sed -n 's/^appVersion: //p')" = "$version"
 fi
-if [ -f "out/amp-observability-$version.tgz" ]; then
+if [ -f "out/acp-observability-$version.tgz" ]; then
 	check "observability package appVersion" \
-		test "$(helm show chart "out/amp-observability-$version.tgz" | sed -n 's/^appVersion: //p')" = "$version"
+		test "$(helm show chart "out/acp-observability-$version.tgz" | sed -n 's/^appVersion: //p')" = "$version"
 	check "observability package runs the pinned image" \
-		grep -qx "  repository: ghcr.io/wso2/amp-observability" <<<"$(helm show values "out/amp-observability-$version.tgz")"
+		grep -qx "  repository: ghcr.io/wso2/acp-observability" <<<"$(helm show values "out/acp-observability-$version.tgz")"
+	check "observability package runs the pinned runner image" \
+		grep -qx "    repository: ghcr.io/wso2/amp-evaluation-runner" <<<"$(helm show values "out/acp-observability-$version.tgz")"
 fi
 
 # Packaging again at another version (a promotion) restamps both charts.
 bash .github/scripts/package-charts.sh 2.0.0 out2 >/dev/null
-check "promoted: the product and observability charts" test "$(ls out2 | tr '\n' ' ')" = "amp-2.0.0.tgz amp-observability-2.0.0.tgz "
-if [ -f out2/amp-2.0.0.tgz ]; then
+check "promoted: the product and observability charts" test "$(ls out2 | tr '\n' ' ')" = "acp-2.0.0.tgz acp-observability-2.0.0.tgz "
+if [ -f out2/acp-2.0.0.tgz ]; then
 	check "promoted product package bundles the gateway chart" \
-		grep -qx "version: 2.0.0" <<<"$(tar -xzOf out2/amp-2.0.0.tgz amp/charts/gateway/Chart.yaml)"
+		grep -qx "version: 2.0.0" <<<"$(tar -xzOf out2/acp-2.0.0.tgz acp/charts/gateway/Chart.yaml)"
 else
 	echo "FAIL promoted product package" >&2
 	fail=1

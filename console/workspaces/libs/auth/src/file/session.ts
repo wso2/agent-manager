@@ -26,7 +26,7 @@ import type { UserInfo } from '../types';
  * the SDK's to change, and a half-written imitation of it would be read back
  * by SDK code that assumes fields we never set.
  */
-const STORAGE_KEY = 'amp.file-auth.session';
+const STORAGE_KEY = 'acp.file-auth.session';
 
 /**
  * Treat a token as expired slightly early, so one that passes the check here
@@ -179,7 +179,7 @@ export const userInfoFromClaims = (
 
 /**
  * The login endpoint is mounted at the server root, beside the JWKS and
- * well-known routes — not under the `/api/v1` prefix the resource API uses.
+ * well-known routes — not under the `/api/v2` prefix the resource API uses.
  */
 export const loginEndpoint = (): string =>
   `${(globalConfig?.apiBaseUrl ?? '').replace(/\/+$/, '')}/auth/login`;

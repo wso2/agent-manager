@@ -147,10 +147,10 @@ export function OxygenLayout() {
         © {new Date().getFullYear()} Choreo Labs LLC.
       </Footer.Copyright>
       {
-        globalConfig.ampVersion && [
+        globalConfig.acpVersion && [
           <Footer.Divider key="footer-divider" />,
           <Footer.Version key="footer-version">
-            {`${globalConfig.ampVersion}`}
+            {`${globalConfig.acpVersion}`}
           </Footer.Version>,
         ]
       }

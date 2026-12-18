@@ -74,7 +74,7 @@ import { formatNextRun } from "./utils/monitorFormUtils";
 import PerformanceByEvaluatorCard from "./subComponents/PerformanceByEvaluatorCard";
 import ScoreBreakdownCard from "./subComponents/ScoreBreakdownCard";
 import {
-  isQueryUnreachable,
+  isControllerUnreachable,
   useGetMonitor,
   useGroupedScores,
   useListMonitorRuns,
@@ -230,13 +230,13 @@ export const ViewMonitorComponent: React.FC = () => {
 
   // Same query as the run summary's, so it adds no request.
   const { error: runsError } = useListMonitorRuns(readParams, { limit: 3 });
-  const planeAway = isQueryUnreachable(scoresError) || isQueryUnreachable(runsError);
+  const planeAway = isControllerUnreachable(scoresError) || isControllerUnreachable(runsError);
 
-  // The last ended run, as Agent Manager holds it.
+  // The last ended run, as ACP holds it.
   const latestFailure =
     monitorData?.latestRun?.status === "failed" ? monitorData.latestRun.errorMessage : undefined;
 
-  // Alert rules come from Agent Manager, so they show while observability-query is away.
+  // Alert rules come from ACP, so they show while observability-controller is away.
   const eventsEnabled = useEventsEnabled();
   const hasAlertRules =
     monitorData?.evaluators?.some((e) => e.alertBelow !== undefined) ?? false;
@@ -528,7 +528,7 @@ export const ViewMonitorComponent: React.FC = () => {
                     </Menu>
                   </>
                 )}
-                {/* While observability-query is away, the notice's Try again refreshes. */}
+                {/* While observability-controller is away, the notice's Try again refreshes. */}
                 {!planeAway && (
                   <IconButton
                     size="small"

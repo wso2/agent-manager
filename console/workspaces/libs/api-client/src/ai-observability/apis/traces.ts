@@ -30,23 +30,29 @@ import type {
 } from "@agent-management-platform/types";
 import type { TraceReader } from "./traceAccess";
 
-/** What a trace call says when observability-query gives no answer at all. */
-const QUERY_UNREACHABLE =
-  "observability-query is not reachable, or doesn't allow this console's address";
+/** What a trace call says when observability-controller gives no answer at all. */
+const CONTROLLER_UNREACHABLE =
+  "observability-controller is not reachable, or doesn't allow this console's address";
 
-/** Gateway statuses: observability-query, or a proxy in front of it, could not serve. */
+/** Gateway statuses: observability-controller, or a proxy in front of it, could not serve. */
 const UNAVAILABLE = new Set([502, 503, 504]);
 
 /**
- * Whether observability-query itself didn't answer: no response came back, or a 502, 503
- * or 504. A failed Agent Manager lookup before the call is not this.
+ * Whether observability-controller itself didn't answer: no response came back, or a 502, 503
+ * or 504. A failed ACP lookup before the call is not this.
  */
-export function isQueryUnreachable(error: unknown): boolean {
+export function isControllerUnreachable(error: unknown): boolean {
   return (error as { unreachable?: unknown } | null | undefined)?.unreachable === true;
 }
 
-/** GETs path from observability-query with the user token and no cookies. */
-export async function queryGET(
+/** Where observability-controller serves its trace, score and run routes, under its URL. */
+const CONTROLLER_API = "/api/v1";
+
+/**
+ * GETs path, under CONTROLLER_API, from observability-controller with the user token and
+ * no cookies.
+ */
+export async function controllerGET(
   path: string,
   searchParams: Record<string, string | string[]>,
   reader: TraceReader,
@@ -57,17 +63,17 @@ export async function queryGET(
   for (const [key, value] of Object.entries(searchParams)) {
     for (const item of Array.isArray(value) ? value : [value]) query.append(key, item);
   }
-  const res = await fetchWithBackendToken(`${queryUrl.replace(/\/+$/, "")}${path}?${query.toString()}`, {
+  const res = await fetchWithBackendToken(`${queryUrl.replace(/\/+$/, "")}${CONTROLLER_API}${path}?${query.toString()}`, {
     method: "GET",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     credentials: "omit",
   }).catch((cause: unknown) => {
     // A cancelled request stays an abort; any other rejection means no response came back.
     if ((cause as Error | undefined)?.name === "AbortError") throw cause;
-    throw Object.assign(new Error(QUERY_UNREACHABLE), { cause, unreachable: true });
+    throw Object.assign(new Error(CONTROLLER_UNREACHABLE), { cause, unreachable: true });
   });
   if (!res.ok) {
-    // observability-query's error body says why, as {"message": "..."}.
+    // observability-controller's error body says why, as {"message": "...", "code": "..."}.
     const body = await res.json().catch(() => undefined);
     const message =
       typeof body?.message === "string" && body.message
@@ -90,26 +96,26 @@ interface ModuleTracePagination {
 }
 
 interface ModuleTraceList {
-  traces?: TraceOverview[];
+  list?: TraceOverview[];
   pagination?: ModuleTracePagination;
 }
 
 interface ModuleTraceExport {
-  traces?: FullTrace[];
+  list?: FullTrace[];
   pagination?: ModuleTracePagination;
   spansTruncated?: boolean;
   failedTraceIds?: string[];
 }
 
 interface ModuleSpanList {
-  spans?: TraceSpanSummary[];
+  list?: TraceSpanSummary[];
   pagination?: { limit?: number; total?: number };
   scores?: TraceScoresResponse;
 }
 
 /** The module's trace list as the trace page reads it. */
 export function toTraceList(body: ModuleTraceList): TraceListResponse {
-  const traces = body.traces ?? [];
+  const traces = body.list ?? [];
   const page = body.pagination ?? {};
   return {
     traces,
@@ -120,7 +126,7 @@ export function toTraceList(body: ModuleTraceList): TraceListResponse {
 
 /** The module's trace export as the export file holds it. */
 export function toTraceExport(body: ModuleTraceExport): TraceExportResponse {
-  const traces = body.traces ?? [];
+  const traces = body.list ?? [];
   const page = body.pagination ?? {};
   return {
     traces,
@@ -132,7 +138,7 @@ export function toTraceExport(body: ModuleTraceExport): TraceExportResponse {
 
 /** The module's span list as the trace drawer reads it. */
 export function toSpanList(body: ModuleSpanList): TraceSpanSummaryListResponse {
-  const spans = body.spans ?? [];
+  const spans = body.list ?? [];
   const list: TraceSpanSummaryListResponse = {
     spans,
     totalCount: body.pagination?.total ?? spans.length,
@@ -233,7 +239,7 @@ export async function getTraceList(
   if (cursor) searchParams.cursor = cursor;
   if (includeScores) searchParams.includeScores = "true";
 
-  const res = await queryGET("/traces", searchParams, reader);
+  const res = await controllerGET("/traces", searchParams, reader);
   return toTraceList(await res.json());
 }
 
@@ -260,7 +266,7 @@ export async function exportTraces(
   if (sortOrder) searchParams.sortOrder = sortOrder;
   Object.assign(searchParams, traceFilterSearchParams(filters));
 
-  const res = await queryGET("/traces/export", searchParams, reader);
+  const res = await controllerGET("/traces/export", searchParams, reader);
   return toTraceExport(await res.json());
 }
 
@@ -289,7 +295,7 @@ export async function listTraceSpans(
   if (sortOrder) searchParams.sortOrder = sortOrder;
   if (includeScores) searchParams.includeScores = "true";
 
-  const res = await queryGET(`/traces/${encodeURIComponent(traceId)}/spans`, searchParams, reader);
+  const res = await controllerGET(`/traces/${encodeURIComponent(traceId)}/spans`, searchParams, reader);
   return toSpanList(await res.json());
 }
 
@@ -301,7 +307,7 @@ export async function getSpanDetail(
   assertRequired(traceId, "traceId");
   assertRequired(spanId, "spanId");
 
-  const res = await queryGET(
+  const res = await controllerGET(
     `/traces/${encodeURIComponent(traceId)}/spans/${encodeURIComponent(spanId)}`,
     {},
     reader,

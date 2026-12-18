@@ -1,0 +1,15 @@
+resource_type: role
+id: acp-role-admin
+name: ACP Admin
+description: Full administrative access to all ACP resources
+ouHandle: default
+permissions:
+  - resourceServerId: acp-resource-server
+    permissions: {{ json (rolePermissions "ACP Admin") }}
+  - resourceServerId: "acp-mcp-resource-srv"
+    permissions: {{ json (rolePermissions "ACP Admin" "acp-mcp-resource-srv") }}
+assignments:
+  - id: acp-api-client
+    type: app
+  - id: acp-admins
+    type: group

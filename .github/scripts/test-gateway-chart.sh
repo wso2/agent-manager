@@ -17,7 +17,7 @@
 
 # test-gateway-chart.sh — renders the AI Gateway chart (deployments/helm/gateway)
 # with helm template and checks what it renders: names that follow the release,
-# the settings it refuses, how it trusts Agent Manager, and the Secrets hook.
+# the settings it refuses, how it trusts ACP, and the Secrets hook.
 #
 # Needs helm. Runs from any directory; changes nothing.
 # The patterns below match the rendered scripts literally.
@@ -44,8 +44,8 @@ check() { # check <description> <command...>
 
 # The settings a standalone gateway needs.
 base=(
-	--set controlPlane.url=https://amp.example.com:9243
-	--set amp.jwksUrl=https://amp.example.com/auth/external/jwks.json
+	--set controlPlane.url=https://acp.example.com:9243
+	--set acp.jwksUrl=https://acp.example.com/auth/external/jwks.json
 	--set listener.host=gw.example.com
 )
 token=(--set controlPlane.token.existingSecret=gw-token)
@@ -103,7 +103,7 @@ a="$(render gw-a)"
 b="$(render gw-b)"
 check "names-follow-release: controller" grep -qx 'Deployment gw-a-gateway-controller' <<<"$(names "$a")"
 check "names-follow-release: runtime" grep -qx 'Deployment gw-a-gateway-runtime' <<<"$(names "$a")"
-none "names-follow-release: no amp-gateway" "$a" amp-gateway
+none "names-follow-release: no acp-gateway" "$a" acp-gateway
 shared="$(comm -12 <(names "$a" | sort -u) <(names "$b" | sort -u))"
 check "two-releases-no-shared-names: $shared" test -z "$shared"
 check "names-follow-release: a release named like a gateway" grep -qx 'Deployment my-gateway-gateway-controller' <<<"$(names "$(render my-gateway)")"
@@ -115,33 +115,33 @@ check "names-follow-release: fullnameOverride" grep -qx 'Deployment edge-control
 
 # --- controlPlane.url ------------------------------------------------------
 refuses "controlplane-url-required" controlPlane.url "${token[@]}" \
-	--set amp.jwksUrl=https://amp.example.com/auth/external/jwks.json --set listener.host=gw
-for url in amp:9243 http://amp:9243 https://amp:9243/x https://amp; do
+	--set acp.jwksUrl=https://acp.example.com/auth/external/jwks.json --set listener.host=gw
+for url in acp:9243 http://acp:9243 https://acp:9243/x https://acp; do
 	refuses "controlplane-url-rejects $url" controlPlane.url "${token[@]}" \
-		--set "controlPlane.url=$url" --set amp.jwksUrl=https://amp.example.com/auth/external/jwks.json --set listener.host=gw
+		--set "controlPlane.url=$url" --set acp.jwksUrl=https://acp.example.com/auth/external/jwks.json --set listener.host=gw
 done
-check "controlplane-host" grep -qx '    host = "amp.example.com:9243"' <<<"$(toml "$a")"
+check "controlplane-host" grep -qx '    host = "acp.example.com:9243"' <<<"$(toml "$a")"
 check "controlplane-url-tpl" grep -qx '    host = "gw-a.ns.svc:9243"' \
 	<<<"$(toml "$(render gw-a --namespace ns --set 'controlPlane.url=https://{{ .Release.Name }}.{{ .Release.Namespace }}.svc:9243')")"
 
 # --- trust -----------------------------------------------------------------
 check "trust-default-system-store: verify" test "$(cpskip "$(toml "$a")")" = false
 none "trust-default-system-store: no CA" "$a" -e SSL_CERT_DIR -e controlplane-ca
-ca="$(render gw-a --set controlPlane.caSecret=amp-ca)"
-check "trust-ca-secret: volume" grep -q 'secretName: "amp-ca"' <<<"$ca"
+ca="$(render gw-a --set controlPlane.caSecret=acp-ca)"
+check "trust-ca-secret: volume" grep -q 'secretName: "acp-ca"' <<<"$ca"
 check "trust-ca-secret: mounted" grep -q 'mountPath: /etc/gateway/controlplane-ca' <<<"$ca"
 check "trust-ca-secret: trusted" grep -q 'value: "/etc/ssl/certs:/etc/gateway/controlplane-ca"' <<<"$ca"
 check "trust-ca-secret: still verifies" test "$(cpskip "$(toml "$ca")")" = false
 skip="$(render gw-a --set controlPlane.insecureSkipVerify=true)"
 check "trust-skip-explicit" test "$(cpskip "$(toml "$skip")")" = true
-check "trust-ca-wins-over-skip" test "$(cpskip "$(toml "$(render gw-a --set controlPlane.insecureSkipVerify=true --set controlPlane.caSecret=amp-ca)")")" = false
+check "trust-ca-wins-over-skip" test "$(cpskip "$(toml "$(render gw-a --set controlPlane.insecureSkipVerify=true --set controlPlane.caSecret=acp-ca)")")" = false
 check "trust-skip-explicit: jwks" grep -q 'skipTlsVerify = true' <<<"$(toml "$skip")"
 check "trust-default: jwks verified" grep -q 'skipTlsVerify = false' <<<"$(toml "$a")"
 
 # --- key managers ----------------------------------------------------------
-refuses "jwks-required" amp.jwksUrl "${token[@]}" --set controlPlane.url=https://amp:9243 --set listener.host=gw
-check "jwks-keymanager issuer" grep -q 'issuer = "agent-manager-service"' <<<"$(toml "$a")"
-check "jwks-keymanager uri" grep -q 'uri = "https://amp.example.com/auth/external/jwks.json"' <<<"$(toml "$a")"
+refuses "jwks-required" acp.jwksUrl "${token[@]}" --set controlPlane.url=https://acp:9243 --set listener.host=gw
+check "jwks-keymanager issuer" grep -q 'issuer = "acp"' <<<"$(toml "$a")"
+check "jwks-keymanager uri" grep -q 'uri = "https://acp.example.com/auth/external/jwks.json"' <<<"$(toml "$a")"
 none "thunder-optional: absent" "$(toml "$a")" ThunderKeyManager
 th="$(toml "$(render gw-a --set thunder.issuer=https://thunder.example.com/oauth2/token --set thunder.jwksUrl=https://thunder.example.com/oauth2/jwks)")"
 check "thunder-optional: present" grep -q 'name = "ThunderKeyManager"' <<<"$th"
@@ -149,13 +149,13 @@ check "thunder-optional: issuer" grep -q 'issuer = "https://thunder.example.com/
 check "thunder-optional: jwks" grep -q 'uri = "https://thunder.example.com/oauth2/jwks"' <<<"$th"
 refuses "thunder-optional: issuer alone" thunder.jwksUrl "${base[@]}" "${token[@]}" --set thunder.issuer=https://thunder.example.com/oauth2/token
 refuses "thunder-optional: jwks alone" thunder.issuer "${base[@]}" "${token[@]}" --set thunder.jwksUrl=https://thunder.example.com/oauth2/jwks
-refuses "listener-host-required" listener.host "${token[@]}" --set controlPlane.url=https://amp:9243 --set amp.jwksUrl=http://amp:8080/j
+refuses "listener-host-required" listener.host "${token[@]}" --set controlPlane.url=https://acp:9243 --set acp.jwksUrl=http://acp:8080/j
 km="$(mktemp)"
 printf 'config:\n  policy_configurations:\n    jwtauth_v1:\n      keymanagers:\n        - name: mine\n          issuer: https://idp.example.com\n          jwks:\n            remote:\n              uri: https://idp.example.com/jwks\n' >"$km"
 own_km="$(toml "$(render gw-a -f "$km")")"
 rm -f "$km"
 check "own key managers kept" grep -q 'name = "mine"' <<<"$own_km"
-check "own key managers kept beside Agent Manager's" grep -q 'issuer = "agent-manager-service"' <<<"$own_km"
+check "own key managers kept beside ACP's" grep -q 'issuer = "acp"' <<<"$own_km"
 check "mcpauth gatewayhost" grep -q 'gatewayhost = "gw.example.com"' <<<"$(toml "$a")"
 
 # --- trimmed ---------------------------------------------------------------
@@ -227,10 +227,10 @@ check "secrets-hook: restricted" grep -q 'readOnlyRootFilesystem: true' <<<"$(jo
 # Two long releases that share their first 47 characters keep distinct names.
 la="$(printf 'q%.0s' $(seq 50))a"; lb="$(printf 'q%.0s' $(seq 50))b"
 check "long-names-distinct" test "$(names "$(render "$la")" | grep '^Deployment' | sort)" != "$(names "$(render "$lb")" | grep '^Deployment' | sort)"
-check "short-names-unchanged" grep -qx 'Deployment amp-gateway-controller' <<<"$(names "$(render amp)")"
+check "short-names-unchanged" grep -qx 'Deployment acp-gateway-controller' <<<"$(names "$(render acp)")"
 # A port out of range is refused.
 refuses "controlplane-url-port-range" controlPlane.url "${token[@]}" \
-	--set controlPlane.url=https://amp.example.com:70000 --set amp.jwksUrl=http://a/j --set listener.host=gw
+	--set controlPlane.url=https://acp.example.com:70000 --set acp.jwksUrl=http://a/j --set listener.host=gw
 # cert-manager: localhost only for the chart's self-signed Issuer.
 none "cert-manager: no localhost for your issuer" "$(render gw-a --set certManager.enabled=true --set certManager.issuerRef.name=letsencrypt --set certManager.issuerRef.kind=ClusterIssuer)" -- '- "localhost"'
 check "cert-manager: localhost for the self-signed issuer" grep -q -- '- "localhost"' <<<"$cm"
@@ -247,7 +247,7 @@ check "pricing checksum: runtime" grep -q 'checksum/llm-pricing:' <<<"$(doc_of "
 # An llm_cost_v1 override is written once.
 check "llm_cost_v1 once" test "$(grep -c 'policy_configurations.llm_cost_v1\]' <<<"$(toml "$(render gw-a --set config.policy_configurations.llm_cost_v1.pricing_file=/x.json)")")" = 1
 check "llm_cost_v1 override kept" grep -q 'pricing_file = "/x.json"' <<<"$(toml "$(render gw-a --set config.policy_configurations.llm_cost_v1.pricing_file=/x.json)")"
-# ThunderID's key set is verified even when Agent Manager's certificate is not.
+# ThunderID's key set is verified even when ACP's certificate is not.
 thi="$(toml "$(render gw-a --set controlPlane.insecureSkipVerify=true --set thunder.issuer=https://t.example.com --set thunder.jwksUrl=https://t.example.com/jwks)")"
 check "thunder verified" test "$(grep -c 'skipTlsVerify = true' <<<"$thi")" = 1
 # Selector values stay strings.

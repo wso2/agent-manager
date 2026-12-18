@@ -33,10 +33,10 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpPUT: vi.fn(),
 }));
 
-const PLANS = "/api/v1/subscription-plans";
+const PLANS = "/api/v2/subscription-plans";
 const getToken = async () => "jwt";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-const DOC = { apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "SubscriptionPlan" };
+const DOC = { apiVersion: "acp.choreolabs.com/v1", kind: "SubscriptionPlan" };
 const doc = (
   name: string,
   spec: Record<string, unknown> = { displayName: name },

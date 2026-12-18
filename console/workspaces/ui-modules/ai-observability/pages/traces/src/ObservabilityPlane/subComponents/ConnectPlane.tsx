@@ -126,8 +126,7 @@ export function ConnectPlane() {
   const isDirty = !credential && Object.values(values).some((v) => v.trim() !== "");
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   const locked = connect.isPending || !!credential;
-  const shown = planeCommands(CREDENTIAL_PLACEHOLDER);
-  const copied = planeCommands(credential ?? CREDENTIAL_PLACEHOLDER);
+  const shown = planeCommands();
 
   // Once the plane serves the organization, the setup's addresses and span keys are the plane's.
   useEffect(() => {
@@ -191,7 +190,7 @@ export function ConnectPlane() {
         <Step n={1} title="Download">
           <Text>
             The release&apos;s Docker Compose bundle carries the plane in its observability folder.
-            It pulls the amp-observability and OpenTelemetry collector images. The trace store is
+            It pulls the acp-observability and OpenTelemetry collector images. The trace store is
             your organization&apos;s own ClickHouse.
           </Text>
           <CommandBlock display={shown.download} copyLabel="download command" />
@@ -246,11 +245,21 @@ export function ConnectPlane() {
                 page.
               </Alert>
               <CommandBlock display={credential} copyLabel="credential" language="text" />
-              <Text>In the observability folder, write it to .env:</Text>
-              <CommandBlock display={shown.env} copyValue={copied.env} copyLabel=".env lines" />
+              <Text>In the observability folder, make .env:</Text>
+              <CommandBlock display={shown.env} copyLabel=".env command" />
               <Text>
-                In observability.yaml, one folder up, set this Agent Manager&apos;s host and your
-                ClickHouse:
+                Then add this line to .env in an editor, so the credential stays out of your shell
+                history:
+              </Text>
+              <CommandBlock
+                display={`${CREDENTIAL_ENV}=${CREDENTIAL_PLACEHOLDER}`}
+                copyValue={`${CREDENTIAL_ENV}=${credential}`}
+                copyLabel=".env line"
+                language="text"
+              />
+              <Text>
+                In observability.yaml, one folder up, set this ACP&apos;s host and your
+                ClickHouse, under the sections the file already has:
               </Text>
               <CommandBlock
                 display={shown.yaml}
@@ -258,8 +267,8 @@ export function ConnectPlane() {
                 language="yaml"
               />
               <Text>
-                If users sign in to Agent Manager through an identity provider, add its issuer and
-                audiences too, the same as Agent Manager uses:
+                If users sign in to ACP through an identity provider, add its issuer and
+                audiences under controller too, the same as ACP uses:
               </Text>
               <CommandBlock
                 display={shown.idp}
@@ -271,7 +280,7 @@ export function ConnectPlane() {
               </Text>
               <CommandBlock display={shown.setupSql} copyLabel="setup SQL commands" />
               <Text>
-                If Agent Manager&apos;s certificate is from a private CA, put the CA&apos;s PEM file
+                If ACP&apos;s certificate is from a private CA, put the CA&apos;s PEM file
                 in a folder named ca there and add:
               </Text>
               <CommandBlock display={shown.ca} copyLabel="CA folder line" />
@@ -279,7 +288,7 @@ export function ConnectPlane() {
           )}
           {credential === undefined && (
             <Text>
-              {`The credential goes in .env as ${CREDENTIAL_ENV}; the lines to copy show here once it is created.`}
+              {`The credential goes in .env as ${CREDENTIAL_ENV}; the line to copy shows here once it is created.`}
             </Text>
           )}
         </Step>
@@ -303,7 +312,7 @@ export function ConnectPlane() {
               <Stack direction="row" spacing={1.5} alignItems="center" role="status">
                 <CircularProgress size={20} aria-label="Waiting for your plane" />
                 <Text>
-                  Waiting for your plane to connect to Agent Manager. This updates by itself.
+                  Waiting for your plane to connect to ACP. This updates by itself.
                 </Text>
               </Stack>
               {plane.isError && (
@@ -322,9 +331,9 @@ export function ConnectPlane() {
               {slow && (
                 <Alert severity="info">
                   Your plane hasn&apos;t connected for a minute. On its machine, check that docker
-                  compose ps shows observability-query running, that .env has the credential above,
-                  and that it reaches Agent Manager. docker compose logs observability-query says
-                  why it can&apos;t connect.
+                  compose ps shows observability-controller running, that .env has the credential
+                  above, and that it reaches ACP. docker compose logs
+                  observability-controller says why it can&apos;t connect.
                 </Alert>
               )}
             </Stack>

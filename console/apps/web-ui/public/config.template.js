@@ -26,7 +26,7 @@ window.__RUNTIME_CONFIG__ = {
     afterSignOutUrl: '$SIGN_OUT_REDIRECT_URL',
     scopes: ('$AUTH_SCOPES'.trim() || 'openid profile email').split(/\s+/).filter(Boolean),
     // RFC 8707 resource indicator. Names the resource server a permission-bearing
-    // token binds to ("urn:wso2:amp"). Left empty the sign-in request is
+    // token binds to ("urn:wso2:acp"). Left empty the sign-in request is
     // byte-identical to before and the token audience stays the client_id.
     //
     // It has to reach /oauth2/authorize, not just /oauth2/token: the sign-in
@@ -44,8 +44,8 @@ window.__RUNTIME_CONFIG__ = {
     // the token endpoint as `resource=`, which Thunder rejects with
     // invalid_target "must be an absolute URI".
     //
-    // Only set this alongside the matching amp: scopes in AUTH_SCOPES, and only
-    // once the agent-manager-service audience allowlist (KEY_MANAGER_AUDIENCE)
+    // Only set this alongside the matching acp: scopes in AUTH_SCOPES, and only
+    // once the acp audience allowlist (KEY_MANAGER_AUDIENCE)
     // accepts the value — the token's aud becomes the resource server identifier
     // instead of the client_id.
     ...('$AUTH_RESOURCE'.trim() && {
@@ -80,7 +80,7 @@ window.__RUNTIME_CONFIG__ = {
   configDiscoveryBaseUrl: '$CONFIG_DISCOVERY_BASE_URL',
   gatewayControlPlaneUrl: '$GATEWAY_CONTROL_PLANE_URL',
   portalControlPlaneUrl: '$PORTAL_CONTROL_PLANE_URL',
-  ampVersion: '$AMP_VERSION',
+  acpVersion: '$ACP_VERSION',
   promptsBaseUrl: '$PROMPTS_BASE_URL',
   agentManagerInternalBaseUrl: '$AGENT_MANAGER_INTERNAL_BASE_URL',
   agentManagerInternalCpHost: '$AGENT_MANAGER_INTERNAL_CP_HOST',

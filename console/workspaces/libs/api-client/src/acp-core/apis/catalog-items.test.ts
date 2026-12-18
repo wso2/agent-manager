@@ -44,7 +44,7 @@ describe("listCatalogItems", () => {
         getToken,
       ),
     ).resolves.toEqual(body);
-    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/catalog-items", {
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v2/catalog-items", {
       token: "tok",
       searchParams: [
         ["project", "p1"],
@@ -59,7 +59,7 @@ describe("listCatalogItems", () => {
   it("sends no search params without a query", async () => {
     http.httpGET.mockResolvedValue(json({ count: 0, list: [] }));
     await listCatalogItems({ orgName: "o" });
-    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/catalog-items", {
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v2/catalog-items", {
       token: undefined,
       searchParams: undefined,
     });
@@ -80,7 +80,7 @@ describe("listAllCatalogItems", () => {
     const all = await listAllCatalogItems({ orgName: "o" }, getToken);
     expect(all.count).toBe(501);
     expect(all.list[all.list.length - 1]).toEqual(item("last"));
-    expect(http.httpGET).toHaveBeenLastCalledWith("/api/v1/catalog-items", {
+    expect(http.httpGET).toHaveBeenLastCalledWith("/api/v2/catalog-items", {
       token: "tok",
       searchParams: [["limit", "500"], ["offset", "500"]],
     });
@@ -100,7 +100,7 @@ describe("getCatalogAgent", () => {
   it("gets the agent with its project as a query param", async () => {
     http.httpGET.mockResolvedValue(json(item("my agent")));
     await getCatalogAgent({ orgName: "o", projName: "p1", agentName: "my agent" }, getToken);
-    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/catalog-items/agents/my%20agent", {
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v2/catalog-items/agents/my%20agent", {
       token: "tok",
       searchParams: { project: "p1" },
     });

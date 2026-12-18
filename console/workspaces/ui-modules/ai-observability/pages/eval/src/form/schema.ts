@@ -42,6 +42,7 @@ export function alertBelowError(text: string | undefined): string | undefined {
 }
 
 const evaluatorSchema: z.ZodType<MonitorEvaluator> = z.object({
+  name: z.string().optional(),
   identifier: z.string().trim().min(1, "Evaluator identifier is required"),
   displayName: z.string().trim().min(1, "Evaluator display name is required"),
   config: z.record(z.string(), z.unknown()).optional(),

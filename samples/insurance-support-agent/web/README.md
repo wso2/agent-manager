@@ -79,16 +79,16 @@ you change the dev server port, update the registration to match.
 
 ## Securing the agent
 
-Agent Manager does not sit in front of an external agent, so `oauth` mode needs
+ACP does not sit in front of an external agent, so `oauth` mode needs
 a proxy you run — an API gateway or reverse proxy that validates the bearer
 token against your identity provider's JWKS and forwards valid requests to the
 agent. Point `VITE_AGENT_URL` at that proxy.
 
 ### With ThunderID
 
-Agent Manager's Compose stack runs no identity provider, but its development
+ACP's Compose stack runs no identity provider, but its development
 ThunderID (`make up THUNDER=1` from a source checkout) runs at
-`http://thunder.amp.localhost:8080`.
+`http://thunder.acp.localhost:8080`.
 
 1. **Create an OAuth application in Thunder.** It must be a public client with
    PKCE — grant type `authorization_code`, token endpoint auth method `none`,

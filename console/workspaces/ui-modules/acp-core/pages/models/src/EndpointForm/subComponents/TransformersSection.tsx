@@ -97,7 +97,7 @@ export {};
 //   };
 //   const isDefault = isDefaultTransformerSet(format, transformers);
 //
-//   // Only the transformers AMP knows the template of can be placed on the endpoint.
+//   // Only the transformers ACP knows the template of can be placed on the endpoint.
 //   const placeable = (policies: GuardrailDefinition[]) =>
 //     policies.filter((p) => transformerEntryFor(p.name, transformerMajorVersion(p.version)));
 //   // A template already converted for can't take a second transformer.

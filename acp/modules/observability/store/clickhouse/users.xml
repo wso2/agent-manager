@@ -1,0 +1,129 @@
+<!--
+  ClickHouse users for the observability data plane's span table,
+  otel.otel_traces, and its score table, otel.acp_scores.
+  The install mounts this file into /etc/clickhouse-server/users.d/ and sets
+  the five passwords in ClickHouse's environment. Users defined in a file
+  can't be changed or granted more with SQL. An unset or empty password
+  variable leaves that user with no password, so the install must refuse to
+  start when any ACP_CLICKHOUSE_*_PASSWORD is empty. Each user logs in only
+  from loopback or a private network. `acp-observability init` writes a copy
+  with each password's SHA-256 hash instead, and each grant on
+  clickhouse.database (MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE).
+
+  acp_migrator  DDL on the otel database, for `acp-observability migrate`, and the schema
+                history it keeps. No reads or writes of spans or scores.
+  acp_writer    INSERT on the span table, for the OTel collector.
+  acp_reader    SELECT on the span and score tables and the schema history,
+                for observability-controller. Its profile, acp_reader_profile, is
+                read-only, stops a read after 25 s (observability-controller's
+                client gives up at 30 s), refuses a max_execution_time outside
+                1-25 s and cancels a read when the client disconnects.
+  acp_scorer    INSERT on the score table, for observability-controller to save
+                the scores of the monitor runs it scores. No reads, and no
+                writes of spans.
+  acp_cleaner   DELETE on the span and score tables, for observability-controller
+                to remove a deleted agent's spans and scores.
+
+  The grants name the otel database. Mounted as is with another
+  clickhouse.database, edit them to name it. A table the logins need is
+  granted here and nowhere else; acp-observability init's copy follows.
+-->
+<clickhouse>
+  <profiles>
+    <acp_reader_profile>
+      <!-- 2, not 1: the client sets its output format settings per request. -->
+      <readonly>2</readonly>
+      <max_execution_time>25</max_execution_time>
+      <cancel_http_readonly_queries_on_client_close>1</cancel_http_readonly_queries_on_client_close>
+      <constraints>
+        <max_execution_time><min>1</min><max>25</max></max_execution_time>
+      </constraints>
+    </acp_reader_profile>
+  </profiles>
+  <users>
+    <acp_migrator>
+      <password from_env="ACP_CLICKHOUSE_MIGRATOR_PASSWORD"/>
+      <networks>
+        <ip>127.0.0.1</ip>
+        <ip>::1</ip>
+        <ip>10.0.0.0/8</ip>
+        <ip>172.16.0.0/12</ip>
+        <ip>192.168.0.0/16</ip>
+        <ip>fc00::/7</ip>
+      </networks>
+      <profile>default</profile>
+      <quota>default</quota>
+      <grants>
+        <query>GRANT CREATE DATABASE, CREATE TABLE, DROP TABLE, ALTER COLUMN, ALTER INDEX, ALTER TTL, ALTER MATERIALIZE TTL, ALTER SETTINGS ON otel.*</query>
+        <query>GRANT SELECT, INSERT ON otel.acp_schema_migrations</query>
+      </grants>
+    </acp_migrator>
+    <acp_writer>
+      <password from_env="ACP_CLICKHOUSE_WRITER_PASSWORD"/>
+      <networks>
+        <ip>127.0.0.1</ip>
+        <ip>::1</ip>
+        <ip>10.0.0.0/8</ip>
+        <ip>172.16.0.0/12</ip>
+        <ip>192.168.0.0/16</ip>
+        <ip>fc00::/7</ip>
+      </networks>
+      <profile>default</profile>
+      <quota>default</quota>
+      <grants>
+        <query>GRANT INSERT ON otel.otel_traces</query>
+      </grants>
+    </acp_writer>
+    <acp_reader>
+      <password from_env="ACP_CLICKHOUSE_READER_PASSWORD"/>
+      <networks>
+        <ip>127.0.0.1</ip>
+        <ip>::1</ip>
+        <ip>10.0.0.0/8</ip>
+        <ip>172.16.0.0/12</ip>
+        <ip>192.168.0.0/16</ip>
+        <ip>fc00::/7</ip>
+      </networks>
+      <profile>acp_reader_profile</profile>
+      <quota>default</quota>
+      <grants>
+        <query>GRANT SELECT ON otel.otel_traces</query>
+        <query>GRANT SELECT ON otel.acp_schema_migrations</query>
+        <query>GRANT SELECT ON otel.acp_scores</query>
+      </grants>
+    </acp_reader>
+    <acp_scorer>
+      <password from_env="ACP_CLICKHOUSE_SCORER_PASSWORD"/>
+      <networks>
+        <ip>127.0.0.1</ip>
+        <ip>::1</ip>
+        <ip>10.0.0.0/8</ip>
+        <ip>172.16.0.0/12</ip>
+        <ip>192.168.0.0/16</ip>
+        <ip>fc00::/7</ip>
+      </networks>
+      <profile>default</profile>
+      <quota>default</quota>
+      <grants>
+        <query>GRANT INSERT ON otel.acp_scores</query>
+      </grants>
+    </acp_scorer>
+    <acp_cleaner>
+      <password from_env="ACP_CLICKHOUSE_CLEANER_PASSWORD"/>
+      <networks>
+        <ip>127.0.0.1</ip>
+        <ip>::1</ip>
+        <ip>10.0.0.0/8</ip>
+        <ip>172.16.0.0/12</ip>
+        <ip>192.168.0.0/16</ip>
+        <ip>fc00::/7</ip>
+      </networks>
+      <profile>default</profile>
+      <quota>default</quota>
+      <grants>
+        <query>GRANT ALTER DELETE, ALTER UPDATE(_row_exists) ON otel.otel_traces</query>
+        <query>GRANT ALTER DELETE, ALTER UPDATE(_row_exists) ON otel.acp_scores</query>
+      </grants>
+    </acp_cleaner>
+  </users>
+</clickhouse>

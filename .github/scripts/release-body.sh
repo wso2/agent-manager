@@ -4,7 +4,7 @@
 # Reads the product from .github/release-product (the release commit's, written
 # by stamp-product.sh) and lists what is in <dist-dir>: the images, the
 # product's Compose bundle with the commands to run it, its Helm chart with
-# the command to install it (when the release tree has one), and the amp
+# the command to install it (when the release tree has one), and the acp
 # archives.
 # A release cut before products existed has no .github/release-product and is
 # described as ai-gateway.
@@ -54,14 +54,14 @@ if [ -n "$OPTIONAL" ]; then
     echo "To switch on more modules, set \`COMPOSE_PROFILES\` in \`.env\` (one or more of: \`${OPTIONAL//,/\`, \`}\`) before \`docker compose up\`."
 fi
 
-if [ -d deployments/helm/amp ]; then
+if [ -d deployments/helm/acp ]; then
     echo ""
     echo "### Install it with Helm"
     echo "The \`${DIST}\` chart, version \`${VERSION}\`, runs the images above on Kubernetes (one replica, on SQLite):"
     echo '```bash'
-    echo "helm install amp oci://${PREFIX}/agent-manager/helm-charts/${DIST} --version ${VERSION} -n amp --create-namespace"
-    echo "kubectl -n amp get secret amp-admin -o jsonpath='{.data.password}' | base64 -d; echo"
-    echo "kubectl -n amp port-forward svc/amp 8080:8080"
+    echo "helm install acp oci://${PREFIX}/agent-manager/helm-charts/${DIST} --version ${VERSION} -n acp --create-namespace"
+    echo "kubectl -n acp get secret acp-admin -o jsonpath='{.data.password}' | base64 -d; echo"
+    echo "kubectl -n acp port-forward svc/acp 8080:8080"
     echo '```'
     echo "Then sign in at http://localhost:8080 as \`admin\` with that password."
     if [ -n "$OPTIONAL" ]; then
@@ -82,7 +82,7 @@ if [ -d deployments/helm/gateway ] || [ -d deployments/compose/gateway-standalon
         echo "  --set mode=gateway \\"
         echo "  --set gateway.controlPlane.url=https://<internal host>:9243 \\"
         echo "  --set gateway.controlPlane.token.existingSecret=edge-token \\"
-        echo "  --set gateway.amp.jwksUrl=<public URL>/auth/external/jwks.json \\"
+        echo "  --set gateway.acp.jwksUrl=<public URL>/auth/external/jwks.json \\"
         echo "  --set gateway.listener.host=<gateway host>"
         echo '```'
     fi
@@ -96,13 +96,13 @@ if [ -d deployments/helm/gateway ] || [ -d deployments/compose/gateway-standalon
     fi
 fi
 
-if ls "${DIST_DIR}"/amp_v"${VERSION}"_* >/dev/null 2>&1; then
+if ls "${DIST_DIR}"/acp_v"${VERSION}"_* >/dev/null 2>&1; then
     echo ""
     echo "### Binaries"
-    echo "\`amp\` with the console embedded. The Linux archives are what you build your own \`amp\` image from (\`image/\` in the bundle):"
+    echo "\`acp\` with the console embedded. The Linux archives are what you build your own \`acp\` image from (\`image/\` in the bundle):"
     echo ""
     for t in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip; do
-        echo "- \`amp_v${VERSION}_${t}\`"
+        echo "- \`acp_v${VERSION}_${t}\`"
     done
     echo ""
     echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\` (on macOS, \`shasum -a 256 -c --ignore-missing checksums.txt\`)."

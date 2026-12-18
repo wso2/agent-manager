@@ -107,7 +107,7 @@ export const DISCOVERS: Record<string, string> = {
   bedrock: "Bedrock agents and AgentCore runtimes",
   google: "Agent Runtime engines and Agent Registry agents",
   foundry: "Agents in your Foundry projects",
-  custom: "Agents listed in a JSON, CSV or Excel file you upload, in the Agent Manager format",
+  custom: "Agents listed in a JSON, CSV or Excel file you upload, in the ACP format",
   github: "Agents in your repositories' code",
 };
 
@@ -154,7 +154,7 @@ export const KIND_LABELS: Record<ShadowFindingKind, string> = {
 
 /**
  * What an agent is at its platform. Anthropic's is a "Claude agent", not its product name
- * "Managed Agent", which would read as Agent Manager's Managed status.
+ * "Managed Agent", which would read as ACP's Managed status.
  */
 const PLATFORM_KIND_LABELS: Record<string, Partial<Record<ShadowFindingKind, string>>> = {
   openai: { platform_agent: "Agent" },
@@ -174,7 +174,7 @@ export function kindLabel(k: string, provider?: string): string {
   );
 }
 
-/** Whether an agent is managed: onboarded into Agent Manager as an external agent. */
+/** Whether an agent is managed: onboarded into ACP as an external agent. */
 export function OnboardingChip({ onboarded }: { onboarded: boolean }) {
   return onboarded ? (
     <Chip

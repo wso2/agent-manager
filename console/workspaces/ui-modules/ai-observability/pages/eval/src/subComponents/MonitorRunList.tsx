@@ -40,7 +40,7 @@ import {
   Repeat,
 } from "@wso2/oxygen-ui-icons-react";
 import {
-  isQueryUnreachable,
+  isControllerUnreachable,
   useGetMonitorRun,
   useListMonitorRuns,
   useRerunMonitor,
@@ -146,7 +146,7 @@ const partitionEvaluators = (evaluators?: MonitorRunResponse["evaluators"]) => {
 interface MonitorRunListProps {
   /** The monitor, by the IDs its runs are read with. */
   monitor: MonitorReadParams;
-  /** The monitor by name, as Agent Manager reruns its runs. */
+  /** The monitor by name, as ACP reruns its runs. */
   monitorPath: MonitorPathParams;
 }
 
@@ -268,7 +268,7 @@ export default function MonitorRunList({ monitor, monitorPath }: MonitorRunListP
     [palette?.error.main, palette?.success.main, palette?.warning.main],
   );
 
-  if (isQueryUnreachable(error)) {
+  if (isControllerUnreachable(error)) {
     return (
       <ListingTable.Container>
         <PlaneUnavailableNotice compact onRetry={() => void refetch()} />

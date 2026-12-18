@@ -1,0 +1,175 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package audit
+
+import (
+	"context"
+	"testing"
+
+	"github.com/wso2/agent-manager/acp/rbac"
+)
+
+// TestEnvelopeNamesAnActorTheHandlerAuthenticated is the regression for a
+// coverage record that called an authenticated caller anonymous.
+//
+// On the internal gateway server there is no JWT: the audit Source is built
+// before the handler runs, and the handler is what verifies the api-key. The
+// envelope therefore recorded actorType "anonymous" with no id for a request
+// that had authenticated — while the semantic record for the same surface,
+// which passes an explicit Actor, named the gateway correctly. A reader could
+// not tell which gateway pulled key material, which is the one question those
+// records exist to answer.
+func TestEnvelopeNamesAnActorTheHandlerAuthenticated(t *testing.T) {
+	ctx := WithSource(context.Background(), Source{
+		Surface: SurfaceInternal,
+		IP:      "10.0.0.7",
+		// No ActorID/ActorType/AuthMethod: this is what the middleware leaves
+		// on a surface it cannot authenticate itself.
+	})
+	ctx, _ = NewRequestScope(ctx)
+
+	before := BuildEvent(ctx, testSyncAction)
+	if before.ActorType != ActorAnonymous || before.ActorID != "" {
+		t.Fatalf("precondition: expected an unnamed actor before the handler runs, got %q/%q",
+			before.ActorType, before.ActorID)
+	}
+
+	IdentifyActor(ctx, ActorGateway, "gw-42", "api-key")
+
+	e := BuildEvent(ctx, testSyncAction)
+	if e.ActorID != "gw-42" {
+		t.Errorf("ActorID = %q, want the gateway the handler authenticated", e.ActorID)
+	}
+	if e.ActorType != ActorGateway {
+		t.Errorf("ActorType = %q, want %q", e.ActorType, ActorGateway)
+	}
+	if e.AuthMethod != "api-key" {
+		t.Errorf("AuthMethod = %q, want %q", e.AuthMethod, "api-key")
+	}
+}
+
+// TestExplicitActorBeatsTheScope keeps precedence right: a semantic emit that
+// names its own actor must not be overwritten by the scope.
+func TestExplicitActorBeatsTheScope(t *testing.T) {
+	ctx := WithSource(context.Background(), Source{Surface: SurfaceInternal})
+	ctx, _ = NewRequestScope(ctx)
+	// A different type from the explicit one below, so the assertion can tell
+	// "the option won" from "both happened to agree".
+	IdentifyActor(ctx, ActorService, "gw-scope", "api-key")
+
+	e := BuildEvent(ctx, testSyncAction,
+		Actor(ActorGateway, "gw-explicit", ""), AuthMethod("mtls"))
+
+	if e.ActorID != "gw-explicit" {
+		t.Errorf("ActorID = %q; an explicit Actor option must win over the scope", e.ActorID)
+	}
+	if e.ActorType != ActorGateway {
+		t.Errorf("ActorType = %q, want %q; the scope must not override an explicit actor",
+			e.ActorType, ActorGateway)
+	}
+	if e.AuthMethod != "mtls" {
+		t.Errorf("AuthMethod = %q, want %q; the scope must not override an explicit one",
+			e.AuthMethod, "mtls")
+	}
+}
+
+// TestJWTActorIsNotClobberedByAnEmptyScope guards the ordinary API surface:
+// nothing calls IdentifyActor there, and the token subject must survive.
+func TestJWTActorIsNotClobberedByAnEmptyScope(t *testing.T) {
+	ctx := WithSource(context.Background(), Source{
+		Surface: SurfaceAPI, ActorID: "alice@example.com", ActorType: ActorUser, AuthMethod: "jwt-bearer",
+	})
+	ctx, _ = NewRequestScope(ctx)
+
+	e := BuildEvent(ctx, testSyncAction)
+	if e.ActorID != "alice@example.com" {
+		t.Errorf("ActorID = %q; an unused scope must not clear it", e.ActorID)
+	}
+	if e.ActorType != ActorUser {
+		t.Errorf("ActorType = %q, want %q; an unused scope must not clear it", e.ActorType, ActorUser)
+	}
+	if e.AuthMethod != "jwt-bearer" {
+		t.Errorf("AuthMethod = %q, want %q; an unused scope must not clear it",
+			e.AuthMethod, "jwt-bearer")
+	}
+}
+
+// TestSemanticRecordsCarryTheGatingPermission is the regression for a record
+// that named no check at all.
+//
+// The design says every record carries the requiredPermission that gated the
+// route. The coverage tier passed the permission explicitly, but a semantic
+// emit does not know its route, so those records carried none — and semantic
+// records are exactly the severity-4 credential and privilege operations where
+// knowing which permission applied matters most.
+func TestSemanticRecordsCarryTheGatingPermission(t *testing.T) {
+	ctx := WithSource(context.Background(), Source{
+		Surface:            SurfaceAPI,
+		Pattern:            "/agents/{agentName}/identities",
+		Method:             "POST",
+		RequiredPermission: "acp:agent:token_manage",
+	})
+	ctx, _ = NewRequestScope(ctx)
+
+	e := BuildEvent(ctx, ActionAgentIdentityRegenerateSecret)
+	if e.RequiredPermission != "acp:agent:token_manage" {
+		t.Errorf("RequiredPermission = %q; a semantic record must say which check "+
+			"gated the route", e.RequiredPermission)
+	}
+}
+
+// TestScopesOfRendersPermissionsAsRecorded pins the shared rendering, since the
+// middleware and the option must produce the same string for the same route.
+func TestScopesOfRendersPermissionsAsRecorded(t *testing.T) {
+	if got := ScopesOf(nil); got != "" {
+		t.Errorf("ScopesOf(nil) = %q, want empty", got)
+	}
+	one := ScopesOf([]rbac.Permission{rbac.AgentTokenManage})
+	if one != rbac.AgentTokenManage.Scope() {
+		t.Errorf("ScopesOf(one) = %q, want %q", one, rbac.AgentTokenManage.Scope())
+	}
+
+	// The serialised form is asserted literally, not just for agreement between
+	// the two paths: RequiredPermissions delegates to ScopesOf, so comparing
+	// them is comparing a function to itself and would accept an empty or
+	// malformed value from both. A multi-permission route records one
+	// space-separated string, which is what a SIEM query has to match.
+	many := []rbac.Permission{rbac.AgentTokenManage, rbac.AgentDelete}
+	const wantMany = "acp:agent:token_manage acp:agent:delete"
+
+	viaHelper := ScopesOf(many)
+	if viaHelper != wantMany {
+		t.Errorf("ScopesOf(many) = %q, want %q", viaHelper, wantMany)
+	}
+
+	viaOption := Event{}
+	RequiredPermissions(many...)(&viaOption)
+	if viaOption.RequiredPermission != wantMany {
+		t.Errorf("RequiredPermissions(many) recorded %q, want %q",
+			viaOption.RequiredPermission, wantMany)
+	}
+
+	// Kept so the two stay tied together if one is ever reimplemented.
+	if viaHelper != viaOption.RequiredPermission {
+		t.Errorf("helper %q and option %q disagree; the same route would record "+
+			"two different strings depending on which tier wrote it",
+			viaHelper, viaOption.RequiredPermission)
+	}
+}
+
+// testSyncAction stands for a record the internal gateway server writes.
+const testSyncAction Action = "test-gateway:sync"

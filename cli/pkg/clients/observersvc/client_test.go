@@ -28,28 +28,6 @@ import (
 
 func intPtr(i int) *int { return &i }
 
-func TestWithAPIPrefix(t *testing.T) {
-	for prefix, want := range map[string]string{"": "/traces/t/spans/s", "/api/v2/": "/api/v2/traces/t/spans/s"} {
-		var got string
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			got = r.URL.Path
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{}`))
-		}))
-		c, err := NewClient(srv.URL, WithAPIPrefix(prefix))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.GetSpanDetail(context.Background(), "t", "s"); err != nil {
-			t.Fatal(err)
-		}
-		srv.Close()
-		if got != want {
-			t.Errorf("prefix %q: path = %q, want %q", prefix, got, want)
-		}
-	}
-}
-
 func TestListTraces_BuildsQueryAndDecodes(t *testing.T) {
 	start := time.Date(2026, 5, 12, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 5, 13, 0, 0, 0, 0, time.UTC)
@@ -72,10 +50,10 @@ func TestListTraces_BuildsQueryAndDecodes(t *testing.T) {
 			t.Errorf("missing limit/sortOrder: %v", q)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(TraceOverviewResponse{
+		_ = json.NewEncoder(w).Encode(wire(TraceOverviewResponse{
 			Traces:     []TraceOverview{{TraceID: "abc"}},
 			TotalCount: 1,
-		})
+		}))
 	}))
 	defer srv.Close()
 
@@ -98,6 +76,22 @@ func TestListTraces_BuildsQueryAndDecodes(t *testing.T) {
 	}
 }
 
+// wire is body as observability-controller sends it: a trace or span list as {count, list, pagination}.
+func wire(body any) any {
+	switch b := body.(type) {
+	case TraceOverviewResponse:
+		return map[string]any{"count": len(b.Traces), "list": b.Traces, "pagination": map[string]any{"total": b.TotalCount, "nextCursor": b.NextCursor}}
+	case TraceExportResponse:
+		return map[string]any{
+			"count": len(b.Traces), "list": b.Traces, "pagination": map[string]any{"total": b.TotalCount},
+			"spansTruncated": b.SpansTruncated, "failedTraceIds": b.FailedTraceIDs,
+		}
+	case SpanListResponse:
+		return map[string]any{"count": len(b.Spans), "list": b.Spans, "pagination": map[string]any{"total": b.TotalCount}}
+	}
+	return body
+}
+
 func int64Ptr(i int64) *int64 { return &i }
 
 func TestListTraces_SendsFiltersAndDecodesSearchFields(t *testing.T) {
@@ -112,7 +106,7 @@ func TestListTraces_SendsFiltersAndDecodesSearchFields(t *testing.T) {
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"traces":[],"totalCount":0,"nextCursor":"abc"}`))
+		_, _ = w.Write([]byte(`{"count":0,"list":[],"pagination":{"limit":10,"total":0,"nextCursor":"abc"}}`))
 	}))
 	defer srv.Close()
 
@@ -138,7 +132,7 @@ func TestListTraces_OmitsUnsetFilters(t *testing.T) {
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(TraceOverviewResponse{})
+		_ = json.NewEncoder(w).Encode(wire(TraceOverviewResponse{}))
 	}))
 	defer srv.Close()
 
@@ -155,7 +149,7 @@ func TestExportTraces_SendsFilters(t *testing.T) {
 			t.Errorf("filters missing: %v", q)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(TraceExportResponse{})
+		_ = json.NewEncoder(w).Encode(wire(TraceExportResponse{}))
 	}))
 	defer srv.Close()
 
@@ -178,7 +172,7 @@ func TestListTraces_SendsToolAndMCPFilters(t *testing.T) {
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"traces":[{"traceId":"t1","tools":["search_web"],"failedTools":["search_web"],"mcpServers":["github-mcp-server"]}],"totalCount":1}`))
+		_, _ = w.Write([]byte(`{"count":1,"list":[{"traceId":"t1","tools":["search_web"],"failedTools":["search_web"],"mcpServers":["github-mcp-server"]}],"pagination":{"limit":100,"total":1}}`))
 	}))
 	defer srv.Close()
 
@@ -204,7 +198,7 @@ func TestListTraces_OmitsUnsetToolAndMCPFilters(t *testing.T) {
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(TraceOverviewResponse{})
+		_ = json.NewEncoder(w).Encode(wire(TraceOverviewResponse{}))
 	}))
 	defer srv.Close()
 
@@ -221,7 +215,7 @@ func TestExportTraces_SendsToolFilters(t *testing.T) {
 			t.Errorf("filters missing: %v", q)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(TraceExportResponse{})
+		_ = json.NewEncoder(w).Encode(wire(TraceExportResponse{}))
 	}))
 	defer srv.Close()
 
@@ -239,12 +233,12 @@ func TestExportTraces_DecodesFullTrace(t *testing.T) {
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(TraceExportResponse{
+		_ = json.NewEncoder(w).Encode(wire(TraceExportResponse{
 			Traces: []FullTrace{
 				{TraceOverview: TraceOverview{TraceID: "t1"}, Spans: []Span{{SpanID: "s1"}}},
 			},
 			TotalCount: 1,
-		})
+		}))
 	}))
 	defer srv.Close()
 
@@ -273,13 +267,13 @@ func TestGetTraceSpans_PathAndOptionalParams(t *testing.T) {
 			t.Errorf("missing project and agent IDs: %v", q)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(SpanListResponse{
+		_ = json.NewEncoder(w).Encode(wire(SpanListResponse{
 			Spans: []SpanSummary{
 				{SpanID: "s1", SpanName: "root"},
 				{SpanID: "s2", ParentSpanID: "s1", SpanName: "child"},
 			},
 			TotalCount: 2,
-		})
+		}))
 	}))
 	defer srv.Close()
 
@@ -306,7 +300,7 @@ func TestGetSpanDetail_404ReturnsHTTPError(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
-		_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "not_found", Message: "no such span"})
+		_ = json.NewEncoder(w).Encode(ErrorResponse{Code: "NOT_FOUND", Message: "no such span"})
 	}))
 	defer srv.Close()
 
@@ -322,7 +316,7 @@ func TestGetSpanDetail_404ReturnsHTTPError(t *testing.T) {
 	if herr.StatusCode != http.StatusNotFound {
 		t.Errorf("status = %d", herr.StatusCode)
 	}
-	if herr.Body == nil || herr.Body.Error != "not_found" {
+	if herr.Body == nil || herr.Body.Code != "NOT_FOUND" {
 		t.Errorf("body = %+v", herr.Body)
 	}
 }
@@ -334,7 +328,7 @@ func TestListTraces_SendsMissingAndCursor(t *testing.T) {
 			t.Errorf("missing = %q, cursor = %q; want conversationId and abc", q.Get("missing"), q.Get("cursor"))
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(TraceOverviewResponse{})
+		_ = json.NewEncoder(w).Encode(wire(TraceOverviewResponse{}))
 	}))
 	defer srv.Close()
 
@@ -356,7 +350,7 @@ func TestExportTraces_SendsMissingButNoCursor(t *testing.T) {
 			t.Errorf("export sent cursor %q", q.Get("cursor"))
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(TraceExportResponse{})
+		_ = json.NewEncoder(w).Encode(wire(TraceExportResponse{}))
 	}))
 	defer srv.Close()
 
@@ -374,7 +368,7 @@ func TestListTraces_OmitsUnsetMissingAndCursor(t *testing.T) {
 			t.Errorf("unset params sent: %v", q)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(TraceOverviewResponse{})
+		_ = json.NewEncoder(w).Encode(wire(TraceOverviewResponse{}))
 	}))
 	defer srv.Close()
 
@@ -384,22 +378,22 @@ func TestListTraces_OmitsUnsetMissingAndCursor(t *testing.T) {
 	}
 }
 
-// observability-query sends its paging in a pagination object; the client
+// observability-controller sends its paging in a pagination object; the client
 // reads it into the observer's fields, counting the page when no total is sent.
-func TestTraceResponses_ReadTheQueryServicesPagination(t *testing.T) {
+func TestTraceResponses_ReadTheControllersPagination(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/traces":
+		case "/api/v1/traces":
 			if r.URL.Query().Get("cursor") == "c2" {
-				_, _ = w.Write([]byte(`{"traces":[{"traceId":"b"}],"pagination":{"limit":1}}`))
+				_, _ = w.Write([]byte(`{"list":[{"traceId":"b"}],"pagination":{"limit":1}}`))
 				return
 			}
-			_, _ = w.Write([]byte(`{"traces":[{"traceId":"a"}],"pagination":{"limit":1,"total":2,"nextCursor":"c2"}}`))
-		case "/traces/export":
-			_, _ = w.Write([]byte(`{"traces":[],"pagination":{"limit":100,"total":3}}`))
-		case "/traces/a/spans":
-			_, _ = w.Write([]byte(`{"spans":[],"pagination":{"limit":10,"total":4}}`))
+			_, _ = w.Write([]byte(`{"list":[{"traceId":"a"}],"pagination":{"limit":1,"total":2,"nextCursor":"c2"}}`))
+		case "/api/v1/traces/export":
+			_, _ = w.Write([]byte(`{"list":[],"pagination":{"limit":100,"total":3}}`))
+		case "/api/v1/traces/a/spans":
+			_, _ = w.Write([]byte(`{"list":[],"pagination":{"limit":10,"total":4}}`))
 		default:
 			t.Errorf("path = %q", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -407,7 +401,7 @@ func TestTraceResponses_ReadTheQueryServicesPagination(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(srv.URL, WithAPIPrefix(""))
+	c, err := NewClient(srv.URL)
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}

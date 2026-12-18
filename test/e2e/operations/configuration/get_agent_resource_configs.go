@@ -26,8 +26,8 @@ import (
 
 // GetAgentResourceConfigs retrieves the resource configurations (replicas, CPU, memory,
 // autoscaling) for an agent.
-func GetAgentResourceConfigs(g Gomega, client *framework.AMPClient, orgName, projName, agentName string) framework.AgentResourceConfigsResponse {
-	path := fmt.Sprintf("/api/v1/orgs/%s/projects/%s/agents/%s/resource-configs",
+func GetAgentResourceConfigs(g Gomega, client *framework.ACPClient, orgName, projName, agentName string) framework.AgentResourceConfigsResponse {
+	path := fmt.Sprintf("/api/v2/orgs/%s/projects/%s/agents/%s/resource-configs",
 		orgName, projName, agentName)
 
 	resp, err := client.Get(path)
@@ -39,8 +39,8 @@ func GetAgentResourceConfigs(g Gomega, client *framework.AMPClient, orgName, pro
 }
 
 // UpdateAgentResourceConfigs updates the resource configurations for an agent.
-func UpdateAgentResourceConfigs(g Gomega, client *framework.AMPClient, orgName, projName, agentName string, req framework.UpdateAgentResourceConfigsRequest) framework.AgentResourceConfigsResponse {
-	path := fmt.Sprintf("/api/v1/orgs/%s/projects/%s/agents/%s/resource-configs",
+func UpdateAgentResourceConfigs(g Gomega, client *framework.ACPClient, orgName, projName, agentName string, req framework.UpdateAgentResourceConfigsRequest) framework.AgentResourceConfigsResponse {
+	path := fmt.Sprintf("/api/v2/orgs/%s/projects/%s/agents/%s/resource-configs",
 		orgName, projName, agentName)
 
 	resp, err := client.Put(path, req)

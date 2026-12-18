@@ -1,7 +1,7 @@
 # Instrumentation Matrix Test Suite — Design
 
 This document is the design for the test suite at this directory that
-validates AMP's instrumentation contract across a *matrix* of:
+validates ACP's instrumentation contract across a *matrix* of:
 
 - instrumentation providers (Traceloop / OpenLLMetry today; OpenInference, OpenLit,
   vanilla OTel GenAI later),
@@ -14,10 +14,10 @@ validates AMP's instrumentation contract across a *matrix* of:
 It is an upfront design; the implementation plan is a separate artifact.
 
 > The observer this design names has since been replaced by the observability
-> module (`agent-manager-service/modules/observability`), whose `query/amp.go`
+> module (`acp/modules/observability`), whose `controller/acp.go`
 > reads spans. The contract is generated from
-> `agent-manager-service/cmd/gen-instrumentation-contract`, and the heavy tier
-> reads spans back from observability-query; see
+> `acp/cmd/gen-instrumentation-contract`, and the heavy tier
+> reads spans back from observability-controller; see
 > [RUNBOOK.md §7–8](./RUNBOOK.md#7-heavy-tier-run-contract--ops).
 
 ---
@@ -25,7 +25,7 @@ It is an upfront design; the implementation plan is a separate artifact.
 ## 1. Why this exists
 
 The thing that motivates the suite is a small set of recurring questions that
-AMP currently has no automated way to answer:
+ACP currently has no automated way to answer:
 
 1. **Traceloop just released a new version. Will it break anything we ship?**
    Today: we eyeball release notes and pray. Want: a one-click matrix run
@@ -59,9 +59,9 @@ to onboard" should be **a single CI run**, not a triage epic.
 - Cover both auto- and manual-instrumentation paths using the *same* contract.
 - Make adding a new framework, a new framework-version, or a new Traceloop
   version a one-line manifest change.
-- Make the heavy tier (full AMP pipeline) cheap enough to run nightly on a
+- Make the heavy tier (full ACP pipeline) cheap enough to run nightly on a
   representative subset of cells.
-- Be a pre-onboarding gate for new Traceloop releases — testable before AMP
+- Be a pre-onboarding gate for new Traceloop releases — testable before ACP
   commits to baselining a version.
 - Alert via the existing Google Chat webhook used by `traceloop-release-watch.yaml`.
 
@@ -95,7 +95,7 @@ A Python-based, manifest-driven, two-tier compatibility harness at
    │  EMISSION TIER        │               │  HEAVY TIER (subset)        │
    │  every relevant PR    │               │  nightly / on-demand        │
    │                       │               │                            │
-   │  per-cell venv        │               │  build AMP from source     │
+   │  per-cell venv        │               │  build ACP from source     │
    │  + provider bootstrap │               │  on k3d (make setup)       │
    │  + VCR cassette       │               │  deploy agent → /chat      │
    │  → InMemoryExporter   │               │  → observer        poll    │
@@ -121,7 +121,7 @@ heavy asks "do they survive the real pipeline and enrich correctly?"
 | Tier        | Question it answers                                                              | Per-cell cost | Where it runs                                                                            |
 | ---         | ---                                                                              | ---           | ---                                                                                      |
 | Emission    | Does the instrumentation provider still emit conforming spans for this combo?    | 5–15 s        | In-process, per-cell `venv`, `InMemorySpanExporter`, VCR cassette for LLM HTTP.          |
-| Heavy       | Do conforming spans flow through Obs Gateway → Collector → OpenSearch → observer and arrive as well-formed `AmpAttributes`? | 15–20 min     | k3d in CI (AMP built from source via `make setup`), restricted to a representative cell subset. |
+| Heavy       | Do conforming spans flow through Obs Gateway → Collector → OpenSearch → observer and arrive as well-formed `AmpAttributes`? | 15–20 min     | k3d in CI (ACP built from source via `make setup`), restricted to a representative cell subset. |
 
 ### 3.2 What each tier covers and misses
 
@@ -131,7 +131,7 @@ heavy asks "do they survive the real pipeline and enrich correctly?"
   observer enrichment. Emission failures point at the
   provider or the framework.
 - The **heavy tier** runs the unmodified prod `sitecustomize.py` against a real
-  AMP stack and asserts on the `AmpAttributes` returned by
+  ACP stack and asserts on the `AmpAttributes` returned by
   the observer. It does cover everything the emission tier
   misses, at the cost of full-cluster spin-up. Heavy failures distinguish
   between "spans never arrived" (pipeline issue) and "spans arrived but
@@ -147,15 +147,15 @@ heavy asks "do they survive the real pipeline and enrich correctly?"
 4. **Cell harness** — given a manifest row, builds a venv, runs the agent
    sample, captures spans, validates them against the contract.
 
-### 3.4 Relationship to existing AMP artifacts
+### 3.4 Relationship to existing ACP artifacts
 
 | Artifact                                          | Role today                                           | Role in this design                                                                              |
 | ---                                               | ---                                                  | ---                                                                                              |
 | `.github/release-config.json`                     | Drives image build matrix (which combos ship).       | Unchanged. A CI drift check asserts every baselined version appears in `matrix.yaml`.            |
-| `agent-manager-service/instrumentation/baseline.json` | Embedded server-side catalog of known versions.  | Unchanged. Generated from `release-config.json` as today.                                        |
+| `acp/instrumentation/baseline.json` | Embedded server-side catalog of known versions.  | Unchanged. Generated from `release-config.json` as today.                                        |
 | `python-instrumentation-provider/sitecustomize.py`| Production auto-instrumentation entrypoint.          | Unchanged. The test harness uses a small forked variant; a contract test prevents config drift.  |
 | `samples/manual-instrumentation-agent/`           | Published reference for manual contract.             | Becomes the source for the manual cell sample. Drift surfaces as a matrix failure.               |
-| `agent-manager-service/modules/observability/query/amp.go` | Parses raw OTel spans into `AmpAttributes`. | Schema is *generated from a description of what this code reads* (see §6). The module and the contract become one unit. |
+| `acp/modules/observability/controller/acp.go` | Parses raw OTel spans into `AmpAttributes`. | Schema is *generated from a description of what this code reads* (see §6). The module and the contract become one unit. |
 | `.github/workflows/traceloop-release-watch.yaml`  | Opens an issue + Chat message on new Traceloop releases. | Unchanged. Becomes the natural trigger for the manual matrix workflow (§10).                 |
 
 ## 4. Matrix manifest
@@ -273,7 +273,7 @@ known-broken:
 `release-config.json` is "what images we build and ship."
 `matrix.yaml` is "what combos we run tests against." The latter is a strict
 superset — newly-released Traceloop versions we want to validate *before*
-committing to a baseline, framework versions that AMP doesn't even know about.
+committing to a baseline, framework versions that ACP doesn't even know about.
 Conflating them blurs both files' responsibility.
 
 A CI check (`make check-matrix-manifest`) verifies that every
@@ -283,14 +283,14 @@ python_version)` triple appears in `matrix.yaml` — the
 `providers.traceloop.instrumentationVersions` map, and `python.versions`
 collectively must cover the active baseline. Drift between the two is a build
 failure. The reverse direction is *not* checked — the matrix is allowed to
-test combos AMP hasn't baselined, and the matrix's
+test combos ACP hasn't baselined, and the matrix's
 `instrumentationVersions` map is allowed to keep entries
 `release-config.json` has dropped (that's the whole point of the separate
 mapping).
 
 ### 4.4 Onboarding a new Traceloop version (the canary workflow)
 
-The matrix is a shadow / canary for new Traceloop releases, *before* AMP
+The matrix is a shadow / canary for new Traceloop releases, *before* ACP
 commits to baselining them.
 
 | Step | What happens                                                                                       | Where the change lands                                          |
@@ -388,7 +388,7 @@ suite startup.
 The test bootstrap intentionally diverges from prod (`InMemorySpanExporter`
 instead of the OTLP HTTP exporter). The risk: emission-tier passes but a real
 OTLP exporter would fail differently. The heavy tier (§8) closes this gap by
-running the unmodified prod `sitecustomize.py` against a real AMP stack on a
+running the unmodified prod `sitecustomize.py` against a real ACP stack on a
 representative cell subset.
 
 ## 6. Span contract schema and validator
@@ -410,7 +410,7 @@ test/instrumentation-matrix/
             │   ├── agent.schema.json
             │   ├── chain.schema.json
             │   └── crewaitask.schema.json
-            └── resource.schema.json      # service.name + AMP resource attrs
+            └── resource.schema.json      # service.name + ACP resource attrs
 ```
 
 ### 6.2 Example — `kinds/llm.schema.json`
@@ -453,7 +453,7 @@ test/instrumentation-matrix/
 ### 6.3 Two rules baked into every schema
 
 1. **`additionalProperties: true` everywhere.** Upstream SDKs add attributes
-   over time; that must never break us. The schema asserts only the keys AMP's
+   over time; that must never break us. The schema asserts only the keys ACP's
    observer reads.
 2. **`required` is conservative.** A key is `required` only when the observer
    would produce a malformed `AmpAttributes` payload without it.
@@ -504,7 +504,7 @@ failure.
 ### 6.6 Schema versioning
 
 - `traceloop/v1` is the schema-of-record today.
-- When AMP's observer adds a new required attribute in a non-backwards-compatible
+- When ACP's observer adds a new required attribute in a non-backwards-compatible
   way, we cut `traceloop/v2`. Old Traceloop versions can stay pinned to `v1` via
   `providers.traceloop.contractSchema` so historical cells keep validating against
   the schema in force at the time.
@@ -598,7 +598,7 @@ known key prefixes (`sk-`, `sk-ant-`, `xai-`, …) as belt-and-braces.
 
 - **Catch**: SDK-side regressions — Traceloop monkey-patches a method that no
   longer exists; a framework version changes its internal method signature and
-  Traceloop stops capturing; a new attribute AMP requires stops being set. The
+  Traceloop stops capturing; a new attribute ACP requires stops being set. The
   SDK still receives the same HTTP response; only the spans differ.
 - **Don't catch**: real model behavior shifts, or a Traceloop change in *what
   gets sent* to the LLM. The latter surfaces as a loud `cassette-miss` failure,
@@ -757,7 +757,7 @@ nox -s emission
 - OTel Collector batching / serialization at OTLP wire level.
 - OpenSearch index mapping (a span that's valid JSON but has a field type the
   index doesn't accept gets silently dropped — emission tier never sees this).
-- Observer enrichment — the `AmpAttributes` shape AMP's
+- Observer enrichment — the `AmpAttributes` shape ACP's
   consumers actually read.
 
 ### 9.2 Cell subset
@@ -804,8 +804,8 @@ k3d on a GHA-hosted runner (default) with a self-hosted-runner escape hatch.
 ┌─────────────────────────────── GHA job ────────────────────────────┐
 │ ubuntu-latest                                                       │
 │                                                                      │
-│ ┌─ k3d cluster (built from source via `make setup` / amp-dev-stack)┐│
-│ │  • agent-manager-service        • Thunder IDP                    ││
+│ ┌─ k3d cluster (built from source via `make setup` / acp-dev-stack)┐│
+│ │  • acp        • Thunder IDP                    ││
 │ │  • observer                     • Obs Gateway                    ││
 │ │  • OTel Collector               • OpenSearch                     ││
 │ │  • <agent pods under test, deployed per cell via REST API>       ││
@@ -815,31 +815,31 @@ k3d on a GHA-hosted runner (default) with a self-hosted-runner escape hatch.
 │   token = thunder_oauth2_client_credentials(...)                     │
 │   for cell in heavy_cells:                                           │
 │       reset_opensearch_indices()                                     │
-│       deployed = amp_client.deploy_agent(cell, instr_version)        │
+│       deployed = acp_client.deploy_agent(cell, instr_version)        │
 │       try:                                                           │
 │           invoke_agent(deployed)                                     │
 │           traces = traces.poll_traces(deployed, timeout=120s)        │
 │       finally:                                                       │
-│           amp_client.teardown_agent(deployed)                        │
+│           acp_client.teardown_agent(deployed)                        │
 │       validate_against("traceloop/v1")                               │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-Agents are deployed through `agent-manager-service`'s REST API (the same
+Agents are deployed through `acp`'s REST API (the same
 flow `test/e2e/framework/shared_agent.go` uses), not raw Kubernetes
 Workload manifests. Creating the agent auto-triggers build + deploy (the
 driver does not POST a separate deployment — a redundant deploy re-renders
 the workload without the secret env and breaks the binding). The request
 pins the cell's `instrumentation_version` (selecting the init-container
 image) and `python_version` (the buildpack language version); the framework
-rides only as an informational `AMP_MATRIX_FRAMEWORK` env var, since the
+rides only as an informational `ACP_MATRIX_FRAMEWORK` env var, since the
 deployed sample's own `requirements.txt` defines its framework. The driver
 records the deployed agent's `(org, project, agent, environment)` on a
 `DeployedAgent` record so the subsequent observer poll has the keys
 `GET /api/v1/traces` requires.
 
 Auth is OAuth2 `client_credentials` against Thunder IDP. The service URLs
-(`AMP_API_BASE_URL`, `AM_OBSERVER_BASE_URL`) and IDP creds
+(`ACP_API_BASE_URL`, `AM_OBSERVER_BASE_URL`) and IDP creds
 (`IDP_TOKEN_URL`, `IDP_CLIENT_ID`, `IDP_CLIENT_SECRET`) **default** to the
 values the dev bring-up exposes (the same defaults the e2e config uses) —
 they're overridable but never required. The only real secrets are the LLM
@@ -855,15 +855,15 @@ real provider calls.
   `instrumentation_version` field on the build request controls which
   init-container image lands in the rendered pod.
 - OpenSearch state is reset between cells via `spans-*` index deletion in
-  the `amp-observability` namespace.
+  the `acp-observability` namespace.
 
 ### 9.5 Build-from-source bring-up
 
-The heavy CI job stands up AMP from the **working tree** via the dev
-`make setup` chain, wrapped in the `.github/actions/amp-dev-stack`
-composite action: `setup-k3d` → AMP extensions (Thunder, gateway operator)
-→ trace storage + observer (builds amp-observer from source and
-`k3d image import`s it) → `setup-platform` (agent-manager-service via
+The heavy CI job stands up ACP from the **working tree** via the dev
+`make setup` chain, wrapped in the `.github/actions/acp-dev-stack`
+composite action: `setup-k3d` → ACP extensions (Thunder, gateway operator)
+→ trace storage + observer (builds acp-observer from source and
+`k3d image import`s it) → `setup-platform` (acp via
 docker-compose) → migrate → port-forward → gateway.
 
 This is deliberately **not** `deployments/quick-start/install.sh`, which
@@ -908,7 +908,7 @@ different *sample* and a different *provider*.
 
 `cells/manual_rag_sample.py` is a lightly-trimmed adaptation of
 `samples/manual-instrumentation-agent/` — the existing sample that covers every
-span kind AMP supports:
+span kind ACP supports:
 
 ```
 invoke_agent (agent, root)
@@ -939,7 +939,7 @@ One sample, full kind coverage, deterministic via VCR for the OpenAI calls.
 heavy cell — same deploy / invoke / validate flow as auto cells. Validates that
 a manually-emitted span survives the full pipeline and produces a sensible
 `AmpAttributes`. This is the most important manual-path test of all because
-it's the one that proves "the contract docs match what AMP actually consumes."
+it's the one that proves "the contract docs match what ACP actually consumes."
 
 ### 10.5 Where schema and docs converge
 
@@ -979,7 +979,7 @@ on:
       - 'samples/manual-instrumentation-agent/**'
       - '.github/release-config.json'
       - 'test/instrumentation-matrix/**'
-      - 'agent-manager-service/cmd/gen-instrumentation-contract/**'
+      - 'acp/cmd/gen-instrumentation-contract/**'
   push:
     branches: [main]
     paths: <same as above>
@@ -1020,8 +1020,8 @@ Jobs:
 1. `full-emission-matrix` — same as tier 1 but ungated by file paths.
 2. `heavy-tier` — needs `full-emission-matrix`; one shard per Traceloop
    version (listed by `resolve-heavy-shards`, passed to the driver as
-   `HEAVY_PROVIDER_VERSION`). Each shard builds AMP from source on its own
-   k3d stack (amp-dev-stack), iterates its heavy cells, and uploads its
+   `HEAVY_PROVIDER_VERSION`). Each shard builds ACP from source on its own
+   k3d stack (acp-dev-stack), iterates its heavy cells, and uploads its
    reports.
 3. `revalidate-known-broken` — re-runs every `known-broken` cell; opens an
    issue if any previously-broken cell now passes ("drop the exemption").
@@ -1227,8 +1227,8 @@ test/instrumentation-matrix/
 ├── cassettes/                             # §7.2
 ├── heavy/                                 # heavy-tier driver (§9; deploy contract in RUNBOOK.md §7)
 │   ├── driver.py                          # orchestrator
-│   ├── amp_client.py                      # agent-manager-service REST client
-│   ├── traces.py                          # observability-query reads
+│   ├── acp_client.py                      # acp REST client
+│   ├── traces.py                          # observability-controller reads
 │   └── k3d.py                             # per-cell OpenSearch index reset
 ├── scripts/
 │   ├── record_cassette.py                 # one-shot cassette recorder (§7.4)
@@ -1238,7 +1238,7 @@ test/instrumentation-matrix/
 └── reports/                               # per-run output (gitignored)
 
 .github/
-├── actions/amp-dev-stack/                 # build-from-source AMP bring-up (§9.5)
+├── actions/acp-dev-stack/                 # build-from-source ACP bring-up (§9.5)
 └── workflows/
     ├── instrumentation-matrix-pr.yaml
     ├── instrumentation-matrix-nightly.yaml
@@ -1265,9 +1265,9 @@ These are deliberately deferred to a later milestone:
 4. **Console rendering tests.** Out of scope for this design.
 5. **Migrating off Traceloop entirely.** Out of scope; the provider
    abstraction is what makes that conversation tractable when it arrives.
-6. **Heavy-tier first live run.** `heavy/amp_client.py` and
+6. **Heavy-tier first live run.** `heavy/acp_client.py` and
    `heavy/traces.py` are implemented (with mocked-HTTP unit tests) but have
-   never run against a live AMP stack. The first real run needs the LLM-key
+   never run against a live ACP stack. The first real run needs the LLM-key
    secrets and an `amp-instrumentation` release that sends the agent key as a
    bearer token, which the collector requires (RUNBOOK.md §7).
 7. **Per-kind triage diffs.** Today's `.diff.md` pages list the union of

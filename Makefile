@@ -1,8 +1,8 @@
-.PHONY: help amp-release-dry-run tools setup setup-colima up-core down-core reset-core smoke smoke-core smoke-observability observability-store-setup helm-deps setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
+.PHONY: help acp-release-dry-run tools setup setup-colima up-core down-core reset-core smoke smoke-core smoke-observability observability-store-setup helm-deps setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
 
 # Default target
 help:
-	@echo "Agent Manager Platform - Development Commands"
+	@echo "ACP Platform - Development Commands"
 	@echo ""
 	@echo "The stack runs with Docker Compose from deployments/compose (no Kubernetes)."
 	@echo ""
@@ -18,11 +18,11 @@ help:
 	@echo "  make down                    - Stop the stack (data kept)"
 	@echo "  make logs                    - Tail all stack logs"
 	@echo "  make reset                   - Stop the stack and delete all its data"
-	@echo "  make up-core                 - The same with the amp-core binary (no AI Gateway)"
-	@echo "  make down-core / reset-core  - Stop / delete the amp-core stack"
+	@echo "  make up-core                 - The same with the acp-core binary (no AI Gateway)"
+	@echo "  make down-core / reset-core  - Stop / delete the acp-core stack"
 	@echo "  COMPOSE_PROFILES=observability,ai-hub,shadow-ai-discovery make up - also the optional modules (or set it in deployments/compose/.env)"
-	@echo "  make smoke / smoke-core      - Smoke-test the running amp / amp-core stack"
-	@echo "  make smoke-observability     - Smoke-test the observability module (KEY_CHECKS=1: also amp-api down and a key rotation, ~3 min)"
+	@echo "  make smoke / smoke-core      - Smoke-test the running acp / acp-core stack"
+	@echo "  make smoke-observability     - Smoke-test the observability module (KEY_CHECKS=1: also acp-api down and a key rotation, ~3 min)"
 	@echo "  make observability-store-setup - Print the SQL that creates the observability logins on your own ClickHouse"
 	@echo "  make helm-deps               - Refresh the product chart's copy of the gateway chart"
 	@echo ""
@@ -53,8 +53,8 @@ help:
 	@echo "  make amctl-test              - Run amctl tests"
 	@echo "  make amctl-coverage-check    - Run amctl tests and report coverage against cli/coverage-gate.json"
 	@echo ""
-	@echo "amp release archives:"
-	@echo "  make amp-release-dry-run     - Build the amp archives a release attaches into dist/"
+	@echo "acp release archives:"
+	@echo "  make acp-release-dry-run     - Build the acp archives a release attaches into dist/"
 	@echo ""
 	@echo "🧪 E2E Tests:"
 	@echo "  make e2e-test           - Run E2E tests (stack must be running)"
@@ -77,16 +77,23 @@ include tools.mk
 # to `make console`.
 STACK_DIR   := deployments/compose
 # THUNDER=1 adds ThunderID (.github/compose/thunder.yml, CI's overlay), for ThunderID sign-in
-# (AUTH_MODE=idp) and the e2e suites. amp-core doesn't run with it.
+# (AUTH_MODE=idp) and the e2e suites. acp-core doesn't run with it.
 THUNDER     ?=
-BASE_COMPOSE := docker compose --project-directory $(STACK_DIR) -f $(STACK_DIR)/docker-compose.yml -f $(STACK_DIR)/docker-compose.build.yml
+# The evaluation runner's file, when COMPOSE_FILE in the stack's .env names
+# it: the -f flags below replace that line.
+EVALUATION_FILE := $(if $(shell grep -sE '^COMPOSE_FILE=.*docker-compose\.evaluation\.yml' $(STACK_DIR)/.env),-f $(STACK_DIR)/docker-compose.evaluation.yml)
+# A checkout runs the bundled ClickHouse with observability on, unless the
+# environment or the stack's .env sets BUNDLED_CLICKHOUSE.
+BUNDLED_CLICKHOUSE ?= $(or $(shell sed -n 's/^BUNDLED_CLICKHOUSE=//p' $(STACK_DIR)/.env 2>/dev/null | tail -n 1),1)
+export BUNDLED_CLICKHOUSE
+BASE_COMPOSE := docker compose --project-directory $(STACK_DIR) -f $(STACK_DIR)/docker-compose.yml -f $(STACK_DIR)/docker-compose.build.yml $(EVALUATION_FILE)
 THUNDER_COMPOSE := $(BASE_COMPOSE) -f .github/compose/thunder.yml
 COMPOSE     := $(if $(THUNDER),$(THUNDER_COMPOSE),$(BASE_COMPOSE))
 DEV_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.dev.yml
-# amp-core: the core binary without modules (no AI Gateway), as its own
+# acp-core: the core binary without modules (no AI Gateway), as its own
 # Compose project so its data never mixes with the full stack's. It uses the
 # same ports, so run one of the two at a time.
-CORE_COMPOSE := $(BASE_COMPOSE) -f $(STACK_DIR)/docker-compose.core.yml -p amp-core
+CORE_COMPOSE := $(BASE_COMPOSE) -f $(STACK_DIR)/docker-compose.core.yml -p acp-core
 # The optional modules' containers run when COMPOSE_PROFILES (in the
 # environment or the stack's .env) names their modules; Compose reads it.
 # The stop targets name every profile, so they stop the optional modules'
@@ -105,11 +112,11 @@ setup: tools
 
 # Full stack from images
 up:
-	@echo "🚀 Building images and starting AMP..."
+	@echo "🚀 Building images and starting ACP..."
 	@$(COMPOSE) up -d --build --wait --remove-orphans
-	@echo "✅ AMP is running"
-	@echo "   Console: http://localhost:9000 (sign in as admin / admin, unless amp.admin_password is set in amp.yaml)"
-	@echo "   API:     http://localhost:9000/api/v1"
+	@echo "✅ ACP is running"
+	@echo "   Console: http://localhost:9000 (sign in as admin / admin, unless acp.admin_password is set in config.yaml)"
+	@echo "   API:     http://localhost:9000/api/v2"
 
 down:
 	@$(STOP_COMPOSE) $(ALL_PROFILES) down
@@ -121,10 +128,10 @@ reset:
 	@$(STOP_COMPOSE) $(ALL_PROFILES) down -v
 
 up-core:
-	@echo "🚀 Building the amp-core image and starting AMP core (no AI Gateway)..."
+	@echo "🚀 Building the acp-core image and starting ACP core (no AI Gateway)..."
 	@$(CORE_COMPOSE) up -d --build --wait --remove-orphans
-	@echo "✅ AMP core is running"
-	@echo "   Console: http://localhost:9000 (sign in as admin / admin, unless amp.admin_password is set in amp.yaml)"
+	@echo "✅ ACP core is running"
+	@echo "   Console: http://localhost:9000 (sign in as admin / admin, unless acp.admin_password is set in config.yaml)"
 
 down-core:
 	@$(CORE_COMPOSE) $(ALL_PROFILES) down
@@ -134,19 +141,19 @@ reset-core:
 
 # Smoke checks against a running stack (scripts/smoke.sh).
 smoke:
-	@$(STACK_DIR)/scripts/smoke.sh amp
+	@$(STACK_DIR)/scripts/smoke.sh acp
 
 # The product chart bundles deployments/helm/gateway: refresh its copy and
 # Chart.lock after changing the gateway chart.
 helm-deps:
-	helm dependency update deployments/helm/amp
+	helm dependency update deployments/helm/acp
 
 smoke-core:
-	@$(STACK_DIR)/scripts/smoke.sh amp-core
+	@$(STACK_DIR)/scripts/smoke.sh acp-core
 
 # Against a stack started with COMPOSE_PROFILES=observability; KEY_CHECKS=1 also checks the keys with
-# amp-api down and through a signing key rotation (about 3 minutes; it stops
-# and recreates amp-api).
+# acp-api down and through a signing key rotation (about 3 minutes; it stops
+# and recreates acp-api).
 smoke-observability:
 	@$(STACK_DIR)/scripts/smoke-observability.sh $(if $(KEY_CHECKS),--key-checks)
 
@@ -187,21 +194,21 @@ setup-console-local-force:
 # --build: plain `up -d` reuses an image built from an older Dockerfile, silently
 # running a stale toolchain. Cached layers keep the no-change case near-free.
 dev-up:
-	@echo "🚀 Starting Agent Manager (dev)..."
+	@echo "🚀 Starting ACP (dev)..."
 	@$(DEV_COMPOSE) up -d --build --wait --remove-orphans
 	@$(MAKE) console BACKGROUND=true
 	@echo "✅ Platform is running!"
-	@echo "   Console: http://localhost:3000 (sign in as admin / admin, unless amp.admin_password is set in amp.yaml)"
+	@echo "   Console: http://localhost:3000 (sign in as admin / admin, unless acp.admin_password is set in config.yaml)"
 	@echo "   API:     http://localhost:9000"
 
 dev-down:
-	@echo "🛑 Stopping Agent Manager..."
+	@echo "🛑 Stopping ACP..."
 	@$(DEV_STOP_COMPOSE) $(ALL_PROFILES) down
 	@$(MAKE) stop-console
 	@echo "✅ Platform stopped"
 
 dev-restart:
-	@echo "🔄 Restarting Agent Manager..."
+	@echo "🔄 Restarting ACP..."
 	@$(DEV_COMPOSE) restart
 	@$(MAKE) console BACKGROUND=true
 	@echo "✅ Platform restarted"
@@ -221,10 +228,10 @@ thunder-restart:
 	@$(THUNDER_COMPOSE) restart thunder
 
 # Deletes ThunderID's users, applications and keys; tokens it issued stop working.
-# The configuration amp-init generates is kept and applied again.
+# The configuration acp-init generates is kept and applied again.
 thunder-reset:
 	@echo "🧹 Resetting ThunderID (data wipe + bootstrap)..."
-	@$(THUNDER_COMPOSE) rm -sf thunder thunder-setup amp-init
+	@$(THUNDER_COMPOSE) rm -sf thunder thunder-setup acp-init
 	@project=$$($(THUNDER_COMPOSE) config --format json | sed -n 's/^ *"name": "\(.*\)",$$/\1/p' | head -1); \
 		docker volume rm $${project}_thunder-db $${project}_thunder-certs $${project}_thunder-secrets
 	@$(THUNDER_COMPOSE) up -d --wait thunder
@@ -239,14 +246,14 @@ stop-console:
 
 # Database commands
 db-connect:
-	@$(COMPOSE) exec amp-api sqlite3 /var/lib/agent-manager/agent-manager.db
+	@$(COMPOSE) exec acp-api sqlite3 /var/lib/agent-manager/agent-manager.db
 
 # Service debugging
 service-logs:
-	@$(COMPOSE) logs -f amp-api
+	@$(COMPOSE) logs -f acp-api
 
 service-shell:
-	@$(COMPOSE) exec amp-api sh
+	@$(COMPOSE) exec acp-api sh
 
 console-logs:
 	@test -f .make/console.log || { echo "ℹ️  No console log: logs are only written by 'make console BACKGROUND=true'"; exit 1; }
@@ -255,8 +262,8 @@ console-logs:
 # amctl CLI client codegen (oapi-codegen against local OpenAPI spec)
 # oapi-codegen comes from `make tools`, pinned to match .github/workflows/cli-codegen-check.yaml
 amctl-gen-client:
-	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen.yaml agent-manager-service/docs/api_v1_openapi.yaml
-	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen-client.yaml agent-manager-service/docs/api_v1_openapi.yaml
+	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen.yaml acp/docs/api_v1_openapi.yaml
+	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen-client.yaml acp/docs/api_v1_openapi.yaml
 	@echo "amctl client generated successfully"
 
 # Validates the OpenAPI spec, then checks it for breaking changes against a git ref (default: the
@@ -268,14 +275,14 @@ api-check:
 	if [ -z "$$base" ]; then \
 		base=$$(git merge-base HEAD origin/amp-2.x 2>/dev/null) || { echo "ERROR: no origin/amp-2.x to compare with. Pass API_BASE=<ref>."; exit 1; }; \
 	fi; \
-	oasdiff validate agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR || exit $$?; \
-	mkdir -p .tools && git show "$$base:agent-manager-service/docs/api_v1_openapi.yaml" > .tools/api-base.yaml || exit 1; \
+	oasdiff validate acp/docs/api_v1_openapi.yaml --fail-on ERR || exit $$?; \
+	mkdir -p .tools && git show "$$base:acp/docs/api_v1_openapi.yaml" > .tools/api-base.yaml || exit 1; \
 	status=0; oasdiff validate .tools/api-base.yaml --fail-on ERR >/dev/null 2>&1 || status=$$?; \
 	if [ "$$status" -gt 1 ]; then \
 		echo "The spec on $$base does not load (oasdiff validate exited $$status), so there is nothing to compare against."; \
 		exit 0; \
 	fi; \
-	oasdiff breaking .tools/api-base.yaml agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR
+	oasdiff breaking .tools/api-base.yaml acp/docs/api_v1_openapi.yaml --fail-on ERR
 
 # amctl CLI build targets
 amctl-build:
@@ -287,9 +294,9 @@ amctl-release-dry-run:
 amctl-test:
 	cd cli && go test ./... -v
 
-# The amp binary archives a release attaches (console embedded, five targets).
-amp-release-dry-run:
-	bash .github/scripts/build-amp-archives.sh --output-dir dist/
+# The acp binary archives a release attaches (console embedded, five targets).
+acp-release-dry-run:
+	bash .github/scripts/build-acp-archives.sh --output-dir dist/
 
 amctl-coverage-summary: | .make
 	cd cli && go test -coverprofile=../.make/amctl-coverage.out ./...
@@ -306,7 +313,7 @@ amctl-coverage-check: amctl-coverage-summary
 
 # Code generation
 gen-instrumentation-contract:
-	@$(MAKE) -C agent-manager-service gen-instrumentation-contract
+	@$(MAKE) -C acp gen-instrumentation-contract
 
 check-contract-drift:
 	@scripts/check-contract-drift.sh
@@ -322,9 +329,9 @@ check-contract-drift:
 GINKGO_PROCS := $(if $(FOCUS),--procs=1,-p)
 # The running stack's generated client secrets, for the suites unless
 # test/e2e/.env sets them.
-STACK_SECRETS = api=$$(docker ps -q --filter label=com.docker.compose.service=amp-api | head -1); \
+STACK_SECRETS = api=$$(docker ps -q --filter label=com.docker.compose.service=acp-api | head -1); \
 	secret() { [ -n "$$api" ] && docker exec "$$api" cat /var/lib/agent-manager/secrets/$$1 2>/dev/null; }; \
-	: "$${IDP_CLIENT_SECRET:=$$(secret amp-api-client-secret)}" "$${THUNDER_SYSTEM_CLIENT_SECRET:=$$(secret amp-system-client-secret)}"; \
+	: "$${IDP_CLIENT_SECRET:=$$(secret acp-api-client-secret)}" "$${THUNDER_SYSTEM_CLIENT_SECRET:=$$(secret acp-system-client-secret)}"; \
 	export IDP_CLIENT_SECRET THUNDER_SYSTEM_CLIENT_SECRET
 
 e2e-test:
@@ -362,7 +369,7 @@ SECURITY_GINKGO_PROCS := $(if $(PROCS),--procs=$(PROCS),--procs=1)
 
 security-test: security-test-static security-test-live
 
-# Route-table invariants, all in agent-manager-service/api/route_authz_invariant_test.go:
+# Route-table invariants, all in acp/api/route_authz_invariant_test.go:
 #   every route carries a permission check; every declared permission gates
 #   something; permissions are reachable through roles and IDP/E2E scope
 #   catalogs; no handler reads the org from the URL path.
@@ -379,7 +386,7 @@ SECURITY_STATIC_TESTS := TestSecurityInvariant
 
 security-test-static:
 	@echo "Running static authorization invariants..."
-	@cd agent-manager-service && \
+	@cd acp && \
 		DB_HOST=localhost DB_PORT=5432 DB_USER=unit DB_PASSWORD=unit DB_NAME=unit \
 		ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
 		SERVER_PORT=8080 \

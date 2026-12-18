@@ -17,8 +17,8 @@ concurrency:
   group: dev-build
   cancel-in-progress: false
 
-# The registry the Compose bundle pins: ghcr.io/wso2 unless the AMP_REGISTRY and
-# AMP_REGISTRY_ORG repository variables say otherwise (a fork sets its own).
+# The registry the Compose bundle pins: ghcr.io/wso2 unless the ACP_REGISTRY and
+# ACP_REGISTRY_ORG repository variables say otherwise (a fork sets its own).
 env:
   REGISTRY: ${{ vars.AMP_REGISTRY || 'ghcr.io' }}
   REGISTRY_ORG: ${{ vars.AMP_REGISTRY_ORG || 'wso2' }}

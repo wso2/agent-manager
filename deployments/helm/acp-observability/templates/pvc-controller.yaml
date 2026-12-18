@@ -1,0 +1,23 @@
+{{- if not .Values.controller.database.url }}
+{{- $p := .Values.controller.persistence -}}
+# observability-controller's SQLite database, used without
+# controller.database.url.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "obs.fullname" . }}-controller-data
+  labels:
+    {{- include "obs.labels" . | nindent 4 }}
+    app.kubernetes.io/component: controller
+  annotations:
+    # The runs outlive the release, as the Secrets the init Job writes do.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $p.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $p.size }}
+{{- end }}

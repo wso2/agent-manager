@@ -52,7 +52,7 @@ import * as hooks from "./oauth2-keys";
 import type { OAuth2KeyUpdateRequest } from "@agent-management-platform/types";
 
 const doc = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "OAuth2Key",
   metadata: { name: "orders", creationTimestamp: "2026-01-01T00:00:00Z" },
   spec: { identityProvider: "prod", properties: { client_name: "Orders" } },

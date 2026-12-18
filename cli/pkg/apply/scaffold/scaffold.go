@@ -35,7 +35,7 @@ import (
 // Files maps a file name inside the new folder to its content.
 type Files map[string][]byte
 
-const header = "apiVersion: ai-control-plane.choreolabs.com/v1\n"
+const header = "apiVersion: acp.choreolabs.com/v1\n"
 
 var (
 	nonAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
@@ -149,7 +149,7 @@ metadata:
   name: %[1]s
   # No project-id annotation: an org-level server. To make it a project's, add
   #   annotations:
-  #     ai-control-plane.choreolabs.com/project-id: <project handle>
+  #     acp.choreolabs.com/project-id: <project handle>
 spec:
   displayName: %[1]s
   upstream:
@@ -189,7 +189,7 @@ func McpProxy(name, url, project string) Files {
 	key := "CHOREO_AM_" + envName(name) + "_TOKEN"
 	meta := "  # No project-id annotation: an org-level proxy every project can use.\n"
 	if project != "" {
-		meta = fmt.Sprintf("  annotations:\n    ai-control-plane.choreolabs.com/project-id: %s\n", q(project))
+		meta = fmt.Sprintf("  annotations:\n    acp.choreolabs.com/project-id: %s\n", q(project))
 	}
 	text := header + fmt.Sprintf(`kind: McpProxy
 metadata:
@@ -217,7 +217,7 @@ metadata:
 // scopesExample is the commented scope an MCP proxy's folder starts with.
 var scopesExample = []byte(`# Scopes of this folder's MCP proxy, one McpProxyScope document each. They reach
 # the gateway as the mcp-authz policy when the proxy uses identity security.
-# apiVersion: ai-control-plane.choreolabs.com/v1
+# apiVersion: acp.choreolabs.com/v1
 # kind: McpProxyScope
 # metadata:
 #   name: read-issues
@@ -298,7 +298,7 @@ func Agent(name, project string, llmProviders, mcpProxies []string) Files {
 metadata:
   name: %[1]s
   annotations:
-    ai-control-plane.choreolabs.com/project-id: %[2]s
+    acp.choreolabs.com/project-id: %[2]s
 spec:
   displayName: %[1]s
   provisioning:
@@ -388,16 +388,27 @@ func targetAliases(targets []ModelTarget) []string {
 			seen[t.Name] = true
 			continue
 		}
-		base := strings.Trim(aliasUnsafe.ReplaceAllString(t.Provider+"-"+t.Name, "-"), "-")
-		if len(base) > 90 {
-			base = base[:90]
-		}
-		alias := base
-		for n := 2; used[alias]; n++ {
-			alias = fmt.Sprintf("%s-%d", base, n)
-		}
-		used[alias] = true
-		out[i] = alias
+		out[i] = TargetAlias(t.Provider, t.Name, used)
 	}
 	return out
+}
+
+// TargetAlias makes an alias for a target from its provider and model name,
+// with what the server refuses in an alias replaced by '-', and a -2, -3, ...
+// suffix while the alias is in used. A provider and name that leave nothing
+// make the alias "target". The alias is added to used.
+func TargetAlias(provider, name string, used map[string]bool) string {
+	base := strings.Trim(aliasUnsafe.ReplaceAllString(provider+"-"+name, "-"), "-")
+	if len(base) > 90 {
+		base = strings.TrimRight(base[:90], "-")
+	}
+	if base == "" {
+		base = "target"
+	}
+	alias := base
+	for n := 2; used[alias]; n++ {
+		alias = fmt.Sprintf("%s-%d", base, n)
+	}
+	used[alias] = true
+	return alias
 }

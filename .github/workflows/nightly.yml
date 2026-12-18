@@ -39,7 +39,7 @@ jobs:
   # Dated version used by all jobs. A dry run gets its own version.
   compute-version:
     name: Compute Version
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 10
     outputs:
       dev-version: ${{ steps.version.outputs.dev-version }}
@@ -64,7 +64,7 @@ jobs:
   # Build matrices from release-config.json.
   load-config:
     name: Load Config
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 10
     outputs:
       images: ${{ steps.set-matrix.outputs.images }}
@@ -88,7 +88,7 @@ jobs:
   build-images:
     name: Build ${{ matrix.image.name }}
     needs: [compute-version, load-config]
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 45
     permissions:
       contents: read
@@ -140,7 +140,7 @@ jobs:
   e2e:
     name: E2E
     needs: [compute-version, build-images]
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 200
     permissions:
       contents: read
@@ -186,6 +186,7 @@ jobs:
           # Every module on, so every suite runs: a suite whose module is off
           # skips itself. Observability also starts its data plane.
           export COMPOSE_PROFILES=observability,ai-hub
+          export BUNDLED_CLICKHOUSE=1
           docker compose up -d --wait --wait-timeout 600
 
       - name: Run e2e tests
@@ -302,7 +303,7 @@ jobs:
     name: Publish Nightly Git Tag
     needs: [compute-version, e2e]
     if: ${{ needs.e2e.result == 'success' && needs.compute-version.outputs.dry-run != 'true' }}
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 15
     permissions:
       contents: write
@@ -359,7 +360,7 @@ jobs:
         (always() && needs.compute-version.outputs.dry-run == 'true') ||
         (needs.e2e.result == 'success' && needs.compute-version.outputs.dry-run != 'true')
       ) }}
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 30
     continue-on-error: true
     permissions:
@@ -368,9 +369,10 @@ jobs:
       fail-fast: false
       matrix:
         package:
-          - amp-api
-          - amp-console
-          - amp-observability
+          - acp-api
+          - acp-console
+          - acp-observability
+          - amp-evaluation-runner
           - acp-agent-discovery-scanner
     steps:
       # Skip packages that do not exist yet.
@@ -421,7 +423,7 @@ jobs:
     name: Notify Google Chat
     needs: [compute-version, load-config, build-images, e2e, publish-dev-tag]
     if: ${{ !cancelled() && needs.compute-version.outputs.dry-run != 'true' }}
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 10
     steps:
       - name: Post run status

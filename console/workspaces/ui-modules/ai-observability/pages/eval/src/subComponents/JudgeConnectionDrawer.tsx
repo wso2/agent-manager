@@ -59,6 +59,7 @@ export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerPr
   const { mutate: save, isPending, error: saveError, reset } = useSetJudgeConnection();
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
+  const [apiKeyHeader, setApiKeyHeader] = useState("");
   // Write-only: never filled from the server; empty keeps the stored key.
   const [apiKey, setApiKey] = useState("");
 
@@ -66,6 +67,7 @@ export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerPr
     if (!open) return;
     setBaseUrl(current?.baseUrl ?? "");
     setModel(current?.model ?? "");
+    setApiKeyHeader(current?.apiKeyHeader ?? "");
     setApiKey("");
     reset();
   }, [open, current, reset]);
@@ -77,7 +79,12 @@ export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerPr
 
   const handleSave = () => {
     save(
-      { baseUrl: baseUrl.trim(), model: model.trim(), apiKey: apiKey.trim() || undefined },
+      {
+        baseUrl: baseUrl.trim(),
+        model: model.trim(),
+        apiKeyHeader: apiKeyHeader.trim() || undefined,
+        apiKey: apiKey.trim() || undefined,
+      },
       { onSuccess: onClose },
     );
   };
@@ -112,6 +119,18 @@ export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerPr
             disabled={isLoading}
             onChange={(event) => setModel(event.target.value)}
             helperText="The model the proxy sends judge prompts to"
+          />
+          <TextInput
+            label="API key header (optional)"
+            id="judgeApiKeyHeader"
+            placeholder="api-key"
+            value={apiKeyHeader}
+            disabled={isLoading}
+            onChange={(event) => setApiKeyHeader(event.target.value)}
+            helperText={
+              "The header the proxy reads its API key from: the Header Name the AI Gateway " +
+              "shows beside the proxy's Endpoint URL. Left empty, api-key."
+            }
           />
           <TextInput
             label={needsKey ? "API key" : "API key (optional)"}

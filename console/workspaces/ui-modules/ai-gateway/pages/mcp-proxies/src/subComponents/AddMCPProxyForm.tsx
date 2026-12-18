@@ -49,7 +49,7 @@ import {
 } from "./proxyName";
 import { useEgressGateways, useGatewaySelection } from "./useEgressGateways";
 
-// Matches the service's handle length limit (agent-manager-service/services/mcp_proxy_service.go).
+// Matches the service's handle length limit (acp/services/mcp_proxy_service.go).
 const MAX_HANDLE_LENGTH = 100;
 
 // The console's form grid sizes.

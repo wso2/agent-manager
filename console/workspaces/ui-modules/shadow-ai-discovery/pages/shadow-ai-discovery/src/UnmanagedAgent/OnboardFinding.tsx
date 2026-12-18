@@ -54,7 +54,7 @@ import {
 } from "../ShadowAIDiscovery/shadowUi";
 import { LongTitlePageLayout } from "./LongTitlePageLayout";
 
-/** Instrumentation of a Python agent (Agent Manager docs: amp-instrumentation). */
+/** Instrumentation of a Python agent (ACP docs: amp-instrumentation). */
 export const INSTRUMENTATION_SHELL = [
   "pip install amp-instrumentation",
   'export AMP_OTEL_ENDPOINT="<OTel endpoint from the Configure instrumentation panel>"',
@@ -252,7 +252,7 @@ export function OnboardFinding({
           </Button>
         )}
       </Step>
-      <Step n={2} title="Route model calls through Agent Manager">
+      <Step n={2} title="Route model calls through ACP">
         <Typography variant="body2" color="text.secondary">
           Under Configure, add an LLM configuration with an organization LLM provider. The Connect
           to LLM Provider panel then shows the Endpoint URL, an API key and the variable names the
@@ -318,7 +318,7 @@ export function OnboardFinding({
             </Typography>
             <Stack component="ul" spacing={0.75} sx={{ m: 0, pl: 2.5 }}>
               <Typography component="li" variant="body2">
-                Registers the agent in Agent Manager as an externally-hosted agent, in the project
+                Registers the agent in ACP as an externally-hosted agent, in the project
                 you choose.
               </Typography>
               <Typography component="li" variant="body2">
@@ -328,7 +328,7 @@ export function OnboardFinding({
                     "Nothing changes on the platform."}
               </Typography>
               <Typography component="li" variant="body2">
-                Agent Manager gives it an agent identity, observability and governed model access,
+                ACP gives it an agent identity, observability and governed model access,
                 and the Catalog lists it as managed.
               </Typography>
             </Stack>

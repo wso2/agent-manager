@@ -28,7 +28,7 @@ export function sleep(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 /** The API: the core's operations and every module's. */
-export const SERVICE_BASE = '/api/v1';
+export const SERVICE_BASE = '/api/v2';
 
 export function encodeRequired(value: string | undefined, label: string): string {
   if (!value) {
@@ -206,7 +206,7 @@ export async function httpGET(
 
 let observerBaseUrl: string | undefined;
 
-/** Set by the runtime-config bootstrap once GET /api/v1/config resolves. */
+/** Set by the runtime-config bootstrap once GET /api/v2/config resolves. */
 export function setObserverBaseUrl(url: string | undefined): void {
   // Strip trailing slashes: requests are built as `${observerBaseUrl}${context}`
   // where context already starts with "/", so a trailing slash here would
@@ -230,7 +230,7 @@ export async function httpGETObserver(
     const obsUrl = observerBaseUrl;
     if (!obsUrl) {
         throw new Error(
-            'Observer is not configured: this deployment does not run a trace service.'
+            'Observability is not configured: this deployment does not run a trace service.'
         );
     }
     const baseUrl = obsUrl;

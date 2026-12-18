@@ -164,9 +164,9 @@ export const useAuthHooks = (): AuthHooks => {
     // silently dropped.
     //
     // Without it ThunderID evaluates the requested permission scopes against
-    // the deployment's default resource server rather than urn:wso2:amp, and
-    // drops every amp: scope it cannot resolve there — the token comes back
-    // with aud=amp-console-client and openid profile email only, so every
+    // the deployment's default resource server rather than urn:wso2:acp, and
+    // drops every acp: scope it cannot resolve there — the token comes back
+    // with aud=acp-console-client and openid profile email only, so every
     // scope-gated surface reads as "no permissions" once RBAC is enforced.
     void signIn?.(signInOptions);
   };

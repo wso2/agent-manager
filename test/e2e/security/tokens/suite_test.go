@@ -31,14 +31,14 @@ import (
 
 // Client is a full-privilege client, used only to mint the genuine token that
 // the tampering specs start from and to establish the positive control.
-var Client *framework.AMPClient
+var Client *framework.ACPClient
 
 // Cfg is the shared test configuration.
 var Cfg *framework.Config
 
 // guardedPath is the endpoint every spec drives. It needs a single scope, needs
 // no fixtures, and is side-effect free, so the only variable is the token.
-const guardedPath = "/api/v1/projects"
+const guardedPath = "/api/v2/projects"
 
 func TestSecurityTokens(t *testing.T) {
 	RegisterFailHandler(Fail)
@@ -53,7 +53,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 
 	By("Creating full-privilege API client")
 	var err error
-	Client, err = framework.NewAMPClientWithContext(ctx, Cfg)
+	Client, err = framework.NewACPClientWithContext(ctx, Cfg)
 	Expect(err).NotTo(HaveOccurred(), "failed to create API client")
 
 	By("Verifying the endpoint under test accepts a genuine token")
@@ -78,7 +78,7 @@ func verifyPositiveControl(ctx SpecContext) {
 
 // get drives guardedPath with the given token, returning the response.
 func get(ctx SpecContext, token string) *http.Response {
-	resp, err := framework.NewAMPClientWithToken(Cfg, token).
+	resp, err := framework.NewACPClientWithToken(Cfg, token).
 		GetWithContext(ctx, guardedPath)
 	Expect(err).NotTo(HaveOccurred(), "request failed")
 	return resp

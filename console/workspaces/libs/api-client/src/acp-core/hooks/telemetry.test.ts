@@ -123,7 +123,7 @@ describe("normalizeRoute", () => {
 });
 
 describe("session-expiry record", () => {
-  const KEY = "amp.console.session-expired";
+  const KEY = "acp.console.session-expired";
 
   beforeEach(() => {
     window.localStorage.clear();

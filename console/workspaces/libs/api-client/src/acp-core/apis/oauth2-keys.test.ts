@@ -38,8 +38,8 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
 }));
 
 // The organization comes from the token, so it is not in the path.
-const BASE = "/api/v1/oauth2-keys";
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const BASE = "/api/v2/oauth2-keys";
+const API_VERSION = "acp.choreolabs.com/v1";
 const getToken = async () => "jwt";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -79,7 +79,7 @@ describe("OAuth2 key API", () => {
     expect(httpPUT).toHaveBeenCalledWith(
       `${BASE}/orders`,
       {
-        apiVersion: "ai-control-plane.choreolabs.com/v1",
+        apiVersion: "acp.choreolabs.com/v1",
         kind: "OAuth2Key",
         metadata: { name: "orders" },
         spec: { identityProvider: "corp", properties: { client_name: "Orders v2" } },

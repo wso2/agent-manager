@@ -43,7 +43,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpDELETE: vi.fn(),
 }));
 
-const GW = "/api/v1/gateways";
+const GW = "/api/v2/gateways";
 const ID = "3f2c1a9e-0000-4000-8000-000000000001";
 const params = { orgName: "acme", gatewayId: ID };
 const getToken = async () => "jwt";
@@ -52,7 +52,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const noContent = () => new Response(null, { status: 204 });
 
 const stored: GatewayDocument = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "Gateway",
   metadata: { name: "edge", uid: ID, creationTimestamp: "2026-01-01T00:00:00Z" },
   spec: {
@@ -105,7 +105,7 @@ describe("gateway documents", () => {
     expect(selfHostedGatewayDocument({
       displayName: "Edge", handle: "edge", endpoints: ["https://gw.example.com"], isCritical: true,
     })).toEqual({
-      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Gateway", metadata: { name: "edge" },
+      apiVersion: "acp.choreolabs.com/v1", kind: "Gateway", metadata: { name: "edge" },
       spec: {
         displayName: "Edge", description: undefined, hosting: "SELF_HOSTED", endpoint: "https://gw.example.com",
         isCritical: true, properties: undefined,
@@ -126,7 +126,7 @@ describe("self-hosted gateway writes", () => {
     await updateSelfHostedGateway(params, { displayName: "Edge 2", isCritical: true }, getToken);
     expect(httpGET).toHaveBeenCalledWith(`${GW}/${ID}`, { token: "jwt" });
     expect(httpPUT).toHaveBeenCalledWith(`${GW}/${ID}`, {
-      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Gateway", metadata: { name: "edge" },
+      apiVersion: "acp.choreolabs.com/v1", kind: "Gateway", metadata: { name: "edge" },
       spec: { ...stored.spec, displayName: "Edge 2", isCritical: true },
     }, { token: "jwt" });
   });

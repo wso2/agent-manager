@@ -32,7 +32,7 @@ const sharedKey = process.env.PORTAL_SHARED_KEY;
 const portalHandle = uniqueName('portal');
 const portalName = `UI e2e ${portalHandle}`;
 // The organization comes from the token, not the path.
-const hub = '/api/v1';
+const hub = '/api/v2';
 const listing = `${hub}/ai-hubs/${portalHandle}/mcp-proxies/${proxyId}`;
 
 /** This portal's card on the Publish tab. */
@@ -45,7 +45,7 @@ test.describe('MCP server listing page', () => {
     test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to an access key the portal accepts');
     const res = await api.ctx.post(`${hub}/ai-hubs`, {
       data: {
-        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        apiVersion: 'acp.choreolabs.com/v1',
         kind: 'ApiPortal',
         metadata: { name: portalHandle },
         spec: { displayName: portalName, url: portalUrl, publicUrl, sharedKey },

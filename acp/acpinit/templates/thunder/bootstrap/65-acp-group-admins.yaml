@@ -1,0 +1,12 @@
+resource_type: group
+id: acp-admins
+name: ACP Admins
+description: Administrative group with full access to all ACP resources
+ouHandle: default
+members:
+  - id: "01900000-0000-7000-8000-000000000030"
+    type: user
+{{- range .Users }}{{ if .Admin }}
+  - id: {{ q (print "acp-user-" .Username) }}
+    type: user
+{{- end }}{{ end }}

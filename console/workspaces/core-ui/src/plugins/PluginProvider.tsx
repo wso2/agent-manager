@@ -144,7 +144,7 @@ interface PluginHostValue {
 }
 
 /**
- * The server modules that are on (GET /api/v1/config): undefined while it loads. When it
+ * The server modules that are on (GET /api/v2/config): undefined while it loads. When it
  * cannot be read the set is CONFIG_UNREADABLE (empty), so only core modules show.
  */
 type ServerModules = Set<string> | undefined;
@@ -857,7 +857,7 @@ export function PluginActivators() {
     if (config.data) {
       setServerModules(new Set(config.data.modules ?? []));
     } else if (config.isError) {
-      warn("Could not read the modules that are on (/api/v1/config); showing the core pages only.");
+      warn("Could not read the modules that are on (/api/v2/config); showing the core pages only.");
       setServerModules(CONFIG_UNREADABLE);
     } else if (config.isPending) {
       setServerModules(undefined);

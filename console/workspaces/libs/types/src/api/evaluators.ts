@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { type ListQuery, type OrgPathParams } from "./common";
+import { type DocumentMetadata, type ListQuery, type OrgPathParams, type PaginationMeta } from "./common";
 
 export interface EvaluatorConfigParam {
   key: string;
@@ -54,6 +54,32 @@ export interface EvaluatorListResponse {
   total: number;
   limit: number;
   offset: number;
+}
+
+/** An evaluator as the API reads and writes it; name is its identifier. */
+export interface EvaluatorDocument {
+  apiVersion: "acp.choreolabs.com/v1";
+  kind: "Evaluator";
+  metadata: DocumentMetadata;
+  spec: EvaluatorSpec;
+  status?: { builtin: boolean; provider: string; version: string };
+}
+
+/** What an evaluator checks; on update an optional field left out keeps its value. */
+export interface EvaluatorSpec {
+  displayName: string;
+  description?: string;
+  type: string;
+  level: EvaluatorLevel;
+  source: string;
+  tags?: string[];
+  configSchema?: EvaluatorConfigParam[];
+}
+
+export interface EvaluatorDocumentList {
+  count: number;
+  list: EvaluatorDocument[];
+  pagination: PaginationMeta;
 }
 
 export interface EvaluatorListQuery extends ListQuery {

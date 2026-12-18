@@ -41,7 +41,7 @@ func TestAPIURL(t *testing.T) {
 }
 
 func TestLoginHint_TellsUsersExactlyWhatToRun(t *testing.T) {
-	raw := "https://dev-wso2cloud.gateway.dev.cloud.wso2.com" + APIPath + "/api/v1"
+	raw := "https://dev-wso2cloud.gateway.dev.cloud.wso2.com" + APIPath + "/api/v2"
 	got := LoginHint(raw, "https://releases.example")
 	for _, want := range []string{
 		raw,

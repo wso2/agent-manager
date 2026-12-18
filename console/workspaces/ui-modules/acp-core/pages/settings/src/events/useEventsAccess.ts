@@ -48,14 +48,14 @@ export function useEventsAccess(scope: EventScope): EventsAccess {
         canManageSubscriptions: true,
       };
     }
-    const canManageDestinations = scopes.has("amp:events:manage");
-    const canReadOrg = canManageDestinations || scopes.has("amp:events:read");
+    const canManageDestinations = scopes.has("acp:events:manage");
+    const canReadOrg = canManageDestinations || scopes.has("acp:events:read");
     const canManageSubscriptions =
       scope === "org"
         ? canManageDestinations
         : scope === "project"
-          ? scopes.has("amp:project:update")
-          : scopes.has("amp:agent:update");
+          ? scopes.has("acp:project:update")
+          : scopes.has("acp:agent:update");
     return { resolved, canReadOrg, canManageDestinations, canManageSubscriptions };
   }, [enforced, resolved, scopes, scope]);
 }

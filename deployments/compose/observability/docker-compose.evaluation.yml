@@ -1,16 +1,18 @@
 # Evaluation in hybrid mode: adds an evaluation runner to the data plane on
-# its own machine, so monitor runs are scored. Not in the release bundle: the
-# runner's image is built from a checkout, from the repository's root, with
-# `make -C evaluation-job docker-build TAG=dev`, or named in
-# AMP_EVALUATION_RUNNER_IMAGE. Add this file from this directory:
+# its own machine, so monitor runs are scored. It is a file of its own, off
+# until .env names it, because the runner runs evaluators' code and takes
+# 1 GB of memory. Turn it on with this line in .env:
 #
-#   docker compose -f docker-compose.yml -f docker-compose.evaluation.yml up -d --wait
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.evaluation.yml
+#
+# The release bundle runs the released runner image. In a checkout, build it
+# first, from the repository's root: `make -C evaluation-job docker-build TAG=dev`.
 #
 # Without this file no runner starts, and monitor runs wait until they fail
 # after 30 minutes. More runners score more batches at once:
 # `--scale evaluation-runner=3`.
 #
-# The runner asks observability-query for work on its runner port (8081),
+# The runner asks observability-controller for work on its runner port (8081),
 # which is published nowhere, with the runner token observability-init makes.
 
 services:
@@ -18,11 +20,12 @@ services:
   # harness, custom code in its sandbox (see evaluation-job/README.md). It has
   # no published port and no fixed name, so it scales.
   evaluation-runner:
-    image: ${AMP_EVALUATION_RUNNER_IMAGE:-amp-evaluation-runner:dev}
+    image: ${ACP_EVALUATION_RUNNER_IMAGE:-amp-evaluation-runner:dev}
     environment:
-      # observability-query's runner port, on the network the two alone share.
-      EVALUATION_CONTROLLER_URL: http://observability-query:8081
-      EVALUATION_RUNNER_TOKEN_FILE: /amp/runner/runner-token
+      # observability-controller's runner port, on the network the two alone
+      # share.
+      EVALUATION_CONTROLLER_URL: http://observability-controller:8081
+      EVALUATION_RUNNER_TOKEN_FILE: /acp/runner/runner-token
       # off turns custom code off for the whole install; built-ins and judges
       # still run.
       EVALUATION_RUNNER_CUSTOM_CODE: ${EVALUATION_RUNNER_CUSTOM_CODE:-on}
@@ -46,11 +49,11 @@ services:
     volumes:
       # The runners' copy of the runner token: the runner's own, mode 0600 in
       # a folder only it opens, so the sandbox user can't read it.
-      - observability-runner-files:/amp/runner:ro
+      - observability-runner-files:/acp/runner:ro
     depends_on:
       observability-init:
         condition: service_completed_successfully
-      observability-query:
+      observability-controller:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
@@ -67,20 +70,20 @@ services:
       - observability-runner-files:/out/runner
 
   # Its runner port, 8081, is reachable on this network only.
-  observability-query:
+  observability-controller:
     networks: [observability-evaluation]
 
 volumes:
   observability-runner-files:
 
 networks:
-  # The runners and observability-query only: batches out, scores in.
+  # The runners and observability-controller only: batches out, scores in.
   # Internal: no route out, and nothing else on it.
   observability-evaluation:
     internal: true
-  # The runners' route out to the AI Gateway, which is on Agent Manager's
+  # The runners' route out to the AI Gateway, which is on ACP's
   # machine: judge calls go there. Nothing else is on this network.
-  # query.judge-hosts in ../observability.yaml names the hosts a run may call;
+  # controller.judge_hosts in ../observability.yaml names the hosts a run may call;
   # as a second layer, allow the runner out only to the gateway's host in this
   # machine's firewall.
   observability-judge: {}

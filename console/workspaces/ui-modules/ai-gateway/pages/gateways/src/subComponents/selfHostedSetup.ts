@@ -17,7 +17,7 @@
  */
 
 import type { GatewayTokenInfo } from "@agent-management-platform/types";
-import { getAmpChartRegistry, shellQuote } from "@agent-management-platform/shared-component";
+import { getAcpChartRegistry, shellQuote } from "@agent-management-platform/shared-component";
 
 /** Where releases publish the product chart, unless the install uses a private registry. */
 const PUBLIC_CHART_REGISTRY = "ghcr.io/wso2/agent-manager/helm-charts";
@@ -30,14 +30,14 @@ export const HELM_NAMESPACE = "gateways";
 
 /** The product's Helm chart, whose mode gateway runs a gateway of your own. */
 export function productChartRef(): string {
-  return `oci://${getAmpChartRegistry() || PUBLIC_CHART_REGISTRY}/${PRODUCT_DIST}`;
+  return `oci://${getAcpChartRegistry() || PUBLIC_CHART_REGISTRY}/${PRODUCT_DIST}`;
 }
 
 /** What a gateway of your own needs to connect, from the console's settings. */
 interface GatewaySettings {
-  /** Agent Manager's internal server, https://<host>:<port>. */
+  /** ACP's internal server, https://<host>:<port>. */
   cpUrl: string;
-  /** Agent Manager's key set, <public URL>/auth/external/jwks.json. */
+  /** ACP's key set, <public URL>/auth/external/jwks.json. */
   jwksUrl: string;
   /** The host name agents call the gateway at. */
   host: string;
@@ -53,7 +53,7 @@ export interface HelmOptions extends GatewaySettings {
   namespace: string;
   chartRef: string;
   version: string;
-  /** A Secret with the CA that signed Agent Manager's internal certificate. */
+  /** A Secret with the CA that signed ACP's internal certificate. */
   caSecret?: string;
 }
 
@@ -81,7 +81,7 @@ export function helmCommands(opts: HelmOptions): HelmCommands {
     ...(opts.caSecret
       ? [["gateway.controlPlane.caSecret", shellQuote(opts.caSecret)] as [string, string]]
       : []),
-    ["gateway.amp.jwksUrl", shellQuote(opts.jwksUrl)],
+    ["gateway.acp.jwksUrl", shellQuote(opts.jwksUrl)],
     ["gateway.listener.host", shellQuote(opts.host)],
     ...(opts.thunderIssuer && opts.thunderJwksUrl
       ? ([
@@ -132,7 +132,7 @@ export interface DockerCommands {
 /** gateway-standalone/ from the release's Compose bundle, configured in its .env. */
 export function dockerCommands(opts: DockerOptions): DockerCommands {
   // A Compose project of its own, so another gateway on the machine never takes it over.
-  const project = `amp-gateway-${opts.name.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`;
+  const project = `acp-gateway-${opts.name.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`;
   const env = [
     `COMPOSE_PROJECT_NAME=${project}`,
     `GATEWAY_CONTROLPLANE_URL=${opts.cpUrl}`,
@@ -178,7 +178,7 @@ export function helmReleaseName(gatewayName: string): string {
 }
 
 /**
- * Agent Manager's internal URL with a port, as the chart's gateway mode and the standalone
+ * ACP's internal URL with a port, as the chart's gateway mode and the standalone
  * gateway take it: an https URL without one (behind an Ingress) is on 443.
  */
 export function withPort(url: string): string {

@@ -32,7 +32,7 @@ vi.mock("../../shared/utils", () => ({
   httpGET: vi.fn(),
   httpPOST: vi.fn(),
   httpDELETE: vi.fn(),
-  SERVICE_BASE: "/api/v1",
+  SERVICE_BASE: "/api/v2",
 }));
 
 const mockGET = vi.mocked(httpGET);
@@ -42,6 +42,14 @@ const mockDELETE = vi.mocked(httpDELETE);
 const bearer = crypto.randomUUID();
 const token = async () => bearer;
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+// A plane as the API answers it, an ObservabilityPlane document.
+const PLANE = {
+  apiVersion: "acp.choreolabs.com/v1",
+  kind: "ObservabilityPlane",
+  metadata: { name: "p-1", uid: "p-1" },
+  spec: { name: "EU plane", otlpEndpoint: "https://otel", gatewayOtlpEndpoint: "", queryUrl: "https://q" },
+  status: { owner: true, serving: true, connected: false },
+};
 
 beforeEach(() => {
   mockGET.mockReset();
@@ -51,25 +59,29 @@ beforeEach(() => {
 
 describe("observability plane API", () => {
   it("reads the organization's plane", async () => {
-    mockGET.mockResolvedValue(json({ id: "p-1", name: "EU plane" }));
-    await expect(getObservabilityPlane(token)).resolves.toEqual({ id: "p-1", name: "EU plane" });
-    expect(mockGET).toHaveBeenCalledWith("/api/v1/observability/plane", { token: bearer });
+    mockGET.mockResolvedValue(json(PLANE));
+    await expect(getObservabilityPlane(token)).resolves.toMatchObject({ id: "p-1", name: "EU plane", owner: true });
+    expect(mockGET).toHaveBeenCalledWith("/api/v2/observability/plane", { token: bearer });
   });
 
   it("connects a plane and returns its credential", async () => {
     const body = { name: "EU plane", otlpEndpoint: "https://otel", gatewayOtlpEndpoint: "", queryUrl: "https://q" };
     const credential = crypto.randomUUID();
-    mockPOST.mockResolvedValue(json({ plane: { id: "p-1" }, credential }));
-    await expect(connectObservabilityPlane(body, token)).resolves.toEqual({
+    mockPOST.mockResolvedValue(json({ plane: PLANE, credential }));
+    await expect(connectObservabilityPlane(body, token)).resolves.toMatchObject({
       plane: { id: "p-1" },
       credential,
     });
-    expect(mockPOST).toHaveBeenCalledWith("/api/v1/observability/plane", body, { token: bearer });
+    expect(mockPOST).toHaveBeenCalledWith(
+      "/api/v2/observability/plane",
+      { apiVersion: PLANE.apiVersion, kind: PLANE.kind, spec: body },
+      { token: bearer },
+    );
   });
 
   it("sends each change to its route", async () => {
     const code = crypto.randomUUID();
-    mockPOST.mockImplementation(async () => json({}));
+    mockPOST.mockImplementation(async () => json({ ...PLANE, plane: PLANE, credential: code }));
     mockDELETE.mockImplementation(async () => new Response(null, { status: 204 }));
     await newObservabilityPlaneCredential(token);
     await createObservabilityPlaneJoinCode(token);
@@ -77,13 +89,13 @@ describe("observability plane API", () => {
     await removeObservabilityPlaneOrganization("org/2", token);
     await disconnectObservabilityPlane(token);
     expect(mockPOST.mock.calls).toEqual([
-      ["/api/v1/observability/plane/credential", {}, { token: bearer }],
-      ["/api/v1/observability/plane/join-codes", {}, { token: bearer }],
-      ["/api/v1/observability/plane/join", { code }, { token: bearer }],
+      ["/api/v2/observability/plane/credential", {}, { token: bearer }],
+      ["/api/v2/observability/plane/join-codes", {}, { token: bearer }],
+      ["/api/v2/observability/plane/join", { code }, { token: bearer }],
     ]);
     expect(mockDELETE.mock.calls).toEqual([
-      ["/api/v1/observability/plane/organizations/org%2F2", { token: bearer }],
-      ["/api/v1/observability/plane", { token: bearer }],
+      ["/api/v2/observability/plane/organizations/org%2F2", { token: bearer }],
+      ["/api/v2/observability/plane", { token: bearer }],
     ]);
   });
 

@@ -30,7 +30,7 @@ import (
 
 const (
 	redacted = "***REDACTED***"
-	v1       = "ai-control-plane.choreolabs.com/v1"
+	v1       = "acp.choreolabs.com/v1"
 )
 
 // ---- fixtures: documents as the server returns them ----

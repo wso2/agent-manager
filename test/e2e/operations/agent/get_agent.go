@@ -26,7 +26,7 @@ import (
 )
 
 // GetAgent retrieves an agent by name.
-func GetAgent(g Gomega, client *framework.AMPClient, orgName, projName, agentName string) framework.AgentDocument {
+func GetAgent(g Gomega, client *framework.ACPClient, orgName, projName, agentName string) framework.AgentDocument {
 	path := AgentPath(projName, agentName)
 
 	resp, err := client.Get(path)
@@ -38,8 +38,8 @@ func GetAgent(g Gomega, client *framework.AMPClient, orgName, projName, agentNam
 }
 
 // ListAgents returns all agents in a project.
-func ListAgents(g Gomega, client *framework.AMPClient, orgName, projName string) framework.AgentListResponse {
-	path := "/api/v1/agents?" + url.Values{"project": {projName}, "limit": {"500"}}.Encode()
+func ListAgents(g Gomega, client *framework.ACPClient, orgName, projName string) framework.AgentListResponse {
+	path := "/api/v2/agents?" + url.Values{"project": {projName}, "limit": {"500"}}.Encode()
 
 	resp, err := client.Get(path)
 	g.Expect(err).NotTo(HaveOccurred(), "list agents request failed")
@@ -51,5 +51,5 @@ func ListAgents(g Gomega, client *framework.AMPClient, orgName, projName string)
 
 // AgentPath is the API path of one agent, its project in the query.
 func AgentPath(projName, agentName string) string {
-	return fmt.Sprintf("/api/v1/agents/%s?%s", url.PathEscape(agentName), url.Values{"project": {projName}}.Encode())
+	return fmt.Sprintf("/api/v2/agents/%s?%s", url.PathEscape(agentName), url.Values{"project": {projName}}.Encode())
 }

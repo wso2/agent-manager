@@ -39,7 +39,7 @@ def test_manual_provider_is_registered():
 
 def test_manual_package_specs_are_stdlib_only():
     # The manual bootstrap intentionally avoids amp-instrumentation; init_otel()
-    # configures OTLP export to AMP, which is orthogonal to the contract the
+    # configures OTLP export to ACP, which is orthogonal to the contract the
     # matrix tests. See providers/bootstrap/manual/sitecustomize.py.
     specs = PROVIDERS["manual"].package_specs("any")
     assert "opentelemetry-sdk" in specs
@@ -54,7 +54,7 @@ def test_manual_bootstrap_module_exists():
 
 
 def test_manual_shares_contract_schema_with_traceloop():
-    # Both providers validate against traceloop/v1: AMP reads one
+    # Both providers validate against traceloop/v1: ACP reads one
     # shape regardless of where the spans came from. See design §10.
     assert (
         PROVIDERS["manual"].contract_schema_id()

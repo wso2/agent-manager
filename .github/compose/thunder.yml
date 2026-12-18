@@ -21,22 +21,22 @@
 #
 #   docker compose -f docker-compose.yml -f ../../.github/compose/thunder.yml up -d --wait
 #
-# (`make up THUNDER=1` from the repository root). amp-core doesn't run with it.
+# (`make up THUNDER=1` from the repository root). acp-core doesn't run with it.
 # Relative paths below resolve against deployments/compose, the project
 # directory.
 #
-# amp-init also writes Agent Manager's ThunderID bootstrap resources (its
+# acp-init also writes ACP's ThunderID bootstrap resources (its
 # clients, users, roles and resource servers), thunder-setup applies them with
-# ThunderID's own, and amp-api starts once ThunderID is up.
+# ThunderID's own, and acp-api starts once ThunderID is up.
 #
 # ThunderID's settings, in deployments/compose/.env; thunder/entrypoint.sh
 # (beside this file) renders its
 # configuration from them:
 # - THUNDER_IMAGE (default ghcr.io/thunder-id/thunderid:1.0.2).
 # - THUNDER_PORT (8080), inside and outside Docker, and THUNDER_HOST
-#   (thunder.amp.localhost), the name browsers reach it by.
+#   (thunder.acp.localhost), the name browsers reach it by.
 # - THUNDER_PUBLIC_URL (http://THUNDER_HOST:THUNDER_PORT), the issuer of its
-#   tokens: amp-api, ThunderID and the bundled gateway (which trusts agent
+#   tokens: acp-api, ThunderID and the bundled gateway (which trusts agent
 #   identities from it) all use this one value. Behind a proxy, the proxied
 #   URL.
 # - CONSOLE_ORIGINS, the origins browsers may call it from (as for traces).
@@ -45,46 +45,46 @@ x-thunder: &thunder
   image: ${THUNDER_IMAGE:-ghcr.io/thunder-id/thunderid:1.0.2}
   environment: &thunder-env
     THUNDER_PORT: ${THUNDER_PORT:-8080}
-    THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
-  entrypoint: ["/bin/sh", "/amp/thunder/entrypoint.sh"]
-  networks: [amp]
+    THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.acp.localhost}:${THUNDER_PORT:-8080}}
+  entrypoint: ["/bin/sh", "/acp/thunder/entrypoint.sh"]
+  networks: [acp]
 
 services:
-  amp-init:
+  acp-init:
     command: ["init", "thunder", "/out/thunder", "ai-gateway", "/out/gateway", "fileauth", "/out/fileauth"]
     environment:
       # The admin password, for thunder-setup.
-      AMP_SHARED_SECRETS_DIR: /out/shared-secrets
-      # The console amp-api serves (server.public_url) may always sign in; the
+      ACP_SHARED_SECRETS_DIR: /out/shared-secrets
+      # The console acp-api serves (server.public_url) may always sign in; the
       # dev console (`make console`, Vite on CONSOLE_PORT) may too.
       CONSOLE_REDIRECT_URIS: http://localhost:${CONSOLE_PORT:-3000}/login
     volumes:
-      - amp-shared-secrets:/out/shared-secrets
+      - acp-shared-secrets:/out/shared-secrets
       - thunder-config:/out/thunder
 
   thunder-setup:
     <<: *thunder
-    # Reads amp-init's bootstrap resources, which only root may, then runs
+    # Reads acp-init's bootstrap resources, which only root may, then runs
     # ThunderID's setup as ThunderID's user.
     user: "0:0"
     command: ["--setup"]
     environment:
       <<: *thunder-env
-      # The console amp-api serves (server.public_url) and the dev console.
-      THUNDER_CORS_ORIGINS: ${CONSOLE_ORIGINS:-http://localhost:${AMP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}}
+      # The console acp-api serves (server.public_url) and the dev console.
+      THUNDER_CORS_ORIGINS: ${CONSOLE_ORIGINS:-http://localhost:${ACP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}}
       THUNDER_ADMIN_USERNAME: admin
-      # Agent Manager's admin password, not one of ThunderID's own: the same
+      # ACP's admin password, not one of ThunderID's own: the same
       # account signs in whichever mode is configured.
-      ADMIN_PASSWORD_FILE: /amp/secrets/admin-password
+      ADMIN_PASSWORD_FILE: /acp/secrets/admin-password
     volumes:
-      - ../../.github/compose/thunder:/amp/thunder:ro
-      - thunder-config:/amp/thunder-config:ro
-      - amp-shared-secrets:/amp/secrets:ro
+      - ../../.github/compose/thunder:/acp/thunder:ro
+      - thunder-config:/acp/thunder-config:ro
+      - acp-shared-secrets:/acp/secrets:ro
       - thunder-db:/opt/thunderid/database
       - thunder-certs:/opt/thunderid/config/certs
       - thunder-secrets:/opt/thunderid/config/secrets
     depends_on:
-      amp-init:
+      acp-init:
         condition: service_completed_successfully
 
   thunder:
@@ -92,7 +92,7 @@ services:
     ports:
       - "${THUNDER_PORT:-8080}:${THUNDER_PORT:-8080}"
     volumes:
-      - ../../.github/compose/thunder:/amp/thunder:ro
+      - ../../.github/compose/thunder:/acp/thunder:ro
       - thunder-db:/opt/thunderid/database
       - thunder-certs:/opt/thunderid/config/certs:ro
       - thunder-secrets:/opt/thunderid/config/secrets:ro
@@ -104,28 +104,40 @@ services:
       interval: 3s
       retries: 40
     networks:
-      amp:
-        aliases: ["${THUNDER_HOST:-thunder.amp.localhost}"]
+      acp:
+        aliases: ["${THUNDER_HOST:-thunder.acp.localhost}"]
     restart: unless-stopped
 
-  amp-api:
+  acp-api:
     environment:
-      # What amp.yaml's thunder block reads (${env:STACK_...}).
-      STACK_THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
+      # What config.yaml's thunder block reads (${env:STACK_...}).
+      STACK_THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.acp.localhost}:${THUNDER_PORT:-8080}}
       STACK_THUNDER_DIAL: thunder:${THUNDER_PORT:-8080}
     depends_on:
       thunder:
         condition: service_healthy
 
+  # observability-controller lets users who sign in through ThunderID read
+  # traces: ThunderID's issuer, the audiences acp-api accepts from it, and its
+  # keys, which it fetches over the acp network.
+  observability-controller:
+    environment:
+      MODULE_OBSERVABILITY_CONTROLLER_KEY_MANAGER_ISSUER: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.acp.localhost}:${THUNDER_PORT:-8080}}
+      MODULE_OBSERVABILITY_CONTROLLER_KEY_MANAGER_AUDIENCE: urn:wso2:acp,localhost,acp-api-client,acp-console-client,amctl,am-mcp
+      MODULE_OBSERVABILITY_CONTROLLER_KEY_MANAGER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
+    networks: [acp]
+    depends_on:
+      thunder:
+        condition: service_healthy
   gateway-config:
     environment:
       # ThunderID, trusted for agent identities as ThunderKeyManager: its
       # public URL, the token issuer, as thunder has it.
-      GATEWAY_THUNDER_ISSUER: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
+      GATEWAY_THUNDER_ISSUER: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.acp.localhost}:${THUNDER_PORT:-8080}}
       GATEWAY_THUNDER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
 
 volumes:
-  amp-shared-secrets:
+  acp-shared-secrets:
   thunder-config:
   thunder-db:
   thunder-certs:

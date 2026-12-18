@@ -1,6 +1,6 @@
 # Console browser journeys (Playwright)
 
-Browser end-to-end tests for the AMP console, run with Playwright in Chromium against the Docker Compose stack (`deployments/compose`), where `amp-api` serves the console on the API's port. Each journey asserts what the user ends up seeing, and reads the result back through the API where the UI's word alone would not prove it.
+Browser end-to-end tests for the ACP console, run with Playwright in Chromium against the Docker Compose stack (`deployments/compose`), where `acp-api` serves the console on the API's port. Each journey asserts what the user ends up seeing, and reads the result back through the API where the UI's word alone would not prove it.
 
 This package has its own `package.json` and lockfile; it is not part of the console's pnpm workspace.
 
@@ -32,39 +32,39 @@ npx playwright install chromium
 npx playwright test
 ```
 
-The suite runs against a stack with file sign-in (`auth.mode: file`, the default), or with `AMP_AUTH_MODE=idp` against one signed in through ThunderID (`auth.mode: idp`, with the ThunderID overlay `.github/compose/thunder.yml`), the way CI runs it:
+The suite runs against a stack with file sign-in (`auth.mode: file`, the default), or with `ACP_AUTH_MODE=idp` against one signed in through ThunderID (`auth.mode: idp`, with the ThunderID overlay `.github/compose/thunder.yml`), the way CI runs it:
 
 ```bash
 cd deployments/compose
 bash ../../.github/scripts/compose-ci-settings.sh idp > ci-settings.yml
 docker compose -f docker-compose.yml -f docker-compose.build.yml -f ../../.github/compose/thunder.yml -f ci-settings.yml up -d --build --wait
 cd ../../test/ui-e2e
-AMP_AUTH_MODE=idp AMP_ADMIN_PASSWORD=admin npx playwright test
+ACP_AUTH_MODE=idp ACP_ADMIN_PASSWORD=admin npx playwright test
 ```
 
-With `AMP_AUTH_MODE=oidc` it runs against one signed in through an OpenID Connect provider that isn't ThunderID (`auth.mode: idp` with `idp.provider: oidc`): the mock provider of `.github/compose/oidc.yml`, as CI's `UI E2E (oidc)` lane does. Its login form takes any user name. Specs that need ThunderID's users, groups and roles skip.
+With `ACP_AUTH_MODE=oidc` it runs against one signed in through an OpenID Connect provider that isn't ThunderID (`auth.mode: idp` with `idp.provider: oidc`): the mock provider of `.github/compose/oidc.yml`, as CI's `UI E2E (oidc)` lane does. Its login form takes any user name. Specs that need ThunderID's users, groups and roles skip.
 
 ```bash
 cd deployments/compose
 bash ../../.github/scripts/compose-ci-settings.sh oidc > ci-settings.yml
 docker compose -f docker-compose.yml -f docker-compose.build.yml -f ../../.github/compose/oidc.yml -f ci-settings.yml up -d --build --wait
 cd ../../test/ui-e2e
-AMP_AUTH_MODE=oidc AMP_ADMIN_PASSWORD=admin npx playwright test
+ACP_AUTH_MODE=oidc ACP_ADMIN_PASSWORD=admin npx playwright test
 ```
 
-With an identity provider, global setup signs the admin in through the console's redirect to ThunderID (or the mock provider) in a browser and keeps the session the console stored, and the `api` fixture uses a token of the API's machine client (`amp-api-client`, client_credentials). Settings, all optional:
+With an identity provider, global setup signs the admin in through the console's redirect to ThunderID (or the mock provider) in a browser and keeps the session the console stored, and the `api` fixture uses a token of the API's machine client (`acp-api-client`, client_credentials). Settings, all optional:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AMP_BASE_URL` | `http://localhost:$AMP_API_PORT` | Where the console and API are served |
-| `AMP_API_PORT` | `9000` | Used when `AMP_BASE_URL` is unset |
-| `AMP_ADMIN_PASSWORD` | read from the running `amp-api` container | The admin's password, found the way `deployments/compose/scripts/smoke.sh` finds it |
-| `COMPOSE_PROJECT_NAME` | `amp` | The Compose project whose `amp-api` holds the generated password |
-| `AMP_ORG` | `default` | The organization the journeys run in |
-| `AMP_AUTH_MODE` | `file` | How the stack signs people in: `file`, `idp` or `oidc` |
-| `AMP_THUNDER_URL` | `http://thunder.amp.localhost:8080` | ThunderID, with `idp` |
-| `AMP_OIDC_URL` | `http://oidc.amp.localhost:8090/amp` | The mock provider's issuer, with `oidc` |
-| `AMP_IDP_CLIENT_ID`, `AMP_IDP_CLIENT_SECRET` | `amp-api-client`, `amp-api-client-secret` | The API's machine client in ThunderID, with `idp`; the secret is the CI settings' |
+| `ACP_BASE_URL` | `http://localhost:$ACP_API_PORT` | Where the console and API are served |
+| `ACP_API_PORT` | `9000` | Used when `ACP_BASE_URL` is unset |
+| `ACP_ADMIN_PASSWORD` | read from the running `acp-api` container | The admin's password, found the way `deployments/compose/scripts/smoke.sh` finds it |
+| `COMPOSE_PROJECT_NAME` | `acp` | The Compose project whose `acp-api` holds the generated password |
+| `ACP_ORG` | `default` | The organization the journeys run in |
+| `ACP_AUTH_MODE` | `file` | How the stack signs people in: `file`, `idp` or `oidc` |
+| `ACP_THUNDER_URL` | `http://thunder.acp.localhost:8080` | ThunderID, with `idp` |
+| `ACP_OIDC_URL` | `http://oidc.acp.localhost:8090/acp` | The mock provider's issuer, with `oidc` |
+| `ACP_IDP_CLIENT_ID`, `ACP_IDP_CLIENT_SECRET` | `acp-api-client`, `acp-api-client-secret` | The API's machine client in ThunderID, with `idp`; the secret is the CI settings' |
 | `PORTAL_URL` | `https://host.docker.internal:19543` | An API portal the stack can reach, for the portal specs |
 | `PORTAL_PUBLIC_URL` | `https://localhost:19543/api-portal/default` | The same portal as the browser reaches it |
 | `PORTAL_SHARED_KEY` | | An access key the portal accepts; without it the portal specs are skipped |

@@ -83,7 +83,7 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 	It("should refuse a proxy over a server that doesn't exist", func() {
 		absent := framework.E2EMCPServerPrefix + "absent-" + suffix
 		ctx := "/" + absent
-		framework.CallError(Default, Client, http.MethodPost, "/api/v1/mcp-proxies", framework.MCPProxyDocument{
+		framework.CallError(Default, Client, http.MethodPost, "/api/v2/mcp-proxies", framework.MCPProxyDocument{
 			APIVersion: framework.MCPProxyAPIVersion, Kind: framework.MCPProxyKind,
 			Metadata: framework.DocumentMetadata{Name: absent},
 			Spec: framework.MCPProxySpec{
@@ -96,7 +96,7 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 	It("should refuse a proxy over a server that is not named after it", func() {
 		other := framework.E2EMCPProxyPrefix + "renamed-" + suffix
 		ctx := "/" + other
-		framework.CallError(Default, Client, http.MethodPost, "/api/v1/mcp-proxies", framework.MCPProxyDocument{
+		framework.CallError(Default, Client, http.MethodPost, "/api/v2/mcp-proxies", framework.MCPProxyDocument{
 			APIVersion: framework.MCPProxyAPIVersion, Kind: framework.MCPProxyKind,
 			Metadata: framework.DocumentMetadata{Name: other},
 			Spec: framework.MCPProxySpec{
@@ -170,7 +170,7 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 	})
 
 	It("should manage the proxy's tool scopes", func() {
-		scopes := fmt.Sprintf("/api/v1/mcp-proxies/%s/scopes", proxyID)
+		scopes := fmt.Sprintf("/api/v2/mcp-proxies/%s/scopes", proxyID)
 		// A scope is named by metadata.name: the action. Renaming one means delete + create.
 		scopeDoc := func(action, description string, tools []string) framework.MCPProxyScopeDocument {
 			return framework.MCPProxyScopeDocument{
@@ -215,7 +215,7 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 	})
 
 	It("should list the policies an MCP proxy can use", func() {
-		policies := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/mcp-proxies/policies", nil, http.StatusOK)
+		policies := framework.CallObj(Default, Client, http.MethodGet, "/api/v2/mcp-proxies/policies", nil, http.StatusOK)
 		Expect(policies["count"]).To(BeNumerically(">", 0))
 	})
 
@@ -242,14 +242,14 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 	})
 
 	It("should refuse to delete the server's proxy on its own", func() {
-		refused := framework.Call(Default, Client, http.MethodDelete, "/api/v1/mcp-proxies/"+proxyID, nil, http.StatusConflict)
+		refused := framework.Call(Default, Client, http.MethodDelete, "/api/v2/mcp-proxies/"+proxyID, nil, http.StatusConflict)
 		Expect(string(refused)).To(ContainSubstring("MCP_SERVER_OWNED"))
 		Expect(mcpproxyop.GetMCPProxy(Default, Client, proxyID).Metadata.Name).To(Equal(proxyID))
 	})
 
 	It("should delete the server, and its proxy with it", func() {
 		mcpproxyop.DeleteMCPServer(Default, Client, serverID)
-		framework.CallError(Default, Client, http.MethodGet, "/api/v1/mcp-servers/"+serverID, nil, http.StatusNotFound)
+		framework.CallError(Default, Client, http.MethodGet, "/api/v2/mcp-servers/"+serverID, nil, http.StatusNotFound)
 		// The proxy is deleted by the server's deleted event, after the server's delete returns.
 		Eventually(func(g Gomega) {
 			mcpproxyop.GetMCPProxyExpectStatus(g, Client, proxyID, http.StatusNotFound)

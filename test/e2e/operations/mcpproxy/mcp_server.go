@@ -27,15 +27,15 @@ import (
 	"github.com/wso2/agent-manager/test/e2e/framework"
 )
 
-const mcpServersPath = "/api/v1/mcp-servers"
+const mcpServersPath = "/api/v2/mcp-servers"
 
 // FetchServerInfo connects to an upstream MCP server and returns what it offers.
-func FetchServerInfo(g Gomega, client *framework.AMPClient, req framework.MCPServerInfoFetchRequest) framework.MCPServerInfoFetchResponse {
+func FetchServerInfo(g Gomega, client *framework.ACPClient, req framework.MCPServerInfoFetchRequest) framework.MCPServerInfoFetchResponse {
 	return framework.CallJSON[framework.MCPServerInfoFetchResponse](g, client, http.MethodPost, mcpServersPath+"/fetch-server-info", req, http.StatusOK)
 }
 
 // CreateMCPServer registers a core MCP server. A proxy fronts it by its handle (spec.mcpServer).
-func CreateMCPServer(g Gomega, client *framework.AMPClient, handle string, spec framework.MCPServerSpec) framework.MCPServerDocument {
+func CreateMCPServer(g Gomega, client *framework.ACPClient, handle string, spec framework.MCPServerSpec) framework.MCPServerDocument {
 	return framework.CallJSON[framework.MCPServerDocument](g, client, http.MethodPost, mcpServersPath,
 		NewMCPServerDocument(handle, spec), http.StatusCreated)
 }
@@ -51,7 +51,7 @@ func NewMCPServerDocument(handle string, spec framework.MCPServerSpec) framework
 }
 
 // CreateTestMCPServer registers TestMCPServerURL, with the tools it reports, under handle.
-func CreateTestMCPServer(g Gomega, client *framework.AMPClient, handle string) framework.MCPServerDocument {
+func CreateTestMCPServer(g Gomega, client *framework.ACPClient, handle string) framework.MCPServerDocument {
 	info := FetchServerInfo(g, client, framework.MCPServerInfoFetchRequest{URL: framework.TestMCPServerURL})
 	return CreateMCPServer(g, client, handle, framework.MCPServerSpec{
 		DisplayName:     "E2E MCP server " + handle,
@@ -65,17 +65,17 @@ func CreateTestMCPServer(g Gomega, client *framework.AMPClient, handle string) f
 }
 
 // GetMCPServer reads a core MCP server by handle.
-func GetMCPServer(g Gomega, client *framework.AMPClient, handle string) framework.MCPServerDocument {
+func GetMCPServer(g Gomega, client *framework.ACPClient, handle string) framework.MCPServerDocument {
 	return framework.CallJSON[framework.MCPServerDocument](g, client, http.MethodGet, mcpServersPath+"/"+url.PathEscape(handle), nil, http.StatusOK)
 }
 
 // DeleteMCPServer deletes a core MCP server by handle.
-func DeleteMCPServer(g Gomega, client *framework.AMPClient, handle string) {
+func DeleteMCPServer(g Gomega, client *framework.ACPClient, handle string) {
 	framework.Call(g, client, http.MethodDelete, mcpServersPath+"/"+url.PathEscape(handle), nil, http.StatusNoContent)
 }
 
 // DeleteMCPServerBestEffort deletes a core MCP server, logging instead of failing: for teardown.
-func DeleteMCPServerBestEffort(ctx context.Context, client *framework.AMPClient, handle string) {
+func DeleteMCPServerBestEffort(ctx context.Context, client *framework.ACPClient, handle string) {
 	if handle == "" {
 		return
 	}

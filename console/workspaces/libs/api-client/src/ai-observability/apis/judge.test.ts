@@ -27,13 +27,31 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
 }));
 
 const getToken = async () => "token";
-const PATH = "/api/v1/observability/judge-connection";
+const PATH = "/api/v2/observability/judge-connection";
 const CONNECTION = {
   baseUrl: "http://gateway.example/judge",
   model: "gpt-4o-mini",
+  apiKeyHeader: "api-key",
   hasApiKey: true,
   updatedBy: "admin",
   updatedAt: "2026-12-01T00:00:00Z",
+};
+
+/** CONNECTION as the API answers it, a JudgeConnection document. */
+const DOCUMENT = {
+  apiVersion: "acp.choreolabs.com/v1",
+  kind: "JudgeConnection",
+  metadata: { name: "default" },
+  spec: {
+    baseUrl: CONNECTION.baseUrl,
+    model: CONNECTION.model,
+    apiKeyHeader: CONNECTION.apiKeyHeader,
+  },
+  status: {
+    hasApiKey: true,
+    updatedBy: CONNECTION.updatedBy,
+    updateTimestamp: CONNECTION.updatedAt,
+  },
 };
 
 beforeEach(() => {
@@ -43,7 +61,7 @@ beforeEach(() => {
 
 describe("judge connection calls", () => {
   it("read the connection", async () => {
-    vi.mocked(httpGET).mockResolvedValue(new Response(JSON.stringify(CONNECTION)));
+    vi.mocked(httpGET).mockResolvedValue(new Response(JSON.stringify(DOCUMENT)));
     await expect(getJudgeConnection(getToken)).resolves.toEqual(CONNECTION);
     expect(httpGET).toHaveBeenCalledWith(PATH, { token: "token" });
   });
@@ -60,10 +78,14 @@ describe("judge connection calls", () => {
   });
 
   it("send the body as given, so a missing key keeps the stored one", async () => {
-    vi.mocked(httpPUT).mockResolvedValue(new Response(JSON.stringify(CONNECTION)));
+    vi.mocked(httpPUT).mockResolvedValue(new Response(JSON.stringify(DOCUMENT)));
     const body = { baseUrl: CONNECTION.baseUrl, model: CONNECTION.model };
-    await setJudgeConnection(body, getToken);
-    expect(httpPUT).toHaveBeenCalledWith(PATH, body, { token: "token" });
-    expect(vi.mocked(httpPUT).mock.calls[0][1]).not.toHaveProperty("apiKey");
+    await expect(setJudgeConnection(body, getToken)).resolves.toEqual(CONNECTION);
+    expect(httpPUT).toHaveBeenCalledWith(
+      PATH,
+      { apiVersion: DOCUMENT.apiVersion, kind: DOCUMENT.kind, spec: body },
+      { token: "token" },
+    );
+    expect(vi.mocked(httpPUT).mock.calls[0][1]).not.toHaveProperty("spec.apiKey");
   });
 });

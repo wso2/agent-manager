@@ -21,12 +21,12 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using OpenAI.Chat;
 
-namespace AmpDotnetAgent;
+namespace AcpDotnetAgent;
 
 /// <summary>
 /// Builds the sample agent on Microsoft Agent Framework and turns on its
 /// OpenTelemetry emission. The single <c>UseOpenTelemetry</c> call below is the
-/// only thing needed to produce AMP-compatible <c>gen_ai.*</c> spans — Agent
+/// only thing needed to produce ACP-compatible <c>gen_ai.*</c> spans — Agent
 /// Framework follows the OpenTelemetry GenAI semantic conventions natively, so
 /// one <c>/chat</c> call yields:
 ///
@@ -34,7 +34,7 @@ namespace AmpDotnetAgent;
 ///   └── chat &lt;model&gt;             (the LLM call, auto-wired below)
 ///       └── execute_tool GetWeather  (when the model calls the tool)
 ///
-/// which is the same span shape AMP's Python agents emit.
+/// which is the same span shape ACP's Python agents emit.
 /// </summary>
 public static class AgentFactory
 {
@@ -58,7 +58,7 @@ public static class AgentFactory
         // the agent uninstrumented. UseOpenTelemetry on the *agent* auto-wires the
         // chat-client instrumentation below the framework's function-invoking layer,
         // which is what makes the spans nest correctly (invoke_agent -> chat ->
-        // execute_tool), all under AmpTelemetry.SourceName. Instrumenting the chat
+        // execute_tool), all under AcpTelemetry.SourceName. Instrumenting the chat
         // client yourself as well would disable that auto-wiring and flatten the
         // trace.
         IChatClient chatClient =
@@ -74,8 +74,8 @@ public static class AgentFactory
                 tools: [AIFunctionFactory.Create(GetWeather)])
             .AsBuilder()
             .UseOpenTelemetry(
-                sourceName: AmpTelemetry.SourceName,
-                configure: cfg => cfg.EnableSensitiveData = AmpTelemetry.TraceContentEnabled)
+                sourceName: AcpTelemetry.SourceName,
+                configure: cfg => cfg.EnableSensitiveData = AcpTelemetry.TraceContentEnabled)
             .Build();
     }
 

@@ -448,7 +448,7 @@ describe("budgetForm", () => {
 
   it("on an edit, finds the row each stored filter shows in", () => {
     const budget: Budget = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Budget",
       metadata: { name: "mixed" },
       spec: {

@@ -97,7 +97,7 @@ const doc = (
   issuer = "https://corp.example.com",
   audience: string | null = null,
 ): MCPProxyIssuerDocument => ({
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "MCPProxyIssuer",
   metadata: { name: id },
   spec: { issuer, audience, tools: [] },

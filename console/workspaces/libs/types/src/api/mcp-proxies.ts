@@ -224,7 +224,7 @@ export interface MCPProxyUpstream {
  * The proxy's desired state, as the API document carries it. A proxy has one endpoint, so its
  * gateway settings sit on the spec; the console reads them as the UI's one endpoint (see
  * proxyFromDocument). metadata.name carries the handle and spec.displayName the label, and the
- * project is the metadata annotation AMP_PROJECT_ANNOTATION.
+ * project is the metadata annotation ACP_PROJECT_ANNOTATION.
  */
 export type MCPProxySpec = Omit<
   MCPProxy,
@@ -260,7 +260,7 @@ export type MCPProxySpec = Omit<
 export type MCPProxyUpdateSpec = Partial<MCPProxySpec> & { displayName: string };
 
 export interface MCPProxyDocument<S = MCPProxySpec> {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1";
   kind: "McpProxy";
   metadata: DocumentMetadata;
   spec: S;

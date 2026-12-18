@@ -1,0 +1,97 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package api
+
+import (
+	"github.com/wso2/agent-manager/acp/controllers"
+	"github.com/wso2/agent-manager/acp/middleware"
+	"github.com/wso2/agent-manager/acp/middleware/growthanalytics"
+	"github.com/wso2/agent-manager/acp/rbac"
+)
+
+func registerIdentityRoutes(rr *middleware.RouteRegistrar, ctrl controllers.IdentityController) {
+	// Users
+	rr.HandleFuncWithValidationAndAnyAuthz("GET /identities/users", ctrl.ListUsers, rbac.OrgInviteMember, rbac.OrgRemoveMember)
+	rr.HandleFuncWithValidationAndAuthz("POST /identities/users/invite", rbac.OrgInviteMember,
+		growthanalytics.Track("acp.org-management.invite-user", inviteUserDims("invited-user", "invited-user"), ctrl.InviteUser))
+	rr.HandleFuncWithValidationAndAuthz("POST /identities/users", rbac.OrgInviteMember,
+		growthanalytics.Track("acp.org-management.invite-user", inviteUserDims("created-user-directly", "created-user-directly"), ctrl.CreateUser))
+	rr.HandleFuncWithValidationAndAuthz("GET /identities/users/{userID}/profile", rbac.ProfileRead, ctrl.GetUserProfile)
+	rr.HandleFuncWithValidationAndAuthz("PUT /identities/users/{userID}/profile", rbac.ProfileUpdateAttributes,
+		growthanalytics.Track("acp.org-management.update-profile", actionDims("updated-profile"), ctrl.UpdateCurrentUserProfile))
+	rr.HandleFuncWithValidationAndAnyAuthz("GET /identities/users/{userID}", ctrl.GetUser, rbac.OrgInviteMember, rbac.OrgRemoveMember)
+	// UpdateUser/DeleteUser share invite-user's feature code per the taxonomy
+	// mapping, but its "method" dimension only covers the two creation paths —
+	// so these two set only the always-present "action" dimension, no method.
+	rr.HandleFuncWithValidationAndAuthz("PUT /identities/users/{userID}", rbac.OrgInviteMember,
+		growthanalytics.Track("acp.org-management.invite-user", inviteUserDims("", "updated-user"), ctrl.UpdateUser))
+	rr.HandleFuncWithValidationAndAuthz("DELETE /identities/users/{userID}", rbac.OrgRemoveMember,
+		growthanalytics.Track("acp.org-management.invite-user", inviteUserDims("", "deleted-user"), ctrl.DeleteUser))
+	rr.HandleFuncWithValidationAndAnyAuthz("GET /identities/users/{userID}/groups", ctrl.GetUserGroups, rbac.OrgInviteMember, rbac.OrgRemoveMember)
+	rr.HandleFuncWithValidationAndAuthz("GET /identities/users/{userID}/roles", rbac.RoleRead, ctrl.GetUserRoles)
+
+	// Groups
+	rr.HandleFuncWithValidationAndAuthz("GET /identities/groups", rbac.GroupRead, ctrl.ListGroups)
+	rr.HandleFuncWithValidationAndAuthz("POST /identities/groups", rbac.GroupCreate,
+		growthanalytics.Track("acp.org-management.manage-group", actionDims("created-org-group"), ctrl.CreateGroup))
+	rr.HandleFuncWithValidationAndAuthz("GET /identities/groups/{groupID}", rbac.GroupRead, ctrl.GetGroup)
+	rr.HandleFuncWithValidationAndAuthz("PUT /identities/groups/{groupID}", rbac.GroupUpdate,
+		growthanalytics.Track("acp.org-management.manage-group", actionDims("updated-org-group"), ctrl.UpdateGroup))
+	rr.HandleFuncWithValidationAndAuthz("DELETE /identities/groups/{groupID}", rbac.GroupDelete,
+		growthanalytics.Track("acp.org-management.manage-group", actionDims("deleted-org-group"), ctrl.DeleteGroup))
+	rr.HandleFuncWithValidationAndAuthz("GET /identities/groups/{groupID}/members", rbac.GroupRead, ctrl.GetGroupMembers)
+	rr.HandleFuncWithValidationAndAuthz("POST /identities/groups/{groupID}/members/add", rbac.GroupUpdate,
+		growthanalytics.Track("acp.org-management.manage-group", actionDims("added-org-group-members"), ctrl.AddGroupMembers))
+	rr.HandleFuncWithValidationAndAuthz("POST /identities/groups/{groupID}/members/remove", rbac.GroupUpdate,
+		growthanalytics.Track("acp.org-management.manage-group", actionDims("removed-org-group-members"), ctrl.RemoveGroupMembers))
+	rr.HandleFuncWithValidationAndAuthz("GET /identities/groups/{groupID}/roles", rbac.GroupRead, ctrl.GetGroupRoles)
+
+	// Roles
+	rr.HandleFuncWithValidationAndAuthz("GET /identities/roles", rbac.RoleRead, ctrl.ListRoles)
+	rr.HandleFuncWithValidationAndAuthz("POST /identities/roles", rbac.RoleCreate,
+		growthanalytics.Track("acp.org-management.manage-role", actionDims("created-org-role"), ctrl.CreateRole))
+	rr.HandleFuncWithValidationAndAuthz("GET /identities/roles/{roleID}", rbac.RoleRead, ctrl.GetRole)
+	rr.HandleFuncWithValidationAndAuthz("PUT /identities/roles/{roleID}", rbac.RoleUpdate,
+		growthanalytics.Track("acp.org-management.manage-role", actionDims("updated-org-role"), ctrl.UpdateRole))
+	rr.HandleFuncWithValidationAndAuthz("DELETE /identities/roles/{roleID}", rbac.RoleDelete,
+		growthanalytics.Track("acp.org-management.manage-role", actionDims("deleted-org-role"), ctrl.DeleteRole))
+	rr.HandleFuncWithValidationAndAuthz("GET /identities/roles/{roleID}/assignments", rbac.RoleRead, ctrl.GetRoleAssignments)
+	rr.HandleFuncWithValidationAndAuthz("POST /identities/roles/{roleID}/permissions/add", rbac.RoleUpdate,
+		growthanalytics.Track("acp.org-management.manage-role", actionDims("added-org-role-permissions"), ctrl.AddRolePermissions))
+	rr.HandleFuncWithValidationAndAuthz("POST /identities/roles/{roleID}/permissions/remove", rbac.RoleUpdate,
+		growthanalytics.Track("acp.org-management.manage-role", actionDims("removed-org-role-permissions"), ctrl.RemoveRolePermissions))
+	rr.HandleFuncWithValidationAndAuthz("POST /identities/roles/{roleID}/assignees/add", rbac.RoleUpdate,
+		growthanalytics.Track("acp.org-management.manage-role", actionDims("added-org-role-assignees"), ctrl.AddRoleAssignees))
+	rr.HandleFuncWithValidationAndAuthz("POST /identities/roles/{roleID}/assignees/remove", rbac.RoleUpdate,
+		growthanalytics.Track("acp.org-management.manage-role", actionDims("removed-org-role-assignees"), ctrl.RemoveRoleAssignees))
+
+	// Permissions catalog
+	rr.HandleFuncWithValidationAndAuthz("GET /identities/permissions", rbac.RoleRead, ctrl.ListACPPermissions)
+}
+
+// inviteUserDims builds the growth-analytics dimensions for
+// "acp.org-management.invite-user": "action" is always set to the full
+// lifecycle action, while "method" is set only on the two creation paths
+// (invited-user/created-user-directly) per the taxonomy's method enum, which
+// doesn't cover update/delete — pass method="" to omit it for those.
+func inviteUserDims(method, action string) map[string]interface{} {
+	dims := map[string]interface{}{"action": action}
+	if method != "" {
+		dims["method"] = method
+	}
+	return dims
+}

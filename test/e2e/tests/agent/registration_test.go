@@ -55,7 +55,7 @@ var _ = Describe("External agent registration:", Label("agent", "external-agent"
 		Expect(agentops.ListAgents(Default, Client, Cfg.DefaultOrg, proj).List).To(ContainElement(
 			HaveField("Metadata.Name", agentName)))
 
-		framework.CallError(Default, Client, http.MethodPost, "/api/v1/agents",
+		framework.CallError(Default, Client, http.MethodPost, "/api/v2/agents",
 			framework.NewExternalAgentRequest(agentName, "duplicate").Document(proj), http.StatusConflict)
 	})
 

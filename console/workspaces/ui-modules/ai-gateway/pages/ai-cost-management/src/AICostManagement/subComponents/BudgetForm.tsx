@@ -949,7 +949,7 @@ export function Channels({
   const { enforced, resolved, scopes } = useTokenScopes();
   // Adding a channel needs events:read, which the service enforces; channels the budget
   // already has can still be kept or removed.
-  const canAdd = !enforced || !resolved || scopes.has("amp:events:read");
+  const canAdd = !enforced || !resolved || scopes.has("acp:events:read");
   const denied = "Needs permission to view notification channels.";
   return (
     <Form.ElementWrapper

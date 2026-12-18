@@ -255,9 +255,9 @@ def test_no_work_is_asked_for_again_after_a_wait_that_grows_to_a_limit(start):
 
 
 def test_the_calls_go_under_the_server_address_with_its_path():
-    conn = settings.Connection(url="http://query.example.com:8443/observability", token=TOKEN, runner_id="r")
+    conn = settings.Connection(url="http://controller.example.com:8443/observability", token=TOKEN, runner_id="r")
     jobs = main.Jobs(conn, FAST)
-    assert (jobs.host, jobs.port, jobs.base) == ("query.example.com", 8443, "/observability/runner/v1/jobs")
+    assert (jobs.host, jobs.port, jobs.base) == ("controller.example.com", 8443, "/observability/runner/v1/jobs")
     assert jobs.headers["Authorization"] == f"Bearer {TOKEN}"
 
 

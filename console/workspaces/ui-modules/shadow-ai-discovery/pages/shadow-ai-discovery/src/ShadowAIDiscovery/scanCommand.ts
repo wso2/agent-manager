@@ -61,7 +61,7 @@ function customURL(spec: Pick<ShadowProviderSpec, "endpoints">, input: ScanComma
  * The docker command that scans a GitHub connection on the customer's
  * machine. Until a scan is issued, the scan ID and image are placeholders.
  * The command saves the results file in the folder it runs in; it never
- * sends anything to Agent Manager, so it has no address or token.
+ * sends anything to ACP, so it has no address or token.
  */
 export function buildScanCommand(
   spec: Pick<ShadowProviderSpec, "provider" | "endpoints">,

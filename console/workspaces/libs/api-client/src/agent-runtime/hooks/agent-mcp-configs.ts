@@ -131,7 +131,7 @@ export function useCreateAgentMCPConfig() {
       });
       // A new MCP config changes the agent's AgentID scope union (see
       // agent_configuration_service.go's refreshTouchedMCPEnvironments) — the
-      // deploy cards' displayed AMP_AGENTID_SCOPES value comes from this query,
+      // deploy cards' displayed ACP_AGENTID_SCOPES value comes from this query,
       // so it must invalidate too or it keeps showing the pre-change scope list.
       queryClient.invalidateQueries({
         queryKey: ["agent-configurations", toAgentPathParams(variables.params)],

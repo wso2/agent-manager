@@ -31,8 +31,8 @@ import (
 
 var (
 	cfg           *framework.Config
-	adminClient   *framework.AMPClient
-	reducedClient *framework.AMPClient
+	adminClient   *framework.ACPClient
+	reducedClient *framework.ACPClient
 )
 
 func TestSecurityAgentID(t *testing.T) {
@@ -43,12 +43,12 @@ func TestSecurityAgentID(t *testing.T) {
 var _ = BeforeSuite(func(ctx SpecContext) {
 	cfg = framework.LoadConfig()
 
-	By("Waiting for Agent Manager readiness")
+	By("Waiting for ACP readiness")
 	framework.WaitForAPIReady(cfg)
 
 	By("Creating the full-privilege fixture client")
 	var err error
-	adminClient, err = framework.NewAMPClientWithContext(ctx, cfg)
+	adminClient, err = framework.NewACPClientWithContext(ctx, cfg)
 	Expect(err).NotTo(HaveOccurred())
 	framework.VerifyDefaultOrg(adminClient, cfg.DefaultOrg)
 
@@ -71,14 +71,14 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		}
 	}
 
-	By("Creating a valid AMP token without amp:agent:update")
-	reducedToken, err := framework.FetchTokenWithScopes(ctx, cfg, []string{"amp:agent:read"})
+	By("Creating a valid ACP token without acp:agent:update")
+	reducedToken, err := framework.FetchTokenWithScopes(ctx, cfg, []string{"acp:agent:read"})
 	Expect(err).NotTo(HaveOccurred())
 	scopes, err := framework.TokenScopes(reducedToken)
 	Expect(err).NotTo(HaveOccurred())
-	Expect(scopes).To(HaveKey("amp:agent:read"),
-		"the reduced token needs an AMP permission so denial is measured at authorization, not audience validation")
-	Expect(scopes).NotTo(HaveKey("amp:agent:update"),
+	Expect(scopes).To(HaveKey("acp:agent:read"),
+		"the reduced token needs an ACP permission so denial is measured at authorization, not audience validation")
+	Expect(scopes).NotTo(HaveKey("acp:agent:update"),
 		"the AgentID negative control unexpectedly received the permission under test")
-	reducedClient = framework.NewAMPClientWithToken(cfg, reducedToken)
+	reducedClient = framework.NewACPClientWithToken(cfg, reducedToken)
 })

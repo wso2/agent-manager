@@ -1,4 +1,4 @@
 self-hosted-runner:
   # Runner label used by the nightly workflow.
   labels:
-    - amp-nightly-e2e
+    - acp-nightly-e2e

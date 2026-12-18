@@ -144,7 +144,7 @@ spec:
           {{- end }}
           env:
             {{- if $caSecret }}
-            {{- /* The policy engine fetches Agent Manager's key set trusting the system store; the CA is added to it. */}}
+            {{- /* The policy engine fetches ACP's key set trusting the system store; the CA is added to it. */}}
             - name: SSL_CERT_DIR
               value: "/etc/ssl/certs:/etc/gateway/controlplane-ca"
             {{- end }}

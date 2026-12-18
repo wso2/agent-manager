@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
 # helm-smoke.sh — install the Helm chart on k3d and smoke-test it, twice.
 #
-# Installs the chart with deployments/helm/amp/ci/default-values.yaml,
+# Installs the chart with deployments/helm/acp/ci/default-values.yaml,
 # port-forwards the API and the internal server, and runs
-# deployments/compose/scripts/smoke.sh amp against them with the admin
+# deployments/compose/scripts/smoke.sh acp against them with the admin
 # password from the <release>-admin Secret. Then runs helm upgrade with the
 # same values and smokes again: the upgrade must keep the Secrets the init Job
 # and the gateway chart's hook wrote (the gateway's registration token and
 # encryption key above all) as they were.
 #
 # Usage: helm-smoke.sh <chart> [<version>] [-- <helm args>...]   (run from the repo root)
-#   <chart>     a chart folder (deployments/helm/amp) or an OCI reference
+#   <chart>     a chart folder (deployments/helm/acp) or an OCI reference
 #   <version>   the chart version, for an OCI reference
 #   helm args   added to install and upgrade, e.g. --set image.tag=dev
 #
-# With REMOTE_GATEWAY=1 (the default) Agent Manager's internal server gets a
+# With REMOTE_GATEWAY=1 (the default) ACP's internal server gets a
 # certificate from a test CA (internalTls), the bundled gateway verifies it,
 # and two more gateways, gw-a and gw-b, run from the same chart in mode gateway
 # in another namespace, with tokens minted through the API: each must connect over
 # verified TLS, before and after an upgrade that keeps their Secrets.
 #
-# Settings: CLUSTER (k3d cluster, amp-helm-smoke; created unless it exists,
-# deleted afterwards unless KEEP_CLUSTER=1), NAMESPACE (amp), RELEASE (amp),
+# Settings: CLUSTER (k3d cluster, acp-helm-smoke; created unless it exists,
+# deleted afterwards unless KEEP_CLUSTER=1), NAMESPACE (acp), RELEASE (acp),
 # GATEWAY_NAMESPACE (gw), EXTRA_GATEWAY_ARGS (more helm args for the remote
 # gateways),
 # IMPORT_IMAGES (local images to import into the cluster, space-separated),
@@ -39,13 +39,13 @@ fi
 [ "${1:-}" = "--" ] && shift
 EXTRA=("$@")
 
-CLUSTER="${CLUSTER:-amp-helm-smoke}"
-NAMESPACE="${NAMESPACE:-amp}"
-RELEASE="${RELEASE:-amp}"
+CLUSTER="${CLUSTER:-acp-helm-smoke}"
+NAMESPACE="${NAMESPACE:-acp}"
+RELEASE="${RELEASE:-acp}"
 API_PORT="${API_PORT:-9000}"
 INTERNAL_PORT="${INTERNAL_PORT:-9243}"
-VALUES="deployments/helm/amp/ci/default-values.yaml"
-# Helm's wait for the release, in seconds: the chart's amp-init Job has the same deadline.
+VALUES="deployments/helm/acp/ci/default-values.yaml"
+# Helm's wait for the release, in seconds: the chart's acp-init Job has the same deadline.
 HELM_TIMEOUT=600
 # The bundled gateway's base name, read from its controller Deployment once
 # installed (a long release name or gateway.fullnameOverride changes it).
@@ -94,9 +94,9 @@ helm_args=(upgrade --install "$RELEASE" "$CHART" -n "$NAMESPACE" --create-namesp
     --wait --timeout "${HELM_TIMEOUT}s")
 [ -n "$VERSION" ] && helm_args+=(--version "$VERSION")
 if [ "$REMOTE_GATEWAY" = 1 ]; then
-    # Agent Manager serves the test CA's certificate; the bundled gateway
+    # ACP serves the test CA's certificate; the bundled gateway
     # verifies it with the CA.
-    helm_args+=(--set internalTls.existingSecret=amp-int --set gateway.controlPlane.caSecret=amp-ca)
+    helm_args+=(--set internalTls.existingSecret=acp-int --set gateway.controlPlane.caSecret=acp-ca)
 fi
 helm_args+=(${EXTRA[@]+"${EXTRA[@]}"})
 
@@ -144,8 +144,8 @@ helm_release() {
 }
 
 # internal_tls: a test CA, and a certificate it signs for the internal
-# server's in-cluster names, as the Secrets amp-int (Agent Manager's) and
-# amp-ca (the CA, in both namespaces, for the gateways).
+# server's in-cluster names, as the Secrets acp-int (ACP's) and
+# acp-ca (the CA, in both namespaces, for the gateways).
 internal_tls() {
     local svc="$RELEASE" ns
     openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=helm-smoke CA" \
@@ -158,10 +158,10 @@ internal_tls() {
         -days 2 -extfile "$certs/ext" -out "$certs/tls.crt" 2>/dev/null
     for ns in "$NAMESPACE" "$GATEWAY_NAMESPACE"; do
         kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-        kubectl -n "$ns" create secret generic amp-ca --from-file=ca.crt="$certs/ca.crt" \
+        kubectl -n "$ns" create secret generic acp-ca --from-file=ca.crt="$certs/ca.crt" \
             --dry-run=client -o yaml | kubectl apply -f - >/dev/null
     done
-    kubectl -n "$NAMESPACE" create secret tls amp-int --cert="$certs/tls.crt" --key="$certs/tls.key" \
+    kubectl -n "$NAMESPACE" create secret tls acp-int --cert="$certs/tls.crt" --key="$certs/tls.key" \
         --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 }
 
@@ -176,18 +176,18 @@ api_token() {
 
 # remote_gateways: registers gw-a and gw-b (once), mints each a token into a
 # Secret in GATEWAY_NAMESPACE (on install only), and installs or upgrades
-# them from the chart in mode gateway, trusting Agent Manager's test CA.
+# them from the chart in mode gateway, trusting ACP's test CA.
 remote_gateways() {
     local token gw code
     token="$(api_token)"
     for gw in "${REMOTES[@]}"; do
         if ! kubectl -n "$GATEWAY_NAMESPACE" get secret "$gw-token" >/dev/null 2>&1; then
             code="$(jq -n --arg n "$gw" --arg e "http://$gw-gateway-runtime.$GATEWAY_NAMESPACE.svc:8080" \
-                '{apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Gateway", metadata: {name: $n}, spec: {displayName: $n, endpoint: $e}}' |
-                curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$API_PORT/api/v1/gateways" \
+                '{apiVersion: "acp.choreolabs.com/v1", kind: "Gateway", metadata: {name: $n}, spec: {displayName: $n, endpoint: $e}}' |
+                curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$API_PORT/api/v2/gateways" \
                     -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d @-)"
             case "$code" in 201 | 409) ;; *) echo "registering gateway $gw: HTTP $code" >&2; return 1 ;; esac
-            curl -fsS -X POST "http://localhost:$API_PORT/api/v1/gateways/$gw/tokens" \
+            curl -fsS -X POST "http://localhost:$API_PORT/api/v2/gateways/$gw/tokens" \
                 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{}' |
                 jq -r .token >"$certs/$gw-token"
             [ -s "$certs/$gw-token" ] || { echo "no token for gateway $gw" >&2; return 1; }
@@ -198,16 +198,16 @@ remote_gateways() {
             --set mode=gateway \
             --set "gateway.controlPlane.url=https://$RELEASE.$NAMESPACE.svc:9243" \
             --set "gateway.controlPlane.token.existingSecret=$gw-token" \
-            --set gateway.controlPlane.caSecret=amp-ca \
-            --set "gateway.amp.jwksUrl=http://$RELEASE.$NAMESPACE.svc:8080/auth/external/jwks.json" \
+            --set gateway.controlPlane.caSecret=acp-ca \
+            --set "gateway.acp.jwksUrl=http://$RELEASE.$NAMESPACE.svc:8080/auth/external/jwks.json" \
             --set "gateway.listener.host=$gw-gateway-runtime.$GATEWAY_NAMESPACE.svc" \
             ${EXTRA_GATEWAY_ARGS:-} --wait --timeout 5m
     done
 }
 
 # remotes_active <seconds>: each remote gateway shows as ACTIVE in the API
-# within that time, and verifies Agent Manager's certificate. After an upgrade
-# restarts Agent Manager, the gateways reconnect with backoff, and Agent
+# within that time, and verifies ACP's certificate. After an upgrade
+# restarts ACP, the gateways reconnect with backoff, and Agent
 # Manager limits how often one gateway may connect, so that takes longer.
 remotes_active() {
     local token gw state toml code
@@ -215,7 +215,7 @@ remotes_active() {
     for gw in "${REMOTES[@]}"; do
         state=""
         for _ in $(seq $(($1 / 2))); do
-            state="$(curl -fsS "http://localhost:$API_PORT/api/v1/gateways" -H "Authorization: Bearer $token" |
+            state="$(curl -fsS "http://localhost:$API_PORT/api/v2/gateways" -H "Authorization: Bearer $token" |
                 jq -r --arg n "$gw" '[.list[]? | select(.metadata.name == $n) | .status.state] | first // "none"')"
             [ "$state" = ACTIVE ] && break
             sleep 2
@@ -228,7 +228,7 @@ remotes_active() {
         # [controller.controlplane]'s own setting, and every key set fetch.
         if [ "$(awk '/^ *\[/{s=($0 ~ /^ *\[controller\.controlplane\]$/)} s && /^ *insecure_skip_verify = /{print $3}' <<<"$toml")" != false ] ||
             grep -q 'skipTlsVerify = true' <<<"$toml"; then
-            echo "FAIL gateway $gw does not verify Agent Manager's certificate" >&2
+            echo "FAIL gateway $gw does not verify ACP's certificate" >&2
             return 1
         fi
         echo "PASS gateway $gw is ACTIVE over verified TLS"
@@ -261,15 +261,15 @@ port_forward() {
 smoke() {
     local password vhost host port
     password="$(kubectl -n "$NAMESPACE" get secret "$RELEASE-admin" -o jsonpath='{.data.password}' | base64 -d)"
-    # The vhost amp registers the bundled gateway at, as smoke.sh builds it.
-    vhost="$(kubectl -n "$NAMESPACE" get configmap "$RELEASE-config" -o jsonpath='{.data.amp\.yaml}' |
+    # The vhost acp registers the bundled gateway at, as smoke.sh builds it.
+    vhost="$(kubectl -n "$NAMESPACE" get configmap "$RELEASE-config" -o jsonpath='{.data.config\.yaml}' |
         sed -n 's/^ *default_gateway_vhost: *//p')"
     host="${vhost#http://}"
     port="${host##*:}"
     host="${host%:*}"
     # shellcheck disable=SC2086
-    AMP_ADMIN_PASSWORD="$password" AMP_API_PORT="$API_PORT" AMP_INTERNAL_PORT="$INTERNAL_PORT" \
-        GATEWAY_HOST="$host" GATEWAY_PORT="$port" bash "$SMOKE" amp ${SMOKE_ARGS:-}
+    ACP_ADMIN_PASSWORD="$password" ACP_API_PORT="$API_PORT" ACP_INTERNAL_PORT="$INTERNAL_PORT" \
+        GATEWAY_HOST="$host" GATEWAY_PORT="$port" bash "$SMOKE" acp ${SMOKE_ARGS:-}
 }
 
 # secrets_state: each Secret the init Job and the gateways' hooks write, with

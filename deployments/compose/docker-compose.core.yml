@@ -1,15 +1,15 @@
-# amp-core: the core binary with no modules, so no AI Gateway. Builds from
+# acp-core: the core binary with no modules, so no AI Gateway. Builds from
 # the checkout, so use it with docker-compose.build.yml (`make up-core`).
 
 services:
-  amp-init:
-    image: ${AMP_CORE_IMAGE:-amp-api:dev-core}
+  acp-init:
+    image: ${ACP_CORE_IMAGE:-acp-api:dev-core}
     command: ["init", "fileauth", "/out/fileauth"]
 
-  amp-api:
-    image: ${AMP_CORE_IMAGE:-amp-api:dev-core}
+  acp-api:
+    image: ${ACP_CORE_IMAGE:-acp-api:dev-core}
     build:
-      args: { DISTRIBUTION: amp-core }
+      args: { DISTRIBUTION: acp-core }
 
   # Kept out of the stack: they would find no control plane to connect to.
   gateway-config:
@@ -19,7 +19,7 @@ services:
   gateway-runtime:
     deploy: { replicas: 0 }
 
-  # amp-core has no observability module, so its data plane stays out even
+  # acp-core has no observability module, so its data plane stays out even
   # when COMPOSE_PROFILES in a shared .env names observability.
   observability-init:
     deploy: { replicas: 0 }
@@ -29,7 +29,7 @@ services:
     deploy: { replicas: 0 }
   observability-credential:
     deploy: { replicas: 0 }
-  observability-query:
+  observability-controller:
     deploy: { replicas: 0 }
   otel-collector:
     deploy: { replicas: 0 }

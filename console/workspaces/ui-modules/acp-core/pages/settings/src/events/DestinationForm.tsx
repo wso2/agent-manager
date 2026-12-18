@@ -424,7 +424,7 @@ export function DestinationForm({
               ) : (
                 <TextInput
                   label="Endpoint URL"
-                  placeholder="e.g. https://ci.example.com/hooks/amp"
+                  placeholder="e.g. https://ci.example.com/hooks/acp"
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   error={!!urlError}

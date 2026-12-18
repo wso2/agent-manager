@@ -19,7 +19,7 @@ from harness.categorize import FailureCategory
 _COLLECTOR_SERVICE = "otel-collector"
 _LOG_TAIL = "300"
 _COMPOSE_DIR = Path(os.environ.get(
-    "AMP_COMPOSE_DIR", Path(__file__).resolve().parents[3] / "deployments/compose"))
+    "ACP_COMPOSE_DIR", Path(__file__).resolve().parents[3] / "deployments/compose"))
 
 
 @dataclass

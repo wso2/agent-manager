@@ -1,0 +1,171 @@
+{{- if eq .Values.mode "full" }}
+{{- $s := include "acp.secretNames" . | fromYaml -}}
+{{- include "acp.checkGateway" . -}}
+{{- $obs := index .Values.modules "observability" | default dict -}}
+{{- if and $obs.enabled (not (and $obs.otlpEndpoint $obs.controllerUrl)) -}}
+{{- fail "modules.observability.enabled needs modules.observability.otlpEndpoint and controllerUrl: where agents send spans and where the console reads traces (the observability data plane runs outside this chart)" -}}
+{{- end -}}
+{{- if gt (int (.Values.replicaCount | default 1)) 1 -}}
+{{- fail "replicaCount: ACP runs one replica on SQLite" -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "acp.name" . }}
+  labels:
+    {{- include "acp.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  # One replica on SQLite; the old pod stops before the new one opens the
+  # database.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "acp.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "acp.selectorLabels" . | nindent 8 }}
+      annotations:
+        # config.yaml is read at boot: a change restarts the pod.
+        checksum/config: {{ include "acp.config" . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: acp
+          image: {{ include "acp.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve"]
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: ACP_CONFIG
+              value: /etc/acp/config.yaml
+            - name: ACP_DATA_DIR
+              value: /var/lib/agent-manager
+            # Replaces config.yaml's modules list: the modules that are on.
+            - name: ACP_MODULES
+              value: {{ include "acp.modules" . | quote }}
+            # Generated once by the init Job (acp init secrets).
+            - name: ACP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $s.admin }}
+                  key: password
+            {{- range $setting, $key := dict "IDP_CLIENT_SECRET" "acp-api-client-secret" "ACP_CONSOLE_CLIENT_SECRET" "acp-console-client-secret" "THUNDER_CLIENT_SECRET" "acp-system-client-secret" }}
+            - name: {{ $setting }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $s.secrets }}
+                  key: {{ $key }}
+            {{- end }}
+            {{- if or .Values.auth.defaultUsers .Values.auth.defaultUsersSecret }}
+            # More console users, from a Secret rather than config.yaml.
+            - name: ACP_DEFAULT_USERS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.defaultUsersSecret | default (printf "%s-default-users" (include "acp.name" .)) }}
+                  key: users
+            {{- end }}
+            {{- if .Values.internalTls.existingSecret }}
+            # The internal server's certificate, instead of a self-signed one.
+            - name: INTERNAL_SERVER_CERT_DIR
+              value: /etc/acp-internal-tls
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: internal
+              containerPort: {{ .Values.service.internalPort }}
+          # The first start migrates the database and generates keys.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/acp
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/agent-manager
+            - name: gateway-token
+              mountPath: /acp/gateway-token
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.internalTls.existingSecret }}
+            - name: internal-tls
+              mountPath: /etc/acp-internal-tls
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "acp.name" . }}-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (printf "%s-data" (include "acp.name" .)) }}
+        # The bundled gateway's registration token, which acp registers the
+        # default gateway with.
+        - name: gateway-token
+          secret:
+            secretName: {{ $s.gatewayToken }}
+        - name: tmp
+          emptyDir: {}
+        {{- with .Values.internalTls.existingSecret }}
+        - name: internal-tls
+          secret:
+            secretName: {{ . }}
+            items:
+              - key: tls.crt
+                path: cert.pem
+              - key: tls.key
+                path: key.pem
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

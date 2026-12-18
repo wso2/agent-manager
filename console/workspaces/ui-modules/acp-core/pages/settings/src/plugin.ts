@@ -42,7 +42,7 @@ const agentNav = orgNav.projects.children.agents.children;
  */
 const useSettingsNav = useSettingsVisible;
 
-/** Events needs the service's event bus; /api/v1/config says whether it runs. */
+/** Events needs the service's event bus; /api/v2/config says whether it runs. */
 const useEventsNav = () => useEventsEnabled();
 
 /**

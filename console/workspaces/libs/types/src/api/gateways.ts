@@ -120,7 +120,7 @@ export interface GatewayDocumentSpec {
 }
 
 export interface GatewayDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1";
   kind: "Gateway";
   metadata: DocumentMetadata;
   spec: GatewayDocumentSpec;

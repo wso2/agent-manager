@@ -556,12 +556,12 @@ func writeFile(t *testing.T, content string) string {
 	return p
 }
 
-const envAgent = `apiVersion: ai-control-plane.choreolabs.com/v1
+const envAgent = `apiVersion: acp.choreolabs.com/v1
 kind: Agent
 metadata:
   name: triage-bot
   annotations:
-    ai-control-plane.choreolabs.com/project-id: triage
+    acp.choreolabs.com/project-id: triage
 spec:
   displayName: Triage Bot
   provisioning:
@@ -814,7 +814,7 @@ func TestApplyFailureDoesNotEchoSecretsFromAnyHandler(t *testing.T) {
 	}
 }
 
-const providerWithGatewayConfig = `apiVersion: ai-control-plane.choreolabs.com/v1
+const providerWithGatewayConfig = `apiVersion: acp.choreolabs.com/v1
 kind: LlmProvider
 metadata:
   name: openai-main
@@ -858,7 +858,7 @@ func TestApplyProviderWithGatewayConfig(t *testing.T) {
 
 func TestApplyRefusesSeparateGatewayConfigFile(t *testing.T) {
 	client, api := newAPI(t, nil)
-	opts, _, _, _ := testOpts(t, client, writeFile(t, "apiVersion: ai-control-plane.choreolabs.com/v1\nkind: LlmProviderGatewayConfig\nmetadata:\n  name: openai-main\nspec:\n  context: /x\n"))
+	opts, _, _, _ := testOpts(t, client, writeFile(t, "apiVersion: acp.choreolabs.com/v1\nkind: LlmProviderGatewayConfig\nmetadata:\n  name: openai-main\nspec:\n  context: /x\n"))
 	err := runApply(context.Background(), opts, "triage")
 	var ce clierr.CLIError
 	if !errors.As(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(err.Error(), "spec.gatewayConfig") || api.total() != 0 {
@@ -866,12 +866,12 @@ func TestApplyRefusesSeparateGatewayConfigFile(t *testing.T) {
 	}
 }
 
-const dupConfigAgent = `apiVersion: ai-control-plane.choreolabs.com/v1
+const dupConfigAgent = `apiVersion: acp.choreolabs.com/v1
 kind: Agent
 metadata:
   name: triage-bot
   annotations:
-    ai-control-plane.choreolabs.com/project-id: triage
+    acp.choreolabs.com/project-id: triage
 spec:
   displayName: Triage Bot
   provisioning:

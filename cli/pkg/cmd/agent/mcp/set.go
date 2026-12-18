@@ -162,7 +162,7 @@ func runSet(ctx context.Context, o *SetOptions) error {
 	var verb string
 	if !found {
 		body := amsvc.AgentMcpConfigDocument{
-			ApiVersion: amsvc.AgentMcpConfigDocumentApiVersionAiControlPlaneChoreolabsComv1,
+			ApiVersion: amsvc.AgentMcpConfigDocumentApiVersionAcpChoreolabsComv1,
 			Kind:       amsvc.AgentMcpConfig,
 			Metadata:   amsvc.GatewayDocumentMetadata{Name: o.Name, Annotations: cmdutil.AgentAnnotations(o.Proj, o.AgentName)},
 			Spec: amsvc.AgentMcpConfigSpec{

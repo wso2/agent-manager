@@ -16,6 +16,8 @@
  * under the License.
  */
 
+import { type DocumentMetadata } from "./common";
+
 export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
@@ -342,13 +344,13 @@ export type ExportTracesPathParams = {
 /** Which plane serves an organization: its own or one it joined, the shared one, or none. */
 export type ObservabilityPlaneKind = "own" | "shared" | "none";
 
-/** Where agents send traces and the console reads them (GET /api/v1/observability/setup). */
+/** Where agents send traces and the console reads them (GET /api/v2/observability/setup). */
 export interface AgentSetup {
   /** Which plane the addresses are; with "none" there are none. */
   plane: ObservabilityPlaneKind;
   /** The OTLP/HTTP base URL, without /v1/traces. */
   otlpEndpoint?: string;
-  /** observability-query's base URL. */
+  /** observability-controller's base URL. */
   queryUrl?: string;
   /** Where AI gateways send their spans, http(s)://host:port; absent when unset. */
   gatewayOtlpEndpoint?: string;
@@ -361,7 +363,7 @@ export interface ConnectObservabilityPlaneRequest {
   otlpEndpoint: string;
   /** The collector's OTLP/gRPC address, http(s)://host:port, as AI gateways reach it; "" for none. */
   gatewayOtlpEndpoint: string;
-  /** observability-query's base URL, as browsers reach it. */
+  /** observability-controller's base URL, as browsers reach it. */
   queryUrl: string;
 }
 
@@ -383,7 +385,7 @@ export interface ObservabilityPlaneOrganization {
   joinedAt: string;
 }
 
-/** The plane that serves the caller's organization (GET /api/v1/observability/plane). */
+/** The plane that serves the caller's organization (GET /api/v2/observability/plane). */
 export interface ObservabilityPlane {
   id: string;
   name: string;
@@ -407,6 +409,31 @@ export interface ObservabilityPlane {
   /** The organizations on it, for the owner only. */
   organizations?: ObservabilityPlaneOrganization[];
 }
+
+/**
+ * A plane as the API reads and writes it; the server sets its metadata, named by the plane's ID.
+ */
+export interface ObservabilityPlaneDocument {
+  apiVersion: "acp.choreolabs.com/v1";
+  kind: "ObservabilityPlane";
+  metadata?: DocumentMetadata;
+  spec: ConnectObservabilityPlaneRequest;
+  status?: ObservabilityPlaneStatus;
+}
+
+/** The plane as the caller's organization sees it now. */
+export type ObservabilityPlaneStatus = Pick<
+  ObservabilityPlane,
+  | "owner"
+  | "serving"
+  | "credentialId"
+  | "connectedBy"
+  | "firstOpenedAt"
+  | "connected"
+  | "lastSeenAt"
+  | "report"
+  | "organizations"
+>;
 
 /** A plane and its credential, which is shown this once. */
 export interface ObservabilityPlaneCredential {

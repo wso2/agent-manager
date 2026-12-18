@@ -89,7 +89,7 @@ export {};
 //
 // /**
 //  * The endpoint entry for a transformer picked by policy name: the template it converts for and
-//  * its preset settings, at the picked major version. Undefined for a transformer AMP can't place.
+//  * its preset settings, at the picked major version. Undefined for a transformer ACP can't place.
 //  */
 // export function transformerEntryFor(
 //   policyName: string,

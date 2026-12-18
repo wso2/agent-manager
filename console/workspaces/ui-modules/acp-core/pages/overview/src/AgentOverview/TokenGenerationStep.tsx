@@ -65,7 +65,7 @@ export const TokenGenerationStep = ({
 
   // Session-scoped guard so a reopen never silently re-mints (#1140). Scoped per
   // (org, project, agent, environment).
-  const sessionKey = `amp-token-generated:${orgName}:${projName}:${agentName}:${environment ?? ""}`;
+  const sessionKey = `acp-token-generated:${orgName}:${projName}:${agentName}:${environment ?? ""}`;
 
   const { data, isFetching, error, refetch } = useSpanKey(
     { agentName, projName, orgName },
@@ -181,7 +181,7 @@ export const TokenGenerationStep = ({
           <Box display="flex" alignItems="center" gap={1}>
             <Typography variant="body2" color="error">
               {isSpanKeyNoAnswer(error)
-                ? "The observability data plane didn't answer. Check that observability-query is running, then try again."
+                ? "The observability data plane didn't answer. Check that observability-controller is running, then try again."
                 : (extractServerErrorMessage(error) ?? "Failed to generate the API key. Please try again.")}
             </Typography>
             {canManageTokens && (

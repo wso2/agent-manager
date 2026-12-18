@@ -1,13 +1,13 @@
-"""Reads a heavy-tier agent's spans back from observability-query.
+"""Reads a heavy-tier agent's spans back from observability-controller.
 
 After an agent is invoked, the observability collector writes its spans to the
-trace store, and observability-query, the observability module's query
-service, reads them. It reads one agent's traces at a time, named by the IDs of
-its project and agent, with a signed-in user's token:
+trace store, and observability-controller reads them. It reads one agent's
+traces at a time, named by the IDs of its project and agent, with a signed-in
+user's token:
 
-  1. list the agent's traces     GET /traces?projectId=&agentId=&startTime=&endTime=
-  2. list each trace's spans     GET /traces/{traceId}/spans?projectId=&agentId=&startTime=&endTime=
-  3. read each span              GET /traces/{traceId}/spans/{spanId}?projectId=&agentId=
+  1. list the agent's traces     GET /api/v1/traces?projectId=&agentId=&startTime=&endTime=
+  2. list each trace's spans     GET /api/v1/traces/{traceId}/spans?projectId=&agentId=&startTime=&endTime=
+  3. read each span              GET /api/v1/traces/{traceId}/spans/{spanId}?projectId=&agentId=
 
 Step 3 returns a span with its `name`, `kind`, `attributes` (raw gen_ai.* map),
 `resource` and trace, span and parent IDs: the shape the emission tier's
@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
-from heavy.amp_client import AmpClient
+from heavy.acp_client import AcpClient
 
 _HTTP_TIMEOUT_S = 30
 _POLL_S = 10
@@ -37,7 +37,7 @@ _SETTLE_POLLS = 2
 
 @dataclass
 class TraceScope:
-    """Where one agent's traces are read: observability-query's URL and the
+    """Where one agent's traces are read: observability-controller's URL and the
     IDs of the agent and its project."""
     query_url: str
     project_id: str
@@ -48,8 +48,8 @@ def _rfc3339(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def poll_traces(client: AmpClient, scope: TraceScope, timeout_s: int = 120) -> list[dict]:
-    """Block until observability-query has spans for the agent, then return
+def poll_traces(client: AcpClient, scope: TraceScope, timeout_s: int = 120) -> list[dict]:
+    """Block until observability-controller has spans for the agent, then return
     them as a flat list of span dicts. Empty list after the window means
     "no spans captured" — the driver maps that to NO_SPANS_CAPTURED.
 
@@ -61,7 +61,7 @@ def poll_traces(client: AmpClient, scope: TraceScope, timeout_s: int = 120) -> l
         "startTime": _rfc3339(now - timedelta(minutes=5)),
         "endTime": _rfc3339(now + timedelta(minutes=5)),
     }
-    base = scope.query_url.rstrip("/")
+    base = scope.query_url.rstrip("/") + "/api/v1"
     ids = {"projectId": scope.project_id, "agentId": scope.agent_id}
     session = requests.Session()
 
@@ -116,7 +116,7 @@ def poll_traces(client: AmpClient, scope: TraceScope, timeout_s: int = 120) -> l
     return []
 
 
-def _auth_get(session, client: AmpClient, url: str, params: dict):
+def _auth_get(session, client: AcpClient, url: str, params: dict):
     return session.get(
         url,
         params=params,
@@ -159,7 +159,7 @@ def _get_span_detail(session, client, base, ids, trace_id, span_id) -> dict | No
 
 
 def _to_validator_span(detail: dict) -> dict:
-    """Coerce a span from observability-query into the dict shape the
+    """Coerce a span from observability-controller into the dict shape the
     ContractValidator + classify_span expect."""
     return {
         "name": detail.get("name", ""),

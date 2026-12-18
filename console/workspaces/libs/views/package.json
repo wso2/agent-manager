@@ -37,7 +37,7 @@
   "keywords": ["ai", "agents", "ui", "components", "mui", "react"],
   "author": "",
   "license": "Apache-2.0 license",
-  "description": "Common UI components library for AI Agent Management Platform",
+  "description": "Common UI components library for ACP",
   "dependencies": {
     "clsx": "2.1.1",
     "@fontsource/roboto": "5.2.5",

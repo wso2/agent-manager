@@ -133,14 +133,23 @@ func TestResolveFileRootGivenAsFile(t *testing.T) {
 	}
 }
 
-// Once a file has yielded an amp document, a later parse error fails the read
+// Once a file has yielded an acp document, a later parse error fails the read
 // even when the apiVersion was spelled with an escape the raw bytes miss:
 // skipping the file would silently drop the documents before the error.
-func TestReadParseErrorAfterAmpDocument(t *testing.T) {
+func TestReadParseErrorAfterAcpDocument(t *testing.T) {
 	dir := t.TempDir()
 	// "\u0076" is the YAML escape for "v".
 	escaped := strings.Replace(APIVersion, "/v1", "/"+string(rune(92))+"u00761", 1)
 	first := "apiVersion: \"" + escaped + "\"\nkind: " + KindMcpServer + "\nmetadata:\n  name: x\n"
 	writeDoc(t, filepath.Join(dir, "a.yaml"), first+"---\nkey: [unclosed\n")
 	wantErr(t, dir, "a.yaml", "document 1")
+}
+
+// A document under the retired group is refused rather than skipped, so an old
+// file does not apply nothing without saying why.
+func TestReadRefusesRetiredGroup(t *testing.T) {
+	dir := t.TempDir()
+	writeDoc(t, filepath.Join(dir, "agent.yaml"),
+		"apiVersion: "+retiredAPIVersion+"\nkind: "+KindAgent+"\nmetadata:\n  name: a\n")
+	wantErr(t, dir, "agent.yaml", "retired apiVersion", APIVersion, AnnotationProject, AnnotationAgent)
 }
