@@ -144,11 +144,33 @@ export function useLLMPoliciesCatalog(
   enabled = true,
   providerId?: string,
 ) {
+  return usePoliciesCatalog(orgName, enabled, { providerId });
+}
+
+/**
+ * The policies a Model takes: the guardrails plus the Model rate limits (token-based and
+ * request limits), which the guardrail catalog leaves out.
+ */
+export function useModelPoliciesCatalog(orgName?: string, enabled = true) {
+  return usePoliciesCatalog(orgName, enabled, { for: "model" });
+}
+
+function usePoliciesCatalog(
+  orgName: string | undefined,
+  enabled: boolean,
+  query: { providerId?: string; for?: "model" },
+) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
   const { getToken } = useAuthHooks();
 
   return useApiQuery<GuardrailsCatalogResponse>({
-    queryKey: ["LLM gateway policies catalog", orgName, providerId],
+    queryKey: [
+      "LLM gateway policies catalog",
+      orgName,
+      query.providerId,
+      // Only the Model catalog adds an element, so the guardrail catalog keeps its key.
+      ...(query.for ? [query.for] : []),
+    ],
     enabled: gatewayPresent && enabled && Boolean(orgName),
     queryFn: async () => {
       if (!orgName) {
@@ -157,7 +179,7 @@ export function useLLMPoliciesCatalog(
       const token = await getToken();
       const resp = await listAvailableLLMPolicies(
         { orgName },
-        { providerId },
+        query,
         async () => token,
       );
       return toGuardrailCatalog(resp);

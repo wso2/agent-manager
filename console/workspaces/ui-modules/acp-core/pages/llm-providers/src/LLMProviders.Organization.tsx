@@ -66,7 +66,7 @@ export const LLMProvidersOrganization: React.FC = () => {
       state={returnToState(location)}
       startIcon={<Plus size={16} />}
     >
-      Add service provider
+      Add LLM provider
     </Button>
   );
 
@@ -76,7 +76,7 @@ export const LLMProvidersOrganization: React.FC = () => {
         index
         element={
           <PageLayout
-            title="LLM Service Providers"
+            title="LLM providers"
             description="Connect model providers once and share them with your teams."
             disableIcon
             actions={hasItems && canWrite ? createButton : undefined}
@@ -86,10 +86,10 @@ export const LLMProvidersOrganization: React.FC = () => {
                 <LlmProviderAnimation scale={0.65} />
                 <Stack alignItems="center" spacing={1} sx={{ maxWidth: 560, textAlign: "center" }}>
                   <Typography variant="h5" component="h2" fontWeight={600}>
-                    Add your first LLM service provider
+                    Add your first LLM provider
                   </Typography>
                   <SecondaryText>
-                    Add an LLM service provider for your agents to call.
+                    Add an LLM provider for your agents to call.
                   </SecondaryText>
                 </Stack>
                 {canWrite && (
@@ -102,7 +102,7 @@ export const LLMProvidersOrganization: React.FC = () => {
                     startIcon={<Plus size={16} />}
                     sx={{ mt: 1 }}
                   >
-                    Add service provider
+                    Add LLM provider
                   </Button>
                 )}
               </Stack>

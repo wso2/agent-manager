@@ -82,3 +82,31 @@ func TestSaveGatewayConfigTxRefusesAnotherKind(t *testing.T) {
 
 	require.Error(t, err)
 }
+
+func TestModelsOnlyProviderHandles(t *testing.T) {
+	ou, other := newOrg(t), newOrg(t)
+	repo := NewLLMProviderRepo(db.GetDB(), &gwtest.Core{})
+	ctx := context.Background()
+	none, route := gwmodels.LLMProviderExposureNone, gwmodels.LLMProviderExposureRoute
+	save := func(org, handle, exposure string) {
+		t.Helper()
+		ctxPath := "/" + handle
+		require.NoError(t, repo.SaveGatewayConfig(ctx, &gwmodels.LLMProvider{
+			UUID: uuid.Must(uuid.NewV7()), OrgID: org,
+			Configuration: gwmodels.LLMProviderConfig{Handle: handle, Context: &ctxPath, Exposure: exposure},
+		}))
+	}
+	save(ou, "zeta-direct", none)
+	save(ou, "alpha-direct", none)
+	save(ou, "routed", route)
+	save(ou, "unset", "")
+	save(other, "elsewhere", none)
+
+	handles, err := ModelsOnlyProviderHandles(ctx, db.GetDB(), ou)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"alpha-direct", "zeta-direct"}, handles, "only this org's Models-only providers, by handle")
+
+	empty, err := ModelsOnlyProviderHandles(ctx, db.GetDB(), newOrg(t))
+	require.NoError(t, err)
+	assert.Equal(t, []string{}, empty, "an org with none answers an empty list, not null")
+}

@@ -34,6 +34,7 @@ import { settingsPlugin } from "@agent-management-platform/settings/plugin";
 import { externalAgentPlugin } from "@agent-management-platform/external-agent/plugin";
 import { llmProvidersPlugin } from "@agent-management-platform/llm-providers/plugin";
 import { mcpServersPlugin } from "@agent-management-platform/mcp-servers/plugin";
+import { modelsPlugin } from "@agent-management-platform/models/plugin";
 import { identityProvidersPlugin } from "@agent-management-platform/identity-providers/plugin";
 import { credentialsPlugin } from "@agent-management-platform/credentials/plugin";
 import { catalogPlugin } from "@agent-management-platform/catalog/plugin";
@@ -58,6 +59,7 @@ export const acpCoreModule: UIModuleManifest = {
     externalAgentPlugin,
     llmProvidersPlugin,
     mcpServersPlugin,
+    modelsPlugin,
     identityProvidersPlugin,
     credentialsPlugin,
     subscriptionPlansPlugin,

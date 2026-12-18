@@ -16,11 +16,17 @@
  * under the License.
  */
 
+import { useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { useApiMutation, useApiQueries, useApiQuery } from "../../shared/react-query-notifications";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
-import { isModuleDisabledError, POLL_INTERVAL, transitionRefetchInterval } from "../../shared/utils";
+import { modelErrorOptions, type ModelMutationOptions } from "../../shared/model-errors";
+import {
+  isModuleDisabledError,
+  POLL_INTERVAL,
+  transitionRefetchInterval,
+} from "../../shared/utils";
 import type {
   CreateLLMAPIKeyRequest,
   CreateLLMAPIKeyResponse,
@@ -30,11 +36,13 @@ import type {
   ListLLMDeploymentsPathParams,
   ListLLMProviderAPIKeysPathParams,
   ListLLMProviderConsumersPathParams,
+  ListModelsOnlyLLMProvidersPathParams,
   LLMDeploymentListResponse,
   LLMDeploymentResponse,
   LLMProviderConsumerListResponse,
   LLMProviderGatewayConfig,
   LLMProviderGatewayConfigPathParams,
+  LLMProviderModelsOnlyResponse,
   LLMProviderTemplateGatewayConfig,
   RestoreLLMDeploymentPathParams,
   RestoreLLMDeploymentQuery,
@@ -50,6 +58,7 @@ import {
   listLLMDeployments,
   listLLMProviderAPIKeys,
   listLLMProviderConsumers,
+  listModelsOnlyLLMProviders,
   restoreLLMDeployment,
   revokeLLMProviderAPIKey,
   rotateLLMProviderAPIKey,
@@ -70,10 +79,39 @@ export function useGetLLMProviderGatewayConfig(params: LLMProviderGatewayConfigP
 }
 
 /**
- * Replaces the provider's gateway settings (a setting left out returns to its default), so
- * send the whole config. Leave `gateways` out to keep the placement.
+ * The handles of the organization's Models-only providers, as a Set, in one request. Nothing is
+ * Models only while the AI Gateway is off, so the hook then asks nothing and answers an empty set.
+ * Pass `enabled: false` for a user without llm_provider_gateway read. Its key sits under the
+ * gateway config's, so a saved gateway config refreshes it.
  */
-export function useUpdateLLMProviderGatewayConfig() {
+export function useLLMProvidersModelsOnly(
+  params: ListModelsOnlyLLMProvidersPathParams,
+  options?: { enabled?: boolean },
+) {
+  const gatewayPresent = useUIModulePresent("ai-gateway");
+  const { getToken } = useAuthHooks();
+  const query = useApiQuery<LLMProviderModelsOnlyResponse>({
+    queryKey: ["llm-provider-gateway-config", "models-only", params],
+    queryFn: () => listModelsOnlyLLMProviders(params, getToken),
+    enabled: gatewayPresent && !!params.orgName && options?.enabled !== false,
+    // A missing chip is all a failure costs: no snackbar, no retries.
+    retry: false,
+    silent: true,
+  });
+  const handles = query.data?.handles;
+  return {
+    modelsOnly: useMemo(() => new Set(handles ?? []), [handles]),
+    isLoading: query.isLoading,
+  };
+}
+
+/**
+ * Replaces the provider's gateway settings (a setting left out returns to its default), so
+ * send the whole config. Leave `gateways` out to keep the placement. Pass
+ * quietCodes: ["PROVIDER_ROUTE_IN_USE"] to explain a refused change to Models only in place of the
+ * snackbar.
+ */
+export function useUpdateLLMProviderGatewayConfig(options?: ModelMutationOptions) {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<
@@ -81,7 +119,8 @@ export function useUpdateLLMProviderGatewayConfig() {
     unknown,
     { params: LLMProviderGatewayConfigPathParams; body: LLMProviderGatewayConfig }
   >({
-    action: { verb: 'update', target: 'llm provider gateway settings' },
+    action: { verb: "update", target: "LLM provider gateway settings" },
+    ...modelErrorOptions(options),
     mutationFn: ({ params, body }) => updateLLMProviderGatewayConfig(params, body, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-provider-gateway-config"] });
@@ -138,9 +177,7 @@ export function useListLLMDeployments(
     queryFn: () => listLLMDeployments(params, query, getToken),
     enabled: gatewayPresent && !!params.orgName && !!params.providerId,
     refetchInterval: (q) =>
-      q.state.data?.some((d) => transitionRefetchInterval(d) !== false)
-        ? POLL_INTERVAL
-        : false,
+      q.state.data?.some((d) => transitionRefetchInterval(d) !== false) ? POLL_INTERVAL : false,
   });
 }
 
@@ -152,7 +189,7 @@ export function useRestoreLLMDeployment() {
     unknown,
     { params: RestoreLLMDeploymentPathParams; query: RestoreLLMDeploymentQuery }
   >({
-    action: { verb: 'restore', target: 'llm deployment' },
+    action: { verb: "restore", target: "LLM deployment" },
     mutationFn: ({ params, query }) => restoreLLMDeployment(params, query, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-deployments"] });
@@ -210,9 +247,7 @@ export function useListLLMProvidersAPIKeys(orgName: string | undefined, provider
       // IV02 first: it is the one that signs out.
       const expired =
         errors.find((e) => e.code === "SPA-AUTH_CLIENT-VM-IV02") ??
-        errors.find(
-          (e) => e.status === 401 || String(e.code).startsWith("SPA-AUTH"),
-        );
+        errors.find((e) => e.status === 401 || String(e.code).startsWith("SPA-AUTH"));
       if (expired) throw expired;
       return {
         keys: answers.flatMap((a, i) =>
@@ -292,7 +327,7 @@ export function useCreateLLMProviderAPIKey() {
     unknown,
     { params: CreateLLMProviderAPIKeyPathParams; body: CreateLLMAPIKeyRequest }
   >({
-    action: { verb: 'create', target: 'llm provider api key' },
+    action: { verb: "create", target: "LLM provider API key" },
     mutationFn: ({ params, body }) => createLLMProviderAPIKey(params, body, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-provider-api-keys"] });
@@ -308,7 +343,7 @@ export function useRotateLLMProviderAPIKey() {
     unknown,
     { params: RotateLLMProviderAPIKeyPathParams; body: RotateLLMAPIKeyRequest }
   >({
-    action: { verb: 'rotate', target: 'llm provider api key' },
+    action: { verb: "rotate", target: "LLM provider API key" },
     mutationFn: ({ params, body }) => rotateLLMProviderAPIKey(params, body, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-provider-api-keys"] });
@@ -320,7 +355,7 @@ export function useRevokeLLMProviderAPIKey() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, RevokeLLMProviderAPIKeyPathParams>({
-    action: { verb: 'revoke', target: 'llm provider api key' },
+    action: { verb: "revoke", target: "LLM provider API key" },
     mutationFn: (params) => revokeLLMProviderAPIKey(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-provider-api-keys"] });

@@ -74,11 +74,15 @@ func (r *APIKeyRepo) Upsert(key *gwmodels.StoredAPIKey) error {
 		key.Purpose = gwmodels.APIKeyPurposeUserManaged
 	}
 	_, err := dbx.Upsert(r.db, key, func(db *gorm.DB) error {
+		updates := map[string]any{
+			"key_hash": key.APIKeyHash, "masked_key": key.MaskedAPIKey, "status": key.Status,
+			"updated_at": key.UpdatedAt, "expires_at": key.ExpiresAt,
+		}
+		if key.DisplayName != "" {
+			updates["display_name"] = key.DisplayName // an update that names none keeps the stored name
+		}
 		return db.Model(&gwmodels.StoredAPIKey{}).Where("artifact_id = ? AND name = ?", key.ArtifactUUID, key.Name).
-			Updates(map[string]any{
-				"key_hash": key.APIKeyHash, "masked_key": key.MaskedAPIKey, "status": key.Status,
-				"updated_at": key.UpdatedAt, "expires_at": key.ExpiresAt,
-			}).Error
+			Updates(updates).Error
 	})
 	return err
 }

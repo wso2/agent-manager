@@ -213,6 +213,7 @@ export const Home: React.FC = () => {
   };
   const mcp = summaryOf("mcp-servers");
   const llm = summaryOf("llm-providers");
+  const models = summaryOf("models");
 
   // The selected agent type: the user's pick, else the first one offered.
   const agentType: AgentTypeOption | undefined =
@@ -319,14 +320,20 @@ export const Home: React.FC = () => {
               }),
         }]
       : []),
-    {
-      icon: <Cpu size={26} />,
-      title: "Models",
-      countless: true,
-      description: "Add a model from a connected provider with pricing and rate limits.",
-      actionLabel: "Add a model",
-      to: listPath(orgRoutes.children.models.path),
-    },
+    // From the Models module's summary, as for LLM providers: hidden without model_read.
+    ...(models
+      ? [{
+          icon: <Cpu size={26} />,
+          title: "Models",
+          count: models.state?.count,
+          loading: !models.state || models.state.isLoading,
+          description: "Add a model from a connected provider with pricing and rate limits.",
+          // Its add page for those who may add one, else its list.
+          actionLabel: models.state?.actionLabel ?? "View models",
+          to: models.state?.to ?? listPath(orgRoutes.children.models.path),
+          linkState: returnToState(location),
+        }]
+      : []),
   ];
 
   return (

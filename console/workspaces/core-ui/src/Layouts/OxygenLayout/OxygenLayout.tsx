@@ -31,7 +31,7 @@ import { ProfileDrawer } from "./ProfileDrawer";
 import { hasIdentityProvider, useAuthHooks } from "@agent-management-platform/auth";
 import { AgentFrameProvider, Logo, PageFooterProvider, useExternalComponentModules } from "@agent-management-platform/views";
 import { globalConfig, absoluteRouteMap } from "@agent-management-platform/types";
-import { LeftNavigation, combineNavItems, flattenWithChildren } from "./LeftNavigation";
+import { LeftNavigation, combineNavItems, flattenWithChildren, navItemId } from "./LeftNavigation";
 import { useAgentTabs, useNavigationItems } from "./navigationItems";
 import { AgentFrameHeader, AgentTabsContext } from "./AgentFrame";
 import { TopNavigation } from "./TopNavigation";
@@ -111,7 +111,8 @@ export function OxygenLayout() {
 
   const activeItem = useMemo(() => {
     const flattenedItems = flattenWithChildren(combineNavItems(mainItems, groupedItems));
-    return flattenedItems.find((item) => item.isActive)?.label ?? "";
+    const active = flattenedItems.find((item) => item.isActive);
+    return active ? navItemId(active) : "";
   }, [mainItems, groupedItems]);
 
   const handleLogout = async () => {

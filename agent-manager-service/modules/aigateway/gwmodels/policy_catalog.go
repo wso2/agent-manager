@@ -24,6 +24,8 @@ const (
 	PolicyCatalogKindLLM PolicyCatalogKind = "llm"
 	// PolicyCatalogKindMCP is the MCP proxy policy picker catalog.
 	PolicyCatalogKindMCP PolicyCatalogKind = "mcp"
+	// PolicyCatalogKindModel is the Model policy picker catalog: the LLM guardrails and the Model rate limits.
+	PolicyCatalogKindModel PolicyCatalogKind = "model"
 )
 
 // PolicyAvailabilityScope says which gateways availability was checked against.

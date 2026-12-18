@@ -79,11 +79,12 @@ func (op *operation) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, r
 
 // finalizeCanFail reports whether a finalize error rolls the delete of resource
 // back: a project's, which is how a module refuses it, and an LLM provider
-// template's, an LLM provider's or an MCP server's, whose handle a later one
-// reuses, so its module rows must not outlive it.
+// template's, an LLM provider's, an MCP server's, a Model's or a model endpoint's, whose
+// handle a later one reuses, so its module rows must not outlive it.
 func finalizeCanFail(resource string) bool {
 	switch resource {
-	case modkit.ResourceProject, modkit.ResourceLLMProviderTemplate, modkit.ResourceLLMProvider, modkit.ResourceMCPServer:
+	case modkit.ResourceProject, modkit.ResourceLLMProviderTemplate, modkit.ResourceLLMProvider, modkit.ResourceMCPServer,
+		modkit.ResourceModel, modkit.ResourceModelEndpoint:
 		return true
 	}
 	return false

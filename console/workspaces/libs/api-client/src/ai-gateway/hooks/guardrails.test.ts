@@ -35,7 +35,11 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import type { PolicyCatalogResponse } from "@agent-management-platform/types";
 import { listAvailableLLMPolicies } from "../apis/llm-provider-gateway";
 import { cleanupHooks, flush, renderHook } from "../../test-utils/query-hooks";
-import { useLLMPoliciesCatalog, type GuardrailsCatalogResponse } from "./guardrails";
+import {
+  useLLMPoliciesCatalog,
+  useModelPoliciesCatalog,
+  type GuardrailsCatalogResponse,
+} from "./guardrails";
 
 afterEach(() => {
   cleanupHooks();
@@ -109,5 +113,19 @@ describe("useLLMPoliciesCatalog", () => {
     const { query } = await settle(use);
     expect(listAvailableLLMPolicies).not.toHaveBeenCalled();
     expect(query.fetchStatus).toBe("idle");
+  });
+});
+
+describe("useModelPoliciesCatalog", () => {
+  it("asks for the Model catalog, rate limits included, under its own key", async () => {
+    vi.mocked(listAvailableLLMPolicies).mockResolvedValue({
+      count: 1, hubAvailable: true, availabilityScope: "org_managed", availabilityKnown: true,
+      list: [{ name: "token-based-ratelimit", version: "1.0.0", source: "hub", status: "installed", categories: [] }],
+    });
+    const { qc } = await settle(() => useModelPoliciesCatalog("o"));
+
+    expect(listAvailableLLMPolicies).toHaveBeenCalledWith({ orgName: "o" }, { for: "model" }, expect.any(Function));
+    const data = qc.getQueryData<GuardrailsCatalogResponse>(["LLM gateway policies catalog", "o", undefined, "model"]);
+    expect(data?.data.map((p) => p.name)).toEqual(["token-based-ratelimit"]);
   });
 });

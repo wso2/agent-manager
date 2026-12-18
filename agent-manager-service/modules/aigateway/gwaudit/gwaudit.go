@@ -47,6 +47,8 @@ const (
 	APIKeyOwnerLLMProxy    = "llm-proxy"
 	APIKeyOwnerModelConfig = "model-config"
 	APIKeyOwnerMCPConfig   = "mcp-config"
+	// APIKeyOwnerModelEndpoint is a key clients call a model endpoint with.
+	APIKeyOwnerModelEndpoint = "model-endpoint"
 )
 
 // Actions are the module's audit actions, by their manifest names.
@@ -102,6 +104,8 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "llm_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (llm proxies)"},
 	{Name: "llm_proxy:restore", Class: "deployment", Severity: "notice", Description: "Restore (llm proxies)"},
 	{Name: "llm_proxy:update", Class: "config", Severity: "info", Description: "Update (llm proxies)"},
+	{Name: "model_gateway:update", Class: "config", Severity: "info", Description: "Update the gateway settings of a Model"},
+	{Name: "model_gateway:update_endpoint", Class: "config", Severity: "info", Description: "Update the gateway settings of a model endpoint"},
 	{Name: "mcp_proxy:create", Class: "config", Severity: "info", Description: "Create (mcp proxies)"},
 	{Name: "mcp_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (mcp proxies)"},
 	{Name: "mcp_proxy:read", Class: "read", Severity: "info", Description: "Read (mcp proxies)"},
@@ -203,6 +207,12 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		// A gateway sending its model price file: the models it listed and the ones added.
 		"gateway:push_pricing": {"modelCount": "count", "addedCount": "count", "updatedCount": "count"},
 		"budget:delete":        {"budgetName": "name"},
+		// A Model's or model endpoint's gateway settings: the placement it changed, and an endpoint's API-key check.
+		"model_gateway:update": {"gateways": "name-list", "placedGateways": "name-list", "removedGateways": "name-list"},
+		"model_gateway:update_endpoint": {
+			"gateways": "name-list", "placedGateways": "name-list", "removedGateways": "name-list",
+			"apiKeyCheck": "flag", "apiKeyCheckChanged": "flag",
+		},
 		// An import: the budgets it created and the ones it updated.
 		"budget:import": {
 			"createdCount": "count", "updatedCount": "count", "createdNames": "name-list", "updatedNames": "name-list",

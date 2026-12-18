@@ -28,12 +28,15 @@ import {
 import { ServerCog, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import {
+  modelErrorFromError,
   useDeleteLLMProvider,
+  useLLMProvidersModelsOnly,
   useListLLMProviders,
   useListLLMProviderTemplates,
 } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
+  LLM_PROVIDER_USED_BY_MODELS,
   ManagedBadge,
   managedLockReason,
   ResourceListShell,
@@ -45,8 +48,13 @@ import {
   RESOURCE_ROW_ACTIONS_SX,
   RESOURCE_ROW_TIME,
   ResourceTable,
+  truncateName,
 } from "@agent-management-platform/views";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { useFeatureAccess, useResourceAccess } from "@agent-management-platform/feature-management";
+import {
+  ProviderUsedByModelsDialog,
+  type ProviderUsedByModelsRefusal,
+} from "./ModelUsage/ProviderUsedByModelsDialog";
 
 interface LLMProviderTableProps {
   /** CTA shown in the empty state; the page owns how a provider gets created. */
@@ -61,14 +69,19 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
   const [rowsPerPage, setRowsPerPage] = useState(5);
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("llm_provider");
+  // Which providers are Models only, in one request; none while the AI Gateway is off.
+  const { modelsOnly } = useLLMProvidersModelsOnly(
+    { orgName: orgId },
+    { enabled: useFeatureAccess("llm_provider_gateway_read") },
+  );
 
-  const {
-    data: providersList,
-    isLoading,
-    error,
-  } = useListLLMProviders({ orgName: orgId });
+  const { data: providersList, isLoading, error } = useListLLMProviders({ orgName: orgId });
 
-  const { mutate: deleteProvider } = useDeleteLLMProvider();
+  // A delete refused because Models target the provider opens its own dialog.
+  const { mutate: deleteProvider } = useDeleteLLMProvider({
+    quietCodes: [LLM_PROVIDER_USED_BY_MODELS],
+  });
+  const [refusal, setRefusal] = useState<ProviderUsedByModelsRefusal | null>(null);
 
   const { data: templatesData } = useListLLMProviderTemplates({
     orgName: orgId,
@@ -91,17 +104,13 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
     }, {});
   }, [templatesData]);
 
-  const providers = useMemo(
-    () => providersList?.providers ?? [],
-    [providersList],
-  );
+  const providers = useMemo(() => providersList?.providers ?? [], [providersList]);
 
   const filteredProviders = useMemo(() => {
     const term = searchValue.trim().toLowerCase();
     if (!term) return providers;
     return providers.filter((p) => {
-      const displayName =
-        p.name ?? (p as { displayName?: string }).displayName ?? "";
+      const displayName = p.name ?? (p as { displayName?: string }).displayName ?? "";
       const templateName = templateDisplayNameMap[p.template] ?? p.template;
       const haystack = [
         displayName,
@@ -124,10 +133,7 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
     }
   }, [filteredProviders.length, page, rowsPerPage]);
 
-  const paginated = filteredProviders.slice(
-    page * rowsPerPage,
-    page * rowsPerPage + rowsPerPage,
-  );
+  const paginated = filteredProviders.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
 
   return (
     <ResourceListShell
@@ -142,9 +148,8 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
       isSearchEmpty={!filteredProviders.length}
       emptyState={{
         illustration: <ServerCog size={64} />,
-        title: "No LLM service providers yet",
-        description:
-          "Add an LLM service provider for your agents to call.",
+        title: "No LLM providers yet",
+        description: "Add an LLM provider for your agents to call.",
         action: createAction,
       }}
       searchEmptyState={{
@@ -182,8 +187,7 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                   onClick={() =>
                     navigate(
                       generatePath(
-                        absoluteRouteMap.children.org.children.llmProviders
-                          .children.view.path,
+                        absoluteRouteMap.children.org.children.llmProviders.children.view.path,
                         // The core addresses a provider by its handle.
                         { orgId, providerId: provider.id },
                       ),
@@ -194,8 +198,11 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                   {/* Name */}
                   <ResourceTable.Cell>
                     <Stack direction="row" alignItems="center" spacing={1}>
-                      <ResourceTable.Name name={displayName} />
+                      <ResourceTable.Name name={truncateName(displayName)} />
                       <ManagedBadge managed={provider.managed} />
+                      {modelsOnly.has(provider.id) && (
+                        <Chip label="Models only" size="small" variant="outlined" color="info" />
+                      )}
                     </Stack>
                   </ResourceTable.Cell>
 
@@ -225,10 +232,7 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                     />
                   </ResourceTable.Cell>
                   {/* Status + hover actions */}
-                  <ResourceTable.Cell
-                    align="right"
-                    onClick={(e) => e.stopPropagation()}
-                  >
+                  <ResourceTable.Cell align="right" onClick={(e) => e.stopPropagation()}>
                     <Stack
                       direction="row"
                       alignItems="center"
@@ -261,10 +265,22 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                                     confirmButtonColor: "error",
                                     confirmButtonIcon: <Trash size={16} />,
                                     onConfirm: () =>
-                                      deleteProvider({
-                                        orgName: orgId,
-                                        providerId: provider.id,
-                                      }),
+                                      deleteProvider(
+                                        { orgName: orgId, providerId: provider.id },
+                                        {
+                                          onError: (err) => {
+                                            const refused = modelErrorFromError(err);
+                                            if (refused?.code !== LLM_PROVIDER_USED_BY_MODELS) {
+                                              return;
+                                            }
+                                            setRefusal({
+                                              providerHandle: provider.id,
+                                              providerName: provider.name || provider.id,
+                                              message: refused.message,
+                                            });
+                                          },
+                                        },
+                                      ),
                                   })
                                 }
                               >
@@ -296,6 +312,11 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
           rowsPerPageOptions={[5, 10, 25]}
         />
       )}
+      <ProviderUsedByModelsDialog
+        orgName={orgId}
+        refusal={refusal}
+        onClose={() => setRefusal(null)}
+      />
     </ResourceListShell>
   );
 }

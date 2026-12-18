@@ -64,6 +64,49 @@ type LLMProviderDeploymentService struct {
 	gatewayEventsService *GatewayEventsService
 	core                 *reconcile.Core
 	guard                *ImportGuard
+	// models, when set, refuses taking a provider off a gateway where a Model using it is deployed.
+	models modelsTargeting
+}
+
+// modelsTargeting lists the Models with a target on an LLM provider; the core's read API has it.
+type modelsTargeting interface {
+	ListModelsTargeting(ctx context.Context, orgID, providerID string) ([]modkit.Model, error)
+}
+
+// SetModelLookup lets undeploys check the Models that use a provider.
+func (s *LLMProviderDeploymentService) SetModelLookup(models modelsTargeting) { s.models = models }
+
+// modelsOnGateway refuses an undeploy that would leave a Model deployed on the gateway without its provider. A
+// Model counts while it is meant to be on the gateway (deployed, or a deploy in flight).
+func (s *LLMProviderDeploymentService) modelsOnGateway(ctx context.Context, ouID string, providerID uuid.UUID, gatewayID string) error {
+	if s.models == nil {
+		return nil
+	}
+	using, err := s.models.ListModelsTargeting(ctx, ouID, providerID.String())
+	if err != nil {
+		return fmt.Errorf("failed to list the Models targeting the provider: %w", err)
+	}
+	var on []string
+	for _, m := range using {
+		modelID, err := uuid.Parse(m.ID)
+		if err != nil {
+			continue
+		}
+		gateways, err := s.deploymentRepo.PlacedGateways(ctx, ouID, modelID)
+		if err != nil {
+			return fmt.Errorf("failed to list the model's gateways: %w", err)
+		}
+		for _, g := range gateways {
+			if g == gatewayID {
+				on = append(on, m.Handle)
+				break
+			}
+		}
+	}
+	if len(on) > 0 {
+		return fmt.Errorf("%w deployed on this gateway (%s); undeploy them from it first", gwerr.ErrLLMProviderUsedByModels, strings.Join(on, ", "))
+	}
+	return nil
 }
 
 // NewLLMProviderDeploymentService creates a new LLM deployment service
@@ -109,6 +152,8 @@ type LLMProviderDeploymentSpec struct {
 	RateLimiting  *gwmodels.LLMRateLimitingConfig `yaml:"rateLimiting,omitempty" json:"rateLimiting,omitempty"`
 	Policies      []gwmodels.LLMPolicy            `yaml:"policies,omitempty" json:"policies,omitempty"`
 	Security      *gwmodels.SecurityConfig        `yaml:"security,omitempty" json:"security,omitempty"`
+	// Exposure none: the provider has no route of its own, only Models reach it.
+	Exposure string `yaml:"exposure,omitempty" json:"exposure,omitempty"`
 }
 
 // GatewayUpstream represents the flat upstream structure expected by the gateway
@@ -116,6 +161,8 @@ type GatewayUpstream struct {
 	URL  string                 `yaml:"url,omitempty" json:"url,omitempty"`
 	Ref  string                 `yaml:"ref,omitempty" json:"ref,omitempty"`
 	Auth *gwmodels.UpstreamAuth `yaml:"auth,omitempty" json:"auth,omitempty"`
+	// APIVersion is the provider API version Models send (Azure OpenAI's api-version).
+	APIVersion string `yaml:"apiVersion,omitempty" json:"apiVersion,omitempty"`
 }
 
 // WithImportGuard makes restores refuse a provider that a gateway created.
@@ -844,6 +891,14 @@ func renderLLMProvider(provider *gwmodels.LLMProvider) (string, error) {
 			Policies:      policies,
 		},
 	}
+	// A Models-only provider has no route: the gateway refuses a context, vhost, access control or policies on it.
+	if provider.Configuration.ExposureOrDefault() == gwmodels.LLMProviderExposureNone {
+		deploymentYAML.Spec.Exposure = gwmodels.LLMProviderExposureNone
+		deploymentYAML.Spec.Context = ""
+		deploymentYAML.Spec.VHost = ""
+		deploymentYAML.Spec.AccessControl = nil
+		deploymentYAML.Spec.Policies = nil
+	}
 
 	// Marshal to YAML
 	yamlBytes, err := yaml.Marshal(deploymentYAML)
@@ -880,6 +935,9 @@ func completeLLMProviderDeployment(content string, cp modkit.LLMProvider, creden
 	}
 	if main.Ref != "" {
 		upstream["ref"] = main.Ref
+	}
+	if main.APIVersion != "" {
+		upstream["apiVersion"] = main.APIVersion
 	}
 	if main.AuthType != "" && main.AuthType != "none" {
 		auth := map[string]any{"type": main.AuthType}

@@ -25,6 +25,7 @@ import (
 	"sync"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply"
+	"github.com/wso2/agent-manager/cli/pkg/apply/internal/apiutil"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
@@ -116,7 +117,7 @@ func (h *llmProviderHandler) Delete(ctx context.Context, d apply.Doc, dryRun boo
 	if !is2xx(resp.HTTPResponse) {
 		// A 409 means proxies still use the provider; the server's message
 		// says which, so it is passed through unchanged.
-		return "", serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON403, resp.JSON409, resp.JSON500))
+		return "", serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON403, apiutil.ConflictErr(resp.JSON409), resp.JSON500))
 	}
 	return apply.Deleted, nil
 }

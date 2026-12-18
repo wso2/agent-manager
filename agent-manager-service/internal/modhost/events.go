@@ -51,6 +51,8 @@ var coreEvents = []string{
 	modkit.EventLLMProviderCreated, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
 	modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated, modkit.EventLLMProviderTemplateDeleted,
 	modkit.EventMCPServerCreated, modkit.EventMCPServerUpdated, modkit.EventMCPServerDeleted,
+	modkit.EventModelCreated, modkit.EventModelUpdated, modkit.EventModelDeleted,
+	modkit.EventModelEndpointCreated, modkit.EventModelEndpointUpdated, modkit.EventModelEndpointDeleted,
 	modkit.EventSubscriptionPlanCreated, modkit.EventSubscriptionPlanUpdated, modkit.EventSubscriptionPlanDeleted,
 }
 
