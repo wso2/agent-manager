@@ -47,6 +47,7 @@ import {
   useObservabilityPlane,
   useRemoveObservabilityPlaneOrganization,
 } from "@agent-management-platform/api-client";
+import { useFeatureFlag } from "@agent-management-platform/feature-management";
 import {
   CommandBlock,
   formatRelativeTime,
@@ -250,6 +251,7 @@ function PlaneOrganizations({ plane }: { plane: ObservabilityPlane }) {
 
 /** The plane the organization connected or joined, with the owner's or a member's actions. */
 function ConnectedPlane({ plane }: { plane: ObservabilityPlane }) {
+  const sharing = useFeatureFlag("enableObservabilityPlaneSharing");
   const { addConfirmation } = useConfirmationDialog();
   const rotate = useNewObservabilityPlaneCredential();
   const disconnect = useDisconnectObservabilityPlane();
@@ -308,7 +310,7 @@ function ConnectedPlane({ plane }: { plane: ObservabilityPlane }) {
         <PlaneDetails rows={planeRows(plane)} />
         <Alert severity="info">{MOVE_NOTE}</Alert>
       </Section>
-      {plane.owner && <PlaneOrganizations plane={plane} />}
+      {plane.owner && sharing && <PlaneOrganizations plane={plane} />}
       {plane.owner && (
         <Section
           title="Credential"
@@ -412,6 +414,7 @@ export function PlaneOverview() {
   const location = useLocation();
   const navigate = useNavigate();
   const canManage = useCanManagePlane();
+  const sharing = useFeatureFlag("enableObservabilityPlaneSharing");
   const setup = useAgentSetup(true);
   const plane = useObservabilityPlane(canManage, POLL_MS);
   const connectHref = generatePath(
@@ -466,7 +469,7 @@ export function PlaneOverview() {
           description={
             (shared
               ? "Agent Manager's shared observability plane keeps your organization's traces."
-              : "Traces are off until your organization connects a plane of its own, or joins one.") +
+              : `Traces are off until your organization connects a plane of its own${sharing ? ", or joins one" : ""}.`) +
             (canManage
               ? " Connect your own to keep them on your machines and your ClickHouse."
               : ` ${ADMIN_ONLY}`)
@@ -482,7 +485,7 @@ export function PlaneOverview() {
             ) : undefined
           }
         />
-        {canManage && <JoinPlane />}
+        {canManage && sharing && <JoinPlane />}
       </Stack>
     );
   }
