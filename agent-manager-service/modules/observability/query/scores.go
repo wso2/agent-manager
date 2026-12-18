@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -146,7 +147,8 @@ type TraceEvaluation struct {
 type RunScoresResponse struct {
 	MonitorID  string          `json:"monitorId"`
 	RunID      string          `json:"runId"`
-	Scores     []RunScore      `json:"scores"`
+	Count      int             `json:"count"`
+	List       []RunScore      `json:"list"`
 	Pagination ScorePagination `json:"pagination"`
 }
 
@@ -274,14 +276,43 @@ func monitorIn(ctx context.Context, db *gorm.DB, sc store.Scope, id string) (mon
 // monitorIDs are the monitors the plane's copy holds for the request's organization, project and agent: only their
 // scores are read, so a deleted monitor's are never shown.
 func (h handlers) monitorIDs(r *http.Request) ([]string, error) {
+	ids, _, err := h.scopeMonitors(r)
+	return ids, err
+}
+
+// scopeMonitors are monitorIDs, with each monitor's evaluators' display names by their names.
+func (h handlers) scopeMonitors(r *http.Request) ([]string, map[string]map[string]string, error) {
 	sc := scopeFrom(r.Context())
 	if !isUUID(sc.OrgID) || !isUUID(sc.ProjectID) || !isUUID(sc.AgentID) {
-		return nil, nil
+		return nil, nil, nil
 	}
-	var ids []string
-	err := h.db.WithContext(r.Context()).Model(&monitorCopy{}).
-		Where("org_id = ? AND project_id = ? AND agent_id = ?", sc.OrgID, sc.ProjectID, sc.AgentID).Order("id").Pluck("id", &ids).Error
-	return ids, err
+	var rows []monitorCopy
+	err := h.db.WithContext(r.Context()).Select("id", "evaluators").
+		Where("org_id = ? AND project_id = ? AND agent_id = ?", sc.OrgID, sc.ProjectID, sc.AgentID).Order("id").Find(&rows).Error
+	if err != nil {
+		return nil, nil, err
+	}
+	ids, labels := make([]string, len(rows)), make(map[string]map[string]string, len(rows))
+	for i, m := range rows {
+		ids[i], labels[m.ID] = m.ID, m.labels()
+	}
+	return ids, labels, nil
+}
+
+// evaluatorNamed is the name of the evaluator filter names, by its name or its display name in one of the monitors.
+func evaluatorNamed(labels map[string]map[string]string, filter string) string {
+	ids := slices.Sorted(maps.Keys(labels))
+	for _, id := range ids {
+		if _, ok := labels[id][filter]; ok {
+			return filter
+		}
+	}
+	for _, id := range ids {
+		if name := nameOf(labels[id], filter); name != filter {
+			return name
+		}
+	}
+	return filter
 }
 
 // monitor is the monitor the path names, among those of the request's organization, project and agent.
@@ -321,18 +352,19 @@ func (h handlers) traceScores(w http.ResponseWriter, r *http.Request) {
 
 // storedScores are the scores the monitors that exist gave traceIDs, listed in the window from from to to: their
 // traces started from a minute before it to a day after it, as their spans are read.
-func (h handlers) storedScores(r *http.Request, traceIDs []string, from, to time.Time) ([]store.Score, error) {
-	monitors, err := h.monitorIDs(r)
+func (h handlers) storedScores(r *http.Request, traceIDs []string, from, to time.Time) ([]store.Score, map[string]map[string]string, error) {
+	monitors, labels, err := h.scopeMonitors(r)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	from, to = store.TraceBounds(from, to)
-	return h.scores.TraceScores(r.Context(), scopeFrom(r.Context()), monitors, traceIDs, from, to)
+	rows, err := h.scores.TraceScores(r.Context(), scopeFrom(r.Context()), monitors, traceIDs, from, to)
+	return rows, labels, err
 }
 
 // scoresOfTrace is one trace's scores in the request's scope, by monitor.
 func (h handlers) scoresOfTrace(r *http.Request, traceID string, from, to time.Time) (*TraceScoresResponse, error) {
-	rows, err := h.storedScores(r, []string{traceID}, from, to)
+	rows, labels, err := h.storedScores(r, []string{traceID}, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -348,7 +380,7 @@ func (h handlers) scoresOfTrace(r *http.Request, traceID string, from, to time.T
 		}
 		m := &resp.Monitors[i]
 		if sc.SpanID == "" {
-			m.Evaluators = append(m.Evaluators, scoreValue(sc))
+			m.Evaluators = append(m.Evaluators, scoreValue(sc, labels[sc.MonitorID]))
 			continue
 		}
 		key := [2]string{sc.MonitorID, sc.SpanID}
@@ -358,22 +390,22 @@ func (h handlers) scoresOfTrace(r *http.Request, traceID string, from, to time.T
 			spans[key] = j
 			m.Spans = append(m.Spans, SpanScoring{SpanID: sc.SpanID, SpanLabel: sc.SpanLabel, Evaluators: []ScoreValue{}})
 		}
-		m.Spans[j].Evaluators = append(m.Spans[j].Evaluators, scoreValue(sc))
+		m.Spans[j].Evaluators = append(m.Spans[j].Evaluators, scoreValue(sc, labels[sc.MonitorID]))
 	}
 	return resp, nil
 }
 
-// scoreValue is a stored score as the routes show it.
-func scoreValue(sc store.Score) ScoreValue {
+// scoreValue is a stored score as the routes show it, its evaluator by its display name in labels.
+func scoreValue(sc store.Score, labels map[string]string) ScoreValue {
 	return ScoreValue{
-		EvaluatorName: sc.Evaluator, Level: sc.Level, Score: sc.Value, Explanation: sc.Explanation,
+		EvaluatorName: labelOf(labels, sc.Evaluator), Level: sc.Level, Score: sc.Value, Explanation: sc.Explanation,
 		SkipReason: sc.SkipReason, RunID: sc.RunID, CreatedAt: formatTime(sc.ScoredAt),
 	}
 }
 
 // traceSummaries are the listed traces' scores, each evaluator's over a trace and its spans.
 func (h handlers) traceSummaries(r *http.Request, traceIDs []string, win window) (map[string]*TraceScoreSummary, error) {
-	monitors, err := h.monitorIDs(r)
+	monitors, labels, err := h.scopeMonitors(r)
 	if err != nil {
 		return nil, err
 	}
@@ -393,7 +425,7 @@ func (h handlers) traceSummaries(r *http.Request, traceIDs []string, win window)
 			continue
 		}
 		s.Evaluators = append(s.Evaluators, TraceEvaluation{
-			MonitorID: t.MonitorID, EvaluatorName: t.Evaluator, Level: t.Level, Count: t.Count, SkippedCount: t.Skipped,
+			MonitorID: t.MonitorID, EvaluatorName: labelOf(labels[t.MonitorID], t.Evaluator), Level: t.Level, Count: t.Count, SkippedCount: t.Skipped,
 			Mean: mean(t.Sum, t.Count-t.Skipped),
 		})
 		all := sums[t.TraceID]
@@ -465,22 +497,24 @@ func (h handlers) runScores(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	resp := RunScoresResponse{MonitorID: mon.ID, RunID: runID, Scores: []RunScore{}, Pagination: ScorePagination{Limit: limit}}
+	resp := RunScoresResponse{MonitorID: mon.ID, RunID: runID, List: []RunScore{}, Pagination: ScorePagination{Limit: limit}}
 	if len(rows) > limit {
 		rows = rows[:limit]
 		resp.Pagination.NextCursor = encodeScoreCursor(rows[limit-1])
 	}
 	for _, s := range rows {
-		resp.Scores = append(resp.Scores, RunScore{
-			ScoreValue: scoreValue(s), TraceID: s.TraceID, SpanID: s.SpanID, SpanLabel: s.SpanLabel, TraceStartTime: formatTime(s.TraceStart),
+		resp.List = append(resp.List, RunScore{
+			ScoreValue: scoreValue(s, mon.labels()), TraceID: s.TraceID, SpanID: s.SpanID, SpanLabel: s.SpanLabel, TraceStartTime: formatTime(s.TraceStart),
 		})
 	}
+	resp.Count = len(resp.List)
 	h.ok(w, r, resp)
 }
 
 // monitorScoreQuery is a monitor's score query: the monitor, the required window, and the evaluator and level filters.
 type monitorScoreQuery struct {
 	mon        monitorCopy
+	labels     map[string]string
 	from, to   time.Time
 	evaluators []string
 	level      string
@@ -533,19 +567,55 @@ func (h handlers) monitorQuery(r *http.Request) (monitorScoreQuery, error) {
 	default:
 		return q, badRequest("level must be 'trace', 'agent' or 'llm'")
 	}
-	q.mon, err = h.monitor(r)
-	return q, err
+	if q.mon, err = h.monitor(r); err != nil {
+		return q, err
+	}
+	q.labels = q.mon.labels()
+	for i, name := range q.evaluators {
+		q.evaluators[i] = nameOf(q.labels, name)
+	}
+	return q, nil
+}
+
+// labels are the monitor's evaluators' display names, by their names.
+func (m monitorCopy) labels() map[string]string {
+	out := make(map[string]string, len(m.Evaluators))
+	for _, ev := range m.Evaluators {
+		out[ev.Name] = ev.DisplayName
+	}
+	return out
+}
+
+// labelOf is the display name of the evaluator named name, or name for one the monitor no longer has.
+func labelOf(labels map[string]string, name string) string {
+	if label, ok := labels[name]; ok && label != "" {
+		return label
+	}
+	return name
+}
+
+// nameOf is the name of the evaluator a filter names, by its name or its display name.
+func nameOf(labels map[string]string, filter string) string {
+	if _, ok := labels[filter]; ok {
+		return filter
+	}
+	for name, label := range labels {
+		if label == filter {
+			return name
+		}
+	}
+	return filter
 }
 
 // hourTotal is a monitor's totals for one evaluator, span label and hour of trace starts, over the runs that count.
 type hourTotal struct {
-	DisplayName string    `gorm:"column:display_name"`
-	Level       string    `gorm:"column:level"`
-	SpanLabel   string    `gorm:"column:span_label"`
-	Hour        time.Time `gorm:"column:hour"`
-	Total       int64     `gorm:"column:total"`
-	Skipped     int64     `gorm:"column:skipped"`
-	Failed      int64     `gorm:"column:failed"`
+	Name      string    `gorm:"column:name"`
+	Level     string    `gorm:"column:level"`
+	SpanLabel string    `gorm:"column:span_label"`
+	Hour      time.Time `gorm:"column:hour"`
+	Total     int64     `gorm:"column:total"`
+	Skipped   int64     `gorm:"column:skipped"`
+	Failed    int64     `gorm:"column:failed"`
 	// Weighted is the sum of the rows' means, in millionths, each times the scores it is the mean of.
 	Weighted int64 `gorm:"column:weighted"`
 }
@@ -573,19 +643,19 @@ func (h handlers) totals(ctx context.Context, q monitorScoreQuery) ([]hourTotal,
 	newer += " AND (n.created_at > r.created_at OR (n.created_at = r.created_at AND n.id > r.id))"
 	var rows []hourTotal
 	err := h.db.WithContext(ctx).Table(runTotalsTable+" t").
-		Select("t.display_name, t.level, t.span_label, t.hour, SUM(t.total) AS total, SUM(t.skipped) AS skipped, SUM(t.failed) AS failed,"+
+		Select("t.name, t.level, t.span_label, t.hour, SUM(t.total) AS total, SUM(t.skipped) AS skipped, SUM(t.failed) AS failed,"+
 			" SUM(CASE WHEN t.mean_ppm IS NULL THEN 0 ELSE CAST(t.mean_ppm AS BIGINT) * (t.total - t.skipped - t.failed) END) AS weighted").
 		Joins("JOIN "+runsTable+" r ON r.id = t.run_id").
 		Where("r.org_id = ? AND r.monitor_id = ? AND r.state = ?", q.mon.OrgID, q.mon.ID, runSuccess).
 		Where("t.hour >= ? AND t.hour <= ?", q.from.UTC().Truncate(time.Hour), q.to.UTC()).
 		Where("NOT EXISTS (" + newer + ")").
-		Group("t.display_name, t.level, t.span_label, t.hour").
-		Order("t.hour, t.display_name, t.span_label").
+		Group("t.name, t.level, t.span_label, t.hour").
+		Order("t.hour, t.name, t.span_label").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(rows, func(t hourTotal) bool { return !q.keeps(t.DisplayName, t.Level) }), nil
+	return slices.DeleteFunc(rows, func(t hourTotal) bool { return !q.keeps(t.Name, t.Level) }), nil
 }
 
 // aggregations is a mean as the score routes show it.
@@ -612,7 +682,7 @@ func (h handlers) monitorSummary(w http.ResponseWriter, r *http.Request) {
 	sums := map[key]*sum{}
 	var keys []key
 	for _, t := range rows {
-		k := key{t.DisplayName, t.Level}
+		k := key{t.Name, t.Level}
 		if sums[k] == nil {
 			sums[k] = &sum{}
 			keys = append(keys, k)
@@ -626,7 +696,8 @@ func (h handlers) monitorSummary(w http.ResponseWriter, r *http.Request) {
 	for _, k := range keys {
 		s := sums[k]
 		resp.Evaluators = append(resp.Evaluators, EvaluatorSummary{
-			EvaluatorName: k.evaluator, Level: k.level, Count: int(s.total), SkippedCount: int(s.unscored), Aggregations: aggregations(s.mean()),
+			EvaluatorName: labelOf(q.labels, k.evaluator), Level: k.level, Count: int(s.total), SkippedCount: int(s.unscored),
+			Aggregations: aggregations(s.mean()),
 		})
 	}
 	h.ok(w, r, resp)
@@ -705,7 +776,7 @@ func (h handlers) bucketPoints(ctx context.Context, q monitorScoreQuery, granula
 	sums := map[key]*sum{}
 	var keys []key
 	for _, t := range rows {
-		k := key{bucketStart(granularity, t.Hour), t.DisplayName}
+		k := key{bucketStart(granularity, t.Hour), t.Name}
 		if sums[k] == nil {
 			sums[k] = &sum{}
 			keys = append(keys, k)
@@ -776,7 +847,7 @@ func (h handlers) monitorSeries(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			i = len(resp.Evaluators)
 			index[name] = i
-			resp.Evaluators = append(resp.Evaluators, EvaluatorSeries{EvaluatorName: name, Points: []SeriesPoint{}})
+			resp.Evaluators = append(resp.Evaluators, EvaluatorSeries{EvaluatorName: labelOf(q.labels, name), Points: []SeriesPoint{}})
 		}
 		return &resp.Evaluators[i]
 	}
@@ -810,7 +881,7 @@ func (h handlers) monitorBreakdown(w http.ResponseWriter, r *http.Request) {
 	sums := map[key]*sum{}
 	var keys []key
 	for _, t := range rows {
-		k := key{t.SpanLabel, t.DisplayName}
+		k := key{t.SpanLabel, t.Name}
 		if sums[k] == nil {
 			sums[k] = &sum{}
 			keys = append(keys, k)
@@ -827,7 +898,7 @@ func (h handlers) monitorBreakdown(w http.ResponseWriter, r *http.Request) {
 		}
 		s := sums[k]
 		g := &resp.Groups[len(resp.Groups)-1]
-		g.Evaluators = append(g.Evaluators, LabelEvaluator{EvaluatorName: k.evaluator, Mean: s.mean(), Count: int(s.total), SkippedCount: int(s.unscored)})
+		g.Evaluators = append(g.Evaluators, LabelEvaluator{EvaluatorName: labelOf(q.labels, k.evaluator), Mean: s.mean(), Count: int(s.total), SkippedCount: int(s.unscored)})
 	}
 	h.ok(w, r, resp)
 }

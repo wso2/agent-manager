@@ -88,6 +88,7 @@ type monitorEvaluatorRow struct {
 	OrgID         string         `gorm:"column:org_id"`
 	MonitorID     string         `gorm:"column:monitor_id;primaryKey"`
 	SortOrder     int            `gorm:"column:sort_order;primaryKey"`
+	Name          string         `gorm:"column:name"`
 	Identifier    string         `gorm:"column:identifier"`
 	DisplayName   string         `gorm:"column:display_name"`
 	Config        map[string]any `gorm:"column:config;serializer:json"`
@@ -98,63 +99,61 @@ func (monitorEvaluatorRow) TableName() string { return monitorEvaluatorsTable }
 
 // evaluator is the row as the API shows it.
 func (ev monitorEvaluatorRow) evaluator() MonitorEvaluator {
-	return MonitorEvaluator{Identifier: ev.Identifier, DisplayName: ev.DisplayName, Config: ev.Config, AlertBelow: fraction(ev.AlertBelowPPM)}
+	return MonitorEvaluator{
+		Name: ev.Name, Identifier: ev.Identifier, DisplayName: ev.DisplayName, Config: ev.Config, AlertBelow: fraction(ev.AlertBelowPPM),
+	}
 }
 
-// MonitorResponse is a monitor as the API returns it.
-type MonitorResponse struct {
-	ID              string             `json:"id"`
-	Name            string             `json:"name"`
+// MonitorDocument is a monitor as a document: metadata.name is its name, metadata.uid its ID, and its annotations
+// name its project and agent.
+type MonitorDocument struct {
+	APIVersion string           `json:"apiVersion"`
+	Kind       string           `json:"kind"`
+	Metadata   DocumentMetadata `json:"metadata"`
+	Spec       MonitorSpec      `json:"spec"`
+	Status     *MonitorStatus   `json:"status,omitempty"`
+}
+
+// MonitorSpec is what the user sets on a monitor. An optional field left out of a change is kept.
+type MonitorSpec struct {
 	DisplayName     string             `json:"displayName"`
-	Description     string             `json:"description"`
+	Description     *string            `json:"description,omitempty"`
 	Type            string             `json:"type"`
-	ProjectName     string             `json:"projectName"`
-	AgentName       string             `json:"agentName"`
-	AgentID         string             `json:"agentId"`
 	Evaluators      []MonitorEvaluator `json:"evaluators"`
 	IntervalMinutes *int               `json:"intervalMinutes,omitempty"`
 	TraceStart      *time.Time         `json:"traceStart,omitempty"`
 	TraceEnd        *time.Time         `json:"traceEnd,omitempty"`
-	SamplingRate    float64            `json:"samplingRate"`
-	AlertChannels   []string           `json:"alertChannels"`
-	Status          string             `json:"status"`
+	SamplingRate    *float64           `json:"samplingRate,omitempty"`
+	AlertChannels   *[]string          `json:"alertChannels,omitempty"`
+}
+
+// MonitorStatus is what the server sets on a monitor.
+type MonitorStatus struct {
+	State   string `json:"state"`
+	AgentID string `json:"agentId"`
 	// LatestRun is the last run observability-query reported, if any.
 	LatestRun *LatestRun `json:"latestRun,omitempty"`
 	// NextRunTime is when a started future monitor runs next, as its last run report said.
 	NextRunTime *time.Time `json:"nextRunTime,omitempty"`
-	CreatedAt   time.Time  `json:"createdAt"`
 }
 
-// MonitorListResponse is an agent's monitors.
+// MonitorListResponse is a page of an agent's monitors.
 type MonitorListResponse struct {
-	Monitors []MonitorResponse `json:"monitors"`
-	Total    int               `json:"total"`
+	Count      int               `json:"count"`
+	List       []MonitorDocument `json:"list"`
+	Pagination Pagination        `json:"pagination"`
 }
 
-// CreateMonitorRequest is a new monitor of the agent the path names.
-type CreateMonitorRequest struct {
-	Name            string             `json:"name"`
-	DisplayName     string             `json:"displayName"`
-	Description     string             `json:"description"`
-	Type            string             `json:"type"`
-	Evaluators      []MonitorEvaluator `json:"evaluators"`
-	IntervalMinutes *int               `json:"intervalMinutes"`
-	TraceStart      *time.Time         `json:"traceStart"`
-	TraceEnd        *time.Time         `json:"traceEnd"`
-	SamplingRate    *float64           `json:"samplingRate"`
-	AlertChannels   []string           `json:"alertChannels"`
-}
-
-// UpdateMonitorRequest changes the fields it names of a monitor.
-type UpdateMonitorRequest struct {
-	DisplayName     *string             `json:"displayName"`
-	Description     *string             `json:"description"`
-	Evaluators      *[]MonitorEvaluator `json:"evaluators"`
-	IntervalMinutes *int                `json:"intervalMinutes"`
-	TraceStart      *time.Time          `json:"traceStart"`
-	TraceEnd        *time.Time          `json:"traceEnd"`
-	SamplingRate    *float64            `json:"samplingRate"`
-	AlertChannels   *[]string           `json:"alertChannels"`
+// monitorChange is a change to a monitor: the fields it names.
+type monitorChange struct {
+	DisplayName     *string
+	Description     *string
+	Evaluators      *[]MonitorEvaluator
+	IntervalMinutes *int
+	TraceStart      *time.Time
+	TraceEnd        *time.Time
+	SamplingRate    *float64
+	AlertChannels   *[]string
 }
 
 // monitorTarget is the project and agent a monitor route names, in the caller's organization.
@@ -186,6 +185,24 @@ func (e evaluation) target(w http.ResponseWriter, r *http.Request) (monitorTarge
 	return monitorTarget{orgID: orgID, project: project, agent: agent}, true
 }
 
+// decodeMonitor reads a monitor document whose envelope and annotations name the route's kind, project and agent;
+// false means it answered.
+func decodeMonitor(w http.ResponseWriter, r *http.Request, t monitorTarget) (MonitorDocument, bool) {
+	var doc MonitorDocument
+	if !decodeBody(w, r, &doc) {
+		return doc, false
+	}
+	err := checkEnvelope(doc.APIVersion, doc.Kind, kindMonitor)
+	if err == nil {
+		err = modkit.CheckAgentAnnotations(annotationsOf(doc.Metadata.Annotations), t.project.Name, t.agent.Name)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return doc, false
+	}
+	return doc, true
+}
+
 // lookupFailed answers 404 when what isn't in the organization, else 500.
 func (e evaluation) lookupFailed(w http.ResponseWriter, r *http.Request, what string, err error) {
 	if errors.Is(err, modkit.ErrNotFound) {
@@ -214,24 +231,36 @@ func (e evaluation) monitor(w http.ResponseWriter, r *http.Request) (monitorTarg
 	return t, row, true
 }
 
-// listMonitors serves GET /agents/{agentName}/monitors?project=.
+// listMonitors serves GET /agents/{agentName}/monitors?project=: a page of the agent's monitors, newest first.
 func (e evaluation) listMonitors(w http.ResponseWriter, r *http.Request) {
+	limit, offset, ok := page(w, r)
+	if !ok {
+		return
+	}
 	t, ok := e.target(w, r)
 	if !ok {
 		return
 	}
-	var rows []monitorRow
-	if err := e.db().WithContext(r.Context()).Where("org_id = ? AND agent_id = ?", t.orgID, t.agent.ID).
-		Order("created_at DESC, name").Find(&rows).Error; err != nil {
+	db := e.db().WithContext(r.Context())
+	var total int64
+	if err := db.Model(&monitorRow{}).Where("org_id = ? AND agent_id = ?", t.orgID, t.agent.ID).Count(&total).Error; err != nil {
 		e.fail(w, r, "listing monitors", err)
 		return
 	}
-	out, err := e.monitorResponses(r, t, rows)
+	var rows []monitorRow
+	if err := db.Where("org_id = ? AND agent_id = ?", t.orgID, t.agent.ID).
+		Order("created_at DESC, name").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+		e.fail(w, r, "listing monitors", err)
+		return
+	}
+	out, err := e.monitorDocuments(r, t, rows)
 	if err != nil {
 		e.fail(w, r, "listing monitors", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, MonitorListResponse{Monitors: out, Total: len(out)})
+	writeJSON(w, http.StatusOK, MonitorListResponse{
+		Count: len(out), List: out, Pagination: Pagination{Limit: limit, Offset: offset, Total: int(total)},
+	})
 }
 
 // getMonitor serves GET /agents/{agentName}/monitors/{monitorName}?project=.
@@ -249,22 +278,25 @@ func (e evaluation) createMonitor(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req CreateMonitorRequest
-	if !decodeBody(w, r, &req) {
+	doc, ok := decodeMonitor(w, r, t)
+	if !ok {
 		return
 	}
+	spec := doc.Spec
+	evaluators := spec.Evaluators
+	nameEvaluators(nil, evaluators)
 	now := dbx.Now()
 	row := monitorRow{
 		ID: uuid.NewString(), OrgID: t.orgID, ProjectID: t.project.ID, AgentID: t.agent.ID,
-		Name: req.Name, DisplayName: req.DisplayName, Description: req.Description, Kind: req.Type,
+		Name: doc.Metadata.Name, DisplayName: spec.DisplayName, Description: deref(spec.Description), Kind: spec.Type,
 		SamplingPPM: 1_000_000, Started: true, CreatedBy: createdBy(ctx), CreatedAt: now, UpdatedAt: now,
 	}
 	err := checkMonitorFields(row)
 	if err == nil {
-		err = applyMonitorSchedule(&row, req.IntervalMinutes, req.TraceStart, req.TraceEnd, req.SamplingRate, now)
+		err = applyMonitorSchedule(&row, spec.IntervalMinutes, spec.TraceStart, spec.TraceEnd, spec.SamplingRate, now)
 	}
 	if err == nil {
-		row.AlertChannels, err = e.checkAlertChannels(ctx, t.orgID, t.project.Name, req.AlertChannels)
+		row.AlertChannels, err = e.checkAlertChannels(ctx, t.orgID, t.project.Name, deref(spec.AlertChannels))
 	}
 	if e.refused(w, r, "creating the monitor", err) {
 		return
@@ -274,16 +306,16 @@ func (e evaluation) createMonitor(w http.ResponseWriter, r *http.Request) {
 		if _, err := e.core().LockAgent(ctx, tx, row.OrgID, row.AgentID); err != nil {
 			return err
 		}
-		if err := checkMonitorEvaluators(tx, row.OrgID, req.Evaluators); err != nil {
+		if err := checkMonitorEvaluators(tx, row.OrgID, evaluators); err != nil {
 			return err
 		}
-		if err := checkAlertRules(req.Evaluators, row.AlertChannels); err != nil {
+		if err := checkAlertRules(evaluators, row.AlertChannels); err != nil {
 			return err
 		}
 		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}
-		if err := insertMonitorEvaluators(tx, row, req.Evaluators); err != nil {
+		if err := insertMonitorEvaluators(tx, row, evaluators); err != nil {
 			return err
 		}
 		if err := checkCopySize(tx, row.OrgID, row.ID); err != nil {
@@ -303,22 +335,32 @@ func (e evaluation) createMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e.copy.hub.nudge()
-	auditMonitor(r, t, row, req.Evaluators)
+	auditMonitor(r, t, row, evaluators)
 	modkit.AuditDetail(ctx, "alertChannels", row.AlertChannels)
 	e.writeMonitor(w, r, http.StatusCreated, t, row)
 }
 
-// updateMonitor serves PATCH /agents/{agentName}/monitors/{monitorName}?project=. It never writes started, so it never undoes a stop.
+// updateMonitor serves PUT /agents/{agentName}/monitors/{monitorName}?project=. The document must name the monitor and
+// its type; an optional field it leaves out is kept. It never writes started, so it never undoes a stop.
 func (e evaluation) updateMonitor(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t, row, ok := e.monitor(w, r)
 	if !ok {
 		return
 	}
-	var req UpdateMonitorRequest
-	if !decodeBody(w, r, &req) {
+	doc, ok := decodeMonitor(w, r, t)
+	if !ok {
 		return
 	}
+	switch {
+	case doc.Metadata.Name != row.Name:
+		writeError(w, http.StatusBadRequest, "metadata.name must be the monitor's name in the path")
+		return
+	case doc.Spec.Type != row.Kind:
+		writeError(w, http.StatusBadRequest, "spec.type can't change: it is "+row.Kind)
+		return
+	}
+	req := changeOf(doc.Spec)
 	var channels []string
 	if req.AlertChannels != nil {
 		var err error
@@ -360,7 +402,11 @@ func (e evaluation) updateMonitor(w http.ResponseWriter, r *http.Request) {
 		}
 		evalsChanged := false
 		if req.Evaluators != nil {
+			nameEvaluators(evals, *req.Evaluators)
 			if err := checkMonitorEvaluators(tx, row.OrgID, *req.Evaluators); err != nil {
+				return err
+			}
+			if err := keepsEvaluators(evals, *req.Evaluators); err != nil {
 				return err
 			}
 			evalsChanged = !sameJSON(evals, *req.Evaluators)
@@ -420,6 +466,16 @@ func (e evaluation) updateMonitor(w http.ResponseWriter, r *http.Request) {
 		modkit.AuditDetail(ctx, "alertChannels", row.AlertChannels)
 	}
 	e.writeMonitor(w, r, http.StatusOK, t, row)
+}
+
+// changeOf is the change a monitor document asks for: its required fields always, its optional ones when set.
+func changeOf(spec MonitorSpec) monitorChange {
+	evaluators := spec.Evaluators
+	return monitorChange{
+		DisplayName: &spec.DisplayName, Description: spec.Description, Evaluators: &evaluators,
+		IntervalMinutes: spec.IntervalMinutes, TraceStart: spec.TraceStart, TraceEnd: spec.TraceEnd,
+		SamplingRate: spec.SamplingRate, AlertChannels: spec.AlertChannels,
+	}
 }
 
 // sameInt reports whether a and b are both unset or the same number.
@@ -625,8 +681,8 @@ func applyMonitorSchedule(row *monitorRow, interval *int, start, end *time.Time,
 	return nil
 }
 
-// changeSchedule applies a PATCH's interval, window and sampling rate, adding the changed columns to fields.
-func changeSchedule(row *monitorRow, req UpdateMonitorRequest, now time.Time, fields map[string]any) error {
+// changeSchedule applies a change's interval, window and sampling rate, adding the changed columns to fields.
+func changeSchedule(row *monitorRow, req monitorChange, now time.Time, fields map[string]any) error {
 	if row.Kind == monitorFuture && req.IntervalMinutes != nil {
 		if err := setInterval(row, *req.IntervalMinutes); err != nil {
 			return err
@@ -719,7 +775,7 @@ func insertMonitorEvaluators(tx *gorm.DB, row monitorRow, evals []MonitorEvaluat
 	rows := make([]monitorEvaluatorRow, len(evals))
 	for i, ev := range evals {
 		rows[i] = monitorEvaluatorRow{
-			OrgID: row.OrgID, MonitorID: row.ID, SortOrder: i, Identifier: ev.Identifier, DisplayName: ev.DisplayName,
+			OrgID: row.OrgID, MonitorID: row.ID, SortOrder: i, Name: ev.Name, Identifier: ev.Identifier, DisplayName: ev.DisplayName,
 			Config: ev.Config, AlertBelowPPM: ppm(ev.AlertBelow),
 		}
 	}
@@ -745,7 +801,7 @@ func auditMonitor(r *http.Request, t monitorTarget, row monitorRow, evals []Moni
 
 // writeMonitor answers with one monitor.
 func (e evaluation) writeMonitor(w http.ResponseWriter, r *http.Request, status int, t monitorTarget, row monitorRow) {
-	out, err := e.monitorResponses(r, t, []monitorRow{row})
+	out, err := e.monitorDocuments(r, t, []monitorRow{row})
 	if err != nil {
 		e.fail(w, r, "reading the monitor", err)
 		return
@@ -753,10 +809,10 @@ func (e evaluation) writeMonitor(w http.ResponseWriter, r *http.Request, status 
 	writeJSON(w, status, out[0])
 }
 
-// monitorResponses builds the responses of an agent's monitors, with their evaluators and last reported runs; a next
+// monitorDocuments builds the documents of an agent's monitors, with their evaluators and last reported runs; a next
 // run time is shown only while it is ahead.
-func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []monitorRow) ([]MonitorResponse, error) {
-	out := make([]MonitorResponse, 0, len(rows))
+func (e evaluation) monitorDocuments(r *http.Request, t monitorTarget, rows []monitorRow) ([]MonitorDocument, error) {
+	out := make([]MonitorDocument, 0, len(rows))
 	if len(rows) == 0 {
 		return out, nil
 	}
@@ -781,25 +837,32 @@ func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []mo
 	showScores := e.can(r.Context(), PermScoreRead) && e.can(r.Context(), PermTracesRead)
 	now := dbx.Now()
 	for _, row := range rows {
-		m := MonitorResponse{
-			ID: row.ID, Name: row.Name, DisplayName: row.DisplayName, Description: row.Description, Type: row.Kind,
-			ProjectName: t.project.Name, AgentName: t.agent.Name, AgentID: row.AgentID,
-			Evaluators: nonNil(byMonitor[row.ID]), TraceStart: row.TraceStart, TraceEnd: row.TraceEnd,
-			SamplingRate: float64(row.SamplingPPM) / 1e6, AlertChannels: nonNil(row.AlertChannels), CreatedAt: row.CreatedAt,
+		description, rate, channels, created := row.Description, float64(row.SamplingPPM)/1e6, nonNil(row.AlertChannels), row.CreatedAt
+		m := MonitorDocument{
+			APIVersion: apiVersion, Kind: kindMonitor,
+			Metadata: DocumentMetadata{
+				Name: row.Name, UID: row.ID, CreationTimestamp: &created,
+				Annotations: *modkit.AgentAnnotations(t.project.Name, t.agent.Name),
+			},
+			Spec: MonitorSpec{
+				DisplayName: row.DisplayName, Description: &description, Type: row.Kind, Evaluators: nonNil(byMonitor[row.ID]),
+				TraceStart: row.TraceStart, TraceEnd: row.TraceEnd, SamplingRate: &rate, AlertChannels: &channels,
+			},
+			Status: &MonitorStatus{AgentID: row.AgentID},
 		}
 		if row.Kind == monitorFuture {
-			m.IntervalMinutes = row.IntervalMinutes
+			m.Spec.IntervalMinutes = row.IntervalMinutes
 		}
 		if run, ok := latest[row.ID]; ok {
-			m.LatestRun = run.response()
+			m.Status.LatestRun = run.response(evaluatorLabels(byMonitor[row.ID]))
 			if !showScores {
-				m.LatestRun.Scores = []EvaluatorScoreSummary{}
+				m.Status.LatestRun.Scores = []EvaluatorScoreSummary{}
 			}
 			if row.Kind == monitorFuture && row.Started && run.NextRunAt != nil && run.NextRunAt.After(now) {
-				m.NextRunTime = run.NextRunAt
+				m.Status.NextRunTime = run.NextRunAt
 			}
 		}
-		m.Status = monitorStatus(row, m.LatestRun)
+		m.Status.State = monitorStatus(row, m.Status.LatestRun)
 		out = append(out, m)
 	}
 	return out, nil
@@ -816,4 +879,13 @@ func monitorStatus(row monitorRow, latest *LatestRun) string {
 		return "Failed"
 	}
 	return "Active"
+}
+
+// evaluatorLabels are a monitor's evaluators' display names, by their names.
+func evaluatorLabels(evals []MonitorEvaluator) map[string]string {
+	out := make(map[string]string, len(evals))
+	for _, ev := range evals {
+		out[ev.Name] = ev.DisplayName
+	}
+	return out
 }

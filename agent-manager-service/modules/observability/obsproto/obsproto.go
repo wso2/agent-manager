@@ -47,9 +47,13 @@ const UserMonitorReadScope = "amp:" + Module + ":monitor:read"
 // ScopeChannel is observability-query's one scope: it opens the channel.
 const ScopeChannel = "channel"
 
-// AgentKeyIssuer is the issuer of the span keys observability-query signs
-// for agents, which the collector's port 4318 accepts.
-const AgentKeyIssuer = "amp-obs-plane"
+// KeyIssuer is the issuer of every span key observability-query signs,
+// agents' and gateways'; their audiences tell them apart.
+const KeyIssuer = "amp-obs-plane"
+
+// AgentKeyAudience is a span key's audience, which the collector's port 4318
+// checks.
+const AgentKeyAudience = "amp-agent-spans"
 
 // PathKeys is where observability-query serves its public keys, with no
 // sign-in: the collector's keys URL.
@@ -58,14 +62,10 @@ const PathKeys = "/keys"
 // MaxKeyLifetime caps a span key's lifetime, as the core caps an agent key's.
 const MaxKeyLifetime = 10 * 365 * 24 * time.Hour
 
-// The gateway keys observability-query signs, which the collector's port 4319
-// accepts: each names its gateway and organization.
-const (
-	// GatewayKeyIssuer is a gateway key's issuer.
-	GatewayKeyIssuer = "agent-manager-ai-gateway"
-	// GatewayKeyAudience is a gateway key's audience.
-	GatewayKeyAudience = "amp-gateway-spans"
-)
+// GatewayKeyAudience is the audience of the gateway keys observability-query
+// signs, which the collector's port 4319 accepts: each names its gateway and
+// organization.
+const GatewayKeyAudience = "amp-gateway-spans"
 
 // Report is observability-query's view of the trace store: aggregates only.
 type Report struct {
@@ -77,10 +77,10 @@ type Report struct {
 	// NewestSpan is the start of the newest span of the last day, if the
 	// store reports it and has one.
 	NewestSpan *time.Time `json:"newestSpan,omitempty"`
-	// KeysFileAgeSeconds is how long ago the public keys that check user
+	// KeysAgeSeconds is how long ago the public keys that check user
 	// tokens, amp-api's or the identity provider's, were last fetched good;
 	// before the first good fetch, how long ago observability-query started.
-	KeysFileAgeSeconds int64 `json:"keysFileAgeSeconds"`
+	KeysAgeSeconds int64 `json:"keysAgeSeconds"`
 	// Error is a code when the store didn't answer: ErrorUnreachable or
 	// ErrorTimeout. Never the store's own text.
 	Error string `json:"error,omitempty"`

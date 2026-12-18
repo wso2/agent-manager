@@ -14,10 +14,10 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package gwspankey makes, lists and cancels gateway keys: the pass a gateway
+// Package gwkey makes, lists and cancels gateway keys: the pass a gateway
 // sends with its spans. The observability module signs each key and serves
 // its public half to the collector; this package keeps the list of keys.
-package gwspankey
+package gwkey
 
 import (
 	"encoding/base64"
@@ -39,7 +39,7 @@ type Key struct {
 }
 
 // TableName is the module's gateway keys table.
-func (Key) TableName() string { return "mod_ai_gateway_gateway_span_keys" }
+func (Key) TableName() string { return "mod_ai_gateway_gateway_keys" }
 
 // keyID reads the kid of a gateway key's header without checking the key.
 func keyID(token string) (string, error) {

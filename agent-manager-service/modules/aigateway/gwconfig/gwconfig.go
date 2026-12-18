@@ -78,8 +78,8 @@ type DefaultGateway struct {
 	// Token is the registration token the gateway connects with, read from TokenFile when empty.
 	Token     string
 	TokenFile string
-	// SpanKeyFile is where the gateway's own gateway key is written, as a span header line; empty writes none.
-	SpanKeyFile string
+	// KeyFile is where the gateway's own gateway key is written, as a span header line; empty writes none.
+	KeyFile string
 	// SecretDelivery is how the gateway receives credentials: "inline" in the artifacts it fetches, or "reference",
 	// as {{ secret }} placeholders it resolves from its own encrypted secret store. Applied at every start.
 	SecretDelivery string
@@ -159,7 +159,7 @@ func Load(get func(key string) string) (Settings, error) {
 			FunctionalityType: r.str("DEFAULT_GATEWAY_TYPE", "BOTH"),
 			Token:             strings.TrimSpace(r.str("DEFAULT_GATEWAY_TOKEN", "")),
 			TokenFile:         r.str("DEFAULT_GATEWAY_TOKEN_FILE", ""),
-			SpanKeyFile:       strings.TrimSpace(r.str("DEFAULT_GATEWAY_SPAN_KEY_FILE", "")),
+			KeyFile:           strings.TrimSpace(r.str("DEFAULT_GATEWAY_KEY_FILE", "")),
 			SecretDelivery:    strings.TrimSpace(r.str("DEFAULT_GATEWAY_SECRET_DELIVERY", "reference")),
 		},
 		A2ACardFetchDialAddr: r.str("A2A_CARD_FETCH_DIAL_ADDR", ""),

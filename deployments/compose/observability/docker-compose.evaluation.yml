@@ -1,10 +1,12 @@
 # Evaluation in hybrid mode: adds an evaluation runner to the data plane on
-# its own machine, so monitor runs are scored. Not in the release bundle: the
-# runner's image is built from a checkout, from the repository's root, with
-# `make -C evaluation-job docker-build TAG=dev`, or named in
-# AMP_EVALUATION_RUNNER_IMAGE. Add this file from this directory:
+# its own machine, so monitor runs are scored. It is a file of its own, off
+# until .env names it, because the runner runs evaluators' code and takes
+# 1 GB of memory. Turn it on with this line in .env:
 #
-#   docker compose -f docker-compose.yml -f docker-compose.evaluation.yml up -d --wait
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.evaluation.yml
+#
+# The release bundle runs the released runner image. In a checkout, build it
+# first, from the repository's root: `make -C evaluation-job docker-build TAG=dev`.
 #
 # Without this file no runner starts, and monitor runs wait until they fail
 # after 30 minutes. More runners score more batches at once:
@@ -80,7 +82,7 @@ networks:
     internal: true
   # The runners' route out to the AI Gateway, which is on Agent Manager's
   # machine: judge calls go there. Nothing else is on this network.
-  # query.judge-hosts in ../observability.yaml names the hosts a run may call;
+  # query.judge_hosts in ../observability.yaml names the hosts a run may call;
   # as a second layer, allow the runner out only to the gateway's host in this
   # machine's firewall.
   observability-judge: {}

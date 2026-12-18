@@ -104,13 +104,13 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"the module host registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"planeRoutes", "Handle", "r.method"}: "the observability module's plane routes, mounted with modkit.Runtime.Handle: the module host registers each " +
 		"route through RouteRegistrar.HandleModuleRoute, which applies the plane permission every one of them names.",
-	{"observabilityQueryRoutes", "HandleFunc", "GET pattern"}: "observability-query's trace and score routes, in the amp-observability binary, never linked into amp: " +
+	{"observabilityQueryRoutes", "HandleFunc", "GET apiPrefixpattern"}: "observability-query's trace and score routes, in the amp-observability binary, never linked into amp: " +
 		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and scores for a score route, and reads only the token's organization.",
-	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS pattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +
+	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS apiPrefixpattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +
 		"and read nothing.",
-	{"observabilityQueryRoutes", "HandleFunc", "route.method route.pattern"}: "observability-query's run routes, in the amp-observability binary, never linked into amp: " +
+	{"observabilityQueryRoutes", "HandleFunc", "route.method apiPrefixroute.pattern"}: "observability-query's run routes, in the amp-observability binary, never linked into amp: " +
 		"each is wrapped in Server.authorized, which verifies the user token and the monitor permission the route names, and reads only the token's organization.",
-	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS route.pattern"}: "observability-query's CORS preflights for its run routes, outside amp: they answer only the " +
+	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS apiPrefixroute.pattern"}: "observability-query's CORS preflights for its run routes, outside amp: they answer only the " +
 		"configured console origins and read nothing.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET /healthz"}: "observability-query's liveness check, outside amp: it says only that the server answers.",
 	{"Handler", "HandleFunc", "POST /runner/v1/jobs/request"}: "observability-query's runner routes, in the amp-observability binary on a port of their own, never linked into amp: " +

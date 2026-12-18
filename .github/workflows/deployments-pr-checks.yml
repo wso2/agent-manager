@@ -152,12 +152,13 @@ jobs:
           profiles() { docker compose config --format json | jq -r '.services["gateway-runtime"].environment.AMP_PROFILES'; }
           test "$(profiles)" = ""
           test "$(COMPOSE_PROFILES=observability,ai-hub profiles)" = observability,ai-hub
-          # The bundled gateway and ClickHouse run unless set to 0; amp-core
-          # leaves the gateway and the whole observability data plane out.
+          # The bundled gateway runs unless set to 0, and the bundled
+          # ClickHouse only when set to 1; amp-core leaves the gateway and
+          # the whole observability data plane out.
           bundled() { docker compose "$@" --profile observability config --format json |
             jq -r '[.services["gateway-runtime"].deploy.replicas, .services.clickhouse.deploy.replicas] | join(",")'; }
-          test "$(bundled)" = "1,1"
-          test "$(BUNDLED_GATEWAY=0 BUNDLED_CLICKHOUSE=0 bundled)" = "0,0"
+          test "$(bundled)" = "1,0"
+          test "$(BUNDLED_GATEWAY=0 BUNDLED_CLICKHOUSE=1 bundled)" = "0,1"
           test "$(bundled -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.core.yml)" = "0,0"
           test "$(COMPOSE_PROFILES=observability docker compose -f docker-compose.yml -f docker-compose.build.yml \
             -f docker-compose.core.yml config --format json |
@@ -187,7 +188,7 @@ jobs:
           # stack's self-signed certificate and consoles; observability.yaml,
           # which hybrid mode shares, sets neither.
           test "$(grep -l CORE_INSECURE_SKIP_VERIFY docker-compose*.yml observability/docker-compose.yml || true)" = docker-compose.yml
-          test -z "$(grep -E '^query\.(allowed-origins|core-insecure-skip-verify):' observability.yaml || true)"
+          test -z "$(grep -E '^ +(allowed_origins|core_insecure_skip_verify):' observability.yaml || true)"
           # The trace-reading consoles follow the API port.
           origins() { AMP_API_PORT=9100 CONSOLE_ORIGINS="$1" docker compose --profile observability config --format json |
             jq -r '.services["observability-init"].environment.MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS'; }
@@ -248,9 +249,9 @@ jobs:
               | select(.type == "volume" and ((.source // "") | startswith("gateway-") and . != "gateway-config" and . != "gateway-data"))
               | "\($s) \(.source) \(.read_only // false)"' <<<"$cfg" | sort)" = \
               "$(printf '%s\n' \
-                'amp-api gateway-span-key false' \
-                'amp-init gateway-span-key false' \
-                'gateway-runtime gateway-span-key true' | sort)"
+                'amp-api gateway-key false' \
+                'amp-init gateway-key false' \
+                'gateway-runtime gateway-key true' | sort)"
             # gateway-runtime reads its key through amp-api's group.
             test "$(jq -r '.services["gateway-runtime"].group_add | join(",")' <<<"$cfg")" = 1000
             # The collector's port 4319 is never published, and only it and
@@ -299,7 +300,7 @@ jobs:
           test -z "$(docker compose config -q 2>&1)"
           sed 's/^OBSERVABILITY_QUERY_CREDENTIAL=.*/OBSERVABILITY_QUERY_CREDENTIAL=sample-credential/' .env.example > .env
           trap 'rm -f .env' EXIT
-          test "$(grep -v '^#' .env | sed '/^$/d' | cut -d= -f1 | sort | tr '\n' ' ')" = "AMP_OBSERVABILITY_IMAGE OBSERVABILITY_QUERY_CREDENTIAL "
+          test "$(grep -v '^#' .env | sed '/^$/d' | cut -d= -f1 | sort | tr '\n' ' ')" = "AMP_EVALUATION_RUNNER_IMAGE AMP_OBSERVABILITY_IMAGE OBSERVABILITY_QUERY_CREDENTIAL "
           cfg="$(docker compose config --format json)"
           test "$(docker compose config --services | sort | tr '\n' ' ' | sed 's/ $//')" = "observability-init observability-migrate observability-query otel-collector"
           test "$(jq -r '.services["observability-init"].command | join(" ")' <<<"$cfg")" = "init /out --config /etc/amp/observability.yaml"
@@ -425,8 +426,8 @@ jobs:
           cd unpacked/choreo-ai-gateway-0.0.0-check
           test ! -e secrets
           test ! -e docker-compose.build.yml && test ! -e docker-compose.dev.yml && test ! -e docker-compose.core.yml
-          # The evaluation runner's image is built from source, so its overlays stay out.
-          test ! -e docker-compose.evaluation.yml && test ! -e observability/docker-compose.evaluation.yml
+          # The evaluation runner's files, which run its released image.
+          test -e docker-compose.evaluation.yml && test -e observability/docker-compose.evaluation.yml
           # One Compose file, with the bundled ClickHouse and the data plane's
           # settings file.
           test -z "$(ls docker-compose.observability*.yml 2>/dev/null || true)"
@@ -440,23 +441,35 @@ jobs:
           grep -q '^AMP_OBSERVABILITY_IMAGE=ghcr.io/wso2/amp-observability:v0.0.0-check$' .env
           grep -q '^ACP_AGENT_DISCOVERY_SCANNER_IMAGE=ghcr.io/wso2/acp-agent-discovery-scanner:v0.0.0-check$' .env
           # Observability, as .env.example says: the data plane runs from the
-          # released images and amp holds no store setting; with your own
-          # ClickHouse the bundled one stays out.
+          # released images and amp holds no store setting; the bundled
+          # ClickHouse runs only when .env.example's line asks for it.
           printf '%s\n' COMPOSE_PROFILES=observability >> .env
           cfg="$(docker compose config --format json)"
           test "$(jq -r '.services["observability-query"].image' <<<"$cfg")" = ghcr.io/wso2/amp-observability:v0.0.0-check
           test "$(jq -r '.services["observability-credential"].image' <<<"$cfg")" = ghcr.io/wso2/amp-api:v0.0.0-check
-          test "$(jq -r '.services.clickhouse.deploy.replicas' <<<"$cfg")" = 1
+          test "$(jq -r '.services.clickhouse.deploy.replicas' <<<"$cfg")" = 0
           test "$(jq -r '.services["amp-api"].environment.AMP_MODULES' <<<"$cfg")" = ai-gateway,observability
           test -z "$(jq -r '.services["amp-api"].environment | keys[] | select(startswith("MODULE_OBSERVABILITY_"))' <<<"$cfg")"
-          printf '%s\n' BUNDLED_CLICKHOUSE=0 >> .env
-          test "$(docker compose config --format json | jq -r '.services.clickhouse.deploy.replicas')" = 0
-          # Hybrid mode's folder, pinned too.
+          # No evaluation runner until .env.example's COMPOSE_FILE line is
+          # uncommented; then it runs the released image.
+          test -z "$(jq -r '.services["evaluation-runner"] // empty' <<<"$cfg")"
+          grep -qx '#COMPOSE_FILE=docker-compose.yml:docker-compose.evaluation.yml' .env
+          sed -i 's/^#\(COMPOSE_FILE=docker-compose\.yml:docker-compose\.evaluation\.yml\)$/\1/' .env
+          test "$(docker compose config --format json | jq -r '.services["evaluation-runner"].image')" = \
+            ghcr.io/wso2/amp-evaluation-runner:v0.0.0-check
+          grep -qx '#BUNDLED_CLICKHOUSE=1' .env
+          sed -i 's/^#\(BUNDLED_CLICKHOUSE=1\)$/\1/' .env
+          test "$(docker compose config --format json | jq -r '.services.clickhouse.deploy.replicas')" = 1
+          # Hybrid mode's folder, pinned too, with the same line for its runner.
           test -e observability/docker-compose.yml && test -e observability/.env.example && test ! -e observability/.env
           grep -q '^AMP_OBSERVABILITY_IMAGE=ghcr.io/wso2/amp-observability:v0.0.0-check$' observability/.env.example
           cp observability/.env.example observability/.env
-          test "$(docker compose --project-directory observability -f observability/docker-compose.yml config --format json |
-            jq -r '.services["observability-query"].image')" = ghcr.io/wso2/amp-observability:v0.0.0-check
+          hybrid() { (cd observability && docker compose config --format json); }
+          test "$(hybrid | jq -r '.services["observability-query"].image')" = ghcr.io/wso2/amp-observability:v0.0.0-check
+          test -z "$(hybrid | jq -r '.services["evaluation-runner"] // empty')"
+          grep -qx '#COMPOSE_FILE=docker-compose.yml:docker-compose.evaluation.yml' observability/.env
+          sed -i 's/^#\(COMPOSE_FILE=docker-compose\.yml:docker-compose\.evaluation\.yml\)$/\1/' observability/.env
+          test "$(hybrid | jq -r '.services["evaluation-runner"].image')" = ghcr.io/wso2/amp-evaluation-runner:v0.0.0-check
           # The .zip (for Windows) holds the same files as the .tar.gz.
           cd "$work"
           diff <(tar -tzf dist/choreo-ai-gateway-0.0.0-check.tar.gz | sort) \
@@ -492,34 +505,40 @@ jobs:
           done < <(jq -r '.services["observability-init"].environment | to_entries[]
             | select((.key | endswith("_FILE_OWNER") | not) and .value != "")
             | "\(.key)=\(.value)"' <<<"$cfg")
-          sed -e 's#^clickhouse.url: .*#clickhouse.url: https://clickhouse.example.com:8443#' \
-            -e 's/^#clickhouse.database: .*/clickhouse.database: traces_ci/' \
-            -e 's/^#clickhouse.ttl-days: .*/clickhouse.ttl-days: 7/' \
+          sed -e 's#^  url: http://clickhouse:8123$#  url: https://clickhouse.example.com:8443#' \
+            -e 's/^  #database: .*/  database: traces_ci/' \
+            -e 's/^  #ttl_days: .*/  ttl_days: 7/' \
             deployments/compose/observability.yaml > "$work/observability.yaml"
           (cd agent-manager-service && go run ./cmd/amp-observability init "$work/out" --config "$work/observability.yaml")
-          # Each reader's settings, and no password in any of them.
-          migrate="$work/out/migrate/settings.yaml" query="$work/out/query/settings.yaml"
+          # Each reader's settings, nested under their sections, put one to a
+          # line as their dotted keys; and no password in any of them.
+          grep -qx 'clickhouse:' "$work/out/query/settings.yaml"
+          grep -qx '  channel_url: wss://amp-api:9243/api/internal/v1/ws/observability/connect' "$work/out/query/settings.yaml"
+          flat() { awk '/^[a-z_]+:$/{sec=substr($0, 1, length($0)-1); next} /^  [^ ]/{sub(/^  /, ""); print sec "." $0; next} {print}' "$1"; }
+          migrate="$work/migrate.flat" query="$work/query.flat"
+          flat "$work/out/migrate/settings.yaml" > "$migrate"
+          flat "$work/out/query/settings.yaml" > "$query"
           grep -qx 'clickhouse.url: https://clickhouse.example.com:8443' "$migrate"
           grep -qx 'clickhouse.database: traces_ci' "$migrate"
-          grep -qx 'clickhouse.ttl-days: "7"' "$migrate"
+          grep -qx 'clickhouse.ttl_days: "7"' "$migrate"
           grep -qx 'clickhouse.url: https://clickhouse.example.com:8443' "$query"
-          grep -qx 'query.channel-url: wss://amp-api:9243/api/internal/v1/ws/observability/connect' "$query"
-          grep -qx 'query.keys-url: http://amp-api:8080/auth/external/jwks.json' "$query"
-          grep -qx 'query.credential-file: /amp/credential/observability-query' "$query"
-          grep -qx 'query.allowed-origins: http://localhost:9000,http://localhost:3000' "$query"
+          grep -qx 'query.channel_url: wss://amp-api:9243/api/internal/v1/ws/observability/connect' "$query"
+          grep -qx 'query.keys_url: http://amp-api:8080/auth/external/jwks.json' "$query"
+          grep -qx 'query.credential_file: /amp/credential/observability-query' "$query"
+          grep -qx 'query.allowed_origins: http://localhost:9000,http://localhost:3000' "$query"
           # docker-compose.yml skips the check of amp-api's self-signed
           # certificate, for observability-query alone.
-          grep -qx 'query.core-insecure-skip-verify: "true"' "$query"
-          test -z "$(grep core-insecure "$migrate" || true)"
+          grep -qx 'query.core_insecure_skip_verify: "true"' "$query"
+          test -z "$(grep core_insecure "$migrate" || true)"
           # No key names a password; values, such as URLs, are not read. A key
           # that names a secret's file, such as the runner token's, is fine.
           for f in "$migrate" "$query"; do
-            test -z "$(grep -v '^#' "$f" | cut -d: -f1 | grep -iE 'password|secret|token' | grep -v -- '-file$' || true)"
+            test -z "$(grep -v '^#' "$f" | cut -d: -f1 | grep -iE 'password|secret|token' | grep -v '_file$' || true)"
           done
           # The runner port and the runner token's file, and the token itself,
           # 0600, the same in observability-query's folder and the runners'.
-          grep -qx 'query.runner-listen: :8081' "$query"
-          grep -qx 'query.runner-token-file: /amp/query/runner-token' "$query"
+          grep -qx 'query.runner_listen: :8081' "$query"
+          grep -qx 'query.runner_token_file: /amp/query/runner-token' "$query"
           test "$(wc -c < "$work/out/query/runner-token")" -ge 64
           cmp "$work/out/query/runner-token" "$work/out/runner/runner-token"
           test "$(stat -c %a "$work/out/query/runner-token" "$work/out/runner/runner-token" | sort -u)" = 600
@@ -527,11 +546,13 @@ jobs:
           # The collector checks agent keys at observability-query's keys URL.
           grep -q 'jwks_url: .*http://observability-query:8080/keys' "$work/out/collector/config.yaml"
           grep -q 'issuer_url: .*amp-obs-plane' "$work/out/collector/config.yaml"
+          grep -q 'audience: .*amp-agent-spans' "$work/out/collector/config.yaml"
+          test -z "$(grep ignore_audience "$work/out/collector/config.yaml" || true)"
           # Port 4319 takes gateway keys, checked at the same keys URL with
-          # the gateway issuer and audience.
+          # the same issuer and the gateway audience.
           grep -q '0.0.0.0:4319' "$work/out/collector/config.yaml"
           test "$(grep -c 'jwks_url: .*http://observability-query:8080/keys' "$work/out/collector/config.yaml")" = 2
-          grep -q 'issuer_url: .*agent-manager-ai-gateway' "$work/out/collector/config.yaml"
+          test "$(grep -c 'issuer_url: .*amp-obs-plane' "$work/out/collector/config.yaml")" = 2
           grep -q 'audience: .*amp-gateway-spans' "$work/out/collector/config.yaml"
           test -z "$(grep public_keys_file "$work/out/collector/config.yaml" || true)"
           docker run --rm --user "$(id -u):$(id -g)" \

@@ -221,7 +221,7 @@ type SpanPage struct {
 }
 
 // AttrSpanSource is the span attribute the gateway intake sets to "gateway"; the agent intake deletes it.
-const AttrSpanSource = "amp.span.source"
+const AttrSpanSource = "agent-manager/span-source"
 
 // Span is one span in a span list.
 type Span struct {

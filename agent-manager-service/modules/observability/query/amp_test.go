@@ -464,14 +464,14 @@ func TestSpanRoutesSendAmpAttributes(t *testing.T) {
 
 	w := serve(h.exportTraces, botScope, "/?"+testWindow)
 	var export struct {
-		Traces []struct {
+		List []struct {
 			Spans []struct{ AmpAttributes json.RawMessage }
 		}
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &export); w.Code != http.StatusOK || err != nil || len(export.Traces) != 1 {
+	if err := json.Unmarshal(w.Body.Bytes(), &export); w.Code != http.StatusOK || err != nil || len(export.List) != 1 {
 		t.Fatalf("exportTraces = %d %s", w.Code, w.Body.String())
 	}
-	if got := string(export.Traces[0].Spans[0].AmpAttributes); got != want {
+	if got := string(export.List[0].Spans[0].AmpAttributes); got != want {
 		t.Errorf("exported ampAttributes = %s, want %s", got, want)
 	}
 }

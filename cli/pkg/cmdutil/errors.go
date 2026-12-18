@@ -188,7 +188,7 @@ func ObserverErrorFromResponse(err error) clierr.CLIError {
 	case http.StatusBadRequest:
 		code = clierr.Validation
 	}
-	msg := fmt.Sprintf("observer returned %d", herr.StatusCode)
+	msg := fmt.Sprintf("the trace service returned %d", herr.StatusCode)
 	if herr.Body != nil && herr.Body.Message != "" {
 		msg = herr.Body.Message
 	}

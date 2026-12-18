@@ -94,6 +94,7 @@ type judgeCopy struct {
 	OrgID        string  `gorm:"column:org_id;primaryKey"`
 	BaseURL      string  `gorm:"column:base_url"`
 	Model        string  `gorm:"column:model"`
+	APIKeyHeader string  `gorm:"column:api_key_header"`
 	SealedAPIKey *string `gorm:"column:sealed_api_key"`
 }
 
@@ -476,7 +477,7 @@ func evaluatorCopyOf(ev obsproto.Evaluator) evaluatorCopy {
 
 // judgeCopyOf is the judge connection's row, its key sealed.
 func (s *Settings) judgeCopyOf(j obsproto.JudgeConnection) (judgeCopy, error) {
-	row := judgeCopy{OrgID: j.OrgID, BaseURL: j.BaseURL, Model: j.Model}
+	row := judgeCopy{OrgID: j.OrgID, BaseURL: j.BaseURL, Model: j.Model, APIKeyHeader: j.APIKeyHeader}
 	if j.APIKey == "" {
 		return row, nil
 	}
@@ -494,7 +495,7 @@ func (s *Settings) Judge(ctx context.Context, orgID string) (*obsproto.JudgeConn
 	if err := s.db.WithContext(ctx).Where("org_id = ?", orgID).Find(&rows).Error; err != nil || len(rows) == 0 {
 		return nil, err
 	}
-	conn := &obsproto.JudgeConnection{OrgID: orgID, BaseURL: rows[0].BaseURL, Model: rows[0].Model}
+	conn := &obsproto.JudgeConnection{OrgID: orgID, BaseURL: rows[0].BaseURL, Model: rows[0].Model, APIKeyHeader: rows[0].APIKeyHeader}
 	if rows[0].SealedAPIKey == nil {
 		return conn, nil
 	}

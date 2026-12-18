@@ -96,7 +96,7 @@ You run the agent yourself; Agent Manager registers it and issues its API key.
    click **Create**.
 3. Open the project, click **New agent**, enter the name
    `Manual Instrumentation Agent` and click **Register**.
-4. The **Setup Agent** panel opens with an API key already generated. Copy it
+4. The **Configure instrumentation** panel opens with an API key already generated. Copy it
    as `AMP_AGENT_API_KEY`; it is shown only once. To change how long it is
    valid, pick another **Token Duration** and click **Regenerate**.
 
@@ -105,7 +105,7 @@ You run the agent yourself; Agent Manager registers it and issues its API key.
 Set the two AMP environment variables yourself and run the agent.
 `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL without `/v1/traces`: with
 `COMPOSE_PROFILES=observability make up`, the OTel collector at `http://localhost:4318`, which
-the **Setup Agent** panel shows; otherwise your own OpenTelemetry collector.
+the **Configure instrumentation** panel shows; otherwise your own OpenTelemetry collector.
 The exporter sends `AMP_AGENT_API_KEY` as `Authorization: Bearer` and as
 `x-amp-api-key`, so use a collector you control, and an `https://` URL when it
 is remote:

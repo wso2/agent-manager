@@ -34,11 +34,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwkey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
 )
 
-// fakeTargets makes targets as gwspankey does, with a random stand-in key
+// fakeTargets makes targets as gwkey does, with a random stand-in key
 // per target that replaces every key made before it, and records the keys
 // each delivered target replaced, the keys not delivered and when each target
 // was asked for. With no endpoint it makes the empty target.
@@ -46,14 +46,14 @@ type fakeTargets struct {
 	mu          sync.Mutex
 	endpoint    string
 	errs        []error
-	made        []gwspankey.Target
+	made        []gwkey.Target
 	asked       []string
 	askedAt     []time.Time
 	delivered   [][]string
 	undelivered []string
 }
 
-func (f *fakeTargets) ConnectionTarget(_ context.Context, orgID, gatewayID string) (gwspankey.Target, error) {
+func (f *fakeTargets) ConnectionTarget(_ context.Context, orgID, gatewayID string) (gwkey.Target, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, orgID+"/"+gatewayID)
@@ -61,14 +61,14 @@ func (f *fakeTargets) ConnectionTarget(_ context.Context, orgID, gatewayID strin
 	if len(f.errs) > 0 {
 		err := f.errs[0]
 		f.errs = f.errs[1:]
-		return gwspankey.Target{}, err
+		return gwkey.Target{}, err
 	}
 	if f.endpoint == "" {
-		return gwspankey.Target{}, nil
+		return gwkey.Target{}, nil
 	}
 	raw := make([]byte, 24)
 	_, _ = rand.Read(raw)
-	t := gwspankey.Target{Endpoint: f.endpoint, Key: "test-" + hex.EncodeToString(raw), KeyID: uuid.NewString(), Replaces: []string{}}
+	t := gwkey.Target{Endpoint: f.endpoint, Key: "test-" + hex.EncodeToString(raw), KeyID: uuid.NewString(), Replaces: []string{}}
 	for _, m := range f.made {
 		t.Replaces = append(t.Replaces, m.KeyID)
 	}
@@ -100,7 +100,7 @@ func (f *fakeTargets) snapshot() fakeTargets {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return fakeTargets{
-		made: append([]gwspankey.Target(nil), f.made...), asked: append([]string(nil), f.asked...), askedAt: append([]time.Time(nil), f.askedAt...),
+		made: append([]gwkey.Target(nil), f.made...), asked: append([]string(nil), f.asked...), askedAt: append([]time.Time(nil), f.askedAt...),
 		delivered: append([][]string(nil), f.delivered...), undelivered: append([]string(nil), f.undelivered...),
 	}
 }

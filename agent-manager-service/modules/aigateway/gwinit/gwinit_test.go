@@ -42,7 +42,7 @@ func TestWriteGatewayKeepsGeneratedToken(t *testing.T) {
 		t.Error("a rerun replaced the generated token")
 	}
 
-	if fi, err := os.Stat(filepath.Join(dir, SpanKeyDir)); err != nil || !fi.IsDir() {
+	if fi, err := os.Stat(filepath.Join(dir, KeyDir)); err != nil || !fi.IsDir() {
 		t.Errorf("key folder: %v", err)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
@@ -62,13 +62,13 @@ func TestWriteGatewayKeepsGeneratedToken(t *testing.T) {
 // reach the bundled gateway's key.
 func TestWriteGatewayKeepsTheKeyFolderFromOthers(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, SpanKeyDir), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, KeyDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := WriteGateway(&GatewayConfig{}, dir); err != nil {
 		t.Fatal(err)
 	}
-	fi, err := os.Stat(filepath.Join(dir, SpanKeyDir))
+	fi, err := os.Stat(filepath.Join(dir, KeyDir))
 	if err != nil {
 		t.Fatal(err)
 	}

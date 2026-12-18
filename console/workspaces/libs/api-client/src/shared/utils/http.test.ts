@@ -167,7 +167,7 @@ describe("httpGET", () => {
 describe("observer requests", () => {
   it("refuses to call an observer that is not configured", async () => {
     expect(isObserverConfigured()).toBe(false);
-    await expect(httpGETObserver("/api/v1/traces", {})).rejects.toThrow(/Observer is not configured/);
+    await expect(httpGETObserver("/api/v1/traces", {})).rejects.toThrow(/Observability is not configured/);
     expect(auth.fetchWithBackendToken).not.toHaveBeenCalled();
   });
 

@@ -84,12 +84,13 @@ type ScoreSummary struct {
 
 // RunListResponse is a page of a monitor's runs, newest first.
 type RunListResponse struct {
-	Runs  []RunResponse `json:"runs"`
-	Total int           `json:"total"`
+	Count      int           `json:"count"`
+	List       []RunResponse `json:"list"`
+	Pagination Pagination    `json:"pagination"`
 }
 
-// response is the run's response, with totals when it has them.
-func (row runRow) response(monitorName string, totals []runTotalRow) RunResponse {
+// response is the run's response, with totals when it has them, each evaluator shown by its display name in labels.
+func (row runRow) response(monitorName string, labels map[string]string, totals []runTotalRow) RunResponse {
 	out := RunResponse{
 		ID: row.ID, MonitorName: monitorName, Evaluators: row.Evaluators, TraceStart: row.TraceStart.UTC(), TraceEnd: row.TraceEnd.UTC(),
 		StartedAt: row.StartedAt, CompletedAt: row.CompletedAt, Status: row.State, ErrorMessage: row.Error,
@@ -103,7 +104,7 @@ func (row runRow) response(monitorName string, totals []runTotalRow) RunResponse
 			mean = *t.Mean
 		}
 		out.Scores = append(out.Scores, ScoreSummary{
-			EvaluatorName: t.DisplayName, Level: t.Level, Count: t.Total, SkippedCount: t.Skipped, FailedCount: t.Failed,
+			EvaluatorName: labelOf(labels, t.Name), Level: t.Level, Count: t.Total, SkippedCount: t.Skipped, FailedCount: t.Failed,
 			Aggregations: map[string]any{"mean": mean},
 		})
 	}
@@ -128,7 +129,7 @@ func runTotals(db *gorm.DB, runIDs []string) (map[string][]runTotalRow, error) {
 		return out, nil
 	}
 	var rows []runTotalRow
-	if err := db.Where("run_id IN ?", runIDs).Order("run_id, display_name, span_label, hour").Find(&rows).Error; err != nil {
+	if err := db.Where("run_id IN ?", runIDs).Order("run_id, name, span_label, hour").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
@@ -207,10 +208,11 @@ func (h runRoutes) list(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	resp := RunListResponse{Runs: make([]RunResponse, 0, len(rows)), Total: int(total)}
+	resp := RunListResponse{List: make([]RunResponse, 0, len(rows)), Pagination: Pagination{Limit: limit, Total: int(total)}}
 	for _, row := range rows {
-		resp.Runs = append(resp.Runs, row.response(mon.Name, totals[row.ID]))
+		resp.List = append(resp.List, row.response(mon.Name, mon.labels(), totals[row.ID]))
 	}
+	resp.Count = len(resp.List)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -241,13 +243,14 @@ func (h runRoutes) get(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, rows[0].response(mon.Name, totals[id]))
+	writeJSON(w, http.StatusOK, rows[0].response(mon.Name, mon.labels(), totals[id]))
 }
 
 // Why a rerun is skipped.
 var (
 	errRunNotFound = errors.New("run not found")
 	errWindowTaken = errors.New("a later run covers this run's window")
+	errRerunMade   = errors.New("the rerun was made before")
 )
 
 // Reruns handles run.rerun: a new pending run over the named run's window with its evaluators. A message that names
@@ -265,11 +268,23 @@ func Reruns(db *gorm.DB, log *slog.Logger) Handler {
 			log.WarnContext(ctx, "observability-query: dropped a run.rerun message that names no organization, monitor and run", "message", msg.ID)
 			return nil
 		}
+		// The message's ID is the new run's, so a message sent again after a restart makes no second run.
+		id := msg.ID
+		if !isUUID(id) {
+			id = uuid.NewString()
+		}
 		var run runRow
 		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			// Locked for addPendingRun.
 			if err := lockMonitor(tx, rr.OrgID, rr.MonitorID); err != nil {
 				return err
+			}
+			var made int64
+			if err := tx.Model(&runRow{}).Where("id = ?", id).Count(&made).Error; err != nil {
+				return err
+			}
+			if made > 0 {
+				return errRerunMade
 			}
 			var orig runRow
 			err := tx.Where("org_id = ? AND monitor_id = ? AND id = ?", rr.OrgID, rr.MonitorID, rr.RunID).Take(&orig).Error
@@ -294,7 +309,7 @@ func Reruns(db *gorm.DB, log *slog.Logger) Handler {
 				}
 			}
 			run = runRow{
-				ID: uuid.NewString(), OrgID: rr.OrgID, MonitorID: rr.MonitorID, TraceStart: orig.TraceStart, TraceEnd: orig.TraceEnd,
+				ID: id, OrgID: rr.OrgID, MonitorID: rr.MonitorID, TraceStart: orig.TraceStart, TraceEnd: orig.TraceEnd,
 				Evaluators: orig.Evaluators, CreatedAt: dbx.Now(),
 			}
 			return addPendingRun(tx, run)
@@ -304,6 +319,9 @@ func Reruns(db *gorm.DB, log *slog.Logger) Handler {
 			return nil
 		}
 		switch {
+		case errors.Is(err, errRerunMade):
+			log.InfoContext(ctx, "observability-query: a run asked for again was made before", "org", rr.OrgID, "monitor", rr.MonitorID, "run", id)
+			return nil
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			return skipped("the plane has no such monitor")
 		case errors.Is(err, errRunNotFound):

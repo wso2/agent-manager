@@ -61,7 +61,7 @@ You run the agent yourself; Agent Manager registers it and issues its API key.
    click **Create**.
 3. Open the project, click **New agent**, enter the name
    `Insurance Support Agent` and click **Register**.
-4. The **Setup Agent** panel opens with an API key already generated. Copy it
+4. The **Configure instrumentation** panel opens with an API key already generated. Copy it
    as `AMP_AGENT_API_KEY`; it is shown only once. To change how long it is
    valid, pick another **Token Duration** and click **Regenerate**.
 

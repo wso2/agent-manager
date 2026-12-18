@@ -43,6 +43,7 @@ CREATE TABLE mod_observability_copy_judges (
     org_id UUID NOT NULL,
     base_url VARCHAR(2048) NOT NULL,
     model VARCHAR(255) NOT NULL,
+    api_key_header VARCHAR(64) NOT NULL,
     sealed_api_key TEXT,
     CONSTRAINT pk_mod_observability_copy_judges PRIMARY KEY (org_id)
 );
@@ -77,7 +78,7 @@ CREATE INDEX idx_mod_observability_runs_reported_completed_at ON mod_observabili
 CREATE TABLE mod_observability_run_totals (
     org_id UUID NOT NULL,
     run_id UUID NOT NULL,
-    display_name VARCHAR(128) NOT NULL,
+    name VARCHAR(128) NOT NULL,
     span_label VARCHAR(256) NOT NULL,
     hour TIMESTAMPTZ NOT NULL,
     identifier VARCHAR(128) NOT NULL,
@@ -86,7 +87,7 @@ CREATE TABLE mod_observability_run_totals (
     skipped INTEGER NOT NULL,
     failed INTEGER NOT NULL,
     mean_ppm INTEGER,
-    CONSTRAINT pk_mod_observability_run_totals PRIMARY KEY (run_id, display_name, span_label, hour),
+    CONSTRAINT pk_mod_observability_run_totals PRIMARY KEY (run_id, name, span_label, hour),
     CONSTRAINT fk_mod_observability_run_totals_org_id_run_id FOREIGN KEY (org_id, run_id) REFERENCES mod_observability_runs (org_id, id) ON DELETE CASCADE
 );
 

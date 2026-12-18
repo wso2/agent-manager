@@ -179,10 +179,10 @@ def _scope():
 @responses.activate
 def test_poll_traces_assembles_validator_spans():
     _mock_token()
-    responses.add(responses.GET, f"{QUERY}/traces", json={"traces": [{"traceId": "t1"}]}, status=200)
-    responses.add(responses.GET, f"{QUERY}/traces/t1/spans", json={"spans": [{"spanId": "s1"}]}, status=200)
+    responses.add(responses.GET, f"{QUERY}/api/v1/traces", json={"traces": [{"traceId": "t1"}]}, status=200)
+    responses.add(responses.GET, f"{QUERY}/api/v1/traces/t1/spans", json={"spans": [{"spanId": "s1"}]}, status=200)
     responses.add(
-        responses.GET, f"{QUERY}/traces/t1/spans/s1",
+        responses.GET, f"{QUERY}/api/v1/traces/t1/spans/s1",
         json={
             "traceId": "t1", "spanId": "s1", "name": "openai.chat", "kind": "CLIENT",
             "attributes": {"gen_ai.request.model": "gpt-4o-mini", "traceloop.span.kind": "llm"},
@@ -212,14 +212,14 @@ def test_poll_traces_assembles_validator_spans():
 @responses.activate
 def test_poll_traces_empty_when_no_traces():
     _mock_token()
-    responses.add(responses.GET, f"{QUERY}/traces", json={"traces": []}, status=200)
+    responses.add(responses.GET, f"{QUERY}/api/v1/traces", json={"traces": []}, status=200)
     assert poll_traces(_client(), _scope(), timeout_s=1) == []
 
 
 @responses.activate
 def test_poll_traces_raises_when_every_list_fails():
     _mock_token()
-    responses.add(responses.GET, f"{QUERY}/traces", json={"message": "a valid user token is required"}, status=401)
+    responses.add(responses.GET, f"{QUERY}/api/v1/traces", json={"message": "a valid user token is required"}, status=401)
     with pytest.raises(RuntimeError, match="401"):
         poll_traces(_client(), _scope(), timeout_s=1)
 

@@ -32,13 +32,14 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 // controlSettings are the keys the control part reads.
 var controlSettings = []modkit.Setting{
-	{Key: "otlp-endpoint", Description: "The shared plane's OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. Set it and query-url to have a shared plane, which every organization that connected no plane of its own uses; leave both unset for none."},
-	{Key: "query-url", Description: "The shared plane's observability-query URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. Set together with otlp-endpoint."},
-	{Key: "gateway-otlp-endpoint", Description: "The shared plane's OTel collector OTLP/gRPC address as AI gateways reach it, its port 4319: http://<host>:<port>, or https:// when TLS is in front of it, with no path, login, query or fragment (GET /api/v1/observability/setup). amp-api sends it, with a gateway key, to each gateway controller that accepts it. Unset, the setup leaves it out and gateways keep their own settings. Needs otlp-endpoint and query-url."},
+	{Key: "otlp_endpoint", Description: "The shared plane's OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. Set it and query_url to have a shared plane, which every organization that connected no plane of its own uses; leave both unset for none."},
+	{Key: "query_url", Description: "The shared plane's observability-query URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). Its base URL, without /api/v1, with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. Set together with otlp_endpoint."},
+	{Key: "gateway_otlp_endpoint", Description: "The shared plane's OTel collector OTLP/gRPC address as AI gateways reach it, its port 4319: http://<host>:<port>, or https:// when TLS is in front of it, with no path, login, query or fragment (GET /api/v1/observability/setup). amp-api sends it, with a gateway key, to each gateway controller that accepts it. Unset, the setup leaves it out and gateways keep their own settings. Needs otlp_endpoint and query_url."},
 }
 
 // baseURL is the URL setting key holds, "" when it is unset, with no
@@ -64,10 +65,13 @@ func checkBaseURL(key, raw string) (string, error) {
 		u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
 		return "", errors.New("must be an http(s) URL with no login, query or fragment")
 	}
-	if key == "otlp-endpoint" && strings.HasSuffix(u.Path, "/v1/traces") {
+	if key == "otlp_endpoint" && strings.HasSuffix(u.Path, "/v1/traces") {
 		return "", errors.New("must be the base URL, without /v1/traces")
 	}
-	if key == "query-url" && u.Scheme != "https" && !onThisMachine(u.Hostname()) {
+	if key == "query_url" && strings.HasSuffix(u.Path, "/api/v1") {
+		return "", errors.New("must be the base URL, without /api/v1")
+	}
+	if key == "query_url" && u.Scheme != "https" && !onThisMachine(u.Hostname()) {
 		return "", errors.New("must be https unless its host is this machine: localhost, a .localhost name or a loopback address")
 	}
 	return u.String(), nil
@@ -88,11 +92,11 @@ func envName(key string) string {
 	return "MODULE_OBSERVABILITY_" + strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(key))
 }
 
-// gatewayEndpoint is the gateway-otlp-endpoint setting, "" when unset: an
+// gatewayEndpoint is the gateway_otlp_endpoint setting, "" when unset: an
 // http(s) URL with a host and a port from 1 to 65535, and nothing else. An
 // error names the setting, never the URL.
 func gatewayEndpoint(config func(string) string) (string, error) {
-	const key = "gateway-otlp-endpoint"
+	const key = "gateway_otlp_endpoint"
 	raw := config(key)
 	if raw == "" {
 		return "", nil
@@ -137,14 +141,14 @@ type AgentSetup struct {
 	GatewayOTLPEndpoint string `json:"gatewayOtlpEndpoint,omitempty"`
 }
 
-// agentSetup is the shared plane from config: its addresses when otlp-endpoint
-// and query-url are set, or none when both are unset.
+// agentSetup is the shared plane from config: its addresses when otlp_endpoint
+// and query_url are set, or none when both are unset.
 func agentSetup(config func(string) string) (AgentSetup, error) {
-	otlp, err := baseURL(config, "otlp-endpoint")
+	otlp, err := baseURL(config, "otlp_endpoint")
 	if err != nil {
 		return AgentSetup{}, err
 	}
-	query, err := baseURL(config, "query-url")
+	query, err := baseURL(config, "query_url")
 	if err != nil {
 		return AgentSetup{}, err
 	}
@@ -155,12 +159,12 @@ func agentSetup(config func(string) string) (AgentSetup, error) {
 	switch {
 	case otlp == "" && query == "" && gateway != "":
 		return AgentSetup{}, fmt.Errorf("observability: %s is set with no shared plane: set %s and %s too, or unset it",
-			envName("gateway-otlp-endpoint"), envName("otlp-endpoint"), envName("query-url"))
+			envName("gateway_otlp_endpoint"), envName("otlp_endpoint"), envName("query_url"))
 	case otlp == "" && query == "":
 		return AgentSetup{Plane: setupNone}, nil
 	case otlp == "" || query == "":
 		return AgentSetup{}, fmt.Errorf("observability: set both %s and %s for a shared plane, or neither for none",
-			envName("otlp-endpoint"), envName("query-url"))
+			envName("otlp_endpoint"), envName("query_url"))
 	}
 	return AgentSetup{Plane: setupShared, OTLPEndpoint: otlp, QueryURL: query, GatewayOTLPEndpoint: gateway}, nil
 }
@@ -220,7 +224,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// writeError writes an error body with status.
+// writeError writes the core's error body with status: msg and the status's code.
 func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": http.StatusText(status), "message": msg})
+	httpx.WriteErrorResponse(w, status, msg)
 }

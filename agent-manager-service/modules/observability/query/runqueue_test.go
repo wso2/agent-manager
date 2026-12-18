@@ -122,7 +122,7 @@ func TestOneRunOfAMonitorAtATime(t *testing.T) {
 		mean := 750_000
 		hour := clock.now().UTC().Truncate(time.Hour)
 		totals := []runTotalRow{{
-			OrgID: orgOne, RunID: older, DisplayName: "Speed", SpanLabel: "planner", Hour: hour, Identifier: "latency_performance", Level: "agent",
+			OrgID: orgOne, RunID: older, Name: "Speed", SpanLabel: "planner", Hour: hour, Identifier: "latency_performance", Level: "agent",
 			Total: 4, Skipped: 1, MeanPPM: &mean,
 		}}
 		require.ErrorIs(t, q.finish(ctx, older, "not-its-lease", runSuccess, "", totals), errNotHeld)
@@ -224,18 +224,18 @@ func TestRunTotalsAddUpPerEvaluator(t *testing.T) {
 	ppm := func(v int) *int { return &v }
 	hour := testNow.Truncate(time.Hour)
 	got := byEvaluator([]runTotalRow{
-		{DisplayName: "Tone", SpanLabel: "planner", Hour: hour, Identifier: "tone", Level: "agent", Total: 3, Skipped: 1, MeanPPM: ppm(500_000)},
-		{DisplayName: "Tone", SpanLabel: "writer", Hour: hour, Identifier: "tone", Level: "agent", Total: 6, Failed: 2, MeanPPM: ppm(1_000_000)},
-		{DisplayName: "Tone", SpanLabel: "writer", Hour: hour.Add(time.Hour), Identifier: "tone", Level: "agent", Total: 2, Skipped: 2},
-		{DisplayName: "Speed", Hour: hour, Identifier: "latency_performance", Level: "trace", Total: 1, Failed: 1},
+		{Name: "Tone", SpanLabel: "planner", Hour: hour, Identifier: "tone", Level: "agent", Total: 3, Skipped: 1, MeanPPM: ppm(500_000)},
+		{Name: "Tone", SpanLabel: "writer", Hour: hour, Identifier: "tone", Level: "agent", Total: 6, Failed: 2, MeanPPM: ppm(1_000_000)},
+		{Name: "Tone", SpanLabel: "writer", Hour: hour.Add(time.Hour), Identifier: "tone", Level: "agent", Total: 2, Skipped: 2},
+		{Name: "Speed", Hour: hour, Identifier: "latency_performance", Level: "trace", Total: 1, Failed: 1},
 	})
 	require.Len(t, got, 2)
 	require.NotNil(t, got[0].Mean)
 	assert.InDelta(t, (0.5*2+1.0*4)/6, *got[0].Mean, 1e-9)
 	got[0].Mean = nil
 	assert.Equal(t, []evaluatorTotal{
-		{DisplayName: "Tone", Identifier: "tone", Level: "agent", Total: 11, Skipped: 3, Failed: 2},
-		{DisplayName: "Speed", Identifier: "latency_performance", Level: "trace", Total: 1, Failed: 1},
+		{Name: "Tone", Identifier: "tone", Level: "agent", Total: 11, Skipped: 3, Failed: 2},
+		{Name: "Speed", Identifier: "latency_performance", Level: "trace", Total: 1, Failed: 1},
 	}, got)
 }
 

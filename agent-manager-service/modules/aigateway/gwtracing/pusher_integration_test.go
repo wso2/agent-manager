@@ -37,7 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwkey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
@@ -125,7 +125,7 @@ func (noDefaultOrg) DefaultOrgID(context.Context) string { return "" }
 type replica struct {
 	hub     *eventhub.SQLBackend
 	manager *websocket.Manager
-	keys    *gwspankey.Service
+	keys    *gwkey.Service
 	pusher  *Pusher
 }
 
@@ -141,7 +141,7 @@ func newReplica(t *testing.T, iss *issuer, on bool, log *slog.Logger) *replica {
 	t.Cleanup(func() { _ = hub.Close() })
 	manager := websocket.NewManager(websocket.DefaultManagerConfig(), hub)
 	t.Cleanup(manager.Shutdown)
-	keys := gwspankey.NewService(db.GetDB(), gwconfig.Settings{}, noDefaultOrg{}, log)
+	keys := gwkey.NewService(db.GetDB(), gwconfig.Settings{}, noDefaultOrg{}, log)
 	keys.Use(func() (spankeyv1.GatewayIssuer, bool) { return iss, on })
 	keys.UseChanged(gwsvc.NewGatewayEventsService(hub).PublishTracingChanged)
 	pusher := New(keys, log)

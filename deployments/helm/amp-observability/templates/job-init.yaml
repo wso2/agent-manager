@@ -146,6 +146,8 @@ spec:
               save {{ $s.migrate }} migrate
               save {{ $s.store }} store
               save {{ $s.collector }} collector
+              # The runners' copy of the runner token, which only runner pods mount.
+              save {{ $s.runner }} runner
               # The signing key every observability-query copy mounts, and
               # the encryption key of the judge keys it stores, made once and
               # never replaced: a new signing key fails every span key signed

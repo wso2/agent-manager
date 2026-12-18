@@ -16,7 +16,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package gwspankey
+package gwkey
 
 import (
 	"bytes"
@@ -122,7 +122,7 @@ func (f *fakeIssuer) GatewayKey(ctx context.Context, req spankeyv1.GatewayKeyReq
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	tok := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{
-		"iss": obsproto.GatewayKeyIssuer, "aud": obsproto.GatewayKeyAudience, "sub": req.GatewayID, "org_id": req.OrgID,
+		"iss": obsproto.KeyIssuer, "aud": obsproto.GatewayKeyAudience, "sub": req.GatewayID, "org_id": req.OrgID,
 		"jti": id, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
 	})
 	tok.Header["kid"] = id
@@ -170,7 +170,7 @@ func (f *fakeIssuer) verifies(token string) (jwt.MapClaims, bool) {
 			return nil, errors.New("unknown kid")
 		}
 		return k.public, nil
-	}, jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.GatewayKeyIssuer), jwt.WithAudience(obsproto.GatewayKeyAudience))
+	}, jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.KeyIssuer), jwt.WithAudience(obsproto.GatewayKeyAudience))
 	return claims, err == nil
 }
 
@@ -339,8 +339,8 @@ func TestWithObservabilityOffNoKeyIsMadeOrCancelled(t *testing.T) {
 	issuer := newFakeIssuer()
 	made, err := newService(t, gwconfig.DefaultGateway{}, "", issuer).Make(ctx, org, gw.UUID.String())
 	require.NoError(t, err)
-	keyFile := filepath.Join(t.TempDir(), "span-key")
-	off := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org, nil)
+	keyFile := filepath.Join(t.TempDir(), "gateway-key")
+	off := newService(t, gwconfig.DefaultGateway{Name: gw.Name, KeyFile: keyFile}, org, nil)
 
 	_, err = off.Make(ctx, org, gw.UUID.String())
 	assert.ErrorIs(t, err, ErrObservabilityOff)
@@ -445,8 +445,8 @@ func TestTheRegisteredGatewayGetsOneKeyKeptAcrossRestartsAndANewOneAfterACancel(
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
-	keyFile := filepath.Join(t.TempDir(), "span-key")
-	bundled := gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}
+	keyFile := filepath.Join(t.TempDir(), "gateway-key")
+	bundled := gwconfig.DefaultGateway{Name: gw.Name, KeyFile: keyFile}
 	issuer := newFakeIssuer()
 	svc := newService(t, bundled, org, issuer)
 
@@ -485,13 +485,13 @@ func TestTheRegisteredGatewayGetsOneKeyKeptAcrossRestartsAndANewOneAfterACancel(
 func TestTheRegisteredGatewayGetsItsKeySoonAfterTheDataPlaneAnswers(t *testing.T) {
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
-	keyFile := filepath.Join(t.TempDir(), "span-key")
+	keyFile := filepath.Join(t.TempDir(), "gateway-key")
 	core := &laterOrg{}
 	core.org.Store(org)
 	issuer := newFakeIssuer()
 	issuer.set(spankeyv1.ErrNoAnswer)
 	var logs syncBuffer
-	svc := NewService(db.GetDB(), gwconfig.Settings{DefaultGateway: gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}},
+	svc := NewService(db.GetDB(), gwconfig.Settings{DefaultGateway: gwconfig.DefaultGateway{Name: gw.Name, KeyFile: keyFile}},
 		core, slog.New(slog.NewTextHandler(&logs, nil)))
 	svc.Use(func() (spankeyv1.GatewayIssuer, bool) { return issuer, true })
 	svc.every, svc.retry = time.Hour, 20*time.Millisecond
@@ -525,7 +525,7 @@ func TestStartDoesNotWaitForTheDataPlane(t *testing.T) {
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
 	issuer := newFakeIssuer()
 	issuer.block = make(chan struct{})
-	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: filepath.Join(t.TempDir(), "span-key")}, org, issuer)
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, KeyFile: filepath.Join(t.TempDir(), "gateway-key")}, org, issuer)
 	ctx, cancel := context.WithCancel(context.Background())
 
 	started := make(chan error, 1)
@@ -544,9 +544,9 @@ func TestTheRegisteredGatewaysKeyIsSkippedWhenItsFolderIsMissing(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
-	keyFile := filepath.Join(t.TempDir(), "missing", "span-key")
+	keyFile := filepath.Join(t.TempDir(), "missing", "gateway-key")
 	issuer := newFakeIssuer()
-	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org, issuer)
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, KeyFile: keyFile}, org, issuer)
 
 	require.NoError(t, svc.EnsureBundled(ctx))
 	_, err := os.Stat(keyFile)
@@ -558,10 +558,10 @@ func TestTheRegisteredGatewaysKeyIsSkippedWhenItsFolderIsMissing(t *testing.T) {
 func TestStartTriesTheRegisteredGatewaysKeyAgainUntilItIsMade(t *testing.T) {
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
-	keyFile := filepath.Join(t.TempDir(), "span-key")
+	keyFile := filepath.Join(t.TempDir(), "gateway-key")
 	core := &laterOrg{}
 	issuer := newFakeIssuer()
-	svc := NewService(db.GetDB(), gwconfig.Settings{DefaultGateway: gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}},
+	svc := NewService(db.GetDB(), gwconfig.Settings{DefaultGateway: gwconfig.DefaultGateway{Name: gw.Name, KeyFile: keyFile}},
 		core, slog.Default())
 	svc.Use(func() (spankeyv1.GatewayIssuer, bool) { return issuer, true })
 	svc.every = 20 * time.Millisecond
@@ -587,9 +587,9 @@ func TestStartTriesTheRegisteredGatewaysKeyAgainUntilItIsMade(t *testing.T) {
 func TestStartReplacesACancelledKeyOnALaterRound(t *testing.T) {
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
-	keyFile := filepath.Join(t.TempDir(), "span-key")
+	keyFile := filepath.Join(t.TempDir(), "gateway-key")
 	issuer := newFakeIssuer()
-	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org, issuer)
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, KeyFile: keyFile}, org, issuer)
 	svc.every = 20 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() {
@@ -643,12 +643,12 @@ func TestARegisteredGatewayThatIsGoneGetsNoKeyAndLogsNothing(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
-	keyFile := filepath.Join(t.TempDir(), "span-key")
+	keyFile := filepath.Join(t.TempDir(), "gateway-key")
 	core := &laterOrg{}
 	core.org.Store(org)
 	var logs syncBuffer
 	issuer := newFakeIssuer()
-	svc := NewService(db.GetDB(), gwconfig.Settings{DefaultGateway: gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}},
+	svc := NewService(db.GetDB(), gwconfig.Settings{DefaultGateway: gwconfig.DefaultGateway{Name: gw.Name, KeyFile: keyFile}},
 		core, slog.New(slog.NewTextHandler(&logs, nil)))
 	svc.Use(func() (spankeyv1.GatewayIssuer, bool) { return issuer, true })
 	require.NoError(t, svc.EnsureBundled(ctx))
@@ -683,9 +683,9 @@ func TestTheRegisteredGatewaysKeyIsNotMadeWhenItsFolderCannotBeChecked(t *testin
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
 	notAFolder := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(notAFolder, nil, 0o600))
-	keyFile := filepath.Join(notAFolder, "folder", "span-key")
+	keyFile := filepath.Join(notAFolder, "folder", "gateway-key")
 	issuer := newFakeIssuer()
-	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org, issuer)
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, KeyFile: keyFile}, org, issuer)
 
 	err := svc.EnsureBundled(ctx)
 	require.Error(t, err, "only a missing folder is skipped")
@@ -698,9 +698,9 @@ func TestTheRegisteredGatewaysKeyFileIsNotReplacedWhenItCannotBeRead(t *testing.
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
-	keyFile := filepath.Join(t.TempDir(), "span-key")
+	keyFile := filepath.Join(t.TempDir(), "gateway-key")
 	issuer := newFakeIssuer()
-	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org, issuer)
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, KeyFile: keyFile}, org, issuer)
 	require.NoError(t, svc.EnsureBundled(ctx))
 	// A link to itself in the key file's place: a file no one, root included, can read.
 	require.NoError(t, os.Remove(keyFile))
@@ -722,7 +722,7 @@ func TestAKeyTheRegisteredGatewayCouldNotBeGivenIsCancelled(t *testing.T) {
 	// A name so long that the temporary file beside it cannot be made, so the key cannot be written.
 	keyFile := filepath.Join(t.TempDir(), strings.Repeat("k", 250))
 	issuer := newFakeIssuer()
-	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org, issuer)
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, KeyFile: keyFile}, org, issuer)
 
 	require.Error(t, svc.EnsureBundled(ctx))
 	assert.Empty(t, listed(t, svc, org, gw.UUID.String()))
@@ -779,7 +779,7 @@ func TestASentKeyReplacesOnlySentKeys(t *testing.T) {
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
 	issuer := newFakeIssuer()
 	issuer.endpoint = "http://otel-collector:4319"
-	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: filepath.Join(t.TempDir(), "span-key")}, org, issuer)
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, KeyFile: filepath.Join(t.TempDir(), "gateway-key")}, org, issuer)
 	_, err := svc.Make(ctx, org, gw.UUID.String())
 	require.NoError(t, err)
 	require.NoError(t, svc.EnsureBundled(ctx))
@@ -828,10 +828,10 @@ func TestWithNoPlaneTheRegisteredGatewayGetsNoKey(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
-	keyFile := filepath.Join(t.TempDir(), "span-key")
+	keyFile := filepath.Join(t.TempDir(), "gateway-key")
 	issuer := newFakeIssuer()
 	issuer.set(spankeyv1.ErrNoPlane)
-	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org, issuer)
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, KeyFile: keyFile}, org, issuer)
 
 	require.NoError(t, svc.EnsureBundled(ctx), "no plane is nothing to retry")
 	assert.NoFileExists(t, keyFile)

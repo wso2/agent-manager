@@ -79,7 +79,7 @@ func evaluationTools(reg toolRegistrar, e evaluation) {
 		Description: "Lists the evaluators monitors can score traces with: the organization's custom evaluators, then the built-in ones, " +
 			"each with its identifier, level, tags and the settings it takes.",
 		InputSchema: objectSchema(map[string]any{
-			"limit":    map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "description": "The most evaluators to return; 20 by default."},
+			"limit":    map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "description": "The most evaluators to return; 50 by default."},
 			"offset":   map[string]any{"type": "integer", "minimum": 0, "description": "Evaluators to skip, for the next page."},
 			"source":   map[string]any{"type": "string", "enum": []string{"all", "builtin", "custom"}, "description": "Built-in or custom evaluators only; all by default."},
 			"provider": stringProperty("Only evaluators of this provider, such as custom_llm_judge or custom_code."),

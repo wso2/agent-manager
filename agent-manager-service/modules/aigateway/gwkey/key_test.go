@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package gwspankey
+package gwkey
 
 import (
 	"encoding/base64"
@@ -40,7 +40,7 @@ func TestKeyIDReadsTheHeaderKid(t *testing.T) {
 
 func TestWriteFileReplacesTheFileWithItsMode(t *testing.T) {
 	dir := t.TempDir()
-	file := filepath.Join(dir, "span-key")
+	file := filepath.Join(dir, "gateway-key")
 	require.NoError(t, writeFile(file, []byte("one"), 0o600))
 	require.NoError(t, writeFile(file, []byte("two"), keyFileMode))
 	got, err := os.ReadFile(file)
@@ -53,6 +53,6 @@ func TestWriteFileReplacesTheFileWithItsMode(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, entries, 1, "no temporary file is left behind")
 
-	err = writeFile(filepath.Join(dir, "missing", "span-key"), []byte("x"), keyFileMode)
+	err = writeFile(filepath.Join(dir, "missing", "gateway-key"), []byte("x"), keyFileMode)
 	assert.ErrorIs(t, err, errNoFolder)
 }

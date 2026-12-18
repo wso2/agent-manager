@@ -59,7 +59,7 @@ func testGatewayKey() GatewayKey {
 // does: ES256, the gateway issuer and audience, and not expired.
 func verifyGatewayKey(key string, keys map[string]*ecdsa.PublicKey) (jwt.MapClaims, error) {
 	c := jwt.MapClaims{}
-	_, err := jwt.NewParser(jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.GatewayKeyIssuer),
+	_, err := jwt.NewParser(jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.KeyIssuer),
 		jwt.WithAudience(obsproto.GatewayKeyAudience), jwt.WithExpirationRequired()).
 		ParseWithClaims(key, c, func(t *jwt.Token) (any, error) {
 			kid, _ := t.Header["kid"].(string)
@@ -116,7 +116,7 @@ func TestGatewayKeyVerifiesAtTheKeysURLAndNamesItsGateway(t *testing.T) {
 			t.Fatalf("the gateway key doesn't verify against the keys URL: %v", err)
 		}
 		want := jwt.MapClaims{
-			"iss": obsproto.GatewayKeyIssuer, "aud": obsproto.GatewayKeyAudience, "sub": gwOne, "org_id": gwOrg, "jti": k.ID,
+			"iss": obsproto.KeyIssuer, "aud": obsproto.GatewayKeyAudience, "sub": gwOne, "org_id": gwOrg, "jti": k.ID,
 			"iat": float64(now.Unix()), "nbf": float64(now.Unix()), "exp": float64(now.Add(100 * 365 * 24 * time.Hour).Unix()),
 		}
 		if !reflect.DeepEqual(claims, want) {
@@ -147,8 +147,8 @@ func TestEachPortRefusesTheOthersKeys(t *testing.T) {
 	}
 	_, body := keysURL(t, s)
 	keys := publicKeys(t, body)
-	if _, err := verifyAgentKey(gatewayKey, keys); !errors.Is(err, jwt.ErrTokenInvalidIssuer) {
-		t.Errorf("a gateway key on the agent port: %v, want the issuer refused", err)
+	if _, err := verifyAgentKey(gatewayKey, keys); !errors.Is(err, jwt.ErrTokenInvalidAudience) {
+		t.Errorf("a gateway key on the agent port: %v, want the audience refused", err)
 	}
 	if _, err := verifyGatewayKey(agentKey, keys); !errors.Is(err, jwt.ErrTokenInvalidIssuer) && !errors.Is(err, jwt.ErrTokenInvalidAudience) {
 		t.Errorf("an agent key on the gateway port: %v, want it refused", err)

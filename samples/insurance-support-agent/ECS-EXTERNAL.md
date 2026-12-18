@@ -38,7 +38,7 @@ cd agent-manager/samples/insurance-support-agent
 
 1. In Agent Manager, open your project, choose **Add Agent**, select
    **Externally-Hosted Agent**, and register **Insurance Support Agent**.
-2. In **Setup Agent**, select a token duration, choose **Generate**, and copy
+2. In **Configure instrumentation**, select a token duration, choose **Generate**, and copy
    the telemetry token and `AMP_OTEL_ENDPOINT`.
 3. Register and attach the Bedrock provider using the linked guide. Keep its
    upstream Bedrock credential in the provider; copy the agent's gateway URL/key.

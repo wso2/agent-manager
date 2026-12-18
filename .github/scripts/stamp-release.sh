@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # stamp-release.sh — stamp a release version into the Compose bundle.
 #
-# Pins deployments/compose/.env.example and the Helm chart to the release's
-# images, writes the AI Gateway tag (deployments/gateway-version) into every
-# file that runs the gateway, sets both Helm charts' version to the release's,
+# Pins deployments/compose/.env.example and the Helm charts to the release's
+# images (amp-api, amp-observability and amp-evaluation-runner), writes the
+# AI Gateway tag (deployments/gateway-version) into every file that runs the
+# gateway, sets both Helm charts' version to the release's,
 # and points the console's documentation links (console.docs_url in
 # deployments/compose/amp.yaml, console.docsUrl in the chart's values.yaml) at
 # the docs version this release ships with (release candidates and nightlies

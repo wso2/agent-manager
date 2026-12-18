@@ -55,7 +55,6 @@ func (f *Factory) traces(ctx context.Context, project, agent string) (*observers
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return observersvc.NewClient(queryURL,
 		observersvc.WithHTTPClient(&hc),
-		observersvc.WithAPIPrefix(""),
 		observersvc.WithAgent(projectID, agentID),
 		observersvc.WithRequestEditor(func(_ context.Context, req *http.Request) error {
 			req.Header.Set("Authorization", "Bearer "+token)

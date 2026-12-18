@@ -28,7 +28,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: [secrets]
-    resourceNames: [{{ $s.query }}, {{ $s.migrate }}, {{ $s.store }}, {{ $s.collector }}]
+    resourceNames: [{{ $s.query }}, {{ $s.migrate }}, {{ $s.store }}, {{ $s.collector }}, {{ $s.runner }}]
     verbs: [get, patch]
   {{- if not .Values.clickhouse.bundled }}
   - apiGroups: [""]

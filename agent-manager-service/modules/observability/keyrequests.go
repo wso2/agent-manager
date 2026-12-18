@@ -165,6 +165,9 @@ func (k keyRequests) agentKey(ctx context.Context, req spankeyv1.AgentKeyRequest
 			"request", row.ID, "org", ask.OrgID, "agent", ask.AgentID, "error", err)
 		return spankeyv1.Key{}, agent, errors.New("the data plane returned a key for another agent")
 	}
+	if !key.ExpiresAt.After(dbx.Now()) {
+		return spankeyv1.Key{}, agent, fmt.Errorf("%w: the span key ran out before it arrived; ask for a longer lifetime", spankeyv1.ErrInvalid)
+	}
 	k.log.InfoContext(ctx, "observability: made a span key", "request", row.ID, "org", ask.OrgID,
 		"project", ask.Project, "agent", ask.Agent, "expiresAt", key.ExpiresAt)
 	return key, agent, nil
@@ -272,14 +275,14 @@ func checkKey(token string, ask obsproto.KeySign) (spankeyv1.Key, error) {
 		jwt.RegisteredClaims
 		OrgID       string `json:"org_id"`
 		ProjectUID  string `json:"project_uid"`
-		AgentUID    string `json:"component_uid"`
+		AgentUID    string `json:"agent_uid"`
 		Environment string `json:"environment_uid"`
 	}
 	if _, _, err := jwt.NewParser().ParseUnverified(token, &c); err != nil {
 		return spankeyv1.Key{}, errors.New("not a JWT")
 	}
 	if c.OrgID != ask.OrgID || c.ProjectUID != ask.ProjectID || c.AgentUID != ask.AgentID ||
-		c.Environment != ask.EnvironmentID || c.Issuer != obsproto.AgentKeyIssuer || c.IssuedAt == nil || c.ExpiresAt == nil {
+		c.Environment != ask.EnvironmentID || c.Issuer != obsproto.KeyIssuer || c.IssuedAt == nil || c.ExpiresAt == nil {
 		return spankeyv1.Key{}, errors.New("its claims don't match the request")
 	}
 	return spankeyv1.Key{Token: token, IssuedAt: c.IssuedAt.Time, ExpiresAt: c.ExpiresAt.Time}, nil

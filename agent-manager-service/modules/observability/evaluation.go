@@ -20,7 +20,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -159,7 +161,7 @@ func evaluationRoutes(rt modkit.Runtime, copy settingsCopy) {
 		{http.MethodGet, monitors, PermMonitorRead, e.listMonitors, nil},
 		{http.MethodPost, monitors, PermMonitorCreate, e.createMonitor, nil},
 		{http.MethodGet, monitor, PermMonitorRead, e.getMonitor, nil},
-		{http.MethodPatch, monitor, PermMonitorUpdate, e.updateMonitor, nil},
+		{http.MethodPut, monitor, PermMonitorUpdate, e.updateMonitor, nil},
 		{http.MethodDelete, monitor, PermMonitorDelete, e.deleteMonitor, nil},
 		{http.MethodPost, monitor + "/start", PermMonitorExecute, e.startMonitor, []modkit.RouteOption{modkit.Audit(ActionMonitorStart)}},
 		{http.MethodPost, monitor + "/stop", PermMonitorExecute, e.stopMonitor, []modkit.RouteOption{modkit.Audit(ActionMonitorStop)}},
@@ -193,23 +195,28 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// page reads limit and offset: limit 20 unless given, at most 100.
-func page(r *http.Request) (limit, offset int, ok bool) {
-	limit, offset = 20, 0
+// Paging as the core's lists page: limit 1 to 100, 50 by default.
+const (
+	defaultLimit = 50
+	maxLimit     = 100
+)
+
+// page reads a list's limit and offset as the core does, answering 400 for one out of range.
+func page(w http.ResponseWriter, r *http.Request) (limit, offset int, ok bool) {
+	limit = defaultLimit
 	q := r.URL.Query()
+	var err error
 	if s := q.Get("limit"); s != "" {
-		n, err := strconv.Atoi(s)
-		if err != nil || n < 1 {
+		if limit, err = strconv.Atoi(s); err != nil || limit < 1 || limit > maxLimit {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("Invalid limit parameter: must be between 1 and %d", maxLimit))
 			return 0, 0, false
 		}
-		limit = min(n, 100)
 	}
 	if s := q.Get("offset"); s != "" {
-		n, err := strconv.Atoi(s)
-		if err != nil || n < 0 {
+		if offset, err = strconv.Atoi(s); err != nil || offset < 0 || offset > math.MaxInt32 {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("Invalid offset parameter: must be between 0 and %d", math.MaxInt32))
 			return 0, 0, false
 		}
-		offset = n
 	}
 	return limit, offset, true
 }

@@ -250,8 +250,9 @@ func RenderCollectorConfig(cfg Config) ([]byte, error) {
 func render(name, text string, data any) ([]byte, error) {
 	tmpl, err := template.New(name).Option("missingkey=error").Funcs(template.FuncMap{
 		"q": initfiles.Quote, "indent": indent, "labelClaims": labelClaims,
-		"agentKeyIssuer": func() string { return obsproto.AgentKeyIssuer },
-		"gateway":        func() gatewayKey { return gatewayKeySpec },
+		"keyIssuer":        func() string { return obsproto.KeyIssuer },
+		"agentKeyAudience": func() string { return obsproto.AgentKeyAudience },
+		"gateway":          func() gatewayKey { return gatewayKeySpec },
 	}).Parse(text)
 	if err != nil {
 		return nil, err
@@ -269,7 +270,7 @@ type gatewayKey struct{ Issuer, Audience, Mark string }
 
 // gatewayKeySpec is the gateway key observability-query signs.
 var gatewayKeySpec = gatewayKey{
-	Issuer: obsproto.GatewayKeyIssuer, Audience: obsproto.GatewayKeyAudience, Mark: store.AttrSpanSource,
+	Issuer: obsproto.KeyIssuer, Audience: obsproto.GatewayKeyAudience, Mark: store.AttrSpanSource,
 }
 
 // labelClaim is a label the collector sets and the agent key claim it is set
@@ -313,13 +314,34 @@ func privateDir(dir string, o *initfiles.Owner) error {
 	return os.Chmod(dir, 0o700)
 }
 
-// renderSettings writes a settings file: one key per setting.
+// renderSettings writes a settings file as observability.yaml is written:
+// each dotted key nested under its section.
 func renderSettings(settings map[string]string) ([]byte, error) {
-	body, err := yaml.Marshal(settings)
-	if err != nil {
+	nested := map[string]any{}
+	for k, v := range settings {
+		section, name, ok := strings.Cut(k, ".")
+		if !ok {
+			nested[k] = v
+			continue
+		}
+		names, _ := nested[section].(map[string]string)
+		if names == nil {
+			names = map[string]string{}
+			nested[section] = names
+		}
+		names[name] = v
+	}
+	var body bytes.Buffer
+	body.WriteString("# Written by amp-observability init. No passwords.\n")
+	enc := yaml.NewEncoder(&body)
+	enc.SetIndent(2)
+	if err := enc.Encode(nested); err != nil {
 		return nil, err
 	}
-	return append([]byte("# Written by amp-observability init. No passwords.\n"), body...), nil
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return body.Bytes(), nil
 }
 
 // holdsNone refuses content that holds one of the passwords.

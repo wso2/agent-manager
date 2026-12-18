@@ -748,7 +748,7 @@ func TestQueryServiceReadsOnlyTheTokensOrganization(t *testing.T) {
 	for want, s := range map[string]struct{ org, agent string }{
 		"qs-acme-bot": {"qs-acme", "bot"}, "qs-acme-pal": {"qs-acme", "pal"}, "qs-other-bot": {"qs-other", "bot"},
 	} {
-		code, body := get("/traces?"+ids(s.agent)+window, tokens[s.org])
+		code, body := get("/api/v1/traces?"+ids(s.agent)+window, tokens[s.org])
 		var list struct {
 			Traces []struct {
 				TraceID string `json:"traceId"`
@@ -757,22 +757,22 @@ func TestQueryServiceReadsOnlyTheTokensOrganization(t *testing.T) {
 		if err := json.Unmarshal(body, &list); err != nil || code != http.StatusOK || len(list.Traces) != 1 || list.Traces[0].TraceID != want {
 			t.Errorf("%s's %s listed %d %s, want only %s", s.org, s.agent, code, body, want)
 		}
-		if code, body := get("/traces/"+want+"/spans/root?"+ids(s.agent), tokens[s.org]); code != http.StatusOK {
+		if code, body := get("/api/v1/traces/"+want+"/spans/root?"+ids(s.agent), tokens[s.org]); code != http.StatusOK {
 			t.Errorf("%s's own span: %d %s", want, code, body)
 		}
 	}
 	for name, c := range map[string]struct{ path, token string }{
-		"org A's token, org B's span": {"/traces/qs-other-bot/spans/root?" + ids("bot"), tokens["qs-acme"]},
-		"one agent, another's span":   {"/traces/qs-acme-pal/spans/root?" + ids("bot"), tokens["qs-acme"]},
+		"org A's token, org B's span": {"/api/v1/traces/qs-other-bot/spans/root?" + ids("bot"), tokens["qs-acme"]},
+		"one agent, another's span":   {"/api/v1/traces/qs-acme-pal/spans/root?" + ids("bot"), tokens["qs-acme"]},
 	} {
 		if code, _ := get(c.path, c.token); code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", name, code)
 		}
 	}
-	if code, body := get("/traces?"+ids("pal")+window, tokens["qs-other"]); code != http.StatusOK || strings.Contains(string(body), "qs-") {
+	if code, body := get("/api/v1/traces?"+ids("pal")+window, tokens["qs-other"]); code != http.StatusOK || strings.Contains(string(body), "qs-") {
 		t.Errorf("org B's token, org A's agent: %d %s, want no traces", code, body)
 	}
-	if code, _ := get("/traces?"+ids("bot")+window, core.Sign(t, querytest.Heartbeat("qs-acme", now))); code != http.StatusUnauthorized {
+	if code, _ := get("/api/v1/traces?"+ids("bot")+window, core.Sign(t, querytest.Heartbeat("qs-acme", now))); code != http.StatusUnauthorized {
 		t.Errorf("a heartbeat token: %d, want 401", code)
 	}
 }
@@ -849,7 +849,7 @@ func TestQueryServiceFiltersAndPages(t *testing.T) {
 	}
 	list := func(query, token string) page {
 		t.Helper()
-		code, body := get("/traces?"+window+"&"+query, token)
+		code, body := get("/api/v1/traces?"+window+"&"+query, token)
 		var p page
 		if err := json.Unmarshal(body, &p); err != nil || code != http.StatusOK {
 			t.Fatalf("list %s = %d %s", query, code, body)
@@ -885,7 +885,7 @@ func TestQueryServiceFiltersAndPages(t *testing.T) {
 		t.Errorf("paged %v, want every trace once, newest first", all)
 	}
 	cursor := list("limit=1", acme).Pagination.NextCursor
-	if code, body := get("/traces?"+window+"&limit=1&cursor="+url.QueryEscape(cursor), other); code != http.StatusBadRequest ||
+	if code, body := get("/api/v1/traces?"+window+"&limit=1&cursor="+url.QueryEscape(cursor), other); code != http.StatusBadRequest ||
 		!strings.Contains(string(body), "invalid cursor") {
 		t.Errorf("org A's cursor with org B's token = %d %s, want 400 invalid cursor", code, body)
 	}

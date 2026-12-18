@@ -88,7 +88,7 @@ services:
     user: *query-user
     command: ["serve", "--config", "/amp/query/settings.yaml"]
     environment:
-      MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE: /amp/query/reader-password
+      MODULE_OBSERVABILITY_CLICKHOUSE_READER_PASSWORD_FILE: /amp/query/reader-password
       MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE: /amp/query/cleaner-password
       MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE: /amp/query/scorer-password
       # Agent Manager's certificate is checked against the system store plus
@@ -108,7 +108,7 @@ services:
       # Its signing key folder: the image makes it 0700 for its user, and no
       # other container mounts it.
       - observability-signing:/amp/signing
-      # Its own database, a SQLite file unless query.database-url names a
+      # Its own database, a SQLite file unless query.database_url names a
       # PostgreSQL one: the copy of the evaluation settings, the schedule and
       # the runs. No other container mounts it. Back it up.
       - observability-data:/amp/data

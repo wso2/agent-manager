@@ -9,9 +9,11 @@ agentManager:
   credential:
     existingSecret: observability-query-credential
 config:
-  clickhouse.url: https://clickhouse.example.com:8443
-  clickhouse.ttl-days: 14
-  query.core-host: amp.example.com
+  clickhouse:
+    url: https://clickhouse.example.com:8443
+    ttl_days: 14
+  query:
+    core_host: amp.example.com
 query:
   ingress:
     enabled: true

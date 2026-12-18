@@ -36,6 +36,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 // console is the origin the tests allow.
@@ -86,7 +87,7 @@ func listed(t *testing.T, w *httptest.ResponseRecorder) []string {
 		t.Fatal(err)
 	}
 	var ids []string
-	for _, tr := range resp.Traces {
+	for _, tr := range resp.List {
 		ids = append(ids, tr.TraceID)
 	}
 	return ids
@@ -102,10 +103,10 @@ const (
 func routes(org, agent string) map[string]string {
 	ids := "projectId=shop-id&agentId=" + agent + "-id"
 	return map[string]string{
-		"list":   "/traces?" + ids + "&" + testWindow,
-		"export": "/traces/export?" + ids + "&" + testWindow,
-		"spans":  "/traces/" + org + "-" + agent + "/spans?" + ids + "&" + testWindow,
-		"span":   "/traces/" + org + "-" + agent + "/spans/" + org + "-" + agent + "-span?" + ids,
+		"list":   apiPrefix + "/traces?" + ids + "&" + testWindow,
+		"export": apiPrefix + "/traces/export?" + ids + "&" + testWindow,
+		"spans":  apiPrefix + "/traces/" + org + "-" + agent + "/spans?" + ids + "&" + testWindow,
+		"span":   apiPrefix + "/traces/" + org + "-" + agent + "/spans/" + org + "-" + agent + "-span?" + ids,
 	}
 }
 
@@ -147,10 +148,10 @@ func TestReadsNeedAUserToken(t *testing.T) {
 func TestReadsWaitForTheFirstKeys(t *testing.T) {
 	srv, core, _ := testServer(t)
 	srv.users.Keys = NewKeys()
-	if w := get(srv, "/traces?"+bot+"&"+testWindow, userToken(t, core, "acme")); w.Code != http.StatusServiceUnavailable {
+	if w := get(srv, apiPrefix+"/traces?"+bot+"&"+testWindow, userToken(t, core, "acme")); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("a read before any keys: %d, want 503", w.Code)
 	}
-	if w := get(srv, "/traces?"+bot+"&"+testWindow, ""); w.Code != http.StatusUnauthorized {
+	if w := get(srv, apiPrefix+"/traces?"+bot+"&"+testWindow, ""); w.Code != http.StatusUnauthorized {
 		t.Errorf("no token before any keys: %d, want 401", w.Code)
 	}
 }
@@ -167,18 +168,18 @@ func TestATokenReadsOnlyItsOrganization(t *testing.T) {
 		{other, bot, "other-bot"},
 		{acme, bot + "&organization=other&orgId=other-id&ouId=other-id", "acme-bot"},
 	} {
-		if got := listed(t, get(srv, "/traces?"+tc.query+"&"+testWindow, tc.token)); !slices.Equal(got, []string{tc.want}) {
+		if got := listed(t, get(srv, apiPrefix+"/traces?"+tc.query+"&"+testWindow, tc.token)); !slices.Equal(got, []string{tc.want}) {
 			t.Errorf("%s listed %v, want only %s", tc.query, got, tc.want)
 		}
 	}
 	for _, query := range []string{pal, "projectId=mall-id&agentId=bot-id", "projectId=shop-id&agentId=nobody"} {
-		if got := listed(t, get(srv, "/traces?"+query+"&"+testWindow, other)); len(got) != 0 {
+		if got := listed(t, get(srv, apiPrefix+"/traces?"+query+"&"+testWindow, other)); len(got) != 0 {
 			t.Errorf("%s listed %v, want none", query, got)
 		}
 	}
 	for name, w := range map[string]*httptest.ResponseRecorder{
 		"another organization's span": get(srv, routes("other", "bot")["span"], acme),
-		"another agent's span":        get(srv, "/traces/acme-pal/spans/acme-pal-span?"+bot, acme),
+		"another agent's span":        get(srv, apiPrefix+"/traces/acme-pal/spans/acme-pal-span?"+bot, acme),
 	} {
 		if w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", name, w.Code)
@@ -186,10 +187,10 @@ func TestATokenReadsOnlyItsOrganization(t *testing.T) {
 	}
 	var spans SpanListResponse
 	w := get(srv, routes("other", "bot")["spans"], acme)
-	if err := json.Unmarshal(w.Body.Bytes(), &spans); err != nil || w.Code != http.StatusOK || len(spans.Spans) != 0 {
+	if err := json.Unmarshal(w.Body.Bytes(), &spans); err != nil || w.Code != http.StatusOK || len(spans.List) != 0 {
 		t.Errorf("another organization's spans: %d %s, want none", w.Code, w.Body.String())
 	}
-	if w := get(srv, "/traces/export?"+bot+"&"+testWindow, acme); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "other-bot") {
+	if w := get(srv, apiPrefix+"/traces/export?"+bot+"&"+testWindow, acme); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "other-bot") {
 		t.Errorf("export: %d %s, want only acme's", w.Code, w.Body.String())
 	}
 }
@@ -204,7 +205,7 @@ func TestReadsNeedAProjectAndAgent(t *testing.T) {
 		"project=shop&agent=bot", "projectId=shop-id&agentId=%20", "projectId=shop-id&agentId=" + strings.Repeat("a", 65),
 		"projectId=shop-id&agentId=bot%0Aid",
 	} {
-		for _, path := range []string{"/traces", "/traces/export", "/traces/acme-bot/spans", "/traces/acme-bot/spans/acme-bot-span"} {
+		for _, path := range []string{apiPrefix + "/traces", apiPrefix + "/traces/export", apiPrefix + "/traces/acme-bot/spans", apiPrefix + "/traces/acme-bot/spans/acme-bot-span"} {
 			if w := get(srv, path+"?"+ids+"&"+testWindow, token); w.Code != http.StatusBadRequest {
 				t.Errorf("%s?%s = %d %s, want 400", path, ids, w.Code, w.Body.String())
 			}
@@ -214,7 +215,7 @@ func TestReadsNeedAProjectAndAgent(t *testing.T) {
 
 func TestCORSAllowsOnlyTheConsole(t *testing.T) {
 	srv, core, _ := testServer(t)
-	token, target := userToken(t, core, "acme"), "/traces?"+bot+"&"+testWindow
+	token, target := userToken(t, core, "acme"), apiPrefix+"/traces?"+bot+"&"+testWindow
 	w := get(srv, target, token, "Origin", console)
 	if w.Header().Get("Access-Control-Allow-Origin") != console || w.Header().Get("Access-Control-Allow-Credentials") != "" {
 		t.Errorf("console origin: %v", w.Header())
@@ -226,7 +227,7 @@ func TestCORSAllowsOnlyTheConsole(t *testing.T) {
 		t.Errorf("another origin got %q", w.Header().Get("Access-Control-Allow-Origin"))
 	}
 	preflight := func(origin string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodOptions, "/traces", nil)
+		r := httptest.NewRequest(http.MethodOptions, apiPrefix+"/traces", nil)
 		r.Header.Set("Origin", origin)
 		r.Header.Set("Access-Control-Request-Method", "GET")
 		r.Header.Set("Access-Control-Request-Headers", "authorization,content-type")
@@ -261,10 +262,10 @@ func TestAccessLogHoldsNoTokenOrQuery(t *testing.T) {
 	srv, core, logs := testServer(t)
 	token := userToken(t, core, "acme")
 	refused := core.Sign(t, with(querytest.User("acme", testNow), "scope", ""))
-	get(srv, "/traces/acme-bot/spans?"+bot+"&"+testWindow, token, "Origin", console)
-	get(srv, "/traces?access_token="+token, "")
-	get(srv, "/traces?projectId=shop-id&agentId="+token, token)
-	get(srv, "/traces?"+bot, refused)
+	get(srv, apiPrefix+"/traces/acme-bot/spans?"+bot+"&"+testWindow, token, "Origin", console)
+	get(srv, apiPrefix+"/traces?access_token="+token, "")
+	get(srv, apiPrefix+"/traces?projectId=shop-id&agentId="+token, token)
+	get(srv, apiPrefix+"/traces?"+bot, refused)
 	out := logs.String()
 	for _, leak := range []string{token, refused, "jane@acme", "startTime", "access_token", "Bearer", console} {
 		if strings.Contains(out, leak) {
@@ -275,7 +276,7 @@ func TestAccessLogHoldsNoTokenOrQuery(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.SplitN(out, "\n", 2)[0]), &line); err != nil {
 		t.Fatal(err)
 	}
-	if line["route"] != "GET /traces/{traceId}/spans" || line["org"] != "acme-id" || line["agent"] != "bot-id" || line["status"] != float64(200) {
+	if line["route"] != "GET "+apiPrefix+"/traces/{traceId}/spans" || line["org"] != "acme-id" || line["agent"] != "bot-id" || line["status"] != float64(200) {
 		t.Errorf("access log line = %v", line)
 	}
 }
@@ -298,7 +299,7 @@ func TestACursorPagesOnlyItsOwnScope(t *testing.T) {
 	srv.now = func() time.Time { return testNow }
 	acme, other := userToken(t, core, "acme"), userToken(t, core, "other")
 	page := func(token, ids, cursor string) *httptest.ResponseRecorder {
-		return get(srv, "/traces?limit=1&"+ids+"&cursor="+url.QueryEscape(cursor)+"&"+testWindow, token)
+		return get(srv, apiPrefix+"/traces?limit=1&"+ids+"&cursor="+url.QueryEscape(cursor)+"&"+testWindow, token)
 	}
 	cursorOf := func(token, ids string) string {
 		w := page(token, ids, "")
@@ -318,7 +319,7 @@ func TestACursorPagesOnlyItsOwnScope(t *testing.T) {
 		"one agent's cursor, another's": page(acme, pal, acmeBot),
 		"not a cursor":                  page(acme, bot, "not-a-cursor"),
 	} {
-		var body ErrorResponse
+		var body httpx.ErrorResponse
 		_ = json.Unmarshal(w.Body.Bytes(), &body)
 		if w.Code != http.StatusBadRequest || body.Message != "invalid cursor" {
 			t.Errorf("%s: %d %q, want 400 invalid cursor", name, w.Code, body.Message)
@@ -347,6 +348,29 @@ var traceFilterParams = []string{
 // TestOpenAPIDescribesTheRoutes: the document has exactly the served routes,
 // each with the method it is served with and taking the project and agent; the
 // trace list and export take the filters, the score filters included, and only
+// TestReadRoutesAnswerOnlyUnderTheAPIPrefix: each trace, score and run route is served under /api/v1, and its path
+// with no prefix answers 404.
+func TestReadRoutesAnswerOnlyUnderTheAPIPrefix(t *testing.T) {
+	s := newScored(t, planeDB(t))
+	var patterns []string
+	for pattern := range (handlers{db: &gorm.DB{}, scores: memory.New()}).routes() {
+		patterns = append(patterns, pattern)
+	}
+	for _, route := range (runRoutes{}).routes() {
+		patterns = append(patterns, route.pattern)
+	}
+	ids := strings.NewReplacer("{traceId}", "t", "{spanId}", "s", "{monitorId}", "m", "{runId}", "r")
+	for _, pattern := range patterns {
+		path := ids.Replace(pattern)
+		if w := send(s.srv, http.MethodGet, path, ""); w.Code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", path, w.Code)
+		}
+		if w := send(s.srv, http.MethodGet, apiPrefix+path, ""); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s%s with no token = %d, want 401", apiPrefix, path, w.Code)
+		}
+	}
+}
+
 // the trace list and a run's scores a cursor.
 func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 	var doc struct {

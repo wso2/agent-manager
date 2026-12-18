@@ -37,10 +37,20 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
 const getToken = async () => "token";
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
+// An evaluator and a page of them, as the API answers them.
+const DOC = {
+  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  kind: "Evaluator",
+  metadata: { name: "tone", uid: "u-1" },
+  spec: { displayName: "Tone", type: "llm_judge", level: "trace", source: "Rate {output}" },
+  status: { builtin: false },
+};
+const PAGE = { count: 0, list: [], pagination: { limit: 50, offset: 0, total: 0 } };
+
 beforeEach(() => {
-  vi.mocked(httpGET).mockReset().mockImplementation(async () => ok({ evaluators: [], total: 0 }));
-  vi.mocked(httpPOST).mockReset().mockImplementation(async () => ok({ identifier: "x" }));
-  vi.mocked(httpPUT).mockReset().mockImplementation(async () => ok({ identifier: "x" }));
+  vi.mocked(httpGET).mockReset().mockImplementation(async (url) => ok(url === "/api/v1/observability/evaluators" ? PAGE : DOC));
+  vi.mocked(httpPOST).mockReset().mockImplementation(async () => ok(DOC));
+  vi.mocked(httpPUT).mockReset().mockImplementation(async () => ok(DOC));
   vi.mocked(httpDELETE).mockReset().mockResolvedValue(new Response(null, { status: 204 }));
 });
 
@@ -74,7 +84,7 @@ describe("evaluator calls", () => {
     await updateCustomEvaluator({ orgName: "default", identifier: "tone" }, { displayName: "Tone" }, getToken);
     expect(httpPUT).toHaveBeenCalledWith(
       "/api/v1/observability/evaluators/tone",
-      { displayName: "Tone" },
+      expect.objectContaining({ kind: "Evaluator", metadata: { name: "tone" }, spec: expect.objectContaining({ displayName: "Tone" }) }),
       { token: "token" },
     );
 
@@ -85,7 +95,11 @@ describe("evaluator calls", () => {
   it("create a custom evaluator with the body as given", async () => {
     const body = { displayName: "Tone", type: "llm_judge" as const, level: "trace" as const, source: "Rate {output}" };
     await createCustomEvaluator({ orgName: "default" }, body, getToken);
-    expect(httpPOST).toHaveBeenCalledWith("/api/v1/observability/evaluators", body, { token: "token" });
+    expect(httpPOST).toHaveBeenCalledWith(
+      "/api/v1/observability/evaluators",
+      { apiVersion: DOC.apiVersion, kind: "Evaluator", metadata: { name: "tone" }, spec: body },
+      { token: "token" },
+    );
   });
 
   it("refuse a call with no identifier before sending it", async () => {

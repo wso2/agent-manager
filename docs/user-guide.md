@@ -9,7 +9,7 @@ How to install and run AMP 2.x and register your agents. AMP 2.x is a developmen
 | Agent Manager (`amp`) | Console, REST API and MCP server | http://localhost:9000 |
 | AI Gateway | Agent traffic, LLM and MCP calls | port 19080 |
 
-Your agents run wherever you host them. You register them in AMP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. Agents send traces to the observability module's data plane when it runs (`COMPOSE_PROFILES=observability` in `.env`; with `AMP_MODULES` set there, as when the gateway is off, list `observability` in it too), and you read them on the agent's **Traces** page; see [Traces](platform/observability.md).
+Your agents run wherever you host them. You register them in AMP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. Agents send traces to the observability module's data plane when it runs (`COMPOSE_PROFILES=observability` in `.env`, with `BUNDLED_CLICKHOUSE=1` for a trial or your own ClickHouse in `observability.yaml`; with `AMP_MODULES` set there, as when the gateway is off, list `observability` in it too), and you read them on the agent's **Traces** page; see [Traces](platform/observability.md).
 
 ![AMP 2.x architecture](platform/architecture.png)
 
@@ -81,7 +81,7 @@ Then sign in at http://localhost:8080 as `admin` with that password. Every name 
 
 Every value and bringing your own gateway are in [the chart's README](../deployments/helm/amp/README.md).
 
-Each release also publishes a chart for the observability module's data plane, `amp-observability`, at `oci://ghcr.io/wso2/agent-manager/helm-charts/amp-observability`. It runs in another namespace or cluster than Agent Manager: you turn the module on in the product chart, make the data plane's credential once with `amp module credential`, and install the chart with Agent Manager's internal address. [Its README](../deployments/helm/amp-observability/README.md) shows how.
+Each release also publishes a chart for the observability module's data plane, `amp-observability`, at `oci://ghcr.io/wso2/agent-manager/helm-charts/amp-observability`. It runs in another namespace or cluster than Agent Manager: you turn the module on in the product chart, make the data plane's credential once with `amp module credential`, and install the chart with Agent Manager's internal address. Its evaluation runner, from the release's image, runs with `runner.enabled=true`. [Its README](../deployments/helm/amp-observability/README.md) shows how.
 
 ## Settings
 
@@ -439,7 +439,7 @@ Stop AMP before copying its data, and keep the generated secrets with it: withou
 
 ## Limits of this preview
 
-- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluators, monitors and the judge connection can be set up through the observability module's API ([Evaluation settings](platform/observability.md#evaluation-settings)), and the observability data plane schedules each monitor's runs, but nothing scores a run yet, so every run fails after 30 minutes and there are no scores; alerts are not part of AMP 2.x. Traces are stored only while the observability module's data plane runs ([Traces](platform/observability.md)).
+- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluators, monitors and the judge connection are set in the console or through the observability module's API ([Evaluation settings](platform/observability.md#evaluation-settings)). The observability data plane schedules each monitor's runs, and its evaluation runners score them ([The evaluation runner](platform/observability.md#the-evaluation-runner)). A monitor's alerts go to notification channels. Traces are stored only while the observability module's data plane runs ([Traces](platform/observability.md)).
 - Each organization has one internal environment, which the console doesn't show.
 - It is not production-ready: there is no high availability, and TLS is up to you. The Helm chart runs one replica of Agent Manager on SQLite.
 - Sign-in is file-based by default, which suits local and single-operator installs. Use `auth.mode: idp` for anything shared; see [How sign-in works](#how-sign-in-works).

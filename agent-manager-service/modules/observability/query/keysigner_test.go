@@ -102,7 +102,7 @@ func TestKeySignerSignsSealsAndReturns(t *testing.T) {
 		t.Fatalf("the returned key doesn't verify against the keys URL: %v", err)
 	}
 	for claim, want := range map[string]string{
-		"org_id": "org-id", "project_uid": "project-id", "component_uid": "agent-id", "environment_uid": "env-id",
+		"org_id": "org-id", "project_uid": "project-id", "agent_uid": "agent-id", "environment_uid": "env-id",
 		"organization": "acme", "project": "shop", "agent": "bot", "sub": "bot",
 	} {
 		if claims[claim] != want {
