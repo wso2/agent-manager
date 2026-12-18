@@ -10132,10 +10132,10 @@ type ListLLMProvidersParams struct {
 
 // ListAvailableLLMPoliciesParams defines parameters for ListAvailableLLMPolicies.
 type ListAvailableLLMPoliciesParams struct {
-	// For What the policies are for. model lists the policies a Model takes, its rate limits included. routing lists the policies a Model routes its requests with.
+	// For What the policies are for. model lists the policies a Model takes, its rate limits included. routing lists the policies a Model routes its requests with. Neither can be combined with providerId.
 	For *ListAvailableLLMPoliciesParamsFor `form:"for,omitempty" json:"for,omitempty"`
 
-	// ProviderId When set, scope the result to the gateways this LLM provider is deployed to, instead of every active gateway in the organization.
+	// ProviderId When set, scope the result to the gateways this LLM provider is deployed to, instead of every active gateway in the organization. Not allowed with for=model or for=routing.
 	ProviderId *openapi_types.UUID `form:"providerId,omitempty" json:"providerId,omitempty"`
 }
 

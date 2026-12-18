@@ -792,13 +792,13 @@ type ApiListAvailableLLMPoliciesRequest struct {
 	providerId *string
 }
 
-// What the policies are for. model lists the policies a Model takes, its rate limits included. routing lists the policies a Model routes its requests with.
+// What the policies are for. model lists the policies a Model takes, its rate limits included. routing lists the policies a Model routes its requests with. Neither can be combined with providerId.
 func (r ApiListAvailableLLMPoliciesRequest) For_(for_ string) ApiListAvailableLLMPoliciesRequest {
 	r.for_ = &for_
 	return r
 }
 
-// When set, scope the result to the gateways this LLM provider is deployed to, instead of every active gateway in the organization.
+// When set, scope the result to the gateways this LLM provider is deployed to, instead of every active gateway in the organization. Not allowed with for&#x3D;model or for&#x3D;routing.
 func (r ApiListAvailableLLMPoliciesRequest) ProviderId(providerId string) ApiListAvailableLLMPoliciesRequest {
 	r.providerId = &providerId
 	return r
@@ -889,6 +889,17 @@ func (a *LLMProvidersAPIService) ListAvailableLLMPoliciesExecute(r ApiListAvaila
 		newErr := &GenericOpenAPIError{
 			body:  localVarBody,
 			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 400 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
 			var v ErrorResponse

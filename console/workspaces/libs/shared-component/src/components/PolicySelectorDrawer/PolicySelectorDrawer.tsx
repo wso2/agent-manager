@@ -23,13 +23,12 @@ import {
   Avatar,
   Box,
   Button,
-  Card,
   CardContent,
   Chip,
+  CircularProgress,
   Form,
   ListingTable,
   SearchBar,
-  Skeleton,
   Stack,
   Tooltip,
   Typography,
@@ -465,21 +464,16 @@ export function PolicySelectorDrawer({
         )}
 
         {isLoadingCatalog ? (
-          <Stack spacing={1.5} sx={{ mt: 1 }}>
+          <Stack
+            spacing={1.5}
+            alignItems="center"
+            justifyContent="center"
+            sx={{ mt: 1, minHeight: 360 }}
+          >
+            <CircularProgress aria-label={loadingLabel} />
             <Typography variant="body2" color="text.secondary">
               {loadingLabel}
             </Typography>
-            {Array.from({ length: 5 }).map((_, i) => (
-              <Card key={i} variant="outlined">
-                <Box sx={{ p: 1.5 }}>
-                  <Stack spacing={0.75}>
-                    <Skeleton variant="text" width="45%" height={20} />
-                    <Skeleton variant="text" width="85%" height={16} />
-                    <Skeleton variant="text" width="65%" height={16} />
-                  </Stack>
-                </Box>
-              </Card>
-            ))}
           </Stack>
         ) : catalogError ? (
           <Alert severity="error" sx={{ mt: 1 }}>

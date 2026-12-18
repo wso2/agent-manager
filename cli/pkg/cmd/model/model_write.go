@@ -133,13 +133,22 @@ func NewModelUpdateCmd(f *cmdutil.Factory) *cobra.Command {
 func parseTargets(raw []string) ([]amsvc.ModelTarget, []string) {
 	var out []amsvc.ModelTarget
 	var v []string
+	seen := map[[2]string]bool{}
 	for _, r := range raw {
 		provider, name, ok := strings.Cut(strings.TrimSpace(r), ":")
 		if !ok || strings.TrimSpace(provider) == "" || strings.TrimSpace(name) == "" {
 			v = append(v, fmt.Sprintf("--target %q must be <provider>:<model>", r))
 			continue
 		}
-		out = append(out, amsvc.ModelTarget{Provider: strings.TrimSpace(provider), Name: strings.TrimSpace(name)})
+		t := amsvc.ModelTarget{Provider: strings.TrimSpace(provider), Name: strings.TrimSpace(name)}
+		// The server refuses a provider and model pair given twice; the same model
+		// name under another provider is a separate target.
+		if seen[[2]string{t.Provider, t.Name}] {
+			v = append(v, fmt.Sprintf("--target %s:%s is given more than once", t.Provider, t.Name))
+			continue
+		}
+		seen[[2]string{t.Provider, t.Name}] = true
+		out = append(out, t)
 	}
 	return out, v
 }

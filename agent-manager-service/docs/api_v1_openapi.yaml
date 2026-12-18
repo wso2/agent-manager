@@ -6094,14 +6094,14 @@ paths:
         - name: for
           in: query
           required: false
-          description: What the policies are for. model lists the policies a Model takes, its rate limits included. routing lists the policies a Model routes its requests with.
+          description: What the policies are for. model lists the policies a Model takes, its rate limits included. routing lists the policies a Model routes its requests with. Neither can be combined with providerId.
           schema:
             type: string
             enum: [model, routing]
         - name: providerId
           in: query
           required: false
-          description: When set, scope the result to the gateways this LLM provider is deployed to, instead of every active gateway in the organization.
+          description: When set, scope the result to the gateways this LLM provider is deployed to, instead of every active gateway in the organization. Not allowed with for=model or for=routing.
           schema:
             type: string
             format: uuid
@@ -6114,6 +6114,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PolicyCatalogResponse"
+        "400":
+          description: for is a value other than model or routing, or providerId is combined with for=model or for=routing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
           content:

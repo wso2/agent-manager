@@ -36,11 +36,13 @@ import type { ModelRoutingPolicyName } from "@agent-management-platform/types";
 import {
   filterRoutingPolicies,
   type GuardrailDefinition,
+  type GuardrailsCatalogResponse,
   useModelRoutingPoliciesCatalog,
 } from "@agent-management-platform/api-client";
 import {
   BUILT_IN_ROUTER_VERSION,
   isBuiltInRouter,
+  ROUTERS,
   majorVersion,
   type ModelFormErrors,
   PolicySelectorDrawer,
@@ -79,6 +81,29 @@ export interface RoutingSectionProps {
 }
 
 /**
+ * The routers every gateway ships, as catalog rows. The drawer lists them when the policy catalog
+ * can't be read because the console has no AI Gateway module, so a Model with two or more targets
+ * can still be given routing.
+ */
+export const BUILT_IN_ROUTING_CATALOG: GuardrailsCatalogResponse = {
+  count: ROUTERS.length,
+  data: ROUTERS.map((r) => ({
+    name: r.name,
+    version: BUILT_IN_ROUTER_VERSION,
+    displayName: r.label,
+    description: "",
+    provider: "hub",
+    source: "hub",
+    categories: ["Routing"],
+    isLatest: true,
+    status: "installed",
+  })),
+  hubAvailable: false,
+  availabilityScope: "org_managed",
+  availabilityKnown: false,
+};
+
+/**
  * How requests are split between the targets; required with two or more. The routing policy is
  * picked in a drawer that lists the policy catalog's Routing policies. The built-in routers take
  * their params from the targets (and, weighted, their weights); any other router is configured in
@@ -102,6 +127,9 @@ export function RoutingSection({
   const shares = weightShares(targets.map((t) => Number(weights[t.key] ?? 0)));
   const [drawer, setDrawer] = useState<"pick" | "edit" | null>(null);
   const catalog = useModelRoutingPoliciesCatalog(orgId, multi);
+  // The query doesn't run without the AI Gateway module: offer the built-in routers instead.
+  const catalogData =
+    catalog.data ?? (!catalog.isLoading && !catalog.error ? BUILT_IN_ROUTING_CATALOG : undefined);
   const builtIn = isBuiltInRouter(router);
   const version = routerVersion ?? BUILT_IN_ROUTER_VERSION;
 
@@ -109,7 +137,7 @@ export function RoutingSection({
     (p: GuardrailDefinition) => p.name === router && majorVersion(p.version) === version,
     [router, version],
   );
-  const current = useMemo(() => catalog.data?.data.find(isCurrent), [catalog.data, isCurrent]);
+  const current = useMemo(() => catalogData?.data.find(isCurrent), [catalogData, isCurrent]);
   // Editing a router the catalog no longer has an editable row for shows its params read-only.
   const editable = current && (current.status !== "not_installed" || current.parameters !== undefined);
 
@@ -278,7 +306,7 @@ export function RoutingSection({
         open={drawer !== null}
         onClose={() => setDrawer(null)}
         onSubmit={handleSubmit}
-        catalogData={catalog.data}
+        catalogData={catalogData}
         isLoadingCatalog={catalog.isLoading}
         catalogError={catalog.error ?? undefined}
         filterPolicies={filterRoutingPolicies}

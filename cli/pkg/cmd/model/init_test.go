@@ -100,3 +100,23 @@ func TestRunInitChecksTheModelNameRule(t *testing.T) {
 		}
 	}
 }
+
+// A provider and model pair given twice is refused before any file is written;
+// the same model name under another provider is a separate target.
+func TestRunInitRefusesARepeatedTarget(t *testing.T) {
+	ios, _, _ := testIO(false, false)
+	dir := filepath.Join(t.TempDir(), "m")
+	err := runInit(context.Background(), &InitOptions{IO: ios, Scope: scope(), Name: "chat", Dir: dir,
+		Targets: []string{"openai-main:gpt-4o", " openai-main : gpt-4o "}})
+	if err == nil || !strings.Contains(err.Error(), "openai-main:gpt-4o is given more than once") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, statErr := os.Stat(dir); statErr == nil {
+		t.Errorf("a refused target wrote %s", dir)
+	}
+	ios, _, _ = testIO(false, false)
+	if err := runInit(context.Background(), &InitOptions{IO: ios, Scope: scope(), Name: "chat", Dir: dir,
+		Targets: []string{"openai-main:gpt-4o", "azure-openai:gpt-4o"}}); err != nil {
+		t.Errorf("one model name under two providers: %v", err)
+	}
+}
