@@ -117,6 +117,18 @@ services:
       thunder:
         condition: service_healthy
 
+  # observability-controller lets users who sign in through ThunderID read
+  # traces: ThunderID's issuer, the audiences acp-api accepts from it, and its
+  # keys, which it fetches over the acp network.
+  observability-controller:
+    environment:
+      MODULE_OBSERVABILITY_CONTROLLER_KEY_MANAGER_ISSUER: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.acp.localhost}:${THUNDER_PORT:-8080}}
+      MODULE_OBSERVABILITY_CONTROLLER_KEY_MANAGER_AUDIENCE: urn:wso2:acp,localhost,acp-api-client,acp-console-client,amctl,am-mcp
+      MODULE_OBSERVABILITY_CONTROLLER_KEY_MANAGER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
+    networks: [acp]
+    depends_on:
+      thunder:
+        condition: service_healthy
   gateway-config:
     environment:
       # ThunderID, trusted for agent identities as ThunderKeyManager: its
