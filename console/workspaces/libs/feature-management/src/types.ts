@@ -27,7 +27,10 @@ export interface FeatureFlags {
   enableAgentIdentity: boolean;
   /** Gateways are managed outside the console; hides the Gateways pages. */
   externallyManagedGateway: boolean;
-  /** Shows joining another organization's observability plane and adding organizations to your own. */
+  /**
+   * Shows joining another organization's observability plane and adding organizations to your
+   * own.
+   */
   enableObservabilityPlaneSharing: boolean;
 }
 

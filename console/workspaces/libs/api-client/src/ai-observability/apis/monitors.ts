@@ -79,7 +79,11 @@ const API_VERSION = "ai-control-plane.choreolabs.com/v1";
 const MONITOR_PAGE = 100;
 
 /** A monitor document of the agent in params. */
-function monitorDocument(params: ListMonitorsPathParams, name: string, spec: MonitorSpec): MonitorDocument {
+function monitorDocument(
+  params: ListMonitorsPathParams,
+  name: string,
+  spec: MonitorSpec,
+): MonitorDocument {
   if (!params.agentName) throw new Error("Missing required parameter: agentName");
   const annotations = agentAnnotations(projectQuery(params).project, params.agentName);
   return { apiVersion: API_VERSION, kind: "Monitor", metadata: { name, annotations }, spec };
@@ -118,7 +122,11 @@ export async function listMonitors(
   const token = getToken ? await getToken() : undefined;
   const monitors: MonitorResponse[] = [];
   for (let offset = 0; ; offset += MONITOR_PAGE) {
-    const searchParams = { ...projectQuery(params), limit: String(MONITOR_PAGE), offset: String(offset) };
+    const searchParams = {
+      ...projectQuery(params),
+      limit: String(MONITOR_PAGE),
+      offset: String(offset),
+    };
     const res = await httpGET(monitorsPath(params), { searchParams, token });
     const page: MonitorDocumentList = await res.json();
     monitors.push(...page.list.map(monitorFromDocument));
@@ -136,7 +144,8 @@ export async function createMonitor(
   const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
   const { name, ...spec } = body;
-  const res = await httpPOST(monitorsPath(params), monitorDocument(params, name, spec), { searchParams, token });
+  const doc = monitorDocument(params, name, spec);
+  const res = await httpPOST(monitorsPath(params), doc, { searchParams, token });
   return monitorFromDocument(await res.json());
 }
 
@@ -158,7 +167,8 @@ export async function updateMonitor(
 ): Promise<MonitorResponse> {
   const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
-  const saved: MonitorDocument = await (await httpGET(monitorPath(params), { searchParams, token })).json();
+  const current = await httpGET(monitorPath(params), { searchParams, token });
+  const saved: MonitorDocument = await current.json();
   const spec: MonitorSpec = {
     ...body,
     displayName: body.displayName ?? saved.spec.displayName,

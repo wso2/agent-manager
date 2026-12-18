@@ -42,8 +42,16 @@ const DOCUMENT = {
   apiVersion: "ai-control-plane.choreolabs.com/v1",
   kind: "JudgeConnection",
   metadata: { name: "default" },
-  spec: { baseUrl: CONNECTION.baseUrl, model: CONNECTION.model, apiKeyHeader: CONNECTION.apiKeyHeader },
-  status: { hasApiKey: true, updatedBy: CONNECTION.updatedBy, updateTimestamp: CONNECTION.updatedAt },
+  spec: {
+    baseUrl: CONNECTION.baseUrl,
+    model: CONNECTION.model,
+    apiKeyHeader: CONNECTION.apiKeyHeader,
+  },
+  status: {
+    hasApiKey: true,
+    updatedBy: CONNECTION.updatedBy,
+    updateTimestamp: CONNECTION.updatedAt,
+  },
 };
 
 beforeEach(() => {

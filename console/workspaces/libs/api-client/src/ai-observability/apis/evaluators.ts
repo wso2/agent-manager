@@ -62,7 +62,10 @@ export function evaluatorFromDocument(doc: EvaluatorDocument): EvaluatorResponse
   };
 }
 
-/** The identifier an evaluator made without one gets: its display name as a slug of at most 128 characters. */
+/**
+ * The identifier an evaluator made without one gets: its display name as a slug of at most 128
+ * characters.
+ */
 function slugOf(displayName: string): string {
   const slug = displayName
     .toLowerCase()
@@ -132,7 +135,8 @@ export async function createCustomEvaluator(
 ): Promise<EvaluatorResponse> {
   const token = getToken ? await getToken() : undefined;
   const { identifier, ...spec } = body;
-  const res = await httpPOST(EVALUATORS, evaluatorDocument(identifier || slugOf(body.displayName), spec), { token });
+  const doc = evaluatorDocument(identifier || slugOf(body.displayName), spec);
+  const res = await httpPOST(EVALUATORS, doc, { token });
   return evaluatorFromDocument(await res.json());
 }
 

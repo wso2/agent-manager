@@ -294,7 +294,10 @@ export interface JudgeConnectionRequest {
   apiKey?: string;
 }
 
-/** The organization's only judge connection as the API reads and writes it; the key is never returned. */
+/**
+ * The organization's only judge connection as the API reads and writes it; the key is never
+ * returned.
+ */
 export interface JudgeConnectionDocument {
   apiVersion: "ai-control-plane.choreolabs.com/v1";
   kind: "JudgeConnection";
