@@ -199,8 +199,52 @@ func TestModelDeleteDryRun(t *testing.T) {
 	if len(s.writes()) != 0 {
 		t.Errorf("dry run wrote %v", s.writes())
 	}
-	if st, err := h.Settle(context.Background(), coreModelDoc(nil)); err != nil || !st.Done {
-		t.Errorf("settle = %+v, %v", st, err)
+}
+
+// A write redeploys a Model or endpoint where it is placed, so Settle waits for
+// those gateways even when the file has no gateway config; one placed nowhere
+// is settled at once.
+func TestCoreSettleWaitsForPlacedGateways(t *testing.T) {
+	c, _ := newServer(t, noProject(map[string]route{modelGwGet: {seq: []route{
+		{status: 200, body: map[string]any{}},
+		{status: 200, body: map[string]any{"deployments": []any{deployment("blue", "DEPLOYING", ""), deployment("red", "UNDEPLOYED", "")}}},
+		{status: 200, body: map[string]any{"deployments": []any{deployment("blue", "DEPLOYED", ""), deployment("red", "UNDEPLOYED", "")}}},
+	}}}))
+	h := NewModel(c)
+	for i, want := range []bool{true, false, true} {
+		if st, err := h.Settle(context.Background(), coreModelDoc(nil)); err != nil || st.Done != want || st.Failed {
+			t.Fatalf("call %d: settle = %+v, %v", i, st, err)
+		}
+	}
+	c, _ = newServer(t, noProject(map[string]route{epGwGet: {status: 200, body: map[string]any{
+		"deployments": []any{deployment("blue", "FAILED", "MODEL_VALIDATION_FAILED")}}}}))
+	if st, err := NewModelEndpoint(c).Settle(context.Background(), endpointDoc(nil)); err != nil || !st.Failed ||
+		!strings.Contains(st.Detail, "blue (MODEL_VALIDATION_FAILED)") {
+		t.Fatalf("endpoint settle = %+v, %v", st, err)
+	}
+}
+
+// A file that leaves spec.endpoints or spec.inboundFormat out gets the
+// server's default on a PUT, so the plan reports that change.
+func TestOmittedDefaultsArePlanned(t *testing.T) {
+	have := modelSpec()
+	have["endpoints"] = []any{"partners"}
+	c, _ := newServer(t, noProject(map[string]route{modelGet: {status: 200, body: modelBody(have)}}))
+	ch, err := NewModel(c).Plan(context.Background(), coreModelDoc(modelSpec()), false)
+	if err != nil || ch.Action != apply.Updated || !reflect.DeepEqual(ch.Fields, []string{"spec.endpoints"}) {
+		t.Fatalf("model change = %+v, err = %v", ch, err)
+	}
+	stored := endpointSpec()
+	stored["inboundFormat"] = "anthropic"
+	c, _ = newServer(t, noProject(map[string]route{epGet: {status: 200, body: endpointBody(stored)}}))
+	ch, err = NewModelEndpoint(c).Plan(context.Background(), endpointDoc(endpointSpec()), false)
+	if err != nil || ch.Action != apply.Updated || !reflect.DeepEqual(ch.Fields, []string{"spec.inboundFormat"}) {
+		t.Fatalf("endpoint change = %+v, err = %v", ch, err)
+	}
+	stored["inboundFormat"] = "openai"
+	c, _ = newServer(t, noProject(map[string]route{epGet: {status: 200, body: endpointBody(stored)}}))
+	if ch, err = NewModelEndpoint(c).Plan(context.Background(), endpointDoc(endpointSpec()), false); err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("openai endpoint change = %+v, err = %v", ch, err)
 	}
 }
 
@@ -337,10 +381,19 @@ func TestModelGatewayConfigSettle(t *testing.T) {
 			}
 		})
 	}
-	c, s := newServer(t, noProject(map[string]route{}))
-	st, err := NewModelGatewayConfig(c).Settle(context.Background(), modelGwDoc(map[string]any{"policies": []any{}}))
-	if err != nil || !st.Done || len(s.order) != 0 {
-		t.Fatalf("no gateways: settled = %+v, err = %v, calls = %v", st, err, s.order)
+	// With no gateways named, the PUT still redeploys the Model where it is
+	// placed: every placed gateway is waited for.
+	c, _ := newServer(t, noProject(map[string]route{modelGwGet: {seq: []route{
+		{status: 200, body: map[string]any{}},
+		{status: 200, body: map[string]any{"deployments": []any{deployment("blue", "DEPLOYING", "")}}},
+		{status: 200, body: map[string]any{"deployments": []any{deployment("blue", "FAILED", "")}}},
+	}}}))
+	h := NewModelGatewayConfig(c)
+	noGateways := modelGwDoc(map[string]any{"policies": []any{}})
+	for i, want := range []apply.Settled{{Done: true}, {}, {Done: true, Failed: true, Detail: "deployment failed on gateway blue"}} {
+		if st, err := h.Settle(context.Background(), noGateways); err != nil || st != want {
+			t.Fatalf("no gateways, call %d: settled = %+v, err = %v", i, st, err)
+		}
 	}
 	c, _ = newServer(t, noProject(map[string]route{modelGwGet: {status: 500, body: map[string]any{"code": "BOOM", "message": "x"}}}))
 	if _, err := NewModelGatewayConfig(c).Settle(context.Background(), modelGwDoc(map[string]any{"gateways": []any{"blue"}})); err == nil {

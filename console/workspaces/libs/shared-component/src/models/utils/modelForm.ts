@@ -143,14 +143,17 @@ export function modelFormFromDocument(
     name: t.name,
     alias: t.alias ?? "",
   }));
+  // Only a built-in router's params are weights and a skip time; any other router's params are its
+  // own, whatever their shape, and stay in routerParams.
+  const builtIn = isBuiltInRouter(spec.routing?.policy.name ?? ROUND_ROBIN_ROUTER);
+  const params = builtIn ? spec.routing?.params : undefined;
   const weights: Record<string, string> = {};
-  const routed = spec.routing?.params?.models ?? [];
+  const routed = Array.isArray(params?.models) ? params.models : [];
   targets.forEach((t) => {
-    const entry = routed.find((m) => m.model === targetRef(t));
+    const entry = routed.find((m) => m?.model === targetRef(t));
     if (typeof entry?.weight === "number") weights[t.key] = String(entry.weight);
   });
-  const suspend = spec.routing?.params?.suspendDuration;
-  const builtIn = isBuiltInRouter(spec.routing?.policy.name ?? ROUND_ROBIN_ROUTER);
+  const suspend = params?.suspendDuration;
   return {
     displayName: spec.displayName,
     identifier: doc.metadata.name,

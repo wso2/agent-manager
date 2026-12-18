@@ -54,6 +54,9 @@ type coreHandler struct {
 	remove func(context.Context, string) (coreWrite, error)
 	// want is the file's spec as the server would read it back, for Diff.
 	want func(apply.Doc) map[string]any
+	// placement reads the gateways the resource is placed on: a write
+	// redeploys it there, so Settle waits for them.
+	placement *placementHandler
 }
 
 // NewModel returns the handler for Model documents. A Model is org-level and
@@ -103,7 +106,8 @@ func NewModel(c *amsvc.ClientWithResponses) apply.Handler {
 			}
 			return coreWrite{resp: r.HTTPResponse, errBody: firstErr(r.JSON401, r.JSON409, r.JSON500)}, nil
 		},
-		want: modelWant,
+		want:      modelWant,
+		placement: NewModelGatewayConfig(c).(*placementHandler),
 	}
 }
 
@@ -155,20 +159,36 @@ func NewModelEndpoint(c *amsvc.ClientWithResponses) apply.Handler {
 			return coreWrite{resp: r.HTTPResponse,
 				errBody: firstErr(r.JSON400, r.JSON401, apiutil.ConflictErr(r.JSON409), r.JSON500)}, nil
 		},
-		want: specOf,
+		want:      endpointWant,
+		placement: NewModelEndpointGatewayConfig(c).(*placementHandler),
 	}
 }
 
-// modelWant is a Model's spec as the server reads it back: an empty
-// spec.endpoints list is stored as the built-in endpoint, so a file that
-// writes [] is not reported as changed on every apply.
+// modelWant is a Model's spec as the server reads it back: an absent or
+// empty spec.endpoints list is stored as the built-in endpoint. So a file that
+// writes [] is not reported as changed on every apply, and one that leaves the
+// list out is reported as changing a Model served elsewhere, as the PUT will.
 func modelWant(d apply.Doc) map[string]any {
 	out := map[string]any{}
 	for k, v := range specOf(d) {
 		out[k] = v
 	}
-	if list, ok := out["endpoints"].([]any); ok && len(list) == 0 {
+	if list, ok := out["endpoints"].([]any); !ok || len(list) == 0 {
 		out["endpoints"] = []any{apply.BuiltInModelEndpoint}
+	}
+	return out
+}
+
+// endpointWant is a model endpoint's spec as the server reads it back: an
+// absent spec.inboundFormat is stored as openai, so the plan reports the
+// change a PUT makes to an endpoint of another format.
+func endpointWant(d apply.Doc) map[string]any {
+	out := map[string]any{}
+	for k, v := range specOf(d) {
+		out[k] = v
+	}
+	if _, ok := out["inboundFormat"]; !ok {
+		out["inboundFormat"] = string(amsvc.ModelEndpointSpecInboundFormatOpenai)
 	}
 	return out
 }
@@ -245,10 +265,14 @@ func (h *coreHandler) Delete(ctx context.Context, d apply.Doc, dryRun bool) (app
 	return apply.Deleted, nil
 }
 
-// Settle is immediate: the resource is a plain record. Its placement on
-// gateways is settled by its gateway config document.
-func (h *coreHandler) Settle(context.Context, apply.Doc) (apply.Settled, error) {
-	return apply.Settled{Done: true}, nil
+// Settle waits for the gateways the resource is placed on: the server
+// redeploys it there on a write, whether or not the file has its gateway
+// config. A resource placed nowhere is settled at once.
+func (h *coreHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settled, error) {
+	if h.placement == nil {
+		return apply.Settled{Done: true}, nil
+	}
+	return h.placement.settleOn(ctx, d.Name, nil)
 }
 
 // placementRead is what a GET of a Model's or endpoint's gateway config
@@ -473,9 +497,11 @@ func (h *placementHandler) Delete(context.Context, apply.Doc, bool) (apply.Actio
 }
 
 // Settle waits until every gateway the file names reports the resource
-// DEPLOYED or FAILED, and fails if any FAILED. The gateway config names each
-// deployment's gateway by handle, as the file does. A write whose PUT warned
-// that a gateway could not be (un)deployed fails at once.
+// DEPLOYED or FAILED, and fails if any FAILED. A file that names no gateways
+// leaves the placement alone, but the PUT still redeploys the resource where
+// it is placed, so then every placed gateway is waited for. The gateway config
+// names each deployment's gateway by handle, as the file does. A write whose
+// PUT warned that a gateway could not be (un)deployed fails at once.
 func (h *placementHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settled, error) {
 	h.mu.Lock()
 	warned := h.warned[d.Name]
@@ -483,11 +509,13 @@ func (h *placementHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settl
 	if len(warned) > 0 {
 		return apply.Settled{Done: true, Failed: true, Detail: strings.Join(warned, "; ")}, nil
 	}
-	names := gatewayNames(h.spec(d))
-	if len(names) == 0 {
-		return apply.Settled{Done: true}, nil
-	}
-	got, err := h.get(ctx, d.Name)
+	return h.settleOn(ctx, d.Name, gatewayNames(h.spec(d)))
+}
+
+// settleOn checks the named gateways' deployments of the resource, or, with no
+// names, those of every gateway it is placed on.
+func (h *placementHandler) settleOn(ctx context.Context, name string, names []string) (apply.Settled, error) {
+	got, err := h.get(ctx, name)
 	if err != nil {
 		return apply.Settled{}, err
 	}
@@ -498,16 +526,27 @@ func (h *placementHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settl
 	for _, dep := range got.deployments {
 		byGateway[dep.GatewayName] = dep
 	}
+	if len(names) == 0 {
+		for _, dep := range got.deployments {
+			if dep.Status != amsvc.DeploymentSummaryStatusUNDEPLOYED && dep.Status != amsvc.DeploymentSummaryStatusUNDEPLOYING {
+				names = append(names, dep.GatewayName)
+			}
+		}
+		sort.Strings(names)
+		if len(names) == 0 {
+			return apply.Settled{Done: true}, nil
+		}
+	}
 	var failed []string
-	for _, name := range names {
-		dep, ok := byGateway[name]
+	for _, gw := range names {
+		dep, ok := byGateway[gw]
 		if !ok {
 			return apply.Settled{}, nil
 		}
 		switch dep.Status {
 		case amsvc.DeploymentSummaryStatusDEPLOYED:
 		case amsvc.DeploymentSummaryStatusFAILED:
-			msg := name
+			msg := gw
 			if dep.Reason != nil && *dep.Reason != "" {
 				msg += " (" + *dep.Reason + ")"
 			}

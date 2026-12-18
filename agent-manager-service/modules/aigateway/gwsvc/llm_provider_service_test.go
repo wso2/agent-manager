@@ -417,6 +417,18 @@ func TestRoutingPolicyCatalog(t *testing.T) {
 	}
 	assert.Equal(t, gwmodels.PolicyCatalogStatusNotInstalled, routing["model-latency-router"].Status, "a hub router no gateway has")
 
+	// A Model may only name a Model router at v1, so a gateway's other versions of one stay out.
+	installed.ByName["model-round-robin"] = append(installed.ByName["model-round-robin"],
+		llmPolicyManifestItem{Name: "model-round-robin", Version: "v0.1.0"})
+	var rr []string
+	for _, p := range keepCatalogKind(gwmodels.PolicyCatalogKindRouting,
+		buildPolicyCatalog(gwmodels.PolicyCatalogKindRouting, installed, hub, true)) {
+		if p.Name == "model-round-robin" {
+			rr = append(rr, normalizePolicyVersionToMajor(p.Version))
+		}
+	}
+	assert.Equal(t, []string{"v1"}, rr)
+
 	// Without the hub nothing says what routes, except the Model routers the gateways ship.
 	assert.ElementsMatch(t, []string{"model-round-robin", "model-weighted-round-robin"},
 		slices.Collect(maps.Keys(catalog(gwmodels.PolicyCatalogKindRouting, false))))

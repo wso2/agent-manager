@@ -342,7 +342,8 @@ func buildCatalogResponse(ctx context.Context, kind gwmodels.PolicyCatalogKind, 
 // Model catalog is the guardrails and the Model rate limits. The routing catalog is the policies filed under Routing:
 // a custom policy, listed in every kind, stays only when its categories say it routes, and a known Model router the
 // hub does not describe (the hub is unreachable, or files it elsewhere) is filed under Routing here, so every row of
-// this catalog carries that category.
+// this catalog carries that category. A Model router listed at another major version than v1 is left out, as a Model
+// may only name those routers at v1.
 func keepCatalogKind(kind gwmodels.PolicyCatalogKind, items []gwmodels.PolicyCatalogItem) []gwmodels.PolicyCatalogItem {
 	var keep func(name string) bool
 	switch kind {
@@ -352,7 +353,10 @@ func keepCatalogKind(kind gwmodels.PolicyCatalogKind, items []gwmodels.PolicyCat
 		keep = IsModelPolicy
 	case gwmodels.PolicyCatalogKindRouting:
 		items = slices.DeleteFunc(items, func(item gwmodels.PolicyCatalogItem) bool {
-			return !modelRoutingPolicies[item.Name] && !slices.Contains(item.Categories, HubCategoryRouting)
+			if modelRoutingPolicies[item.Name] {
+				return normalizePolicyVersionToMajor(item.Version) != builtInRouterVersion
+			}
+			return !slices.Contains(item.Categories, HubCategoryRouting)
 		})
 		for i := range items {
 			if !slices.Contains(items[i].Categories, HubCategoryRouting) {

@@ -127,6 +127,28 @@ describe("routing defaults", () => {
     delete single.spec.routing;
     expect(modelFormFromDocument(single).routingAbsent).toBe(false);
   });
+  it("keeps a custom router's params its own, whatever their shape", () => {
+    const routed = {
+      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      kind: "Model",
+      metadata: { name: "support-router" },
+      spec: {
+        ...modelSpecFromForm(filled()),
+        routing: {
+          policy: { name: "model-failover", version: "v2" },
+          params: { models: "auto", suspendDuration: 0 },
+        },
+      },
+    } as unknown as ModelDocument;
+    const back = modelFormFromDocument(routed);
+    expect(back.routerParams).toEqual({ models: "auto", suspendDuration: 0 });
+    expect(back.weights).toEqual({});
+    expect(back.suspendDuration).toBe("");
+    // Switching to a built-in router starts from no skip time and no weights.
+    const rr = withRouter(back, "model-round-robin");
+    expect(rr.suspendDuration).toBe("");
+    expect(modelSpecFromForm(rr).routing?.params).not.toHaveProperty("suspendDuration");
+  });
   it("gives each unweighted target a weight of 1 on a switch to weighted, keeping set ones", () => {
     const v = { ...filled(), router: "model-round-robin" as const, weights: { k2: "4" } };
     const next = withRouter(v, "model-weighted-round-robin");
