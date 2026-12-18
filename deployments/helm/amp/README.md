@@ -77,7 +77,7 @@ Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the
 | `modules.ai-gateway.enabled` | `true` | The AI Gateway module. |
 | `modules.observability.enabled`, `.otlpUrl`, `.queryUrl`, `.gatewayOtlpUrl` | `false` | Traces: see below. |
 | `modules.ai-hub.enabled` | `false` | The API portals MCP proxies are published to, and the subscriptions they send by webhook (subscription plans are core resources, there either way). It runs no workload of its own. |
-| `modules.shadow-ai-discovery.enabled`, `.scannerImage` | `false`, `""` | Finds AI agents the organization runs outside Agent Manager: see below. |
+| `modules.shadow-ai-discovery.enabled`, `.scannerImage` | `false`, the release's scanner image | Finds AI agents the organization runs outside Agent Manager: see below. |
 | `auth.mode` | `file` | `file`, or `idp` with `config.idp`. |
 | `auth.adminUsername`, `auth.adminPassword` | `admin`, generated | The console admin. An empty password generates one on install, kept in `amp-admin`. |
 | `auth.defaultUsersSecret` | `""` | More console users, read on the first start: the name of a Secret of yours whose key `users` holds `name:password[:admin]` entries, comma-separated. It reaches Agent Manager as `AMP_DEFAULT_USERS`. |
@@ -164,12 +164,12 @@ helm upgrade amp <chart> -n amp --reuse-values \
 
 ## Switch on Shadow AI Discovery
 
-Shadow AI Discovery finds AI agents your organization runs outside Agent Manager. Its source code scan is a `docker run` command that the console builds and an admin runs on their own machine. The scan saves a results file, and the admin uploads it in the console. `scannerImage` is the image that command runs. No scanner image is released yet, so build one from [`shadow-agent-runner`](../../../shadow-agent-runner) and push it where your admins can pull it. Until it is set, the console refuses to build the command.
+Shadow AI Discovery finds AI agents your organization runs outside Agent Manager. Its source code scan is a `docker run` command that the console builds and an admin runs on their own machine. The scan saves a results file, and the admin uploads it in the console. `scannerImage` is the image that command runs. A released chart sets it to the scanner image released with it, `ghcr.io/wso2/acp-agent-discovery-scanner`. To run your own build of [`shadow-agent-runner`](../../../shadow-agent-runner), push it where your admins can pull it and set `scannerImage`. Unset, the console refuses to build the command.
 
 ```bash
 helm upgrade amp <chart> -n amp --reuse-values \
   --set modules.shadow-ai-discovery.enabled=true \
-  --set modules.shadow-ai-discovery.scannerImage=registry.example.com/amp-agent-discovery-scanner:1.0.0
+  --set modules.shadow-ai-discovery.scannerImage=registry.example.com/acp-agent-discovery-scanner:1.0.0
 ```
 
 ## Testing
