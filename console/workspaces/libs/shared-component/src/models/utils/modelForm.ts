@@ -28,7 +28,13 @@ import {
   type ModelSpec,
 } from "@agent-management-platform/types";
 import { policyFromSelection, selectionFromPolicy } from "./policies";
-import { ROUND_ROBIN_ROUTER, targetRef, WEIGHTED_ROUTER } from "./routing";
+import {
+  BUILT_IN_ROUTER_VERSION,
+  isBuiltInRouter,
+  ROUND_ROBIN_ROUTER,
+  targetRef,
+  WEIGHTED_ROUTER,
+} from "./routing";
 
 // Limits from the API's ModelSpec / ModelTarget schemas.
 export const DISPLAY_NAME_MAX = 100;
@@ -63,6 +69,14 @@ export interface ModelFormValues {
   description: string;
   targets: TargetFormValue[];
   router: ModelRoutingPolicyName;
+  /** The router's major version; a built-in router is always at v1. */
+  routerVersion?: string;
+  /**
+   * Params of a router other than the built-in ones, as set in the routing drawer and sent
+   * as they are. The built-in routers' params are built from the targets, weights and
+   * suspendDuration instead.
+   */
+  routerParams?: Record<string, unknown>;
   /**
    * Set when a stored Model with several targets has no routing (default target only): its
    * spec keeps no routing until the user picks a router or changes a routing setting.
@@ -136,6 +150,7 @@ export function modelFormFromDocument(
     if (typeof entry?.weight === "number") weights[t.key] = String(entry.weight);
   });
   const suspend = spec.routing?.params?.suspendDuration;
+  const builtIn = isBuiltInRouter(spec.routing?.policy.name ?? ROUND_ROBIN_ROUTER);
   return {
     displayName: spec.displayName,
     identifier: doc.metadata.name,
@@ -144,6 +159,8 @@ export function modelFormFromDocument(
     description: spec.description ?? "",
     targets: targets.length ? targets : [emptyTarget()],
     router: spec.routing?.policy.name ?? ROUND_ROBIN_ROUTER,
+    routerVersion: spec.routing?.policy.version ?? BUILT_IN_ROUTER_VERSION,
+    routerParams: builtIn ? {} : { ...(spec.routing?.params ?? {}) },
     routingAbsent: !spec.routing && spec.targets.length > 1,
     weights,
     suspendDuration: typeof suspend === "number" ? String(suspend) : "",
@@ -227,7 +244,7 @@ export function validateModelForm(
         errors.weights = "Give at least one target a weight above 0.";
       }
     }
-    const suspend = values.suspendDuration.trim();
+    const suspend = isBuiltInRouter(values.router) ? values.suspendDuration.trim() : "";
     if (suspend && (!isWholeNumber(suspend) || Number(suspend) <= 0)) {
       errors.suspendDuration = "Enter a number of seconds above 0, or leave it empty.";
     }
@@ -265,26 +282,53 @@ export function withRoutingNames(targets: TargetFormValue[]): TargetFormValue[] 
   });
 }
 
-/** Switches the router; a switch to weighted gives each target without a weight a weight of 1. */
+/**
+ * Switches the router. A built-in router is named at v1 and takes no params of its own; a switch
+ * to weighted gives each target without a weight a weight of 1. Any other router keeps the
+ * version and params it was picked with.
+ */
 export function withRouter(
   values: ModelFormValues,
   router: ModelRoutingPolicyName,
+  { version, params }: { version?: string; params?: Record<string, unknown> } = {},
 ): ModelFormValues {
-  if (router !== WEIGHTED_ROUTER) return { ...values, router, routingAbsent: false };
+  if (!isBuiltInRouter(router)) {
+    return {
+      ...values,
+      router,
+      routerVersion: version ?? BUILT_IN_ROUTER_VERSION,
+      routerParams: { ...(params ?? {}) },
+      routingAbsent: false,
+    };
+  }
+  const base = {
+    ...values,
+    router,
+    routerVersion: BUILT_IN_ROUTER_VERSION,
+    routerParams: {},
+    routingAbsent: false,
+  };
+  if (router !== WEIGHTED_ROUTER) return base;
   const weights = { ...values.weights };
   values.targets.forEach((t) => {
     if (!(weights[t.key] ?? "").trim()) weights[t.key] = "1";
   });
-  return { ...values, router, routingAbsent: false, weights };
+  return { ...base, weights };
 }
 
 export function routingFromForm(values: ModelFormValues): ModelRouting | undefined {
   if (values.targets.length < 2 || values.routingAbsent) return undefined;
+  if (!isBuiltInRouter(values.router)) {
+    return {
+      policy: { name: values.router, version: values.routerVersion ?? BUILT_IN_ROUTER_VERSION },
+      params: { ...(values.routerParams ?? {}) },
+    };
+  }
   const targets = withRoutingNames(values.targets);
   const weighted = values.router === WEIGHTED_ROUTER;
   const suspend = values.suspendDuration.trim();
   return {
-    policy: { name: values.router, version: "v1" },
+    policy: { name: values.router, version: BUILT_IN_ROUTER_VERSION },
     params: {
       models: targets.map((t) =>
         weighted

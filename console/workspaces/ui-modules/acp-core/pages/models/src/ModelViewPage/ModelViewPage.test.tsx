@@ -280,6 +280,145 @@ describe("ModelViewPage · edit in place", () => {
     });
   });
 
+  describe("routing policy drawer", () => {
+    const twoTargets = (routing?: unknown) =>
+      makeModel({
+        targets: [
+          { provider: "openai-prod", name: "gpt-4o-mini" },
+          { provider: "openai-prod", name: "gpt-4.1" },
+        ],
+        ...(routing ? { routing } : {}),
+      });
+    const row = (name: string, displayName: string, extra: Record<string, unknown> = {}) => ({
+      name,
+      displayName,
+      version: "1.0.0",
+      description: "",
+      provider: "hub",
+      source: "hub",
+      status: "installed",
+      categories: ["Routing"],
+      isLatest: true,
+      parameters: {},
+      ...extra,
+    });
+    const routingCatalog = () =>
+      query({
+        count: 4,
+        data: [
+          row("model-round-robin", "Round robin"),
+          row("model-weighted-round-robin", "Weighted round robin"),
+          row("model-failover", "Failover", {
+            version: "2.0.0",
+            parameters: {
+              type: "object",
+              required: ["defaultModel"],
+              properties: { defaultModel: { type: "string" } },
+            },
+          }),
+          // Not filed under Routing: the drawer leaves it out.
+          row("word-count-guardrail", "Word count", { categories: ["Guardrails"] }),
+        ],
+      }) as never;
+    const openDrawer = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+    it("replaces the dropdown with a drawer that lists only Routing policies", () => {
+      api.model = query(twoTargets({ policy: { name: "model-round-robin", version: "v1" } })) as never;
+      api.routingPolicies = routingCatalog();
+      renderTab("Routing");
+      expect(screen.queryByLabelText("Routing policy")).not.toBeInTheDocument();
+      expect(screen.getByText("Round robin")).toBeInTheDocument();
+
+      openDrawer(/Change routing policy/);
+      expect(screen.getByPlaceholderText("Search routing policies")).toBeInTheDocument();
+      expect(screen.getByText("Weighted round robin")).toBeInTheDocument();
+      expect(screen.getByText("Failover")).toBeInTheDocument();
+      expect(screen.queryByText("Word count")).not.toBeInTheDocument();
+    });
+
+    it("switches to a built-in router at once and builds its params from the targets", async () => {
+      const model = twoTargets({ policy: { name: "model-round-robin", version: "v1" } });
+      api.model = query(model) as never;
+      api.routingPolicies = routingCatalog();
+      api.updateModel.mutateAsync.mockResolvedValue(model);
+      renderTab("Routing");
+
+      openDrawer(/Change routing policy/);
+      fireEvent.click(screen.getByText("Weighted round robin"));
+      await waitFor(() =>
+        expect(screen.queryByPlaceholderText("Search routing policies")).not.toBeInTheDocument(),
+      );
+      // The weights table belongs to the weighted router.
+      expect(screen.getByLabelText("Weight for gpt-4o-mini")).toHaveValue(1);
+      save();
+      await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalledTimes(1));
+      expect(api.updateModel.mutateAsync.mock.calls[0][0].body.spec.routing).toEqual({
+        policy: { name: "model-weighted-round-robin", version: "v1" },
+        params: {
+          models: [
+            { model: "gpt-4o-mini", weight: 1 },
+            { model: "gpt-4.1", weight: 1 },
+          ],
+        },
+      });
+    });
+
+    it("configures any other routing policy in the drawer and saves its settings at its major", async () => {
+      const model = twoTargets({ policy: { name: "model-round-robin", version: "v1" } });
+      api.model = query(model) as never;
+      api.routingPolicies = routingCatalog();
+      api.updateModel.mutateAsync.mockResolvedValue(model);
+      renderTab("Routing");
+
+      openDrawer(/Change routing policy/);
+      fireEvent.click(screen.getByText("Failover"));
+      const input = (screen.getByText("* Default Model").parentElement as HTMLElement).querySelector(
+        "input",
+      ) as HTMLInputElement;
+      fireEvent.change(input, { target: { value: "gpt-4.1" } });
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+      expect(screen.queryByLabelText(/Skip a failing target/)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Edit settings" })).toBeInTheDocument();
+      save();
+      await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalledTimes(1));
+      expect(api.updateModel.mutateAsync.mock.calls[0][0].body.spec.routing).toEqual({
+        policy: { name: "model-failover", version: "v2" },
+        params: { defaultModel: "gpt-4.1" },
+      });
+    });
+
+    it("keeps a saved policy's settings and edits them in the drawer", async () => {
+      const model = twoTargets({
+        policy: { name: "model-failover", version: "v2" },
+        params: { defaultModel: "gpt-4o-mini" },
+      });
+      api.model = query(model) as never;
+      api.routingPolicies = routingCatalog();
+      api.updateModel.mutateAsync.mockResolvedValue(model);
+      renderTab("Routing");
+      expect(screen.getByText("Failover")).toBeInTheDocument();
+
+      openDrawer(/Edit settings/);
+      const input = (screen.getByText("* Default Model").parentElement as HTMLElement).querySelector(
+        "input",
+      ) as HTMLInputElement;
+      expect(input).toHaveValue("gpt-4o-mini");
+      fireEvent.change(input, { target: { value: "gpt-4.1" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      // The drawer's Save closes it; the tab's Save sends the Model.
+      await waitFor(() =>
+        expect(screen.queryByText("* Default Model")).not.toBeInTheDocument(),
+      );
+      save();
+      await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalledTimes(1));
+      expect(api.updateModel.mutateAsync.mock.calls[0][0].body.spec.routing).toEqual({
+        policy: { name: "model-failover", version: "v2" },
+        params: { defaultModel: "gpt-4.1" },
+      });
+    });
+  });
+
   // [agent-model-binding] Restore "asks before a change that affects agents, and forces it on
   // confirm" (a dialog with "Change anyway", then a second save with force: true) with the retry.
   it("shows the agents a refused change affects, with no save-anyway retry", async () => {
