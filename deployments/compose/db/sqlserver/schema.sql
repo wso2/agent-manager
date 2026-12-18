@@ -1497,6 +1497,32 @@ CREATE TABLE mod_ai_gateway_mcp_proxy_external_auth (
     CONSTRAINT fk_mod_ai_gateway_mcp_proxy_external_auth_org_id_mcp_proxy_id FOREIGN KEY (org_id, mcp_proxy_id) REFERENCES mod_ai_gateway_mcp_proxies (org_id, id) ON DELETE CASCADE
 );
 
+-- module ai-gateway 005_gateway_budget_imports
+CREATE TABLE mod_ai_gateway_imported_budgets (
+    budget_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    gateway_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    dpid NVARCHAR(80) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    revision BIGINT NOT NULL,
+    removed_at DATETIMEOFFSET(6) NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_imported_budgets PRIMARY KEY (budget_id, gateway_id),
+    CONSTRAINT fk_mod_ai_gateway_imported_budgets_org_id_budget_id FOREIGN KEY (org_id, budget_id) REFERENCES mod_ai_gateway_budgets (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT fk_mod_ai_gateway_imported_budgets_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id),
+    CONSTRAINT ck_mod_ai_gateway_imported_budgets_1 CHECK (LEN(CONCAT(CAST(dpid AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 40)
+);
+CREATE INDEX idx_mod_ai_gateway_imported_budgets_org_id_gateway_id ON mod_ai_gateway_imported_budgets (org_id, gateway_id);
+CREATE TABLE mod_ai_gateway_import_refused_budgets (
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    gateway_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    name NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_import_refused_budgets PRIMARY KEY NONCLUSTERED (org_id, gateway_id, name),
+    CONSTRAINT fk_mod_ai_gateway_import_refused_budgets_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_import_refused_budgets_1 CHECK (LEN(CONCAT(CAST(name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+);
+
 -- module ai-hub 001_init
 CREATE TABLE mod_ai_hub_subscriptions (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -2011,6 +2037,7 @@ CREATE TABLE schema_migrations (
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'core', N'001_baseline', N'7995c0038e6b104dbbaeec844902df68580b344c002cd0f741682fa1f991f6ea', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'366c17a468d1c1aaba82a5aa5f7bdbe1ae796766ad16492efd044b6acdf4e4c6', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'004_mcp_proxy_external_auth', N'7907e27855aa49eed01ac31e7b6f1ae01a678144fbef13be8853c73b6e4a6459', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'005_gateway_budget_imports', N'fb8b9f3fa7747267e0733aa6d2767790300cb69dce0371449c77e9db4202fe28', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'73d16c8d65a46f7c7a881da56ce47e0857b9fd2c01bfec82dbe6aece955e186b', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'6f37f638ca714588c92f5d1a960b5c7b434ca8a7ac86c2f58d9d8b40c3d21fb6', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'shadow-ai-discovery', N'001_init', N'c22913db457c768e2f9c83a448f60f70a07e3c11941adab4ce5ace870d501a86', SYSUTCDATETIME());

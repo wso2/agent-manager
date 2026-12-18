@@ -25,6 +25,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
 // GatewayImportRepository keeps what the module knows about artifacts that gateways pushed. A nil tx means the
@@ -54,6 +55,18 @@ type GatewayImportRepository interface {
 	RefuseTemplate(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error
 	ClearRefusedTemplate(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error
 	TemplateRefused(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) (bool, error)
+	// PutBudgetCopy inserts a gateway's copy of a budget, or updates its dpid and revision; either way the copy is
+	// not removed afterwards.
+	PutBudgetCopy(ctx context.Context, tx *gorm.DB, c gwmodels.ImportedBudgetCopy) error
+	// RemoveBudgetCopy marks the gateway's copy removed at the time; it reports whether a copy was there to mark.
+	RemoveBudgetCopy(ctx context.Context, tx *gorm.DB, ouID string, budgetID, gatewayID uuid.UUID, at time.Time) (bool, error)
+	// BudgetCopies returns the copies of the budgets, by budget, in one query. A holder is a copy not removed.
+	BudgetCopies(ctx context.Context, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error)
+	// RefuseBudget records that the gateway's budget of the name was refused; recording it again changes nothing.
+	RefuseBudget(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error
+	ClearRefusedBudget(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error
+	// RefusedBudgetGateways returns, for each of the names that has any, the gateways whose budget of it was refused.
+	RefusedBudgetGateways(ctx context.Context, ouID string, names []string) (map[string][]uuid.UUID, error)
 }
 
 // NotImportedArtifactSQL is the SQL condition that the artifact in col is not marked as imported, so the Agent
@@ -258,4 +271,94 @@ func (r *GatewayImportRepo) TemplateRefused(ctx context.Context, tx *gorm.DB, ou
 		return false, fmt.Errorf("failed to read the template refusals: %w", err)
 	}
 	return n > 0, nil
+}
+
+func (r *GatewayImportRepo) PutBudgetCopy(ctx context.Context, tx *gorm.DB, c gwmodels.ImportedBudgetCopy) error {
+	conn := r.on(ctx, tx)
+	var n int64
+	err := conn.Model(&gwmodels.ImportedBudgetCopy{}).
+		Where("budget_id = ? AND gateway_id = ?", c.BudgetID, c.GatewayID).Count(&n).Error
+	if err != nil {
+		return fmt.Errorf("failed to read the budget copy: %w", err)
+	}
+	now := time.Now().UTC()
+	if n == 0 {
+		c.RemovedAt, c.CreatedAt, c.UpdatedAt = nil, now, now
+		if err := conn.Create(&c).Error; err != nil {
+			return fmt.Errorf("failed to create the budget copy: %w", err)
+		}
+		return nil
+	}
+	err = conn.Model(&gwmodels.ImportedBudgetCopy{}).
+		Where("budget_id = ? AND gateway_id = ?", c.BudgetID, c.GatewayID).
+		Updates(map[string]any{"dpid": c.DPID, "revision": c.Revision, "removed_at": nil, "updated_at": now}).Error
+	if err != nil {
+		return fmt.Errorf("failed to update the budget copy: %w", err)
+	}
+	return nil
+}
+
+func (r *GatewayImportRepo) RemoveBudgetCopy(ctx context.Context, tx *gorm.DB, ouID string, budgetID, gatewayID uuid.UUID, at time.Time) (bool, error) {
+	res := r.on(ctx, tx).Model(&gwmodels.ImportedBudgetCopy{}).
+		Where("org_id = ? AND budget_id = ? AND gateway_id = ?", ouID, budgetID, gatewayID).
+		Updates(map[string]any{"removed_at": at, "updated_at": time.Now().UTC()})
+	if res.Error != nil {
+		return false, fmt.Errorf("failed to remove the budget copy: %w", res.Error)
+	}
+	return res.RowsAffected > 0, nil
+}
+
+func (r *GatewayImportRepo) BudgetCopies(ctx context.Context, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error) {
+	out := map[uuid.UUID][]gwmodels.ImportedBudgetCopy{}
+	for _, chunk := range dbx.Chunks(budgetIDs) {
+		var rows []gwmodels.ImportedBudgetCopy
+		if err := r.db.WithContext(ctx).Where("org_id = ? AND budget_id IN ?", ouID, chunk).Find(&rows).Error; err != nil {
+			return nil, fmt.Errorf("failed to read the budget copies: %w", err)
+		}
+		for _, c := range rows {
+			out[c.BudgetID] = append(out[c.BudgetID], c)
+		}
+	}
+	return out, nil
+}
+
+func (r *GatewayImportRepo) RefuseBudget(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error {
+	conn := r.on(ctx, tx)
+	var n int64
+	err := conn.Model(&gwmodels.RefusedBudget{}).
+		Where("org_id = ? AND gateway_id = ? AND name = ?", ouID, gatewayID, name).Count(&n).Error
+	if err != nil {
+		return fmt.Errorf("failed to read the budget refusals: %w", err)
+	}
+	if n > 0 {
+		return nil
+	}
+	err = conn.Create(&gwmodels.RefusedBudget{OrgID: ouID, GatewayID: gatewayID, Name: name, CreatedAt: time.Now().UTC()}).Error
+	if err != nil {
+		return fmt.Errorf("failed to record the budget refusal: %w", err)
+	}
+	return nil
+}
+
+func (r *GatewayImportRepo) ClearRefusedBudget(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error {
+	err := r.on(ctx, tx).Where("org_id = ? AND gateway_id = ? AND name = ?", ouID, gatewayID, name).
+		Delete(&gwmodels.RefusedBudget{}).Error
+	if err != nil {
+		return fmt.Errorf("failed to clear the budget refusal: %w", err)
+	}
+	return nil
+}
+
+func (r *GatewayImportRepo) RefusedBudgetGateways(ctx context.Context, ouID string, names []string) (map[string][]uuid.UUID, error) {
+	out := map[string][]uuid.UUID{}
+	for _, chunk := range dbx.Chunks(names) {
+		var rows []gwmodels.RefusedBudget
+		if err := r.db.WithContext(ctx).Where("org_id = ? AND name IN ?", ouID, chunk).Find(&rows).Error; err != nil {
+			return nil, fmt.Errorf("failed to read the budget refusals: %w", err)
+		}
+		for _, row := range rows {
+			out[row.Name] = append(out[row.Name], row.GatewayID)
+		}
+	}
+	return out, nil
 }

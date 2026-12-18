@@ -26,6 +26,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -47,6 +48,15 @@ type BudgetRepository interface {
 	// budgets' configurations, as Update does. When a name is held by another budget
 	// nothing is saved and the error is a *BudgetNameTakenError naming it.
 	CreateManyForControlPlane(ctx context.Context, budgets []*gwmodels.Budget, names []string, updates []*gwmodels.Budget) error
+	// CreateFromGateway creates, in tx, the budget a gateway made, under its Name and Key as given, with origin
+	// gateway_api. A name another budget holds is a *BudgetNameTakenError and a key it holds a *BudgetKeyTakenError;
+	// both unwrap to gwerr.ErrBudgetAlreadyExists.
+	CreateFromGateway(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error
+	// GetForUpdate returns the organization's budget named name, locked for the rest of tx, or
+	// gwerr.ErrBudgetNotFound.
+	GetForUpdate(ctx context.Context, tx *gorm.DB, ouID, name string) (*gwmodels.Budget, error)
+	// UpdateInTx replaces a budget's configuration and touches its updated_at, as Update does, in tx.
+	UpdateInTx(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error
 	// TakenNames returns which of names another budget of the organization holds.
 	TakenNames(ctx context.Context, ouID string, names []string) ([]string, error)
 	// Get returns the organization's budget named name, or gwerr.ErrBudgetNotFound.
@@ -137,6 +147,45 @@ func (r *budgetRepository) CreateManyForControlPlane(ctx context.Context, budget
 
 // createControlPlaneBudget creates a control-plane budget in tx.
 func createControlPlaneBudget(tx *gorm.DB, budget *gwmodels.Budget, name string) error {
+	return createBudgetRow(tx, budget, name, gwmodels.BudgetOriginControlPlane)
+}
+
+func (r *budgetRepository) CreateFromGateway(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error {
+	if budget.OrgID == "" {
+		return errNoOrganization
+	}
+	return createBudgetRow(tx.WithContext(ctx), budget, budget.Name, gwmodels.BudgetOriginGateway)
+}
+
+func (r *budgetRepository) GetForUpdate(ctx context.Context, tx *gorm.DB, ouID, name string) (*gwmodels.Budget, error) {
+	if ouID == "" {
+		return nil, errNoOrganization
+	}
+	var row budgetRow
+	err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("org_id = ? AND name = ?", ouID, name).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, gwerr.ErrBudgetNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get budget %q: %w", name, err)
+	}
+	one := []gwmodels.Budget{row.budget()}
+	if err := r.withOwners(ctx, ouID, one); err != nil {
+		return nil, err
+	}
+	return &one[0], nil
+}
+
+func (r *budgetRepository) UpdateInTx(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error {
+	if budget.OrgID == "" {
+		return errNoOrganization
+	}
+	return updateBudget(tx.WithContext(ctx), budget)
+}
+
+// createBudgetRow inserts a budget of the origin in tx.
+func createBudgetRow(tx *gorm.DB, budget *gwmodels.Budget, name string, origin gwmodels.BudgetOrigin) error {
 	if budget.ID == uuid.Nil {
 		budget.ID = uuid.Must(uuid.NewV7())
 	}
@@ -145,7 +194,7 @@ func createControlPlaneBudget(tx *gorm.DB, budget *gwmodels.Budget, name string)
 	}
 	now := dbx.Now()
 	budget.Name = name // the stored kind is named after it
-	budget.Origin = gwmodels.BudgetOriginControlPlane
+	budget.Origin = origin
 	budget.CreatedAt, budget.UpdatedAt = now, now
 	row := newBudgetRow(budget)
 	inserted, err := dbx.InsertIfAbsent(tx, &row)

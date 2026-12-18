@@ -6,6 +6,7 @@ package gwrepomocks
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -18,11 +19,17 @@ import (
 //
 //		// make and configure a mocked gwrepo.GatewayImportRepository
 //		mockedGatewayImportRepository := &GatewayImportRepositoryMock{
+//			BudgetCopiesFunc: func(ctx context.Context, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error) {
+//				panic("mock out the BudgetCopies method")
+//			},
 //			ClaimFunc: func(ctx context.Context, tx *gorm.DB, ouID string, kind string, handle string) (*gwmodels.ImportClaim, error) {
 //				panic("mock out the Claim method")
 //			},
 //			ClaimOfCoreFunc: func(ctx context.Context, tx *gorm.DB, ouID string, kind string, coreID string) (*gwmodels.ImportClaim, error) {
 //				panic("mock out the ClaimOfCore method")
+//			},
+//			ClearRefusedBudgetFunc: func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error {
+//				panic("mock out the ClearRefusedBudget method")
 //			},
 //			ClearRefusedTemplateFunc: func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error {
 //				panic("mock out the ClearRefusedTemplate method")
@@ -48,11 +55,23 @@ import (
 //			MarksOfCoreFunc: func(ctx context.Context, tx *gorm.DB, ouID string, coreKind string, coreID string) ([]gwmodels.ImportedArtifact, error) {
 //				panic("mock out the MarksOfCore method")
 //			},
+//			PutBudgetCopyFunc: func(ctx context.Context, tx *gorm.DB, c gwmodels.ImportedBudgetCopy) error {
+//				panic("mock out the PutBudgetCopy method")
+//			},
 //			PutClaimFunc: func(ctx context.Context, tx *gorm.DB, c gwmodels.ImportClaim) error {
 //				panic("mock out the PutClaim method")
 //			},
+//			RefuseBudgetFunc: func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error {
+//				panic("mock out the RefuseBudget method")
+//			},
 //			RefuseTemplateFunc: func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error {
 //				panic("mock out the RefuseTemplate method")
+//			},
+//			RefusedBudgetGatewaysFunc: func(ctx context.Context, ouID string, names []string) (map[string][]uuid.UUID, error) {
+//				panic("mock out the RefusedBudgetGateways method")
+//			},
+//			RemoveBudgetCopyFunc: func(ctx context.Context, tx *gorm.DB, ouID string, budgetID uuid.UUID, gatewayID uuid.UUID, at time.Time) (bool, error) {
+//				panic("mock out the RemoveBudgetCopy method")
 //			},
 //			TemplateRefusedFunc: func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) (bool, error) {
 //				panic("mock out the TemplateRefused method")
@@ -64,11 +83,17 @@ import (
 //
 //	}
 type GatewayImportRepositoryMock struct {
+	// BudgetCopiesFunc mocks the BudgetCopies method.
+	BudgetCopiesFunc func(ctx context.Context, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error)
+
 	// ClaimFunc mocks the Claim method.
 	ClaimFunc func(ctx context.Context, tx *gorm.DB, ouID string, kind string, handle string) (*gwmodels.ImportClaim, error)
 
 	// ClaimOfCoreFunc mocks the ClaimOfCore method.
 	ClaimOfCoreFunc func(ctx context.Context, tx *gorm.DB, ouID string, kind string, coreID string) (*gwmodels.ImportClaim, error)
+
+	// ClearRefusedBudgetFunc mocks the ClearRefusedBudget method.
+	ClearRefusedBudgetFunc func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error
 
 	// ClearRefusedTemplateFunc mocks the ClearRefusedTemplate method.
 	ClearRefusedTemplateFunc func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error
@@ -94,17 +119,38 @@ type GatewayImportRepositoryMock struct {
 	// MarksOfCoreFunc mocks the MarksOfCore method.
 	MarksOfCoreFunc func(ctx context.Context, tx *gorm.DB, ouID string, coreKind string, coreID string) ([]gwmodels.ImportedArtifact, error)
 
+	// PutBudgetCopyFunc mocks the PutBudgetCopy method.
+	PutBudgetCopyFunc func(ctx context.Context, tx *gorm.DB, c gwmodels.ImportedBudgetCopy) error
+
 	// PutClaimFunc mocks the PutClaim method.
 	PutClaimFunc func(ctx context.Context, tx *gorm.DB, c gwmodels.ImportClaim) error
 
+	// RefuseBudgetFunc mocks the RefuseBudget method.
+	RefuseBudgetFunc func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error
+
 	// RefuseTemplateFunc mocks the RefuseTemplate method.
 	RefuseTemplateFunc func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error
+
+	// RefusedBudgetGatewaysFunc mocks the RefusedBudgetGateways method.
+	RefusedBudgetGatewaysFunc func(ctx context.Context, ouID string, names []string) (map[string][]uuid.UUID, error)
+
+	// RemoveBudgetCopyFunc mocks the RemoveBudgetCopy method.
+	RemoveBudgetCopyFunc func(ctx context.Context, tx *gorm.DB, ouID string, budgetID uuid.UUID, gatewayID uuid.UUID, at time.Time) (bool, error)
 
 	// TemplateRefusedFunc mocks the TemplateRefused method.
 	TemplateRefusedFunc func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) (bool, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// BudgetCopies holds details about calls to the BudgetCopies method.
+		BudgetCopies []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// BudgetIDs is the budgetIDs argument value.
+			BudgetIDs []uuid.UUID
+		}
 		// Claim holds details about calls to the Claim method.
 		Claim []struct {
 			// Ctx is the ctx argument value.
@@ -130,6 +176,19 @@ type GatewayImportRepositoryMock struct {
 			Kind string
 			// CoreID is the coreID argument value.
 			CoreID string
+		}
+		// ClearRefusedBudget holds details about calls to the ClearRefusedBudget method.
+		ClearRefusedBudget []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OuID is the ouID argument value.
+			OuID string
+			// GatewayID is the gatewayID argument value.
+			GatewayID uuid.UUID
+			// Name is the name argument value.
+			Name string
 		}
 		// ClearRefusedTemplate holds details about calls to the ClearRefusedTemplate method.
 		ClearRefusedTemplate []struct {
@@ -223,6 +282,15 @@ type GatewayImportRepositoryMock struct {
 			// CoreID is the coreID argument value.
 			CoreID string
 		}
+		// PutBudgetCopy holds details about calls to the PutBudgetCopy method.
+		PutBudgetCopy []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// C is the c argument value.
+			C gwmodels.ImportedBudgetCopy
+		}
 		// PutClaim holds details about calls to the PutClaim method.
 		PutClaim []struct {
 			// Ctx is the ctx argument value.
@@ -231,6 +299,19 @@ type GatewayImportRepositoryMock struct {
 			Tx *gorm.DB
 			// C is the c argument value.
 			C gwmodels.ImportClaim
+		}
+		// RefuseBudget holds details about calls to the RefuseBudget method.
+		RefuseBudget []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OuID is the ouID argument value.
+			OuID string
+			// GatewayID is the gatewayID argument value.
+			GatewayID uuid.UUID
+			// Name is the name argument value.
+			Name string
 		}
 		// RefuseTemplate holds details about calls to the RefuseTemplate method.
 		RefuseTemplate []struct {
@@ -244,6 +325,30 @@ type GatewayImportRepositoryMock struct {
 			GatewayID uuid.UUID
 			// Handle is the handle argument value.
 			Handle string
+		}
+		// RefusedBudgetGateways holds details about calls to the RefusedBudgetGateways method.
+		RefusedBudgetGateways []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// Names is the names argument value.
+			Names []string
+		}
+		// RemoveBudgetCopy holds details about calls to the RemoveBudgetCopy method.
+		RemoveBudgetCopy []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OuID is the ouID argument value.
+			OuID string
+			// BudgetID is the budgetID argument value.
+			BudgetID uuid.UUID
+			// GatewayID is the gatewayID argument value.
+			GatewayID uuid.UUID
+			// At is the at argument value.
+			At time.Time
 		}
 		// TemplateRefused holds details about calls to the TemplateRefused method.
 		TemplateRefused []struct {
@@ -259,19 +364,65 @@ type GatewayImportRepositoryMock struct {
 			Handle string
 		}
 	}
-	lockClaim                sync.RWMutex
-	lockClaimOfCore          sync.RWMutex
-	lockClearRefusedTemplate sync.RWMutex
-	lockDetachCore           sync.RWMutex
-	lockForgetCore           sync.RWMutex
-	lockForgetTemplate       sync.RWMutex
-	lockMark                 sync.RWMutex
-	lockMarkImported         sync.RWMutex
-	lockMarksOf              sync.RWMutex
-	lockMarksOfCore          sync.RWMutex
-	lockPutClaim             sync.RWMutex
-	lockRefuseTemplate       sync.RWMutex
-	lockTemplateRefused      sync.RWMutex
+	lockBudgetCopies          sync.RWMutex
+	lockClaim                 sync.RWMutex
+	lockClaimOfCore           sync.RWMutex
+	lockClearRefusedBudget    sync.RWMutex
+	lockClearRefusedTemplate  sync.RWMutex
+	lockDetachCore            sync.RWMutex
+	lockForgetCore            sync.RWMutex
+	lockForgetTemplate        sync.RWMutex
+	lockMark                  sync.RWMutex
+	lockMarkImported          sync.RWMutex
+	lockMarksOf               sync.RWMutex
+	lockMarksOfCore           sync.RWMutex
+	lockPutBudgetCopy         sync.RWMutex
+	lockPutClaim              sync.RWMutex
+	lockRefuseBudget          sync.RWMutex
+	lockRefuseTemplate        sync.RWMutex
+	lockRefusedBudgetGateways sync.RWMutex
+	lockRemoveBudgetCopy      sync.RWMutex
+	lockTemplateRefused       sync.RWMutex
+}
+
+// BudgetCopies calls BudgetCopiesFunc.
+func (mock *GatewayImportRepositoryMock) BudgetCopies(ctx context.Context, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error) {
+	if mock.BudgetCopiesFunc == nil {
+		panic("GatewayImportRepositoryMock.BudgetCopiesFunc: method is nil but GatewayImportRepository.BudgetCopies was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		OuID      string
+		BudgetIDs []uuid.UUID
+	}{
+		Ctx:       ctx,
+		OuID:      ouID,
+		BudgetIDs: budgetIDs,
+	}
+	mock.lockBudgetCopies.Lock()
+	mock.calls.BudgetCopies = append(mock.calls.BudgetCopies, callInfo)
+	mock.lockBudgetCopies.Unlock()
+	return mock.BudgetCopiesFunc(ctx, ouID, budgetIDs)
+}
+
+// BudgetCopiesCalls gets all the calls that were made to BudgetCopies.
+// Check the length with:
+//
+//	len(mockedGatewayImportRepository.BudgetCopiesCalls())
+func (mock *GatewayImportRepositoryMock) BudgetCopiesCalls() []struct {
+	Ctx       context.Context
+	OuID      string
+	BudgetIDs []uuid.UUID
+} {
+	var calls []struct {
+		Ctx       context.Context
+		OuID      string
+		BudgetIDs []uuid.UUID
+	}
+	mock.lockBudgetCopies.RLock()
+	calls = mock.calls.BudgetCopies
+	mock.lockBudgetCopies.RUnlock()
+	return calls
 }
 
 // Claim calls ClaimFunc.
@@ -367,6 +518,54 @@ func (mock *GatewayImportRepositoryMock) ClaimOfCoreCalls() []struct {
 	mock.lockClaimOfCore.RLock()
 	calls = mock.calls.ClaimOfCore
 	mock.lockClaimOfCore.RUnlock()
+	return calls
+}
+
+// ClearRefusedBudget calls ClearRefusedBudgetFunc.
+func (mock *GatewayImportRepositoryMock) ClearRefusedBudget(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error {
+	if mock.ClearRefusedBudgetFunc == nil {
+		panic("GatewayImportRepositoryMock.ClearRefusedBudgetFunc: method is nil but GatewayImportRepository.ClearRefusedBudget was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		Tx        *gorm.DB
+		OuID      string
+		GatewayID uuid.UUID
+		Name      string
+	}{
+		Ctx:       ctx,
+		Tx:        tx,
+		OuID:      ouID,
+		GatewayID: gatewayID,
+		Name:      name,
+	}
+	mock.lockClearRefusedBudget.Lock()
+	mock.calls.ClearRefusedBudget = append(mock.calls.ClearRefusedBudget, callInfo)
+	mock.lockClearRefusedBudget.Unlock()
+	return mock.ClearRefusedBudgetFunc(ctx, tx, ouID, gatewayID, name)
+}
+
+// ClearRefusedBudgetCalls gets all the calls that were made to ClearRefusedBudget.
+// Check the length with:
+//
+//	len(mockedGatewayImportRepository.ClearRefusedBudgetCalls())
+func (mock *GatewayImportRepositoryMock) ClearRefusedBudgetCalls() []struct {
+	Ctx       context.Context
+	Tx        *gorm.DB
+	OuID      string
+	GatewayID uuid.UUID
+	Name      string
+} {
+	var calls []struct {
+		Ctx       context.Context
+		Tx        *gorm.DB
+		OuID      string
+		GatewayID uuid.UUID
+		Name      string
+	}
+	mock.lockClearRefusedBudget.RLock()
+	calls = mock.calls.ClearRefusedBudget
+	mock.lockClearRefusedBudget.RUnlock()
 	return calls
 }
 
@@ -730,6 +929,46 @@ func (mock *GatewayImportRepositoryMock) MarksOfCoreCalls() []struct {
 	return calls
 }
 
+// PutBudgetCopy calls PutBudgetCopyFunc.
+func (mock *GatewayImportRepositoryMock) PutBudgetCopy(ctx context.Context, tx *gorm.DB, c gwmodels.ImportedBudgetCopy) error {
+	if mock.PutBudgetCopyFunc == nil {
+		panic("GatewayImportRepositoryMock.PutBudgetCopyFunc: method is nil but GatewayImportRepository.PutBudgetCopy was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		Tx  *gorm.DB
+		C   gwmodels.ImportedBudgetCopy
+	}{
+		Ctx: ctx,
+		Tx:  tx,
+		C:   c,
+	}
+	mock.lockPutBudgetCopy.Lock()
+	mock.calls.PutBudgetCopy = append(mock.calls.PutBudgetCopy, callInfo)
+	mock.lockPutBudgetCopy.Unlock()
+	return mock.PutBudgetCopyFunc(ctx, tx, c)
+}
+
+// PutBudgetCopyCalls gets all the calls that were made to PutBudgetCopy.
+// Check the length with:
+//
+//	len(mockedGatewayImportRepository.PutBudgetCopyCalls())
+func (mock *GatewayImportRepositoryMock) PutBudgetCopyCalls() []struct {
+	Ctx context.Context
+	Tx  *gorm.DB
+	C   gwmodels.ImportedBudgetCopy
+} {
+	var calls []struct {
+		Ctx context.Context
+		Tx  *gorm.DB
+		C   gwmodels.ImportedBudgetCopy
+	}
+	mock.lockPutBudgetCopy.RLock()
+	calls = mock.calls.PutBudgetCopy
+	mock.lockPutBudgetCopy.RUnlock()
+	return calls
+}
+
 // PutClaim calls PutClaimFunc.
 func (mock *GatewayImportRepositoryMock) PutClaim(ctx context.Context, tx *gorm.DB, c gwmodels.ImportClaim) error {
 	if mock.PutClaimFunc == nil {
@@ -767,6 +1006,54 @@ func (mock *GatewayImportRepositoryMock) PutClaimCalls() []struct {
 	mock.lockPutClaim.RLock()
 	calls = mock.calls.PutClaim
 	mock.lockPutClaim.RUnlock()
+	return calls
+}
+
+// RefuseBudget calls RefuseBudgetFunc.
+func (mock *GatewayImportRepositoryMock) RefuseBudget(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error {
+	if mock.RefuseBudgetFunc == nil {
+		panic("GatewayImportRepositoryMock.RefuseBudgetFunc: method is nil but GatewayImportRepository.RefuseBudget was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		Tx        *gorm.DB
+		OuID      string
+		GatewayID uuid.UUID
+		Name      string
+	}{
+		Ctx:       ctx,
+		Tx:        tx,
+		OuID:      ouID,
+		GatewayID: gatewayID,
+		Name:      name,
+	}
+	mock.lockRefuseBudget.Lock()
+	mock.calls.RefuseBudget = append(mock.calls.RefuseBudget, callInfo)
+	mock.lockRefuseBudget.Unlock()
+	return mock.RefuseBudgetFunc(ctx, tx, ouID, gatewayID, name)
+}
+
+// RefuseBudgetCalls gets all the calls that were made to RefuseBudget.
+// Check the length with:
+//
+//	len(mockedGatewayImportRepository.RefuseBudgetCalls())
+func (mock *GatewayImportRepositoryMock) RefuseBudgetCalls() []struct {
+	Ctx       context.Context
+	Tx        *gorm.DB
+	OuID      string
+	GatewayID uuid.UUID
+	Name      string
+} {
+	var calls []struct {
+		Ctx       context.Context
+		Tx        *gorm.DB
+		OuID      string
+		GatewayID uuid.UUID
+		Name      string
+	}
+	mock.lockRefuseBudget.RLock()
+	calls = mock.calls.RefuseBudget
+	mock.lockRefuseBudget.RUnlock()
 	return calls
 }
 
@@ -815,6 +1102,98 @@ func (mock *GatewayImportRepositoryMock) RefuseTemplateCalls() []struct {
 	mock.lockRefuseTemplate.RLock()
 	calls = mock.calls.RefuseTemplate
 	mock.lockRefuseTemplate.RUnlock()
+	return calls
+}
+
+// RefusedBudgetGateways calls RefusedBudgetGatewaysFunc.
+func (mock *GatewayImportRepositoryMock) RefusedBudgetGateways(ctx context.Context, ouID string, names []string) (map[string][]uuid.UUID, error) {
+	if mock.RefusedBudgetGatewaysFunc == nil {
+		panic("GatewayImportRepositoryMock.RefusedBudgetGatewaysFunc: method is nil but GatewayImportRepository.RefusedBudgetGateways was just called")
+	}
+	callInfo := struct {
+		Ctx   context.Context
+		OuID  string
+		Names []string
+	}{
+		Ctx:   ctx,
+		OuID:  ouID,
+		Names: names,
+	}
+	mock.lockRefusedBudgetGateways.Lock()
+	mock.calls.RefusedBudgetGateways = append(mock.calls.RefusedBudgetGateways, callInfo)
+	mock.lockRefusedBudgetGateways.Unlock()
+	return mock.RefusedBudgetGatewaysFunc(ctx, ouID, names)
+}
+
+// RefusedBudgetGatewaysCalls gets all the calls that were made to RefusedBudgetGateways.
+// Check the length with:
+//
+//	len(mockedGatewayImportRepository.RefusedBudgetGatewaysCalls())
+func (mock *GatewayImportRepositoryMock) RefusedBudgetGatewaysCalls() []struct {
+	Ctx   context.Context
+	OuID  string
+	Names []string
+} {
+	var calls []struct {
+		Ctx   context.Context
+		OuID  string
+		Names []string
+	}
+	mock.lockRefusedBudgetGateways.RLock()
+	calls = mock.calls.RefusedBudgetGateways
+	mock.lockRefusedBudgetGateways.RUnlock()
+	return calls
+}
+
+// RemoveBudgetCopy calls RemoveBudgetCopyFunc.
+func (mock *GatewayImportRepositoryMock) RemoveBudgetCopy(ctx context.Context, tx *gorm.DB, ouID string, budgetID uuid.UUID, gatewayID uuid.UUID, at time.Time) (bool, error) {
+	if mock.RemoveBudgetCopyFunc == nil {
+		panic("GatewayImportRepositoryMock.RemoveBudgetCopyFunc: method is nil but GatewayImportRepository.RemoveBudgetCopy was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		Tx        *gorm.DB
+		OuID      string
+		BudgetID  uuid.UUID
+		GatewayID uuid.UUID
+		At        time.Time
+	}{
+		Ctx:       ctx,
+		Tx:        tx,
+		OuID:      ouID,
+		BudgetID:  budgetID,
+		GatewayID: gatewayID,
+		At:        at,
+	}
+	mock.lockRemoveBudgetCopy.Lock()
+	mock.calls.RemoveBudgetCopy = append(mock.calls.RemoveBudgetCopy, callInfo)
+	mock.lockRemoveBudgetCopy.Unlock()
+	return mock.RemoveBudgetCopyFunc(ctx, tx, ouID, budgetID, gatewayID, at)
+}
+
+// RemoveBudgetCopyCalls gets all the calls that were made to RemoveBudgetCopy.
+// Check the length with:
+//
+//	len(mockedGatewayImportRepository.RemoveBudgetCopyCalls())
+func (mock *GatewayImportRepositoryMock) RemoveBudgetCopyCalls() []struct {
+	Ctx       context.Context
+	Tx        *gorm.DB
+	OuID      string
+	BudgetID  uuid.UUID
+	GatewayID uuid.UUID
+	At        time.Time
+} {
+	var calls []struct {
+		Ctx       context.Context
+		Tx        *gorm.DB
+		OuID      string
+		BudgetID  uuid.UUID
+		GatewayID uuid.UUID
+		At        time.Time
+	}
+	mock.lockRemoveBudgetCopy.RLock()
+	calls = mock.calls.RemoveBudgetCopy
+	mock.lockRemoveBudgetCopy.RUnlock()
 	return calls
 }
 
