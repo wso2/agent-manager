@@ -43,6 +43,7 @@ func TestProcessEnvRemoval_RenamedConfig_DeletesSecretByPersistedName(t *testing
 	configUUID, envUUID := uuid.New(), uuid.New()
 	persistedName := "old-cfg-dev-old-cfg-proxy-secrets"
 	var deletedOrg, deletedName string
+	var removedKeys []string
 	secretClient := &clientmocks.SecretManagementClientMock{
 		DeleteSecretByNameFunc: func(_ context.Context, orgName, secretRefName string) error {
 			deletedOrg, deletedName = orgName, secretRefName
@@ -56,7 +57,10 @@ func TestProcessEnvRemoval_RenamedConfig_DeletesSecretByPersistedName(t *testing
 		logger:       discardLogger(),
 		secretClient: secretClient,
 		ocClient: &clientmocks.OpenChoreoClientMock{
-			RemoveReleaseBindingEnvVarsFunc: func(context.Context, string, string, string, string, []string) error { return nil },
+			RemoveReleaseBindingEnvVarsFunc: func(_ context.Context, _, _, _, _ string, keys []string) error {
+				removedKeys = keys
+				return nil
+			},
 		},
 		envVariableRepo: &repomocks.AgentEnvConfigVariableRepositoryMock{
 			ListByConfigAndEnvFunc: func(context.Context, uuid.UUID, uuid.UUID) ([]models.AgentEnvConfigVariable, error) {
@@ -77,9 +81,10 @@ func TestProcessEnvRemoval_RenamedConfig_DeletesSecretByPersistedName(t *testing
 	}
 
 	err = svc.processEnvRemoval(context.Background(), configUUID, envUUID.String(), mapping,
-		"new-cfg", "dev", "acme", "proj1", "my-agent", platformAgentPolicy, nil, false)
+		"new-cfg", "dev", "acme", "proj1", "my-agent", platformAgentPolicy, nil, []string{"OLD_CFG_URL"}, false)
 
 	require.NoError(t, err)
+	assert.Contains(t, removedKeys, "OLD_CFG_URL", "a name the rename left on the removed environment is cleared too")
 	assert.Equal(t, "acme", deletedOrg)
 	assert.Equal(t, persistedName, deletedName,
 		"the secret is deleted by its persisted name, not one derived from the new configuration name")
