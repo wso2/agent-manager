@@ -64,7 +64,7 @@ func newLLMProxyFixture(t *testing.T) *llmProxyFixture {
 	f.llm = gwrepo.NewLLMProxyRepo(gdb, m.secrets)
 	m.svc = NewArtifactImportService(gdb, m.managed, gwrepo.NewDeploymentRepo(gdb), m.imports,
 		gwrepo.NewLLMProviderTemplateConfigRepo(gdb), gwrepo.NewLLMProviderRepo(gdb, core), f.llm,
-		m.svc.gateways, m.svc.mcp, repositories.NewCoreReadAPI(gdb, nil, nil), m.secrets, discardLogger())
+		gwrepo.NewBudgetRepository(gdb, nil), m.svc.gateways, m.svc.mcp, repositories.NewCoreReadAPI(gdb, nil, nil), m.secrets, discardLogger())
 	return f
 }
 

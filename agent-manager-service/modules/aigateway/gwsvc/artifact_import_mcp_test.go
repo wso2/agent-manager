@@ -80,7 +80,7 @@ func newMCPImportFixtureOn(t *testing.T, unitDB *gorm.DB) *mcpImportFixture {
 	}
 	f.svc = NewArtifactImportService(gdb, f.managed, gwrepo.NewDeploymentRepo(gdb), f.imports,
 		gwrepo.NewLLMProviderTemplateConfigRepo(gdb), gwrepo.NewLLMProviderRepo(gdb, &gwtest.Core{}),
-		gwrepo.NewLLMProxyRepo(gdb, f.secrets),
+		gwrepo.NewLLMProxyRepo(gdb, f.secrets), gwrepo.NewBudgetRepository(gdb, nil),
 		NewPlatformGatewayService(gwrepo.NewGatewayRepo(gdb)), mcp, core, f.secrets, discardLogger())
 	return f
 }
