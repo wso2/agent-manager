@@ -24432,7 +24432,7 @@ components:
           pattern: "^[A-Za-z0-9-]+$"
           description: |
             The header the key is sent in: the header the LLM proxy reads its API key from. Left out,
-            `api-key`, which the document then shows. `Authorization` sends the key as a bearer token.
+            the saved header, or `api-key` when none is saved, which the document then shows. `Authorization` sends the key as a bearer token.
             Not a header the HTTP client sets itself: Host, Content-Length, Content-Type,
             Transfer-Encoding or Connection.
           example: X-API-Key

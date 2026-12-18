@@ -27,6 +27,8 @@ export type MonitorStatus = "Active" | "Suspended" | "Failed" | "Unknown";
 export type MonitorRunStatus = "pending" | "running" | "success" | "failed";
 
 export interface MonitorEvaluator {
+  /** The evaluator's fixed name in the monitor, its scores' key; the server makes it if unset. */
+  name?: string;
   identifier: string;
   displayName: string;
   config?: Record<string, unknown>;

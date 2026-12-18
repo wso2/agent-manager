@@ -119,7 +119,7 @@ func (e evaluation) getJudge(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// putJudge serves PUT /judge-connection: sets the address and model, and the key when one is sent.
+// putJudge serves PUT /judge-connection: sets the address and model, and the key and its header when sent.
 func (e evaluation) putJudge(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var doc JudgeConnectionDocument
@@ -137,20 +137,21 @@ func (e evaluation) putJudge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := doc.Spec
-	if req.APIKeyHeader == "" {
-		req.APIKeyHeader = defaultJudgeHeader
-	}
 	orgID := modkit.OrgID(ctx)
 	if _, err := e.core().EnsureOrg(ctx, orgID); err != nil {
 		e.fail(w, r, "setting the judge connection", err)
 		return
 	}
 	row := judgeConnectionRow{
-		OrgID: orgID, BaseURL: strings.TrimRight(req.BaseURL, "/"), Model: req.Model, APIKeyHeader: req.APIKeyHeader,
+		OrgID: orgID, BaseURL: strings.TrimRight(req.BaseURL, "/"), Model: req.Model, APIKeyHeader: cmp.Or(req.APIKeyHeader, defaultJudgeHeader),
 		HasAPIKey: req.APIKey != nil, UpdatedBy: createdBy(ctx), UpdatedAt: dbx.Now(),
 	}
 	fields := map[string]any{
-		"base_url": row.BaseURL, "model": row.Model, "api_key_header": row.APIKeyHeader, "updated_by": row.UpdatedBy, "updated_at": row.UpdatedAt,
+		"base_url": row.BaseURL, "model": row.Model, "updated_by": row.UpdatedBy, "updated_at": row.UpdatedAt,
+	}
+	// A header left out keeps the saved one; a new connection starts on api-key.
+	if req.APIKeyHeader != "" {
+		fields["api_key_header"] = req.APIKeyHeader
 	}
 	if req.APIKey != nil {
 		// Staged outside the transaction, as an external vault needs.

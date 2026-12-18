@@ -17,6 +17,7 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -253,6 +254,8 @@ type runEvaluator struct {
 	Source string `json:"source,omitempty"`
 	// Config is the evaluator's settings; a judge's empty model is the judge connection's.
 	Config map[string]any `json:"config"`
+	// DisplayName is the user's name for it, for the run's error; the runner doesn't get it.
+	DisplayName string `json:"-"`
 }
 
 // runnerRequest is one batch: the run's evaluators, the judge connection and the traces.
@@ -312,7 +315,7 @@ func (w *RunWorker) plan(ctx context.Context, run runRow) (*runWork, error) {
 	}
 	names := map[string]bool{}
 	for _, ev := range run.Evaluators {
-		e := runEvaluator{Name: ev.Name, Identifier: ev.Identifier, Config: maps.Clone(ev.Config)}
+		e := runEvaluator{Name: ev.Name, Identifier: ev.Identifier, Config: maps.Clone(ev.Config), DisplayName: ev.DisplayName}
 		if e.Config == nil {
 			e.Config = map[string]any{}
 		}
@@ -805,8 +808,8 @@ func (t *runTally) batchFailed(reason string, traces []sentTrace) {
 	t.failAll(traces)
 }
 
-// end is how the run ends: its state, an error in the worker's own words with counts and the run's evaluator names
-// only, and its totals per evaluator, span label and hour.
+// end is how the run ends: its state, an error in the worker's own words with counts and the run's evaluators' display
+// names only, and its totals per evaluator, span label and hour.
 func (t *runTally) end() (state, message string, totals []runTotalRow) {
 	keys := slices.SortedFunc(maps.Keys(t.counts), func(a, b tallyKey) int {
 		if c := strings.Compare(a.evaluator, b.evaluator); c != 0 {
@@ -847,7 +850,7 @@ func (t *runTally) end() (state, message string, totals []runTotalRow) {
 	for _, e := range byEvaluator(totals) {
 		useful += e.Total - e.Failed
 		if e.Failed > 0 {
-			parts = append(parts, fmt.Sprintf("evaluator %q failed on %d of %d", e.Name, e.Failed, e.Total))
+			parts = append(parts, fmt.Sprintf("evaluator %q failed on %d of %d", cmp.Or(byName[e.Name].DisplayName, e.Name), e.Failed, e.Total))
 		}
 	}
 	if t.dropped > 0 {
