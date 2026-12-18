@@ -131,6 +131,9 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       renewing.current ??= acrossTabs(async () => {
         const stored = await manager.getUser();
         if (stored && !stored.expired && stored.access_token !== staleToken) return stored;
+        // Without a refresh token signinSilent would load the provider's page
+        // in a hidden frame; another tab may have signed out meanwhile.
+        if (!stored?.refresh_token) return null;
         replacing = stored?.access_token ?? staleToken;
         try {
           return await manager.signinSilent();

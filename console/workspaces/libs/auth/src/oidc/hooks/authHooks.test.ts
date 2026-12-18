@@ -279,6 +279,17 @@ describe("OIDC auth hooks", () => {
     Reflect.deleteProperty(navigator, "locks");
   });
 
+  it("does not renew through the provider's page when another tab dropped the refresh token", async () => {
+    oidc.manager.getUser
+      .mockResolvedValueOnce(signedIn({ expired: true }))
+      .mockResolvedValueOnce(signedIn({ expired: true }))
+      .mockResolvedValue(null);
+    await mount();
+
+    await expect(latest!.getToken()).resolves.toBe("");
+    expect(oidc.manager.signinSilent).not.toHaveBeenCalled();
+  });
+
   it("completes the callback once under StrictMode and keeps the return page", async () => {
     oidc.manager.signinRedirectCallback.mockResolvedValue(
       signedIn({ state: { returnTo: "/org/default/projects" } }),
