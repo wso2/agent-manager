@@ -179,9 +179,9 @@ modules:
     #config:
     #  allow_private_addresses: true
     #  ca_cert_path: /etc/amp/portal-ca.pem   # mounted into amp-api
-  # Agent Discovery: the image of the source code scan command. The command
-  # runs on this machine's Docker, so it uses the image built from this
-  # checkout (AMP_AGENT_DISCOVERY_SCANNER_IMAGE in .env).
+  # Agent Discovery: the image of the source code scan command, which runs on
+  # this machine's Docker. A checkout builds it; a release bundle names the
+  # released image (ACP_AGENT_DISCOVERY_SCANNER_IMAGE in .env).
   - name: shadow-ai-discovery
     config:
-      scanner_image: ${env:STACK_SHADOW_SCANNER_IMAGE:-amp-agent-discovery-scanner:dev}
+      scanner_image: ${env:STACK_SHADOW_SCANNER_IMAGE:-acp-agent-discovery-scanner:dev}

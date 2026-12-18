@@ -104,8 +104,8 @@ services:
       AMP_MODULES: *modules
       # What amp.yaml reads of .env (${env:STACK_...}).
       STACK_CONSOLE_ORIGIN: http://localhost:${CONSOLE_PORT:-3000}
-      # Agent Discovery's scanner image (AMP_AGENT_DISCOVERY_SCANNER_IMAGE): amp.yaml reads it.
-      STACK_SHADOW_SCANNER_IMAGE: ${AMP_AGENT_DISCOVERY_SCANNER_IMAGE:-amp-agent-discovery-scanner:dev}
+      # Agent Discovery's scanner image (ACP_AGENT_DISCOVERY_SCANNER_IMAGE): amp.yaml reads it.
+      STACK_SHADOW_SCANNER_IMAGE: ${ACP_AGENT_DISCOVERY_SCANNER_IMAGE:-acp-agent-discovery-scanner:dev}
       STACK_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
       # The internal server as self-hosted gateways and API portals reach it.
       STACK_INTERNAL_URL: https://localhost:${AMP_INTERNAL_PORT:-9243}

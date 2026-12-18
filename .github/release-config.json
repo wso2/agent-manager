@@ -11,7 +11,7 @@
       "context": "./agent-manager-service"
     },
     {
-      "name": "amp-agent-discovery-scanner",
+      "name": "acp-agent-discovery-scanner",
       "dir": "shadow-agent-runner"
     }
   ]

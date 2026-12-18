@@ -371,6 +371,7 @@ jobs:
           - amp-api
           - amp-console
           - amp-observability
+          - acp-agent-discovery-scanner
     steps:
       # Skip packages that do not exist yet.
       - name: Check if package ${{ matrix.package }} exists

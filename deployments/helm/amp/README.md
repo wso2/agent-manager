@@ -164,12 +164,12 @@ helm upgrade amp <chart> -n amp --reuse-values \
 
 ## Switch on Shadow AI Discovery
 
-Shadow AI Discovery finds AI agents your organization runs outside Agent Manager. Its source code scan is a `docker run` command that the console builds and an admin runs on their own machine. The scan saves a results file, and the admin uploads it in the console. `scannerImage` is the image that command runs. A released chart sets it to the scanner image released with it, `ghcr.io/wso2/amp-agent-discovery-scanner`. To run your own build of [`shadow-agent-runner`](../../../shadow-agent-runner), push it where your admins can pull it and set `scannerImage`. Unset, the console refuses to build the command.
+Shadow AI Discovery finds AI agents your organization runs outside Agent Manager. Its source code scan is a `docker run` command that the console builds and an admin runs on their own machine. The scan saves a results file, and the admin uploads it in the console. `scannerImage` is the image that command runs. A released chart sets it to the scanner image released with it, `ghcr.io/wso2/acp-agent-discovery-scanner`. To run your own build of [`shadow-agent-runner`](../../../shadow-agent-runner), push it where your admins can pull it and set `scannerImage`. Unset, the console refuses to build the command.
 
 ```bash
 helm upgrade amp <chart> -n amp --reuse-values \
   --set modules.shadow-ai-discovery.enabled=true \
-  --set modules.shadow-ai-discovery.scannerImage=registry.example.com/amp-agent-discovery-scanner:1.0.0
+  --set modules.shadow-ai-discovery.scannerImage=registry.example.com/acp-agent-discovery-scanner:1.0.0
 ```
 
 ## Testing
