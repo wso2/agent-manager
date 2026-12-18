@@ -43,7 +43,8 @@
 #   - `amp module health observability` shows observability-query connected,
 #     no connected plane, the store answering and a newest span no older
 #     than this run, and names the collector and the keys' last fetch from
-#     its report;
+#     its report; with the evaluation runner's file on, it also says a runner
+#     asked for work;
 #   - the collector refuses (401) no key, a user token, a tampered key, the
 #     key amp-api's own agent key route signs, keys from other issuers or
 #     signed by another key, an expired span key and a key with an unknown kid;
@@ -669,6 +670,18 @@ check health-newest-span-recent yes "$(jq -r --arg t "$(iso $((T0 - 1)))" \
 # the report.
 check health-names-collector yes "$(jq -r 'if (."otel-collector" // "" | test("^newest span [0-9]+ (s|min|h) ago$")) then "yes" else "no" end' <<<"$HEALTH" 2>/dev/null)"
 check health-keys-recent yes "$(jq -r 'if (.keys // "" | test("^fetched, or observability-query started, ([0-9]+ s|[0-9] min) ago$")) then "yes" else "no" end' <<<"$HEALTH" 2>/dev/null)"
+# With docker-compose.evaluation.yml on, a runner asks observability-query
+# for work, and the next report says so.
+if [ "$KUBERNETES" = no ] && [ -n "$(container evaluation-runner)" ]; then
+  runner_line() { module_health | sed -n '/^{/,/^}/p' | jq -r '."evaluation-runner" // ""' 2>/dev/null; }
+  for _ in $(seq 25); do
+    grep -Eq '^a runner asked for work [0-9]+ s ago$' <<<"$(runner_line)" && break
+    sleep 3
+  done
+  check health-runner-asked yes "$(yes_no grep -Eq '^a runner asked for work [0-9]+ s ago$' <<<"$(runner_line)")"
+else
+  skip health-runner-asked "no evaluation runner in this stack"
+fi
 
 # --- Refused keys -------------------------------------------------------------------
 NOW=$(date +%s)

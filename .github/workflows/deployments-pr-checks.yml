@@ -425,8 +425,8 @@ jobs:
           cd unpacked/choreo-ai-gateway-0.0.0-check
           test ! -e secrets
           test ! -e docker-compose.build.yml && test ! -e docker-compose.dev.yml && test ! -e docker-compose.core.yml
-          # The evaluation runner's image is built from source, so its overlays stay out.
-          test ! -e docker-compose.evaluation.yml && test ! -e observability/docker-compose.evaluation.yml
+          # The evaluation runner's files, which run its released image.
+          test -e docker-compose.evaluation.yml && test -e observability/docker-compose.evaluation.yml
           # One Compose file, with the bundled ClickHouse and the data plane's
           # settings file.
           test -z "$(ls docker-compose.observability*.yml 2>/dev/null || true)"
@@ -448,14 +448,25 @@ jobs:
           test "$(jq -r '.services.clickhouse.deploy.replicas' <<<"$cfg")" = 1
           test "$(jq -r '.services["amp-api"].environment.AMP_MODULES' <<<"$cfg")" = ai-gateway,observability
           test -z "$(jq -r '.services["amp-api"].environment | keys[] | select(startswith("MODULE_OBSERVABILITY_"))' <<<"$cfg")"
+          # No evaluation runner until .env.example's COMPOSE_FILE line is
+          # uncommented; then it runs the released image.
+          test -z "$(jq -r '.services["evaluation-runner"] // empty' <<<"$cfg")"
+          grep -qx '#COMPOSE_FILE=docker-compose.yml:docker-compose.evaluation.yml' .env
+          sed -i 's/^#\(COMPOSE_FILE=docker-compose\.yml:docker-compose\.evaluation\.yml\)$/\1/' .env
+          test "$(docker compose config --format json | jq -r '.services["evaluation-runner"].image')" = \
+            ghcr.io/wso2/amp-evaluation-runner:v0.0.0-check
           printf '%s\n' BUNDLED_CLICKHOUSE=0 >> .env
           test "$(docker compose config --format json | jq -r '.services.clickhouse.deploy.replicas')" = 0
-          # Hybrid mode's folder, pinned too.
+          # Hybrid mode's folder, pinned too, with the same line for its runner.
           test -e observability/docker-compose.yml && test -e observability/.env.example && test ! -e observability/.env
           grep -q '^AMP_OBSERVABILITY_IMAGE=ghcr.io/wso2/amp-observability:v0.0.0-check$' observability/.env.example
           cp observability/.env.example observability/.env
-          test "$(docker compose --project-directory observability -f observability/docker-compose.yml config --format json |
-            jq -r '.services["observability-query"].image')" = ghcr.io/wso2/amp-observability:v0.0.0-check
+          hybrid() { (cd observability && docker compose config --format json); }
+          test "$(hybrid | jq -r '.services["observability-query"].image')" = ghcr.io/wso2/amp-observability:v0.0.0-check
+          test -z "$(hybrid | jq -r '.services["evaluation-runner"] // empty')"
+          grep -qx '#COMPOSE_FILE=docker-compose.yml:docker-compose.evaluation.yml' observability/.env
+          sed -i 's/^#\(COMPOSE_FILE=docker-compose\.yml:docker-compose\.evaluation\.yml\)$/\1/' observability/.env
+          test "$(hybrid | jq -r '.services["evaluation-runner"].image')" = ghcr.io/wso2/amp-evaluation-runner:v0.0.0-check
           # The .zip (for Windows) holds the same files as the .tar.gz.
           cd "$work"
           diff <(tar -tzf dist/choreo-ai-gateway-0.0.0-check.tar.gz | sort) \

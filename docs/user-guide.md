@@ -81,7 +81,7 @@ Then sign in at http://localhost:8080 as `admin` with that password. Every name 
 
 Every value and bringing your own gateway are in [the chart's README](../deployments/helm/amp/README.md).
 
-Each release also publishes a chart for the observability module's data plane, `amp-observability`, at `oci://ghcr.io/wso2/agent-manager/helm-charts/amp-observability`. It runs in another namespace or cluster than Agent Manager: you turn the module on in the product chart, make the data plane's credential once with `amp module credential`, and install the chart with Agent Manager's internal address. [Its README](../deployments/helm/amp-observability/README.md) shows how.
+Each release also publishes a chart for the observability module's data plane, `amp-observability`, at `oci://ghcr.io/wso2/agent-manager/helm-charts/amp-observability`. It runs in another namespace or cluster than Agent Manager: you turn the module on in the product chart, make the data plane's credential once with `amp module credential`, and install the chart with Agent Manager's internal address. Its evaluation runner, from the release's image, runs with `runner.enabled=true`. [Its README](../deployments/helm/amp-observability/README.md) shows how.
 
 ## Settings
 
@@ -439,7 +439,7 @@ Stop AMP before copying its data, and keep the generated secrets with it: withou
 
 ## Limits of this preview
 
-- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluators, monitors and the judge connection can be set up through the observability module's API ([Evaluation settings](platform/observability.md#evaluation-settings)), and the observability data plane schedules each monitor's runs, but nothing scores a run yet, so every run fails after 30 minutes and there are no scores; alerts are not part of AMP 2.x. Traces are stored only while the observability module's data plane runs ([Traces](platform/observability.md)).
+- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluators, monitors and the judge connection can be set up through the observability module's API ([Evaluation settings](platform/observability.md#evaluation-settings)), and the observability data plane schedules each monitor's runs. An evaluation runner scores them; it is off until you turn it on, with the `COMPOSE_FILE` line in `.env` or `runner.enabled` in the data plane's chart ([The evaluation runner](platform/observability.md#the-evaluation-runner)). Without one, every run fails after 30 minutes. Traces are stored only while the observability module's data plane runs ([Traces](platform/observability.md)).
 - Each organization has one internal environment, which the console doesn't show.
 - It is not production-ready: there is no high availability, and TLS is up to you. The Helm chart runs one replica of Agent Manager on SQLite.
 - Sign-in is file-based by default, which suits local and single-operator installs. Use `auth.mode: idp` for anything shared; see [How sign-in works](#how-sign-in-works).

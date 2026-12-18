@@ -438,7 +438,8 @@ jobs:
       contents: read
       packages: read
     # amp is the product as it ships; observability adds the data plane from
-    # the released amp-observability image, which nothing else starts.
+    # the released amp-observability image and the evaluation runner from the
+    # released amp-evaluation-runner image, which nothing else starts.
     strategy:
       fail-fast: false
       matrix:
@@ -464,6 +465,9 @@ jobs:
           cp .env.example .env
           if [ "$SMOKE" = observability ]; then
             export COMPOSE_PROFILES=observability
+            # The evaluation runner, turned on by .env.example's own line.
+            sed -i 's/^#\(COMPOSE_FILE=docker-compose\.yml:docker-compose\.evaluation\.yml\)$/\1/' .env
+            grep -q '^COMPOSE_FILE=' .env
           fi
           docker compose up -d --wait --wait-timeout 600
         env:

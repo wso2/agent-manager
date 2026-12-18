@@ -1,11 +1,12 @@
-# Evaluation, for a source checkout: adds an evaluation runner to the
-# observability data plane, so monitor runs are scored. Not in the release
-# bundle: the runner's image is built from this checkout, from the
-# repository's root, with `make -C evaluation-job docker-build TAG=dev`. Add
-# this file with COMPOSE_PROFILES=observability, from this directory:
+# Evaluation: adds an evaluation runner to the observability data plane, so
+# monitor runs are scored. It is a file of its own, off until .env names it,
+# because the runner runs evaluators' code and takes 1 GB of memory. Turn it
+# on with COMPOSE_PROFILES=observability and this line in .env:
 #
-#   docker compose -f docker-compose.yml -f docker-compose.build.yml \
-#     -f docker-compose.evaluation.yml up -d --build --wait
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.evaluation.yml
+#
+# The release bundle runs the released runner image. In a checkout, build it
+# first, from the repository's root: `make -C evaluation-job docker-build TAG=dev`.
 #
 # Without this file no runner starts, and monitor runs wait until they fail
 # after 30 minutes. More runners score more batches at once:
