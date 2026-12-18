@@ -434,6 +434,7 @@ jobs:
           docker compose config -q
           grep -q '^AMP_API_IMAGE=ghcr.io/wso2/amp-api:v0.0.0-check$' .env
           grep -q '^AMP_OBSERVABILITY_IMAGE=ghcr.io/wso2/amp-observability:v0.0.0-check$' .env
+          grep -q '^AMP_AGENT_DISCOVERY_SCANNER_IMAGE=ghcr.io/wso2/amp-agent-discovery-scanner:v0.0.0-check$' .env
           # Observability, as .env.example says: the data plane runs from the
           # released images and amp holds no store setting; with your own
           # ClickHouse the bundled one stays out.

@@ -141,4 +141,4 @@ The image runs as user 10001 by default, and as the caller's user with `--user`.
 
 ### Releasing
 
-No release pipeline builds this image yet. On the Compose stack, `COMPOSE_PROFILES=shadow-ai-discovery make up` (from the repository root) builds `amp-agent-discovery-scanner:dev` from this folder, and the console's scan command names that image. A Helm install needs an image you build and push yourself: set it as `modules.shadow-ai-discovery.scannerImage` (see the [chart's README](../deployments/helm/amp/README.md)).
+Each release publishes this image as `ghcr.io/wso2/amp-agent-discovery-scanner`, tagged with the release, and its Compose bundle and Helm chart name it. In a checkout, on the Compose stack, `COMPOSE_PROFILES=shadow-ai-discovery make up` (from the repository root) builds `amp-agent-discovery-scanner:dev` from this folder, and the console's scan command names that image. To run your own build with Helm, push it and set it as `modules.shadow-ai-discovery.scannerImage` (see the [chart's README](../deployments/helm/amp/README.md)).
