@@ -695,7 +695,7 @@ The collector's two ports and observability-query listen on `127.0.0.1` only. Be
 - The collector keeps observability-query's public keys for 5 minutes: a key the keys URL stops serving, such as while the module is off, is accepted until then, or until `otel-collector` restarts.
 - A user token reads traces and runs until it expires (8 hours with file login), even after the user loses the permission to.
 - With no evaluation runner, each run fails within 30 minutes of being made, with an error that says no runner started it.
-- A runner must reach one observability-query: a batch is held in the memory of the copy that handed it out, so with several copies behind one address a renew or a result can reach a copy that answers `409`, and the batch is scored again.
+- A runner must reach one observability-query: a batch is held in the memory of the copy that handed it out, so with several copies behind one address a renew or a result can reach a copy that answers `409`, and the batch is scored again. The data plane's chart refuses `runner.enabled` with `query.replicas` above 1.
 - A monitor's summary and breakdown count whole hours: a window that starts or ends inside an hour takes that hour's totals whole.
 - A score's explanation can quote the trace it scores. Whoever has `observability:score:read` reads it; the permission is given with `observability:trace:read` in every built-in role.
 - When the secret store can't give a judge key as `amp-api` sends a judge connection, observability-query keeps the judge connection it has until that connection is saved again or observability-query connects again; `amp-api` logs it once each time.

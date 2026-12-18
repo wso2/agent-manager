@@ -190,6 +190,9 @@ value to set.
 {{- if and (gt (int .Values.query.replicas) 1) (not $db.url) -}}
 {{- fail (printf "query.replicas is %d, but query.database.url is unset: SQLite takes one observability-query, and several copies share one PostgreSQL database (README.md)." (int .Values.query.replicas)) -}}
 {{- end -}}
+{{- if and .Values.runner.enabled (gt (int .Values.query.replicas) 1) -}}
+{{- fail (printf "runner.enabled is true and query.replicas is %d: a runner must reach one observability-query, since a batch is held in the memory of the copy that handed it out. With several copies a runner's renew or result reaches another copy, which answers 409, and the batch is scored again. Set query.replicas=1 to run evaluation runners." (int .Values.query.replicas)) -}}
+{{- end -}}
 {{- if and $db.url (or (not $db.user) (not $db.existingSecret)) -}}
 {{- fail "query.database.url is set, so query.database.user and query.database.existingSecret are required: the PostgreSQL login, and a Secret in this namespace with its password under the key password." -}}
 {{- end -}}

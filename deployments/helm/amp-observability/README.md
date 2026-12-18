@@ -112,7 +112,7 @@ With Agent Manager in another cluster, `config.query\.core-host` stands for both
 | `clickhouse.existingSecret` | | Your own ClickHouse's five passwords ([Your own ClickHouse](#your-own-clickhouse)). |
 | `clickhouse.persistence.size`, `.storageClass` | `10Gi` | The bundled ClickHouse's volume. |
 | `migrate.timeoutSeconds` | `900` | How long the schema Job tries to reach the store. |
-| `query.replicas`, `collector.replicas` | `1` | Copies of each. Every copy of observability-query signs with the same key. More than one observability-query needs `query.database.url`. |
+| `query.replicas`, `collector.replicas` | `1` | Copies of each. Every copy of observability-query signs with the same key. More than one observability-query needs `query.database.url`, and the chart refuses it with `runner.enabled` ([The evaluation runner](#the-evaluation-runner)). |
 | `query.database.url`, `.user`, `.existingSecret` | | observability-query's own database as your PostgreSQL: `postgres://host[:port]/name?sslmode=verify-full` with no login, its login, and a Secret with that login's password under the key `password`. Unset: SQLite on the volume below. |
 | `query.persistence.size`, `.storageClass` | `1Gi` | observability-query's SQLite volume, without `query.database.url`. One copy holds it at a time, so an upgrade stops the old copy before it starts the new one. |
 | `query.service`, `collector.service` | `ClusterIP` | The Service's type, port and annotations. `collector.service.gatewayPort` (`4319`) is the collector's port for AI gateways. |
@@ -207,6 +207,7 @@ Evaluation runners score monitor runs: each asks observability-query for a batch
 
 What the chart runs, and where it differs from Compose:
 
+- **One observability-query.** The chart refuses `runner.enabled` with `query.replicas` above 1. A batch is held in the memory of the copy that handed it out, and the runner port's Service reaches every copy, so with several a runner's renew or result reaches another copy, which answers 409, and the batch is scored again.
 - **The runner port.** Runners reach observability-query's runner port (8081) through a Service of its own, `<fullname>-query-runner`, which is always `ClusterIP` and in no Ingress. Each call carries the runner token, from the Secret `<fullname>-runner-files`, which only runner pods mount.
 - **The container** is the one Compose runs: root with only the SETUID, SETGID and KILL capabilities, no privilege escalation, a read-only root, and `/tmp` and `/sandbox` in memory. An init container gives `/sandbox` to the sandbox user first, with CHOWN only. A namespace whose Pod Security level is `restricted` refuses these pods; `baseline` admits them.
 - **Custom code** runs only when the runner's container has a process limit of its own. Compose sets one (`pids_limit`); a pod can't. Where the container runtime sets none, the runner turns custom code off, and built-in evaluators and LLM judges still run. The runner's health says which:

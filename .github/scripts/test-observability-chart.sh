@@ -269,6 +269,10 @@ refuses "your own ClickHouse without its URL" config.clickhouse.url -f "$default
 refuses "your own ClickHouse without its logins" clickhouse.existingSecret -f "$external" --set clickhouse.existingSecret=
 refuses "an Ingress without a host" query.ingress.host -f "$defaults" --set query.ingress.enabled=true
 refuses "two copies on SQLite" query.database.url -f "$defaults" --set query.replicas=2
+refuses "runners beside two copies" "runner.enabled is true and query.replicas is 2" -f "$runner" --set query.replicas=2 \
+	--set 'query.database.url=postgres://pg/obs' --set query.database.user=obs --set query.database.existingSecret=obs-db
+check "runners beside one copy on PostgreSQL" test -n "$(helm template amp-observability "$chart" -f "$runner" --set query.replicas=1 \
+	--set 'query.database.url=postgres://pg/obs' --set query.database.user=obs --set query.database.existingSecret=obs-db)"
 refuses "PostgreSQL without its login" query.database.existingSecret -f "$defaults" --set 'query.database.url=postgres://pg/obs'
 refuses "the chart's database file" "PersistentVolumeClaim" -f "$defaults" --set 'config.query\.database-file=/x'
 refuses "the chart's encryption key" "encryption key" -f "$defaults" --set 'config.query\.encryption-key-file=/x'

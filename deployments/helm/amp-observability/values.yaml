@@ -88,7 +88,8 @@ migrate:
 # observability-query: serves traces to signed-in users, signs agents' span
 # keys and serves their public keys to the collector.
 query:
-  # Above 1 needs database.url: SQLite takes one copy.
+  # Above 1 needs database.url: SQLite takes one copy. Keep it 1 with
+  # runner.enabled: a runner must reach one copy.
   replicas: 1
   # observability-query's own database: its copy of the evaluation settings,
   # when each monitor runs next, and the runs. Unset url: SQLite on the
