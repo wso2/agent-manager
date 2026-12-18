@@ -119,6 +119,7 @@ function Harness({
 }) {
   const controller = useRef<MCPExternalIssuerController | null>(null);
   const [failure, setFailure] = useState("");
+  const [discards, setDiscards] = useState(0);
   return (
     <>
       <MCPExternalIssuerSecurity
@@ -149,7 +150,19 @@ function Harness({
       >
         Save
       </button>
-      <button onClick={() => void controller.current!.discard()}>Discard</button>
+      <button
+        onClick={() =>
+          void (async () => {
+            await controller.current!.discard();
+            // The result line is the harness's own: clear it, so what is left is the editor's.
+            setFailure("");
+            setDiscards((n) => n + 1);
+          })()
+        }
+      >
+        Discard
+      </button>
+      <div data-testid="discards">{discards}</div>
       <div data-testid="result">{failure}</div>
     </>
   );
@@ -689,11 +702,11 @@ describe("unified OAuth draft", () => {
     expect(await screen.findByTestId("result")).toHaveTextContent("gateway deployment failed");
     click("Discard");
     // Discard reloads the settings but confirms nothing about the gateway.
-    await waitFor(() => expect(h.list.refetch).toHaveBeenCalled());
-    // The harness result line still holds the first failure, so several elements carry it.
+    await waitFor(() => expect(screen.getByTestId("discards")).toHaveTextContent("1"));
+    expect(screen.getByTestId("result")).toHaveTextContent("");
     expect(
-      screen.getAllByText(/Issuer settings were saved, but gateway deployment failed/).length,
-    ).toBeGreaterThan(0);
+      screen.getByText(/Issuer settings were saved, but gateway deployment failed/),
+    ).toBeVisible();
     click("Save");
     await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
     expect(h.update).toHaveBeenCalledOnce();
@@ -734,6 +747,104 @@ describe("unified OAuth draft", () => {
     click("Save");
     await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
     expect(h.update).toHaveBeenCalledOnce();
+  });
+  it("retries after the re-apply update committed but its response failed", async () => {
+    const create = h.create.getMockImplementation()!;
+    h.create.mockImplementationOnce(async (request) => {
+      await create(request);
+      throw { body: { code: "MCP_PROXY_ISSUER_NOT_APPLIED" } };
+    });
+    const update = h.update.getMockImplementation()!;
+    h.update.mockImplementationOnce(async (request) => {
+      await update(request);
+      throw { body: { code: "MCP_PROXY_ISSUER_NOT_APPLIED" } };
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Corp" }));
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("gateway deployment failed");
+    // The re-apply stored a new revision and then failed to deploy.
+    click("Save");
+    await waitFor(() => expect(h.update).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(screen.getByTestId("result")).toHaveTextContent("gateway deployment failed"),
+    );
+    expect(screen.getByTestId("result")).not.toHaveTextContent("changed on the server");
+    // The next Save retries from that revision instead of calling its own write a concurrent edit.
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.update).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/gateway deployment failed/)).not.toBeInTheDocument();
+  });
+  it("still refuses a retry when another writer changed an issuer meanwhile", async () => {
+    h.list.data.list = [doc(), doc("partner", "https://partner.example.com")];
+    const update = h.update.getMockImplementation()!;
+    h.update.mockImplementationOnce(async (request) => {
+      await update(request);
+      throw { body: { code: "MCP_PROXY_ISSUER_NOT_APPLIED" } };
+    });
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    addClaim("scope", "read");
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("gateway deployment failed");
+    h.list.data.list = h.list.data.list.map((d) =>
+      d.metadata.name === "partner"
+        ? { ...d, spec: { ...d.spec, audience: "api://other" }, status: { revision: "r9" } }
+        : d,
+    );
+    click("Save");
+    await waitFor(() =>
+      expect(screen.getByTestId("result")).toHaveTextContent("changed on the server"),
+    );
+    expect(h.endpoint).not.toHaveBeenCalled();
+  });
+  it("clears the old deployment warning once a write of the same save re-applies it", async () => {
+    h.list.data.list = [doc()];
+    const update = h.update.getMockImplementation()!;
+    h.update.mockImplementationOnce(async (request) => {
+      await update(request);
+      throw { body: { code: "MCP_PROXY_ISSUER_NOT_APPLIED" } };
+    });
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    addClaim("scope", "read");
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("gateway deployment failed");
+    // The retry updates Corp (applied) and then fails to create Partner: the old warning is stale.
+    h.create.mockRejectedValueOnce(new Error("offline"));
+    addClaim("team", "a");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Partner" }));
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("offline");
+    expect(screen.queryByText(/gateway deployment failed/)).not.toBeInTheDocument();
+    // Nothing is left to re-apply: the next Save sends only what changed.
+    h.endpoint.mockClear();
+    h.update.mockClear();
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.update).not.toHaveBeenCalled();
+  });
+  it("treats a saved-and-applied reply as confirmation of the deployment", async () => {
+    h.list.data.list = [doc()];
+    const update = h.update.getMockImplementation()!;
+    h.update.mockImplementationOnce(async (request) => {
+      await update(request);
+      throw { body: { code: "MCP_PROXY_ISSUER_NOT_APPLIED" } };
+    });
+    h.update.mockImplementationOnce(async (request) => {
+      await update(request);
+      throw { body: { code: "MCP_PROXY_ISSUER_SAVED" } };
+    });
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    addClaim("scope", "read");
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("gateway deployment failed");
+    click("Save");
+    await waitFor(() => expect(h.update).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId("result")).not.toHaveTextContent("failed"));
+    expect(screen.queryByText(/gateway deployment failed/)).not.toBeInTheDocument();
   });
   it("removes a conflicting issuer before updating the one that stays", async () => {
     h.list.data.list = [

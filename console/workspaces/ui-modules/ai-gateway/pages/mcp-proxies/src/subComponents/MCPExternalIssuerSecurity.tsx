@@ -72,6 +72,10 @@ export interface MCPExternalIssuerSecurityProps {
   controllerRef: RefObject<MCPExternalIssuerController | null>;
   onDirtyChange: (dirty: boolean) => void;
   onExternalModeChange: (external: boolean) => void;
+  // The deployment warning, kept by the parent so it outlives this editor: switching the endpoint
+  // back to another authentication type unmounts the editor, but the stored issuer stays unapplied.
+  deploymentNote?: string;
+  onDeploymentChange?: (note: string) => void;
 }
 const toolKey = (tools: MCPProxyIssuerTool[] = []) =>
   JSON.stringify(
@@ -147,6 +151,8 @@ export function MCPExternalIssuerSecurity({
   controllerRef,
   onDirtyChange,
   onExternalModeChange,
+  deploymentNote: initialDeploymentNote = "",
+  onDeploymentChange,
 }: MCPExternalIssuerSecurityProps) {
   const params = { orgName, proxyId };
   const list = useListMCPProxyIssuers(params),
@@ -160,9 +166,13 @@ export function MCPExternalIssuerSecurity({
   // A write was stored but the gateway deployment failed or could not be confirmed. It outlives
   // Discard, which reloads the draft but confirms nothing about the gateway; only a write that
   // re-applies the deployment clears it.
-  const deploymentPending = useRef(false);
-  const [deploymentNote, setDeploymentNote] = useState("");
-  const deploymentNoteText = useRef("");
+  const deploymentPending = useRef(initialDeploymentNote !== "");
+  const [deploymentNote, setNote] = useState(initialDeploymentNote);
+  const deploymentNoteText = useRef(initialDeploymentNote);
+  const setDeploymentNote = (note: string) => {
+    setNote(note);
+    onDeploymentChange?.(note);
+  };
   // Set when this save's own write left the deployment unapplied or unconfirmed.
   const deploymentFlagged = useRef(false);
   const externalAuthMode = useRef(false);
@@ -300,6 +310,14 @@ export function MCPExternalIssuerSecurity({
         : "Issuer settings were saved, but gateway deployment could not be confirmed.") +
       " Save again to re-apply it, or redeploy the proxy.";
     setDeploymentNote(deploymentNoteText.current);
+  };
+  // A write the gateway applied re-emitted the whole proxy, so an earlier unapplied change is
+  // applied too, even if a later write of the same save fails.
+  const confirmDeployment = () => {
+    deploymentPending.current = false;
+    deploymentFlagged.current = false;
+    deploymentNoteText.current = "";
+    setDeploymentNote("");
   };
   const errorCode = (error: unknown) => (error as { body?: { code?: string } })?.body?.code;
   const reconcileCommitted = async (
@@ -440,12 +458,15 @@ export function MCPExternalIssuerSecurity({
               const code = errorCode(error);
               if (await reconcileCommitted(fresh, old)) {
                 done.push(old.spec.issuer!);
-                if (code !== "MCP_PROXY_ISSUER_SAVED")
-                  flagDeployment(code === "MCP_PROXY_ISSUER_NOT_APPLIED");
+                if (code === "MCP_PROXY_ISSUER_SAVED") {
+                  reapplied = true;
+                  confirmDeployment();
+                } else flagDeployment(code === "MCP_PROXY_ISSUER_NOT_APPLIED");
               } else if (code === "MCP_PROXY_ISSUER_NOT_APPLIED") flagDeployment(true);
               throw error;
             }
             reapplied = true;
+            confirmDeployment();
             baseline.current = fresh.filter(
               (d) => d.metadata.name !== old.metadata.name,
             );
@@ -504,12 +525,15 @@ export function MCPExternalIssuerSecurity({
           if (await reconcileCommitted(fresh, previous ?? null, spec)) {
             done.push(issuer);
             // A lost response says nothing about the deployment, unless the server said it applied.
-            if (code !== "MCP_PROXY_ISSUER_SAVED")
-              flagDeployment(code === "MCP_PROXY_ISSUER_NOT_APPLIED");
+            if (code === "MCP_PROXY_ISSUER_SAVED") {
+              reapplied = true;
+              confirmDeployment();
+            } else flagDeployment(code === "MCP_PROXY_ISSUER_NOT_APPLIED");
           } else if (code === "MCP_PROXY_ISSUER_NOT_APPLIED") flagDeployment(true);
           throw error;
         }
         reapplied = true;
+        confirmDeployment();
         baseline.current = previous
           ? fresh.map((d) =>
               d.metadata.name === previous.metadata.name ? result : d,
@@ -538,14 +562,19 @@ export function MCPExternalIssuerSecurity({
           );
           setSaved(structuredClone(baseline.current));
           reapplied = true;
+          confirmDeployment();
         } catch (error) {
-          if (errorCode(error) === "MCP_PROXY_ISSUER_NOT_APPLIED") flagDeployment(true);
+          const code = errorCode(error);
+          // The service stores the update before it re-emits, so the revision may have moved: adopt
+          // it, or the next Save would take its own retry for another writer's edit.
+          if (await reconcileCommitted(fresh, first, first.spec)) {
+            if (code === "MCP_PROXY_ISSUER_SAVED") {
+              reapplied = true;
+              confirmDeployment();
+            } else flagDeployment(code === "MCP_PROXY_ISSUER_NOT_APPLIED");
+          } else if (code === "MCP_PROXY_ISSUER_NOT_APPLIED") flagDeployment(true);
           throw error;
         }
-      }
-      if (reapplied) {
-        deploymentPending.current = false;
-        setDeploymentNote("");
       }
       expected(await refresh());
     } catch (error) {
