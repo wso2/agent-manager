@@ -1,4 +1,4 @@
-# Third-Party Licenses for shadow-agent-runner
+# Third-Party Licenses for agent-discovery-scanner
 
 <!-- Generated from locks/requirements-linux-py312.txt by `make licenses` (scripts/check_deps.py --write). Do not edit. -->
 

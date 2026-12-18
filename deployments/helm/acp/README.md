@@ -164,7 +164,7 @@ helm upgrade acp <chart> -n acp --reuse-values \
 
 ## Switch on Shadow AI Discovery
 
-Shadow AI Discovery finds AI agents your organization runs outside ACP. Its source code scan is a `docker run` command that the console builds and an admin runs on their own machine. The scan saves a results file, and the admin uploads it in the console. `scannerImage` is the image that command runs. A released chart sets it to the scanner image released with it, `ghcr.io/wso2/agent-manager/agent-discovery-scanner`. To run your own build of [`shadow-agent-runner`](../../../shadow-agent-runner), push it where your admins can pull it and set `scannerImage`. Unset, the console refuses to build the command.
+Shadow AI Discovery finds AI agents your organization runs outside ACP. Its source code scan is a `docker run` command that the console builds and an admin runs on their own machine. The scan saves a results file, and the admin uploads it in the console. `scannerImage` is the image that command runs. A released chart sets it to the scanner image released with it, `ghcr.io/wso2/agent-manager/agent-discovery-scanner`. To run your own build of [`agent-discovery-scanner`](../../../agent-discovery-scanner), push it where your admins can pull it and set `scannerImage`. Unset, the console refuses to build the command.
 
 ```bash
 helm upgrade acp <chart> -n acp --reuse-values \

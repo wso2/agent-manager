@@ -347,4 +347,4 @@ modules:
 | Key | Variable | Default | Description |
 |---|---|---|---|
 | `allow_private_endpoints` | `MODULE_SHADOW_AI_DISCOVERY_ALLOW_PRIVATE_ENDPOINTS` | `false` | true lets AI platform connections reach private, loopback or link-local addresses and use plain http://. Leave it off unless the platforms run on this network. **Advanced.** |
-| `scanner_image` | `MODULE_SHADOW_AI_DISCOVERY_SCANNER_IMAGE` |  | The container image of the source code scan command (GitHub), which runs on the customer's machine; for example, an image built from shadow-agent-runner. Unset, source code scans are refused. |
+| `scanner_image` | `MODULE_SHADOW_AI_DISCOVERY_SCANNER_IMAGE` |  | The container image of the source code scan command (GitHub), which runs on the customer's machine; for example, an image built from agent-discovery-scanner. Unset, source code scans are refused. |

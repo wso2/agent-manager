@@ -15,7 +15,7 @@
 # under the License.
 
 # Shadow agent runner image (linux/amd64 and linux/arm64).
-# Build context: shadow-agent-runner/ (the build action's default context).
+# Build context: agent-discovery-scanner/ (the build action's default context).
 # Debian slim, not Alpine: tree-sitter publishes no musllinux arm64 wheels.
 
 ############### STAGE 1: BUILD THE VENV ###############

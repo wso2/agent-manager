@@ -34,12 +34,12 @@ services:
     pull_policy: never
 
   # Shadow AI Discovery's scanner image, agent-discovery-scanner:dev, built
-  # from ../../shadow-agent-runner, so the scan command the console shows runs
+  # from ../../agent-discovery-scanner, so the scan command the console shows runs
   # this checkout's scanner. An admin runs that command by hand; Compose only
   # builds the image. Started with the stack, it prints its help and exits.
   agent-discovery-scanner:
     build:
-      context: ../../shadow-agent-runner
+      context: ../../agent-discovery-scanner
     image: agent-discovery-scanner:dev
     profiles: [shadow-ai-discovery]
     network_mode: none
