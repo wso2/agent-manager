@@ -14,10 +14,10 @@ validates AMP's instrumentation contract across a *matrix* of:
 It is an upfront design; the implementation plan is a separate artifact.
 
 > The observer this design names has since been replaced by the observability
-> module (`agent-manager-service/modules/observability`), whose `query/amp.go`
+> module (`agent-manager-service/modules/observability`), whose `controller/amp.go`
 > reads spans. The contract is generated from
 > `agent-manager-service/cmd/gen-instrumentation-contract`, and the heavy tier
-> reads spans back from observability-query; see
+> reads spans back from observability-controller; see
 > [RUNBOOK.md §7–8](./RUNBOOK.md#7-heavy-tier-run-contract--ops).
 
 ---
@@ -155,7 +155,7 @@ heavy asks "do they survive the real pipeline and enrich correctly?"
 | `agent-manager-service/instrumentation/baseline.json` | Embedded server-side catalog of known versions.  | Unchanged. Generated from `release-config.json` as today.                                        |
 | `python-instrumentation-provider/sitecustomize.py`| Production auto-instrumentation entrypoint.          | Unchanged. The test harness uses a small forked variant; a contract test prevents config drift.  |
 | `samples/manual-instrumentation-agent/`           | Published reference for manual contract.             | Becomes the source for the manual cell sample. Drift surfaces as a matrix failure.               |
-| `agent-manager-service/modules/observability/query/amp.go` | Parses raw OTel spans into `AmpAttributes`. | Schema is *generated from a description of what this code reads* (see §6). The module and the contract become one unit. |
+| `agent-manager-service/modules/observability/controller/amp.go` | Parses raw OTel spans into `AmpAttributes`. | Schema is *generated from a description of what this code reads* (see §6). The module and the contract become one unit. |
 | `.github/workflows/traceloop-release-watch.yaml`  | Opens an issue + Chat message on new Traceloop releases. | Unchanged. Becomes the natural trigger for the manual matrix workflow (§10).                 |
 
 ## 4. Matrix manifest
@@ -1228,7 +1228,7 @@ test/instrumentation-matrix/
 ├── heavy/                                 # heavy-tier driver (§9; deploy contract in RUNBOOK.md §7)
 │   ├── driver.py                          # orchestrator
 │   ├── amp_client.py                      # agent-manager-service REST client
-│   ├── traces.py                          # observability-query reads
+│   ├── traces.py                          # observability-controller reads
 │   └── k3d.py                             # per-cell OpenSearch index reset
 ├── scripts/
 │   ├── record_cassette.py                 # one-shot cassette recorder (§7.4)

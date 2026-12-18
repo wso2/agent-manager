@@ -4556,7 +4556,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "503":
-          description: The observability data plane didn't answer in time; check that observability-query is running and try again
+          description: The observability data plane didn't answer in time; check that observability-controller is running and try again
           headers:
             Retry-After:
               description: Seconds to wait before trying again
@@ -13916,10 +13916,10 @@ paths:
         The plane that serves the caller's organization: `own` for a plane the organization
         connected or joined, else `shared` for the plane the install's settings name, else
         `none`. With a plane, the OTLP/HTTP endpoint agents send their spans to, with their
-        agent key as `Authorization: Bearer`, the URL of observability-query, where traces are
+        agent key as `Authorization: Bearer`, the URL of observability-controller, where traces are
         read with a sign-in token, and, when known, the OTLP/gRPC address AI gateways send their
         spans to with their gateway key. The shared plane's come from the module's
-        `otlp_endpoint`, `query_url` and `gateway_otlp_endpoint` settings. Any signed-in user of
+        `otlp_endpoint`, `controller_url` and `gateway_otlp_endpoint` settings. Any signed-in user of
         the organization may read it.
       operationId: getAgentSetup
       responses:
@@ -13950,7 +13950,7 @@ paths:
       summary: Make a span key for an agent
       description: |
         A span key for one agent of the caller's organization: the key the agent sends its
-        spans to the OTel collector with, as `Authorization: Bearer`. observability-query
+        spans to the OTel collector with, as `Authorization: Bearer`. observability-controller
         signs it, with the issuer `amp-obs-plane` and the audience `amp-agent-spans`, which
         the collector checks; amp-api passes the request on and waits up to 10 seconds. The
         key is returned once and stored nowhere. The organization is the caller's; the body
@@ -14064,7 +14064,7 @@ paths:
       summary: Connect an observability plane
       description: |
         Records a plane the organization runs and makes its credential, which is returned once
-        and stored only as a hash. The plane's observability-query opens its channel to amp-api
+        and stored only as a hash. The plane's observability-controller opens its channel to amp-api
         with it. Nothing moves until then: when the plane first opens its channel, the
         organization's traces, keys and deletes go to it. amp-api never calls the addresses;
         agents, gateways and browsers do. Needs `observability:plane:manage`.
@@ -23894,7 +23894,7 @@ components:
         queryUrl:
           type: string
           format: uri
-          description: observability-query's URL, where traces are read with the sign-in token. Absent with no plane.
+          description: observability-controller's URL, where traces are read with the sign-in token. Absent with no plane.
           example: http://localhost:9098
         gatewayOtlpEndpoint:
           type: string
@@ -23953,7 +23953,7 @@ components:
           type: string
           format: uri
           maxLength: 2048
-          description: The plane's observability-query URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
+          description: The plane's observability-controller URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
           example: https://traces.acme.example.com
     ObservabilityPlaneStatus:
       type: object
@@ -24039,7 +24039,7 @@ components:
         credential:
           type: string
           description: |
-            The credential the plane's observability-query opens its channel with. Shown only
+            The credential the plane's observability-controller opens its channel with. Shown only
             now; amp-api keeps only its hash.
     ObservabilityPlaneJoinCode:
       type: object
@@ -24322,8 +24322,8 @@ components:
     MonitorLatestRun:
       type: object
       description: |
-        The last run of the monitor that observability-query reported, with its totals. It is
-        absent until a run has ended. The monitor's other runs are read from observability-query.
+        The last run of the monitor that observability-controller reported, with its totals. It is
+        absent until a run has ended. The monitor's other runs are read from observability-controller.
       required: [id, traceStart, traceEnd, completedAt, status, scores]
       properties:
         id:

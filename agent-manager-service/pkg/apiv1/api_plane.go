@@ -41,7 +41,7 @@ func (r ApiConnectObservabilityPlaneRequest) Execute() (*ObservabilityPlaneCrede
 ConnectObservabilityPlane Connect an observability plane
 
 Records a plane the organization runs and makes its credential, which is returned once
-and stored only as a hash. The plane's observability-query opens its channel to amp-api
+and stored only as a hash. The plane's observability-controller opens its channel to amp-api
 with it. Nothing moves until then: when the plane first opens its channel, the
 organization's traces, keys and deletes go to it. amp-api never calls the addresses;
 agents, gateways and browsers do. Needs `observability:plane:manage`.

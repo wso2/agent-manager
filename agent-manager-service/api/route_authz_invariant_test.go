@@ -98,28 +98,28 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"observabilityControlRoutes", "Handle", "http.MethodPost"}: "the observability module's span key route, mounted with modkit.Runtime.Handle: the module host " +
 		"registers it through RouteRegistrar.HandleModuleRoute, which applies the core agent key permission it names.",
-	{"observabilityQueryRoutes", "HandleFunc", "GET obsproto.PathKeys"}: "observability-query's keys URL, outside amp: it serves only the public half of its " +
+	{"observabilityControllerRoutes", "HandleFunc", "GET obsproto.PathKeys"}: "observability-controller's keys URL, outside amp: it serves only the public half of its " +
 		"signing key, which the collector reads with no credential.",
 	{"evaluationRoutes", "Handle", "r.method"}: "the observability module's evaluator, monitor and judge connection routes, mounted with modkit.Runtime.Handle: " +
 		"the module host registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"planeRoutes", "Handle", "r.method"}: "the observability module's plane routes, mounted with modkit.Runtime.Handle: the module host registers each " +
 		"route through RouteRegistrar.HandleModuleRoute, which applies the plane permission every one of them names.",
-	{"observabilityQueryRoutes", "HandleFunc", "GET apiPrefixpattern"}: "observability-query's trace and score routes, in the amp-observability binary, never linked into amp: " +
+	{"observabilityControllerRoutes", "HandleFunc", "GET apiPrefixpattern"}: "observability-controller's trace and score routes, in the amp-observability binary, never linked into amp: " +
 		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and scores for a score route, and reads only the token's organization.",
-	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS apiPrefixpattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +
+	{"observabilityControllerRoutes", "HandleFunc", "OPTIONS apiPrefixpattern"}: "observability-controller's CORS preflights, outside amp: they answer only the configured console origins " +
 		"and read nothing.",
-	{"observabilityQueryRoutes", "HandleFunc", "route.method apiPrefixroute.pattern"}: "observability-query's run routes, in the amp-observability binary, never linked into amp: " +
+	{"observabilityControllerRoutes", "HandleFunc", "route.method apiPrefixroute.pattern"}: "observability-controller's run routes, in the amp-observability binary, never linked into amp: " +
 		"each is wrapped in Server.authorized, which verifies the user token and the monitor permission the route names, and reads only the token's organization.",
-	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS apiPrefixroute.pattern"}: "observability-query's CORS preflights for its run routes, outside amp: they answer only the " +
+	{"observabilityControllerRoutes", "HandleFunc", "OPTIONS apiPrefixroute.pattern"}: "observability-controller's CORS preflights for its run routes, outside amp: they answer only the " +
 		"configured console origins and read nothing.",
-	{"observabilityQueryRoutes", "HandleFunc", "GET /healthz"}: "observability-query's liveness check, outside amp: it says only that the server answers.",
-	{"Handler", "HandleFunc", "POST /runner/v1/jobs/request"}: "observability-query's runner routes, in the amp-observability binary on a port of their own, never linked into amp: " +
+	{"observabilityControllerRoutes", "HandleFunc", "GET /healthz"}: "observability-controller's liveness check, outside amp: it says only that the server answers.",
+	{"Handler", "HandleFunc", "POST /runner/v1/jobs/request"}: "observability-controller's runner routes, in the amp-observability binary on a port of their own, never linked into amp: " +
 		"each is wrapped in Runners.withToken, which refuses a request without the runner token.",
-	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/renew"}:  "a runner route of observability-query, wrapped in Runners.withToken as the one above.",
-	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/result"}: "a runner route of observability-query, wrapped in Runners.withToken as the one above.",
-	{"mcpRoutes", "Handle", "mcpPath"}: "observability-query's MCP server, in the amp-observability binary, never linked into amp: " +
+	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/renew"}:  "a runner route of observability-controller, wrapped in Runners.withToken as the one above.",
+	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/result"}: "a runner route of observability-controller, wrapped in Runners.withToken as the one above.",
+	{"mcpRoutes", "Handle", "mcpPath"}: "observability-controller's MCP server, in the amp-observability binary, never linked into amp: " +
 		"it is wrapped in Server.mcpSignIn, the trace routes' own token and permission check, and each tool runs a trace route through Server.authorized.",
-	{"mcpRoutes", "Handle", "metadataPath"}: "observability-query's protected-resource metadata (RFC 9728), outside amp: it names only the public sign-in server " +
+	{"mcpRoutes", "Handle", "metadataPath"}: "observability-controller's protected-resource metadata (RFC 9728), outside amp: it names only the public sign-in server " +
 		"and scopes, as amp-api's own metadata does.",
 	{"registerJWKSRoute", "HandleFunc", "GET /auth/external/jwks.json"}: "publishes public signing keys and must be unauthenticated.",
 	{"registerFileAuthRoutes", "Handle", "POST /auth/login"}: "file-mode sign-in: this is where a caller goes to obtain a token, so it cannot " +
@@ -269,9 +269,9 @@ var declaredButUnenforcedPermissions = map[string]string{
 		"placement needs it on top of ModelGatewayUpdate; the route alone cannot tell whether the placement changes.",
 
 	// --- ENFORCED OUTSIDE AMP ----------------------------------------------
-	"observability.TracesRead": "ENFORCED BY OBSERVABILITY-QUERY: it refuses a user token without the scope, and " +
+	"observability.TracesRead": "ENFORCED BY OBSERVABILITY-CONTROLLER: it refuses a user token without the scope, and " +
 		"TestUserTracesScope checks the scope is this permission's.",
-	"observability.ScoreRead": "ENFORCED BY OBSERVABILITY-QUERY: its score routes, includeScores and the score filter " +
+	"observability.ScoreRead": "ENFORCED BY OBSERVABILITY-CONTROLLER: its score routes, includeScores and the score filter " +
 		"refuse a user token without the scope, and TestUserScoresScope checks the scope is this permission's.",
 
 	// --- ENFORCED BY A MODULE ROUTE ----------------------------------------

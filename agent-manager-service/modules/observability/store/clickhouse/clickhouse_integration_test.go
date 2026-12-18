@@ -38,8 +38,8 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/controller"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/controller/controllertest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/storetest"
 )
@@ -722,10 +722,10 @@ FROM numbers(1000000)`
 	}
 }
 
-// TestQueryServiceReadsOnlyTheTokensOrganization runs observability-query over
-// the reader login: two organizations whose project and agent share IDs, and a
-// second agent, each read only with its own organization's token.
-func TestQueryServiceReadsOnlyTheTokensOrganization(t *testing.T) {
+// TestControllerReadsOnlyTheTokensOrganization runs observability-controller
+// over the reader login: two organizations whose project and agent share IDs,
+// and a second agent, each read only with its own organization's token.
+func TestControllerReadsOnlyTheTokensOrganization(t *testing.T) {
 	e := clickhouseEnv(t)
 	start := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
 	mk := func(org, agent string) storetest.Seed {
@@ -737,12 +737,12 @@ func TestQueryServiceReadsOnlyTheTokensOrganization(t *testing.T) {
 	}
 	e.insert(t, records([]storetest.Seed{mk("qs-acme", "bot"), mk("qs-acme", "pal"), mk("qs-other", "bot")}))
 
-	core, get := e.queryService(t)
+	core, get := e.controllerService(t)
 	const window = "startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z"
 	now := time.Now()
 	tokens := map[string]string{}
 	for _, org := range []string{"qs-acme", "qs-other"} {
-		tokens[org] = core.Sign(t, querytest.User(org, now))
+		tokens[org] = core.Sign(t, controllertest.User(org, now))
 	}
 	ids := func(agent string) string { return "projectId=shop-id&agentId=" + agent + "-id&" }
 	for want, s := range map[string]struct{ org, agent string }{
@@ -772,22 +772,23 @@ func TestQueryServiceReadsOnlyTheTokensOrganization(t *testing.T) {
 	if code, body := get("/api/v1/traces?"+ids("pal")+window, tokens["qs-other"]); code != http.StatusOK || strings.Contains(string(body), "qs-") {
 		t.Errorf("org B's token, org A's agent: %d %s, want no traces", code, body)
 	}
-	if code, _ := get("/api/v1/traces?"+ids("bot")+window, core.Sign(t, querytest.Heartbeat("qs-acme", now))); code != http.StatusUnauthorized {
+	if code, _ := get("/api/v1/traces?"+ids("bot")+window, core.Sign(t, controllertest.Heartbeat("qs-acme", now))); code != http.StatusUnauthorized {
 		t.Errorf("a heartbeat token: %d, want 401", code)
 	}
 }
 
-// queryService serves observability-query over the reader login, trusting
-// tokens the returned signer signs; get reads a route with a token.
-func (e testEnv) queryService(t *testing.T) (core querytest.Signer, get func(path, token string) (int, []byte)) {
+// controllerService serves observability-controller over the reader login,
+// trusting tokens the returned signer signs; get reads a route with a
+// token.
+func (e testEnv) controllerService(t *testing.T) (core controllertest.Signer, get func(path, token string) (int, []byte)) {
 	t.Helper()
-	core = querytest.NewSigner(t, "k1")
-	keys, err := query.ParseKeys(querytest.KeySet(t, core))
+	core = controllertest.NewSigner(t, "k1")
+	keys, err := controller.ParseKeys(controllertest.KeySet(t, core))
 	if err != nil {
 		t.Fatal(err)
 	}
-	users := query.UserTokens{Keys: keys, Issuers: []string{querytest.Issuer}, Audiences: []string{querytest.Audience}}
-	srv := httptest.NewServer(query.NewServer(e.readerStore(t), users, nil, slog.New(slog.DiscardHandler)).Handler())
+	users := controller.UserTokens{Keys: keys, Issuers: []string{controllertest.Issuer}, Audiences: []string{controllertest.Audience}}
+	srv := httptest.NewServer(controller.NewServer(e.readerStore(t), users, nil, slog.New(slog.DiscardHandler)).Handler())
 	t.Cleanup(srv.Close)
 	return core, func(path, token string) (int, []byte) {
 		t.Helper()
@@ -809,10 +810,10 @@ func (e testEnv) queryService(t *testing.T) (core querytest.Signer, get func(pat
 	}
 }
 
-// TestQueryServiceFiltersAndPages runs a filter, cursor paging and a trace's
-// status through observability-query over the reader login; another
+// TestControllerFiltersAndPages runs a filter, cursor paging and a trace's
+// status through observability-controller over the reader login; another
 // organization's cursor is refused.
-func TestQueryServiceFiltersAndPages(t *testing.T) {
+func TestControllerFiltersAndPages(t *testing.T) {
 	e := clickhouseEnv(t)
 	start := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
 	var seeds []storetest.Seed
@@ -830,10 +831,10 @@ func TestQueryServiceFiltersAndPages(t *testing.T) {
 		}
 	}
 	e.insert(t, records(seeds))
-	core, get := e.queryService(t)
+	core, get := e.controllerService(t)
 	now := time.Now()
-	acme := core.Sign(t, querytest.User("qp-acme", now))
-	other := core.Sign(t, querytest.User("qp-other", now))
+	acme := core.Sign(t, controllertest.User("qp-acme", now))
+	other := core.Sign(t, controllertest.User("qp-other", now))
 	const window = "projectId=shop-id&agentId=bot-id&startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z"
 	type page struct {
 		Traces []struct {

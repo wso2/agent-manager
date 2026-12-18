@@ -37,21 +37,21 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/controller"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/planedb"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
 )
 
-// obsPlane is observability-query's own database, encryption key and schedule, which go on while its channel to
+// obsPlane is observability-controller's own database, encryption key and schedule, which go on while its channel to
 // amp-api is closed.
 type obsPlane struct {
 	db        *gorm.DB
-	sealer    *query.Sealer
+	sealer    *controller.Sealer
 	logs      *logBuffer
-	scheduler *query.Scheduler
+	scheduler *controller.Scheduler
 	// reports are the run reports on the channel of the last start.
-	reports *query.RunReports
+	reports *controller.RunReports
 }
 
 // tick has the schedule make the runs that are due now.
@@ -68,9 +68,9 @@ func newObsPlane(t *testing.T) *obsPlane {
 	database, err := planedb.Open(context.Background(), planedb.Config{File: filepath.Join(dir, "observability.db")}, slog.New(slog.NewTextHandler(logs, nil)))
 	require.NoError(t, err)
 	t.Cleanup(func() { planedb.Close(database) })
-	sealer, err := query.LoadSealer(filepath.Join(dir, "encryption-key"))
+	sealer, err := controller.LoadSealer(filepath.Join(dir, "encryption-key"))
 	require.NoError(t, err)
-	scheduler := query.NewScheduler(database, func() bool { return false }, slog.New(slog.NewTextHandler(logs, nil)))
+	scheduler := controller.NewScheduler(database, func() bool { return false }, slog.New(slog.NewTextHandler(logs, nil)))
 	return &obsPlane{db: database, sealer: sealer, logs: logs, scheduler: scheduler}
 }
 
@@ -80,14 +80,14 @@ func (p *obsPlane) start(t *testing.T, w obsWorld) (stop func()) {
 	t.Helper()
 	target, cfg := w.channelServer(t)
 	log := slog.New(slog.NewTextHandler(p.logs, nil))
-	c := query.NewChannel(target, w.credential(t), "q-0", "test", cfg, log)
-	settings := query.NewSettings(p.db, p.sealer, c.Reopen, log)
+	c := controller.NewChannel(target, w.credential(t), "q-0", "test", cfg, log)
+	settings := controller.NewSettings(p.db, p.sealer, c.Reopen, log)
 	c.HandleCopy(obsproto.CopySettings, settings)
 	c.Handle(obsproto.KindSettingChanged, settings.Changed)
 	c.Handle(obsproto.KindAgentDeleted, settings.AgentDeleted)
-	p.reports = query.NewRunReports(p.db, c.SendForConfirm, log)
+	p.reports = controller.NewRunReports(p.db, c.SendForConfirm, log)
 	c.Handle(obsproto.KindConfirm, p.reports.Confirmed)
-	c.Handle(obsproto.KindRunRerun, query.Reruns(p.db, log))
+	c.Handle(obsproto.KindRunRerun, controller.Reruns(p.db, log))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -447,10 +447,10 @@ func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 	// The plane serves the monitor's runs to its organization's sign-in token.
 	code, jwks := w.call(t, w.a.full, http.MethodGet, "/auth/external/jwks.json", nil)
 	require.Equal(t, http.StatusOK, code, string(jwks))
-	keys, err := query.ParseKeys(jwks)
+	keys, err := controller.ParseKeys(jwks)
 	require.NoError(t, err)
-	users := query.UserTokens{Keys: keys, Issuers: []string{"amp-file-auth"}, Audiences: []string{"urn:wso2:amp"}}
-	srv := query.NewServer(memory.New(), users, nil, slog.New(slog.DiscardHandler)).ServeRuns(p.db, memory.New()).Handler()
+	users := controller.UserTokens{Keys: keys, Issuers: []string{"amp-file-auth"}, Audiences: []string{"urn:wso2:amp"}}
+	srv := controller.NewServer(memory.New(), users, nil, slog.New(slog.DiscardHandler)).ServeRuns(p.db, memory.New()).Handler()
 	runsPath := func(o obsOrg, suffix string) string {
 		return "/api/v1/monitors/" + made.Metadata.UID + "/runs" + suffix + "?projectId=" + o.projectID + "&agentId=" + o.agentID
 	}

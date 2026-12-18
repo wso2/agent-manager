@@ -43,9 +43,9 @@ import (
 // The output directory has one folder per reader. Each holds only what that
 // reader needs and is given to its uid, so each can be a volume of its own.
 const (
-	// QueryDir is observability-query's: the passwords of the store logins
-	// it reads and deletes spans with, and its settings.
-	QueryDir = "query"
+	// ControllerDir is observability-controller's: the passwords of the
+	// store logins it reads and deletes spans with, and its settings.
+	ControllerDir = "controller"
 	// MigrateDir is the schema step's: the password of the store login it
 	// migrates with, and its settings.
 	MigrateDir = "migrate"
@@ -59,32 +59,32 @@ const (
 )
 
 // privateDirs are the folders only their owner may open.
-var privateDirs = []string{QueryDir, MigrateDir, StoreDir, CollectorDir, RunnerDir}
+var privateDirs = []string{ControllerDir, MigrateDir, StoreDir, CollectorDir, RunnerDir}
 
-// RunnerTokenName is the runner token's file in QueryDir and in RunnerDir. Every call to observability-query's
+// RunnerTokenName is the runner token's file in ControllerDir and in RunnerDir. Every call to observability-controller's
 // runner port carries the token.
 const RunnerTokenName = "runner-token"
 
-// RunnerTokenFile is where observability-query reads the runner token unless configured: in its folder as Compose
+// RunnerTokenFile is where observability-controller reads the runner token unless configured: in its folder as Compose
 // mounts it.
-const RunnerTokenFile = "/amp/query/" + RunnerTokenName
+const RunnerTokenFile = "/amp/controller/" + RunnerTokenName
 
-// SigningKeyFile is observability-query's private signing key, in the
+// SigningKeyFile is observability-controller's private signing key, in the
 // signing folder its image makes for the user Compose runs it as; init never
 // mounts that folder.
 const SigningKeyFile = "/amp/signing/signing-key.pem"
 
-// EncryptionKeyFile is where observability-query keeps the key that encrypts the secrets in its own database, unless
+// EncryptionKeyFile is where observability-controller keeps the key that encrypts the secrets in its own database, unless
 // configured: beside the signing key, in the folder only it mounts.
 const EncryptionKeyFile = "/amp/signing/encryption-key"
 
-// DatabaseFile is observability-query's own SQLite database, unless configured: in a folder its image makes for its
+// DatabaseFile is observability-controller's own SQLite database, unless configured: in a folder its image makes for its
 // user, where Compose mounts a volume only it has.
 const DatabaseFile = "/amp/data/observability.db"
 
-// DefaultKeysURL is where the collector reads observability-query's public
+// DefaultKeysURL is where the collector reads observability-controller's public
 // keys unless configured: its service name in Compose.
-const DefaultKeysURL = "http://observability-query:8080" + obsproto.PathKeys
+const DefaultKeysURL = "http://observability-controller:8080" + obsproto.PathKeys
 
 // CollectorMount is where the collector mounts CollectorDir; its image reads
 // CollectorConfigFile there.
@@ -104,7 +104,7 @@ const SettingsFile = "settings.yaml"
 type Login struct {
 	// Name names the password's file, <Name>-password.
 	Name string
-	// Dir is the folder of the password's one reader: QueryDir, MigrateDir or CollectorDir.
+	// Dir is the folder of the password's one reader: ControllerDir, MigrateDir or CollectorDir.
 	Dir string
 }
 
@@ -119,7 +119,7 @@ type Store struct {
 	// Exporter is the collector's exporter for the store; without one no
 	// collector config is written.
 	Exporter *Exporter
-	// Settings are the settings files' values, by folder (QueryDir or
+	// Settings are the settings files' values, by folder (ControllerDir or
 	// MigrateDir) and key. None may be a password.
 	Settings map[string]map[string]string
 }
@@ -149,8 +149,8 @@ type Config struct {
 	// Owners are the owners of each folder and its files; a folder with none
 	// is left as created.
 	Owners map[string]*initfiles.Owner
-	// KeysURL is observability-query's public keys as the collector reaches
-	// them, which agent keys and gateway keys are checked against.
+	// KeysURL is observability-controller's public keys as the collector
+	// reaches them, which agent keys and gateway keys are checked against.
 	KeysURL string
 }
 
@@ -169,8 +169,8 @@ func Write(cfg Config, dir string) error {
 	}
 	passwords := map[string]string{}
 	for _, l := range cfg.Store.Logins {
-		if l.Dir != QueryDir && l.Dir != MigrateDir && l.Dir != CollectorDir {
-			return fmt.Errorf("%s login: %q is not observability-query's, the schema step's or the collector's folder", l.Name, l.Dir)
+		if l.Dir != ControllerDir && l.Dir != MigrateDir && l.Dir != CollectorDir {
+			return fmt.Errorf("%s login: %q is not observability-controller's, the schema step's or the collector's folder", l.Name, l.Dir)
 		}
 		p, err := initfiles.WriteOnce(filepath.Join(dir, l.Dir, passwordFile(l.Name)), 0o600, cfg.Owners[l.Dir], newPassword)
 		if err != nil {
@@ -198,8 +198,8 @@ func Write(cfg Config, dir string) error {
 		}
 	}
 	for _, d := range slices.Sorted(maps.Keys(cfg.Store.Settings)) {
-		if d != QueryDir && d != MigrateDir {
-			return fmt.Errorf("settings: %q is not observability-query's or the schema step's folder", d)
+		if d != ControllerDir && d != MigrateDir {
+			return fmt.Errorf("settings: %q is not observability-controller's or the schema step's folder", d)
 		}
 		content, err := renderSettings(cfg.Store.Settings[d])
 		if err != nil {
@@ -225,15 +225,15 @@ func Write(cfg Config, dir string) error {
 	return initfiles.WriteFile(filepath.Join(dir, CollectorDir, CollectorConfigFile), content, 0o600, cfg.Owners[CollectorDir])
 }
 
-// writeRunnerToken writes the runner token: generated on the first run into observability-query's folder and kept
+// writeRunnerToken writes the runner token: generated on the first run into observability-controller's folder and kept
 // afterwards, and copied from there into the runners' folder on every run. Deleting both files makes a new one.
 func writeRunnerToken(cfg Config, dir string) error {
-	token, err := initfiles.WriteOnce(filepath.Join(dir, QueryDir, RunnerTokenName), 0o600, cfg.Owners[QueryDir], newPassword)
+	token, err := initfiles.WriteOnce(filepath.Join(dir, ControllerDir, RunnerTokenName), 0o600, cfg.Owners[ControllerDir], newPassword)
 	if err != nil {
 		return err
 	}
 	if strings.TrimSpace(string(token)) == "" {
-		return fmt.Errorf("%s is blank; delete it to have a new one generated", filepath.Join(QueryDir, RunnerTokenName))
+		return fmt.Errorf("%s is blank; delete it to have a new one generated", filepath.Join(ControllerDir, RunnerTokenName))
 	}
 	return initfiles.WriteFile(filepath.Join(dir, RunnerDir, RunnerTokenName), token, 0o600, cfg.Owners[RunnerDir])
 }
@@ -241,7 +241,7 @@ func writeRunnerToken(cfg Config, dir string) error {
 // RenderCollectorConfig renders the collector's config for cfg.Store.Exporter.
 func RenderCollectorConfig(cfg Config) ([]byte, error) {
 	if cfg.KeysURL == "" {
-		return nil, errors.New("the collector needs observability-query's keys URL")
+		return nil, errors.New("the collector needs observability-controller's keys URL")
 	}
 	return render(CollectorConfigFile, collectorTemplate, cfg)
 }
@@ -268,7 +268,7 @@ func render(name, text string, data any) ([]byte, error) {
 // span attribute that marks a gateway span.
 type gatewayKey struct{ Issuer, Audience, Mark string }
 
-// gatewayKeySpec is the gateway key observability-query signs.
+// gatewayKeySpec is the gateway key observability-controller signs.
 var gatewayKeySpec = gatewayKey{
 	Issuer: obsproto.KeyIssuer, Audience: obsproto.GatewayKeyAudience, Mark: store.AttrSpanSource,
 }

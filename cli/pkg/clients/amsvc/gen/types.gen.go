@@ -4004,7 +4004,7 @@ type AgentSetup struct {
 	// absent and traces can't be sent or read.
 	Plane AgentSetupPlane `json:"plane"`
 
-	// QueryUrl observability-query's URL, where traces are read with the sign-in token. Absent with no plane.
+	// QueryUrl observability-controller's URL, where traces are read with the sign-in token. Absent with no plane.
 	QueryUrl *string `json:"queryUrl,omitempty"`
 }
 
@@ -7563,8 +7563,8 @@ type MonitorEvaluator struct {
 	Name *string `json:"name,omitempty"`
 }
 
-// MonitorLatestRun The last run of the monitor that observability-query reported, with its totals. It is
-// absent until a run has ended. The monitor's other runs are read from observability-query.
+// MonitorLatestRun The last run of the monitor that observability-controller reported, with its totals. It is
+// absent until a run has ended. The monitor's other runs are read from observability-controller.
 type MonitorLatestRun struct {
 	CompletedAt  time.Time `json:"completedAt"`
 	ErrorMessage *string   `json:"errorMessage,omitempty"`
@@ -7625,8 +7625,8 @@ type MonitorStatus struct {
 	// AgentId The ID of the agent the monitor is for.
 	AgentId string `json:"agentId"`
 
-	// LatestRun The last run of the monitor that observability-query reported, with its totals. It is
-	// absent until a run has ended. The monitor's other runs are read from observability-query.
+	// LatestRun The last run of the monitor that observability-controller reported, with its totals. It is
+	// absent until a run has ended. The monitor's other runs are read from observability-controller.
 	LatestRun *MonitorLatestRun `json:"latestRun,omitempty"`
 
 	// NextRunTime When a started future monitor runs next, as its plane last reported; left out
@@ -7764,7 +7764,7 @@ type OAuthConfig struct {
 
 // ObservabilityPlaneCredential defines model for ObservabilityPlaneCredential.
 type ObservabilityPlaneCredential struct {
-	// Credential The credential the plane's observability-query opens its channel with. Shown only
+	// Credential The credential the plane's observability-controller opens its channel with. Shown only
 	// now; amp-api keeps only its hash.
 	Credential string `json:"credential"`
 
@@ -7832,7 +7832,7 @@ type ObservabilityPlaneSpec struct {
 	// OtlpEndpoint The plane's OTLP/HTTP base URL as agents reach it, without `/v1/traces`; no login, query or fragment.
 	OtlpEndpoint string `json:"otlpEndpoint"`
 
-	// QueryUrl The plane's observability-query URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
+	// QueryUrl The plane's observability-controller URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
 	QueryUrl string `json:"queryUrl"`
 }
 

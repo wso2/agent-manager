@@ -28,7 +28,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
 )
 
-// TestObservabilityModuleSwitchesOffAndOn: disabled, the module's routes are gone (its public routes answer 501 and its channel 404, so observability-query stands by); enabled again, the same requests give the same results, and a message that waited before is still there.
+// TestObservabilityModuleSwitchesOffAndOn: disabled, the module's routes are gone (its public routes answer 501 and its channel 404, so observability-controller stands by); enabled again, the same requests give the same results, and a message that waited before is still there.
 func TestObservabilityModuleSwitchesOffAndOn(t *testing.T) {
 	w := newObsWorld(t)
 	w = w.restart(observability.Name)

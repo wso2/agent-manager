@@ -37,8 +37,8 @@ const (
 // Packages under moduleDir: the data plane's, which only amp-observability
 // links, and the test-only ones, which only tests link.
 var (
-	dataPlane = []string{"query", "store", "obsinit", "planedb"}
-	testOnly  = []string{"store/memory", "query/querytest"}
+	dataPlane = []string{"controller", "store", "obsinit", "planedb"}
+	testOnly  = []string{"store/memory", "controller/controllertest"}
 )
 
 // deps lists the packages pkgs link, as go list -deps does.
@@ -59,8 +59,8 @@ func under(pkg, dir string) bool {
 }
 
 // TestAmpLinksNoDataPlane: amp's builds link the control part but no store,
-// query or data-plane init package, so no span content, store login or store
-// client can be in amp.
+// controller or data-plane init package, so no span content, store login or
+// store client can be in amp.
 func TestAmpLinksNoDataPlane(t *testing.T) {
 	for _, cmd := range []string{"./cmd/amp", "./cmd/amp-core"} {
 		linked := deps(t, cmd)

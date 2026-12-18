@@ -4,7 +4,7 @@ The heavy tier exercises the real Agent Manager trace pipeline: the sample runs
 on this machine under `amp-instrument` from the cell's pinned
 `amp-instrumentation` release, on the cell's Python, and exports to the
 observability collector's OTLP endpoint with the agent's key. Spans then go
-collector → trace store → observability-query, which is what the driver polls.
+collector → trace store → observability-controller, which is what the driver polls.
 """
 from __future__ import annotations
 

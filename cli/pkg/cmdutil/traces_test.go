@@ -50,31 +50,31 @@ type answer struct {
 	body   string
 }
 
-// traceServers are a fake amp, which names the query URL and holds the
-// project and the agent, and a fake observability-query.
+// traceServers are a fake amp, which names observability-controller's URL
+// and holds the project and the agent, and a fake observability-controller.
 type traceServers struct {
-	amp, query *httptest.Server
+	amp, controller *httptest.Server
 
 	mu sync.Mutex
 	// answers replace amp's own, by path.
-	answers   map[string]answer
-	ampAuth   []string
-	queryAuth []string
-	queries   []url.Values
+	answers        map[string]answer
+	ampAuth        []string
+	controllerAuth []string
+	queries        []url.Values
 }
 
 func newTraceServers(t *testing.T) *traceServers {
 	t.Helper()
 	s := &traceServers{answers: map[string]answer{}}
-	s.query = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.controller = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.queryAuth = append(s.queryAuth, r.Header.Get("Authorization"))
+		s.controllerAuth = append(s.controllerAuth, r.Header.Get("Authorization"))
 		s.queries = append(s.queries, r.URL.Query())
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"traces":[]}`))
 	}))
-	t.Cleanup(s.query.Close)
+	t.Cleanup(s.controller.Close)
 	s.amp = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -83,7 +83,7 @@ func newTraceServers(t *testing.T) *traceServers {
 		switch {
 		case ok:
 		case r.URL.Path == setupPath:
-			a = answer{http.StatusOK, setupBody(s.query.URL)}
+			a = answer{http.StatusOK, setupBody(s.controller.URL)}
 		case r.URL.Path == projectPath:
 			a = answer{http.StatusOK, documentBody("triage", testProjectID)}
 		case r.URL.Path == agentPath && r.URL.Query().Get("project") == "triage":
@@ -143,13 +143,13 @@ func TestTracesReadsWithTheUserToken(t *testing.T) {
 	if len(s.ampAuth) != 3 {
 		t.Errorf("amp got %d requests, want the setup, the project and the agent", len(s.ampAuth))
 	}
-	for _, auth := range append(s.ampAuth, s.queryAuth...) {
+	for _, auth := range append(s.ampAuth, s.controllerAuth...) {
 		if auth != "Bearer sign-in-token" {
 			t.Errorf("Authorization = %q, want the sign-in token", auth)
 		}
 	}
 	if len(s.queries) != 1 || s.queries[0].Get("projectId") != testProjectID || s.queries[0].Get("agentId") != testAgentID {
-		t.Errorf("observability-query got %v, want the project and agent IDs", s.queries)
+		t.Errorf("observability-controller got %v, want the project and agent IDs", s.queries)
 	}
 }
 
@@ -196,15 +196,15 @@ func TestTracesFollowsNoRedirect(t *testing.T) {
 		_, _ = w.Write([]byte(`{"traces":[]}`))
 	}))
 	t.Cleanup(elsewhere.Close)
-	// An https observability-query that redirects to plain http on the same host.
-	query := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// An https observability-controller that redirects to plain http on the same host.
+	controller := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, elsewhere.URL+r.URL.RequestURI(), http.StatusFound)
 	}))
-	t.Cleanup(query.Close)
+	t.Cleanup(controller.Close)
 	s := newTraceServers(t)
-	s.answers[setupPath] = answer{http.StatusOK, setupBody(query.URL)}
+	s.answers[setupPath] = answer{http.StatusOK, setupBody(controller.URL)}
 	f := traceFactory(t, s.amp.URL)
-	f.HTTPClient = query.Client
+	f.HTTPClient = controller.Client
 
 	ctx := context.Background()
 	client, err := f.Traces(ctx, "triage", "bot")
@@ -220,8 +220,8 @@ func TestTracesFollowsNoRedirect(t *testing.T) {
 	if err == nil {
 		t.Fatal("the redirect was followed; want the 302 as an error")
 	}
-	if got := TracesErrorFromResponse(err); got.Message != "observability-query returned 302" {
-		t.Errorf("err = %s %q, want observability-query's 302", got.Code, got.Message)
+	if got := TracesErrorFromResponse(err); got.Message != "observability-controller returned 302" {
+		t.Errorf("err = %s %q, want observability-controller's 302", got.Code, got.Message)
 	}
 	if f.HTTPClient().CheckRedirect != nil {
 		t.Error("the shared client's redirect policy changed")
@@ -248,13 +248,13 @@ func TestTracesErrorFromResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.query.Close()
+	s.controller.Close()
 	_, err = client.ListTraces(context.Background(), &observersvc.ListTracesParams{})
-	if got := TracesErrorFromResponse(err); got.Code != clierr.Transport || !strings.Contains(got.Message, "observability-query is not reachable") {
+	if got := TracesErrorFromResponse(err); got.Code != clierr.Transport || !strings.Contains(got.Message, "observability-controller is not reachable") {
 		t.Errorf("unreachable: %s %q", got.Code, got.Message)
 	}
 	got := TracesErrorFromResponse(&observersvc.HTTPError{StatusCode: http.StatusForbidden})
-	if got.Code != clierr.Forbidden || got.Message != "observability-query returned 403" {
+	if got.Code != clierr.Forbidden || got.Message != "observability-controller returned 403" {
 		t.Errorf("403 without a body: %s %q", got.Code, got.Message)
 	}
 	got = TracesErrorFromResponse(&observersvc.HTTPError{StatusCode: http.StatusForbidden, Body: &observersvc.ErrorResponse{Message: "the permission to read traces is required"}})

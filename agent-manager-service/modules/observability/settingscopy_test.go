@@ -78,7 +78,7 @@ func change(t *testing.T, p *testPlane) obsproto.SettingChanged {
 func TestEachSettingChangeReachesThePlane(t *testing.T) {
 	w := newEvalWorld(t)
 	h, core := servedCopy(t, w)
-	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	p := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	first := settingsOf(t, p.fullCopy())
 	assert.Empty(t, first.Evaluators)
 	assert.Empty(t, first.Monitors)
@@ -147,7 +147,7 @@ func TestEachSettingChangeReachesThePlane(t *testing.T) {
 func TestJudgeKeyIsReadOnlyWhenItIsSent(t *testing.T) {
 	w := newEvalWorld(t)
 	h, core := servedCopy(t, w)
-	credential := core.newCredential(QueryWorkload, "")
+	credential := core.newCredential(ControllerWorkload, "")
 	judge := grants(PermJudgeManage)
 	require.Equal(t, http.StatusOK, w.call(t, orgA, judge, http.MethodPut, "/observability/judge-connection", judgeBodyWithKey(judgeKey), nil))
 	require.Equal(t, http.StatusOK, w.call(t, orgB, judge, http.MethodPut, "/observability/judge-connection",
@@ -201,7 +201,7 @@ func TestUnreadableJudgeKeyFailsAlone(t *testing.T) {
 		}))
 	}
 
-	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	p := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	full := settingsOf(t, p.fullCopy())
 	assert.Equal(t, []string{orgA}, full.JudgesUnread, "the plane keeps the judge connection it holds")
 	assert.Equal(t, []obsproto.JudgeConnection{{OrgID: orgB, BaseURL: "https://llm.example.com/v1", Model: "gpt-4o-mini", APIKeyHeader: "api-key", APIKey: judgeKey + "-b"}}, full.Judges)
@@ -241,7 +241,7 @@ func TestFullCopyLargerThanOnePiece(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.call(t, orgB, admin, http.MethodPost, "/observability/evaluators", judgeBody("Kind Reply"), nil))
 	require.Greater(t, many*len(source), 2*copyPieceBytes, "the settings fill more than two pieces")
 
-	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	p := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true)
 	copied := p.fullCopy()
 	pieces := copied.pieces[obsproto.CopySettings]
 	require.Greater(t, len(pieces), 2)
@@ -278,7 +278,7 @@ func TestJudgeConnectionsFillPiecesLikeTheOtherSettings(t *testing.T) {
 	}
 	require.NoError(t, w.db.CreateInBatches(&rows, 100).Error)
 
-	pieces := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true).fullCopy().pieces[obsproto.CopySettings]
+	pieces := h.connect(t, core.newCredential(ControllerWorkload, ""), "q-0", true).fullCopy().pieces[obsproto.CopySettings]
 	require.Greater(t, len(pieces), 2)
 	judged, complete := map[string]bool{}, map[string]bool{}
 	for i, raw := range pieces {
@@ -302,7 +302,7 @@ func TestJudgeConnectionsFillPiecesLikeTheOtherSettings(t *testing.T) {
 func TestSettingsChangedWhileThePlaneIsAway(t *testing.T) {
 	w := newEvalWorld(t)
 	h, core := servedCopy(t, w)
-	credential := core.newCredential(QueryWorkload, "")
+	credential := core.newCredential(ControllerWorkload, "")
 	before := h.connect(t, credential, "q-0", true)
 	before.fullCopy()
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", judgeBody("Polite Reply"), nil))

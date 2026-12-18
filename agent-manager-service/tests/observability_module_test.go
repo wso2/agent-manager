@@ -65,8 +65,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/controller"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
@@ -128,7 +128,7 @@ func (l *logBuffer) String() string {
 
 // sharedPlaneEnv are the settings of a shared plane on this machine, which a test that sets none of them gets.
 var sharedPlaneEnv = map[string]string{
-	"MODULE_OBSERVABILITY_OTLP_ENDPOINT": "http://localhost:4318", "MODULE_OBSERVABILITY_QUERY_URL": "http://localhost:9098",
+	"MODULE_OBSERVABILITY_OTLP_ENDPOINT": "http://localhost:4318", "MODULE_OBSERVABILITY_CONTROLLER_URL": "http://localhost:9098",
 }
 
 func newObsWorld(t *testing.T) obsWorld {
@@ -278,11 +278,11 @@ func (w obsWorld) call(t *testing.T, h http.Handler, method, path string, body a
 }
 
 // TestObservabilitySetup: GET /setup answers any signed-in user of the
-// organization with the trace endpoint and the query URL, only while the
-// module is active.
+// organization with the trace endpoint and observability-controller's URL,
+// only while the module is active.
 func TestObservabilitySetup(t *testing.T) {
 	t.Setenv("MODULE_OBSERVABILITY_OTLP_ENDPOINT", "https://otel.example.com/")
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_URL", "https://traces.example.com")
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_URL", "https://traces.example.com")
 	w := newObsWorld(t)
 
 	code, _ := w.call(t, w.a.full, http.MethodGet, "/api/v1/observability/setup", nil)
@@ -324,11 +324,11 @@ func signIn(t *testing.T, o obsOrg) string {
 	return token
 }
 
-// TestObservabilityUserTokens: observability-query, holding one trace of each
-// organization's agent and the core's public keys, reads the token file login
-// gives a user: each reads only their own organization's traces, with the
-// permission to. The core's agent keys and workload tokens, signed with the
-// same key, are refused.
+// TestObservabilityUserTokens: observability-controller, holding one trace of
+// each organization's agent and the core's public keys, reads the token file
+// login gives a user: each reads only their own organization's traces, with
+// the permission to. The core's agent keys and workload tokens, signed with
+// the same key, are refused.
 func TestObservabilityUserTokens(t *testing.T) {
 	w := newObsWorld(t)
 	w = w.restart(observability.Name)
@@ -336,7 +336,7 @@ func TestObservabilityUserTokens(t *testing.T) {
 
 	code, jwks := w.call(t, w.a.full, http.MethodGet, "/auth/external/jwks.json", nil)
 	require.Equal(t, http.StatusOK, code, string(jwks))
-	keys, err := query.ParseKeys(jwks)
+	keys, err := controller.ParseKeys(jwks)
 	require.NoError(t, err)
 	traces := memory.New()
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
@@ -344,8 +344,8 @@ func TestObservabilityUserTokens(t *testing.T) {
 		traces.Add(store.Scope{OrgID: o.id, ProjectID: o.projectID, AgentID: o.agentID},
 			store.Trace{TraceID: "trace-" + o.handle, StartTime: at}, store.SpanDetails{SpanID: "root", StartTime: at})
 	}
-	users := query.UserTokens{Keys: keys, Issuers: []string{"amp-file-auth"}, Audiences: []string{"urn:wso2:amp"}}
-	srv := query.NewServer(traces, users, nil, slog.New(slog.DiscardHandler)).Handler()
+	users := controller.UserTokens{Keys: keys, Issuers: []string{"amp-file-auth"}, Audiences: []string{"urn:wso2:amp"}}
+	srv := controller.NewServer(traces, users, nil, slog.New(slog.DiscardHandler)).Handler()
 	list := func(o obsOrg, token string) (int, string) {
 		q := url.Values{
 			"projectId": {o.projectID}, "agentId": {o.agentID},
@@ -369,7 +369,7 @@ func TestObservabilityUserTokens(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, code, "a workload token: "+body)
 }
 
-// heartbeat exchanges a credential of observability-query at the core for a workload token.
+// heartbeat exchanges a credential of observability-controller at the core for a workload token.
 func (w obsWorld) heartbeat(t *testing.T) string {
 	t.Helper()
 	code, body := w.call(t, w.internal, http.MethodPost, "/api/internal/v1/workloads/heartbeat",
@@ -382,11 +382,11 @@ func (w obsWorld) heartbeat(t *testing.T) string {
 	return beat.Token
 }
 
-// credential issues observability-query a credential.
+// credential issues observability-controller a credential.
 func (w obsWorld) credential(t *testing.T) string {
 	t.Helper()
 	cred, err := w.host.IssueCredential(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()),
-		observability.Name, observability.QueryWorkload, observability.QueryWorkload)
+		observability.Name, observability.ControllerWorkload, observability.ControllerWorkload)
 	require.NoError(t, err)
 	return cred.Secret
 }
@@ -397,18 +397,18 @@ func (w obsWorld) channelServer(t *testing.T) (string, *tls.Config) {
 	srv := httptest.NewTLSServer(w.internal)
 	t.Cleanup(srv.Close)
 	target := "wss" + strings.TrimPrefix(srv.URL, "https") + obsproto.PathChannel
-	cfg, err := query.CoreTLS(target, false)
+	cfg, err := controller.CoreTLS(target, false)
 	require.NoError(t, err)
 	cfg.RootCAs = x509.NewCertPool()
 	cfg.RootCAs.AddCert(srv.Certificate())
 	return target, cfg
 }
 
-// connect runs observability-query's channel as instance until the test ends; setup, when set, adds its handlers first.
-func (w obsWorld) connect(t *testing.T, credential, instance string, setup func(*query.Channel)) *query.Channel {
+// connect runs observability-controller's channel as instance until the test ends; setup, when set, adds its handlers first.
+func (w obsWorld) connect(t *testing.T, credential, instance string, setup func(*controller.Channel)) *controller.Channel {
 	t.Helper()
 	target, cfg := w.channelServer(t)
-	c := query.NewChannel(target, credential, instance, "test", cfg, slog.New(slog.DiscardHandler))
+	c := controller.NewChannel(target, credential, instance, "test", cfg, slog.New(slog.DiscardHandler))
 	if setup != nil {
 		setup(c)
 	}
@@ -469,8 +469,8 @@ func (w obsWorld) channelLine(t *testing.T) any {
 	return h.Detail["channel"]
 }
 
-// TestObservabilityQueryWorkload: the channel line says the shared plane is not connected until an observability-query instance opens the channel with its credential; its report on the channel is the module's health detail.
-func TestObservabilityQueryWorkload(t *testing.T) {
+// TestObservabilityControllerWorkload: the channel line says the shared plane is not connected until an observability-controller instance opens the channel with its credential; its report on the channel is the module's health detail.
+func TestObservabilityControllerWorkload(t *testing.T) {
 	w := newObsWorld(t)
 	ctx := context.Background()
 	w = w.restart(observability.Name)
@@ -483,7 +483,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	for _, wl := range h.Workloads {
 		names[wl.Name] = wl.Required
 	}
-	assert.Equal(t, map[string]bool{observability.QueryWorkload: false, observability.PlaneWorkload: false}, names)
+	assert.Equal(t, map[string]bool{observability.ControllerWorkload: false, observability.PlaneWorkload: false}, names)
 
 	credential := w.credential(t)
 	for name, authorization := range map[string]string{
@@ -499,9 +499,9 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	h, err = w.host.Health(ctx, observability.Name)
 	require.NoError(t, err)
 	assert.Equal(t, "ok", h.Status, h.Reasons)
-	assert.Equal(t, "observability-query has not reported yet", h.Detail["report"])
-	assert.Equal(t, "unknown: observability-query has not reported yet", h.Detail["otel-collector"])
-	assert.Equal(t, "unknown: observability-query has not reported yet", h.Detail["keys"])
+	assert.Equal(t, "observability-controller has not reported yet", h.Detail["report"])
+	assert.Equal(t, "unknown: observability-controller has not reported yet", h.Detail["otel-collector"])
+	assert.Equal(t, "unknown: observability-controller has not reported yet", h.Detail["keys"])
 
 	// Its report on the channel is the module's health detail.
 	reachable := true
@@ -517,7 +517,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	assert.Equal(t, "q-0", h.Detail["instance"])
 	assert.Contains(t, h.Detail["notes"], "no spans in the last day: the collector may be down, or no agent is sending")
 	assert.Equal(t, "no spans in the last day", h.Detail["otel-collector"])
-	assert.Equal(t, "fetched, or observability-query started, 12 s ago", h.Detail["keys"])
+	assert.Equal(t, "fetched, or observability-controller started, 12 s ago", h.Detail["keys"])
 
 	// A revoked credential opens no channel.
 	_, err = w.host.RevokeAllCredentials(audit.WithRecorder(ctx, audit.NewNoopRecorder()), observability.Name)
@@ -546,7 +546,7 @@ func (c *countingCleaner) deleted() map[string]int {
 	return maps.Clone(c.calls)
 }
 
-// TestObservabilitySpanDeletes: an agent deleted while observability-query is away waits as a message; once it connects, the agent's spans are deleted, once, and the message is gone.
+// TestObservabilitySpanDeletes: an agent deleted while observability-controller is away waits as a message; once it connects, the agent's spans are deleted, once, and the message is gone.
 func TestObservabilitySpanDeletes(t *testing.T) {
 	w := newObsWorld(t)
 	w = w.restart(observability.Name)
@@ -569,12 +569,12 @@ func TestObservabilitySpanDeletes(t *testing.T) {
 	}
 	eventually(t, "both agents' messages waiting", func() bool { return len(w.waitingDeletes(t)) == 2 })
 	assert.Equal(t, map[string]string{w.a.id: w.a.agentID, w.b.id: w.b.agentID}, w.waitingDeletes(t))
-	assert.Equal(t, "not connected: 2 messages wait for observability-query", w.channelLine(t))
+	assert.Equal(t, "not connected: 2 messages wait for observability-controller", w.channelLine(t))
 	assert.Equal(t, 1, traces(w.a), "nothing is deleted while the plane is away")
 
 	credential := w.credential(t)
-	handle := func(c *query.Channel) {
-		c.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, slog.New(slog.DiscardHandler)).AgentDeleted)
+	handle := func(c *controller.Channel) {
+		c.Handle(obsproto.KindAgentDeleted, controller.NewDeleter(cleaner, slog.New(slog.DiscardHandler)).AgentDeleted)
 	}
 	w.connect(t, credential, "q-0", handle)
 	eventually(t, "both messages confirmed", func() bool { return len(w.waitingDeletes(t)) == 0 })
@@ -621,13 +621,13 @@ func withoutScope(auth jwtassertion.Middleware, scope string) jwtassertion.Middl
 	}
 }
 
-// answerKeys runs observability-query's channel with its key signer until the returned stop is called; stop reports how many key requests reached it.
-func (w obsWorld) answerKeys(t *testing.T, signer *query.Signer) (stop func() int) {
+// answerKeys runs observability-controller's channel with its key signer until the returned stop is called; stop reports how many key requests reached it.
+func (w obsWorld) answerKeys(t *testing.T, signer *controller.Signer) (stop func() int) {
 	t.Helper()
 	target, cfg := w.channelServer(t)
 	log := slog.New(slog.DiscardHandler)
-	c := query.NewChannel(target, w.credential(t), "q-0", "test", cfg, log)
-	sign := query.NewKeySigner(c, signer, log).Sign
+	c := controller.NewChannel(target, w.credential(t), "q-0", "test", cfg, log)
+	sign := controller.NewKeySigner(c, signer, log).Sign
 	var asked atomic.Int32
 	c.Handle(obsproto.KindKeySign, func(ctx context.Context, msg obsproto.Message) error {
 		asked.Add(1)
@@ -674,7 +674,7 @@ func claimsOf(t *testing.T, token string) map[string]any {
 }
 
 // verifiesAt reports whether the keys URL's key set verifies token as a span key.
-func verifiesAt(t *testing.T, signer *query.Signer, token string) bool {
+func verifiesAt(t *testing.T, signer *controller.Signer, token string) bool {
 	t.Helper()
 	set, err := signer.KeySet(context.Background())
 	require.NoError(t, err)
@@ -698,7 +698,7 @@ func verifiesAt(t *testing.T, signer *query.Signer, token string) bool {
 	return false
 }
 
-// TestObservabilitySpanKeys: a user with the agent key permission gets a span key for an agent of their own organization through amp-api, which observability-query signs when asked over the channel; it verifies at the keys URL and names the agent as the core's agent key does, with the plane's issuer. Nothing is left afterwards. With no plane connected the route answers 503 and leaves nothing, and it answers 501 while the module is off, when no span key capability is offered either.
+// TestObservabilitySpanKeys: a user with the agent key permission gets a span key for an agent of their own organization through amp-api, which observability-controller signs when asked over the channel; it verifies at the keys URL and names the agent as the core's agent key does, with the plane's issuer. Nothing is left afterwards. With no plane connected the route answers 503 and leaves nothing, and it answers 501 while the module is off, when no span key capability is offered either.
 func TestObservabilitySpanKeys(t *testing.T) {
 	w := newObsWorld(t)
 	_, on := coreext.Lookup[spankeyv1.Issuer](spankeyv1.ID.ID())
@@ -710,7 +710,7 @@ func TestObservabilitySpanKeys(t *testing.T) {
 	w.withAgents(t)
 	_, on = coreext.Lookup[spankeyv1.Issuer](spankeyv1.ID.ID())
 	assert.True(t, on, "no span key capability with the module on")
-	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
+	signer, err := controller.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
 	require.NoError(t, err)
 
 	route := "/api/v1/observability/agents/" + obsAgent + "/span-key?project=" + obsProject
@@ -815,12 +815,12 @@ func createOverMCP(t *testing.T, session *gomcp.ClientSession, agent string) ext
 	return out
 }
 
-// TestObservabilitySpanKeyOverMCP: create_external_agent, signed in with a token naming the organization's ID and no handle, gets the new agent's span key from the module, which observability-query signs when asked over the channel. With no plane connected, it returns the agent and a note within its 5-second wait, and nothing is left.
+// TestObservabilitySpanKeyOverMCP: create_external_agent, signed in with a token naming the organization's ID and no handle, gets the new agent's span key from the module, which observability-controller signs when asked over the channel. With no plane connected, it returns the agent and a note within its 5-second wait, and nothing is left.
 func TestObservabilitySpanKeyOverMCP(t *testing.T) {
 	w := newObsWorld(t)
 	w = w.restart(observability.Name)
 	w.withAgents(t)
-	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
+	signer, err := controller.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
 	require.NoError(t, err)
 	srv := httptest.NewServer(w.handler(withoutHandle(moduleAuth(w.a.id, w.a.handle))))
 	t.Cleanup(srv.Close)

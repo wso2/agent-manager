@@ -1,9 +1,9 @@
 {{- $f := include "obs.fullname" . -}}
-{{- range $name, $port := dict "query" "http" "collector" "otlp-http" }}
+{{- range $name, $port := dict "controller" "http" "collector" "otlp-http" }}
 {{- $ing := (index $.Values $name).ingress }}
 {{- if $ing.enabled }}
 ---
-# {{ ternary "observability-query, for browsers and amctl: the amp chart's modules.observability.queryUrl." "The collector's OTLP/HTTP port, for agents: the amp chart's modules.observability.otlpEndpoint." (eq $name "query") }}
+# {{ ternary "observability-controller, for browsers and amctl: the amp chart's modules.observability.controllerUrl." "The collector's OTLP/HTTP port, for agents: the amp chart's modules.observability.otlpEndpoint." (eq $name "controller") }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

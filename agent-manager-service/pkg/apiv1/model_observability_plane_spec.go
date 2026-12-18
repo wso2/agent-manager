@@ -24,7 +24,7 @@ type ObservabilityPlaneSpec struct {
 	OtlpEndpoint string `json:"otlpEndpoint"`
 	// The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
 	GatewayOtlpEndpoint string `json:"gatewayOtlpEndpoint"`
-	// The plane's observability-query URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
+	// The plane's observability-controller URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
 	QueryUrl string `json:"queryUrl"`
 }
 

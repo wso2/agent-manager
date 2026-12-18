@@ -31,8 +31,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/controller"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
 )
 
 const planeRoute = "/api/v1/observability/plane"
@@ -45,16 +45,16 @@ func planeBody(o obsOrg) map[string]any {
 	}}
 }
 
-// runPlane runs a connected plane's observability-query channel with credential: it keeps its organization list in
+// runPlane runs a connected plane's observability-controller channel with credential: it keeps its organization list in
 // dir and signs keys with signer for those organizations only.
-func (w obsWorld) runPlane(t *testing.T, credential, dir string, signer *query.Signer) *query.Orgs {
+func (w obsWorld) runPlane(t *testing.T, credential, dir string, signer *controller.Signer) *controller.Orgs {
 	t.Helper()
-	orgs, err := query.LoadOrgs(filepath.Join(dir, "plane-orgs.json"), slog.New(slog.DiscardHandler))
+	orgs, err := controller.LoadOrgs(filepath.Join(dir, "plane-orgs.json"), slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
-	w.connect(t, credential, "q-0", func(c *query.Channel) {
+	w.connect(t, credential, "q-0", func(c *controller.Channel) {
 		c.HandleCopy(obsproto.PartOrgs, orgs)
 		c.HandleNow(obsproto.KindPlaneOrgs, orgs.Changed)
-		query.NewKeySigner(c, signer, slog.New(slog.DiscardHandler)).ServeOnly(orgs).Register()
+		controller.NewKeySigner(c, signer, slog.New(slog.DiscardHandler)).ServeOnly(orgs).Register()
 	})
 	return orgs
 }
@@ -69,13 +69,13 @@ func (w obsWorld) setupOf(t *testing.T, o obsOrg) map[string]string {
 	return setup
 }
 
-// TestObservabilityWithNoSharedPlane: with otlp_endpoint and query_url unset the module is on and healthy with no
+// TestObservabilityWithNoSharedPlane: with otlp_endpoint and controller_url unset the module is on and healthy with no
 // shared plane: the setup says none, span keys get one clear answer and the shared plane's credential opens nothing.
 // An admin connects the organization's own plane from the API; once it opens its channel it serves that organization,
 // and only it, and the module's health still shows no shared plane.
 func TestObservabilityWithNoSharedPlane(t *testing.T) {
 	t.Setenv("MODULE_OBSERVABILITY_OTLP_ENDPOINT", "")
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_URL", "")
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_URL", "")
 	w := newObsWorld(t)
 	ctx := context.Background()
 	w = w.restart(observability.Name)
@@ -115,7 +115,7 @@ func TestObservabilityWithNoSharedPlane(t *testing.T) {
 	assert.False(t, made.Plane.Status.Serving)
 	assert.Equal(t, map[string]string{"plane": "none"}, w.setupOf(t, w.a), "nothing moves before the plane opens")
 
-	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
+	signer, err := controller.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
 	require.NoError(t, err)
 	orgs := w.runPlane(t, made.Credential, t.TempDir(), signer)
 	eventually(t, "the plane serving its organization", func() bool { return w.setupOf(t, w.a)["plane"] == "own" })
@@ -173,7 +173,7 @@ func TestObservabilityPlaneSharing(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &made))
 	code, _ = w.call(t, owner, http.MethodPost, planeRoute+"/join-codes", nil)
 	assert.Equal(t, http.StatusConflict, code, "no join code before the plane opens")
-	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
+	signer, err := controller.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
 	require.NoError(t, err)
 	orgs := w.runPlane(t, made.Credential, t.TempDir(), signer)
 	eventually(t, "the plane serving its organization", func() bool { return w.setupOf(t, w.a)["plane"] == "own" })

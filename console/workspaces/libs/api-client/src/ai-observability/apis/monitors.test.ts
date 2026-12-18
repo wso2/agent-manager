@@ -33,7 +33,7 @@ import {
   stopMonitor,
   updateMonitor,
 } from "./monitors";
-import { queryGET } from "./traces";
+import { controllerGET } from "./traces";
 import type { TraceReader } from "./traceAccess";
 
 vi.mock("../../shared/utils", async (importOriginal) => ({
@@ -43,7 +43,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpPUT: vi.fn(),
   httpDELETE: vi.fn(),
 }));
-vi.mock("./traces", () => ({ queryGET: vi.fn() }));
+vi.mock("./traces", () => ({ controllerGET: vi.fn() }));
 
 const getToken = async () => "token";
 const ok = (body: unknown = {}) => new Response(JSON.stringify(body), { status: 200 });
@@ -73,7 +73,7 @@ beforeEach(() => {
     vi.mocked(fn).mockReset().mockImplementation(async () => ok(DOC));
   }
   vi.mocked(httpGET).mockReset().mockImplementation(async (url) => ok(url === BASE ? PAGE : DOC));
-  vi.mocked(queryGET).mockReset().mockImplementation(async () => ok(PAGE));
+  vi.mocked(controllerGET).mockReset().mockImplementation(async () => ok(PAGE));
 });
 
 describe("monitor calls to amp-api", () => {
@@ -134,31 +134,31 @@ describe("monitor calls to amp-api", () => {
   });
 });
 
-describe("run calls to observability-query", () => {
+describe("run calls to observability-controller", () => {
   it("page the runs by the monitor's ID", async () => {
     await listMonitorRuns("m-1", { limit: 10, offset: 20 }, reader);
-    expect(queryGET).toHaveBeenCalledWith("/monitors/m-1/runs", { limit: "10", offset: "20" }, reader);
+    expect(controllerGET).toHaveBeenCalledWith("/monitors/m-1/runs", { limit: "10", offset: "20" }, reader);
     await listMonitorRuns("m-1", undefined, reader);
-    expect(queryGET).toHaveBeenLastCalledWith("/monitors/m-1/runs", {}, reader);
+    expect(controllerGET).toHaveBeenLastCalledWith("/monitors/m-1/runs", {}, reader);
   });
 
   it("read one run", async () => {
     await getMonitorRun("m-1", "r 1", reader);
-    expect(queryGET).toHaveBeenCalledWith("/monitors/m-1/runs/r%201", {}, reader);
+    expect(controllerGET).toHaveBeenCalledWith("/monitors/m-1/runs/r%201", {}, reader);
   });
 
   it("call nothing on amp-api, and refuse a run with no ID", async () => {
     await expect(getMonitorRun("m-1", "", reader)).rejects.toThrow("runId");
-    expect(queryGET).not.toHaveBeenCalled();
+    expect(controllerGET).not.toHaveBeenCalled();
     expect(httpGET).not.toHaveBeenCalled();
     expect(httpPOST).not.toHaveBeenCalled();
   });
 });
 
-describe("monitor score calls to observability-query", () => {
+describe("monitor score calls to observability-controller", () => {
   it("total the scores by the monitor's ID", async () => {
     await getMonitorScores("m-1", { ...WINDOW, evaluator: "Tone", level: "trace" }, reader);
-    expect(queryGET).toHaveBeenCalledWith(
+    expect(controllerGET).toHaveBeenCalledWith(
       "/monitors/m-1/scores",
       { ...WINDOW, evaluator: "Tone", level: "trace" },
       reader,
@@ -167,12 +167,12 @@ describe("monitor score calls to observability-query", () => {
 
   it("ask for the time series of several evaluators at once, leaving the granularity to the server", async () => {
     await getMonitorScoresTimeSeries("m-1", { ...WINDOW, evaluators: ["Tone", "Helpfulness"] }, reader);
-    expect(queryGET).toHaveBeenCalledWith(
+    expect(controllerGET).toHaveBeenCalledWith(
       "/monitors/m-1/scores/timeseries",
       { ...WINDOW, evaluator: ["Tone", "Helpfulness"] },
       reader,
     );
-    expect(vi.mocked(queryGET).mock.lastCall?.[1]).not.toHaveProperty("granularity");
+    expect(vi.mocked(controllerGET).mock.lastCall?.[1]).not.toHaveProperty("granularity");
   });
 
   it("give the time series by minute as the server sends it", async () => {
@@ -182,28 +182,28 @@ describe("monitor score calls to observability-query", () => {
       timeRange: { start: WINDOW.startTime, end: WINDOW.endTime },
       evaluators: [{ evaluatorName: "Tone", points: [{ timestamp: "2026-12-01T10:05:00Z", count: 20, skippedCount: 2, aggregations: { mean: 0.5 } }] }],
     };
-    vi.mocked(queryGET).mockResolvedValue(ok(series));
+    vi.mocked(controllerGET).mockResolvedValue(ok(series));
     await expect(getMonitorScoresTimeSeries("m-1", { ...WINDOW, evaluators: ["Tone"] }, reader)).resolves.toEqual(series);
   });
 
   it("read the time series unfiltered when a name has a comma, which the server would split", async () => {
     await getMonitorScoresTimeSeries("m-1", { ...WINDOW, evaluators: ["Tone, formal", "Help"] }, reader);
-    expect(queryGET).toHaveBeenCalledWith("/monitors/m-1/scores/timeseries", WINDOW, reader);
+    expect(controllerGET).toHaveBeenCalledWith("/monitors/m-1/scores/timeseries", WINDOW, reader);
   });
 
   it("break span scores down by level", async () => {
     await getGroupedScores("m-1", { ...WINDOW, level: "llm" }, reader);
-    expect(queryGET).toHaveBeenCalledWith("/monitors/m-1/scores/breakdown", { ...WINDOW, level: "llm" }, reader);
+    expect(controllerGET).toHaveBeenCalledWith("/monitors/m-1/scores/breakdown", { ...WINDOW, level: "llm" }, reader);
   });
 });
 
-describe("a monitor observability-query has no copy of yet", () => {
+describe("a monitor observability-controller has no copy of yet", () => {
   const notFound = () =>
     Object.assign(new Error("The agent has no such span, monitor or run"), { status: 404 });
   const window = { start: WINDOW.startTime, end: WINDOW.endTime };
 
   it("has no runs and no scores yet", async () => {
-    vi.mocked(queryGET).mockRejectedValue(notFound());
+    vi.mocked(controllerGET).mockRejectedValue(notFound());
     await expect(listMonitorRuns("m-1", { limit: 3 }, reader)).resolves.toEqual({ runs: [], total: 0 });
     await expect(getMonitorScores("m-1", WINDOW, reader)).resolves.toEqual({
       monitorId: "m-1",
@@ -222,10 +222,10 @@ describe("a monitor observability-query has no copy of yet", () => {
   });
 
   it("still fails on a missing run, and on any other error", async () => {
-    vi.mocked(queryGET).mockRejectedValue(notFound());
+    vi.mocked(controllerGET).mockRejectedValue(notFound());
     await expect(getMonitorRun("m-1", "r-1", reader)).rejects.toMatchObject({ status: 404 });
     const broken = Object.assign(new Error("boom"), { status: 500 });
-    vi.mocked(queryGET).mockRejectedValue(broken);
+    vi.mocked(controllerGET).mockRejectedValue(broken);
     await expect(listMonitorRuns("m-1", undefined, reader)).rejects.toBe(broken);
     await expect(getMonitorScores("m-1", WINDOW, reader)).rejects.toBe(broken);
   });

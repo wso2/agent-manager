@@ -228,8 +228,8 @@ jobs:
       # Agent Manager on Docker Compose, built from this branch (NOT released
       # images — the matrix must exercise the PR's collector and observability
       # module changes), with the observability data plane. File sign-in, as
-      # observability-query reads traces only with a user's token. Each cell's
-      # agent then runs on this runner.
+      # observability-controller reads traces only with a user's token. Each
+      # cell's agent then runs on this runner.
       - uses: ./.github/actions/amp-dev-stack
         with:
           auth_mode: file
@@ -244,7 +244,7 @@ jobs:
             3.13
             3.11
       # requests: heavy/driver.py + amp_client/traces use it for the AMP REST
-      # and observability-query calls (the emission tier never makes live calls).
+      # and observability-controller calls (the emission tier never makes live calls).
       # jsonschema: harness.validator validates spans against the contract.
       - run: pip install nox pyyaml requests jsonschema
       - name: Run heavy tier
@@ -295,7 +295,7 @@ jobs:
         run: |
           set +e
           docker compose ps -a
-          for service in amp-api otel-collector observability-query clickhouse; do
+          for service in amp-api otel-collector observability-controller clickhouse; do
             echo "=== $service ==="
             docker compose logs --no-color --tail 150 "$service"
           done

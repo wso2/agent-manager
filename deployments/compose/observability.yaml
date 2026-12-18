@@ -17,8 +17,8 @@ clickhouse:
   #database: otel
   #ttl_days: 30
 
-# observability-query.
-query:
+# observability-controller.
+controller:
   # Hybrid mode: Agent Manager's host name. The data plane reaches amp-api's
   # internal port (9243) and Agent Manager's public keys there, and the
   # console at https://<host> may read traces. channel_url, keys_url and
@@ -31,7 +31,7 @@ query:
   # Users who sign in through an identity provider rather than file sign-in:
   # the same issuer and audience as amp.yaml's identity provider. The keys
   # are found from the issuer's discovery document; key_manager_jwks_url is
-  # only for keys observability-query reaches at another address.
+  # only for keys observability-controller reaches at another address.
   #key_manager_jwks_url: https://idp.example.com/oauth2/jwks
   #key_manager_issuer: https://idp.example.com/oauth2/token
   #key_manager_audience: urn:wso2:amp
@@ -43,10 +43,10 @@ query:
   # gateway.
   #judge_hosts: gateway.example.com:443
 
-  # observability-query's own database: its copy of the evaluation settings,
+  # observability-controller's own database: its copy of the evaluation settings,
   # when each monitor runs next, and the runs. A SQLite file in a volume only
   # it mounts, unless a PostgreSQL database is named here; give its password
-  # to observability-query as MODULE_OBSERVABILITY_QUERY_DATABASE_PASSWORD_FILE.
-  # More than one observability-query needs PostgreSQL. Back it up.
+  # to observability-controller as MODULE_OBSERVABILITY_CONTROLLER_DATABASE_PASSWORD_FILE.
+  # More than one observability-controller needs PostgreSQL. Back it up.
   #database_url: postgres://db.example.com:5432/observability?sslmode=verify-full
   #database_user: amp_observability

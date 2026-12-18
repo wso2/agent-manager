@@ -20,7 +20,7 @@ var _ MappedNullable = &ObservabilityPlaneCredential{}
 // ObservabilityPlaneCredential struct for ObservabilityPlaneCredential
 type ObservabilityPlaneCredential struct {
 	Plane ObservabilityPlaneDocument `json:"plane"`
-	// The credential the plane's observability-query opens its channel with. Shown only now; amp-api keeps only its hash.
+	// The credential the plane's observability-controller opens its channel with. Shown only now; amp-api keeps only its hash.
 	Credential string `json:"credential"`
 }
 

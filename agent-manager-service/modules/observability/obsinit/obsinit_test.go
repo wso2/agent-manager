@@ -38,12 +38,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/initfiles"
 )
 
-// logins are two logins observability-query reads, one the schema step
+// logins are two logins observability-controller reads, one the schema step
 // reads and one the collector reads.
 var logins = []Login{
 	{Name: "migrator", Dir: MigrateDir},
-	{Name: "reader", Dir: QueryDir},
-	{Name: "cleaner", Dir: QueryDir},
+	{Name: "reader", Dir: ControllerDir},
+	{Name: "cleaner", Dir: ControllerDir},
 	{Name: "writer", Dir: CollectorDir},
 }
 
@@ -120,14 +120,14 @@ func TestWriteKeepsPasswords(t *testing.T) {
 }
 
 // TestRunnerTokenIsMadeOnceAndKeptInBothFolders: init makes the runner token once, mode 0600, the same in
-// observability-query's folder and in the runners', and in no other file; a rerun keeps it, a deleted copy in the
+// observability-controller's folder and in the runners', and in no other file; a rerun keeps it, a deleted copy in the
 // runners' folder comes back, and deleting both files makes a new one.
 func TestRunnerTokenIsMadeOnceAndKeptInBothFolders(t *testing.T) {
 	owners, gids := distinctOwners(t)
 	dir := t.TempDir()
 	cfg := testConfig(owners)
 	require.NoError(t, Write(cfg, dir))
-	files := []string{filepath.Join(QueryDir, RunnerTokenName), filepath.Join(RunnerDir, RunnerTokenName)}
+	files := []string{filepath.Join(ControllerDir, RunnerTokenName), filepath.Join(RunnerDir, RunnerTokenName)}
 	token := readFile(t, dir, files[0])
 	assert.Regexp(t, regexp.MustCompile(`^[0-9a-f]{64}$`), token)
 	var holders []string
@@ -143,7 +143,7 @@ func TestRunnerTokenIsMadeOnceAndKeptInBothFolders(t *testing.T) {
 		return err
 	}))
 	assert.ElementsMatch(t, files, holders, "files holding the runner token")
-	for i, d := range []string{QueryDir, RunnerDir} {
+	for i, d := range []string{ControllerDir, RunnerDir} {
 		info, err := os.Stat(filepath.Join(dir, files[i]))
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), files[i])
@@ -183,7 +183,7 @@ func TestWriteWritesEachFoldersSettings(t *testing.T) {
 	var got map[string]map[string]string
 	require.NoError(t, yaml.Unmarshal([]byte(readFile(t, dir, filepath.Join(MigrateDir, SettingsFile))), &got))
 	assert.Equal(t, map[string]map[string]string{"store": {"url": "http://store:8123", "migrator_user": "amp_migrator"}}, got)
-	_, err := os.Stat(filepath.Join(dir, QueryDir, SettingsFile))
+	_, err := os.Stat(filepath.Join(dir, ControllerDir, SettingsFile))
 	assert.ErrorIs(t, err, fs.ErrNotExist, "a folder with no settings got a settings file")
 
 	// A rerun with other settings rewrites them and keeps the passwords.
@@ -290,16 +290,16 @@ func TestWriteRefusesAPasswordTheStoreWouldRead(t *testing.T) {
 func TestWriteRefusesSettingsOutsideTheCommandsFolders(t *testing.T) {
 	for _, d := range []string{StoreDir, CollectorDir, "elsewhere"} {
 		err := Write(Config{Store: Store{Settings: map[string]map[string]string{d: {"a": "b"}}}}, t.TempDir())
-		require.ErrorContains(t, err, "is not observability-query's or the schema step's folder", d)
+		require.ErrorContains(t, err, "is not observability-controller's or the schema step's folder", d)
 	}
 }
 
 func TestWriteRefusesABlankPassword(t *testing.T) {
 	dir := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, QueryDir), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, QueryDir, passwordFile("reader")), []byte("\n"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ControllerDir), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ControllerDir, passwordFile("reader")), []byte("\n"), 0o600))
 	err := Write(Config{Store: Store{Logins: logins}}, dir)
-	require.ErrorContains(t, err, "query/reader-password is blank; delete it")
+	require.ErrorContains(t, err, "controller/reader-password is blank; delete it")
 }
 
 func TestWriteRefusesAUsersFileHoldingAPassword(t *testing.T) {
@@ -358,12 +358,12 @@ func dig(t *testing.T, v any, keys ...string) any {
 func TestCollectorConfig(t *testing.T) {
 	dir := t.TempDir()
 	cfg := testConfig(nil)
-	cfg.KeysURL = `https://query.example:8443/keys?a="b"`
+	cfg.KeysURL = `https://controller.example:8443/keys?a="b"`
 	require.NoError(t, Write(cfg, dir))
 	var c map[string]any
 	require.NoError(t, yaml.Unmarshal([]byte(readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile))), &c))
 
-	// Agent keys are observability-query's, from its keys URL: no keys file,
+	// Agent keys are observability-controller's, from its keys URL: no keys file,
 	// no discovery.
 	assert.Equal(t, []any{map[string]any{
 		"issuer_url": obsproto.KeyIssuer, "audience": obsproto.AgentKeyAudience, "jwks_url": cfg.KeysURL,

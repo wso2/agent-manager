@@ -25,7 +25,7 @@ interface PlaneUnavailableNoticeProps {
   compact?: boolean;
 }
 
-/** Shown in place of runs and scores while observability-query doesn't answer. */
+/** Shown in place of runs and scores while observability-controller doesn't answer. */
 export function PlaneUnavailableNotice({ onRetry, compact }: PlaneUnavailableNoticeProps) {
   return (
     <StateNotice

@@ -12,7 +12,7 @@
 # after 30 minutes. More runners score more batches at once:
 # `--scale evaluation-runner=3`.
 #
-# The runner asks observability-query for work on its runner port (8081),
+# The runner asks observability-controller for work on its runner port (8081),
 # which is published nowhere, with the runner token observability-init makes.
 
 services:
@@ -22,8 +22,9 @@ services:
   evaluation-runner:
     image: ${AMP_EVALUATION_RUNNER_IMAGE:-amp-evaluation-runner:dev}
     environment:
-      # observability-query's runner port, on the network the two alone share.
-      EVALUATION_CONTROLLER_URL: http://observability-query:8081
+      # observability-controller's runner port, on the network the two alone
+      # share.
+      EVALUATION_CONTROLLER_URL: http://observability-controller:8081
       EVALUATION_RUNNER_TOKEN_FILE: /amp/runner/runner-token
       # off turns custom code off for the whole install; built-ins and judges
       # still run.
@@ -52,7 +53,7 @@ services:
     depends_on:
       observability-init:
         condition: service_completed_successfully
-      observability-query:
+      observability-controller:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
@@ -69,20 +70,20 @@ services:
       - observability-runner-files:/out/runner
 
   # Its runner port, 8081, is reachable on this network only.
-  observability-query:
+  observability-controller:
     networks: [observability-evaluation]
 
 volumes:
   observability-runner-files:
 
 networks:
-  # The runners and observability-query only: batches out, scores in.
+  # The runners and observability-controller only: batches out, scores in.
   # Internal: no route out, and nothing else on it.
   observability-evaluation:
     internal: true
   # The runners' route out to the AI Gateway, which is on Agent Manager's
   # machine: judge calls go there. Nothing else is on this network.
-  # query.judge_hosts in ../observability.yaml names the hosts a run may call;
+  # controller.judge_hosts in ../observability.yaml names the hosts a run may call;
   # as a second layer, allow the runner out only to the gateway's host in this
   # machine's firewall.
   observability-judge: {}

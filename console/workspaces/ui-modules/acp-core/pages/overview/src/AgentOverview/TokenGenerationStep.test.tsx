@@ -87,7 +87,7 @@ describe("TokenGenerationStep", () => {
     render(step());
     fireEvent.click(screen.getByRole("button", { name: "Generate" }));
 
-    const noAnswer = /data plane didn't answer\. Check that observability-query is running/;
+    const noAnswer = /data plane didn't answer\. Check that observability-controller is running/;
     expect(screen.getByText(noAnswer)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(state.refetch).toHaveBeenCalledTimes(1);

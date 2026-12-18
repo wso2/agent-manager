@@ -77,7 +77,7 @@ class IdpCredentials:
 
 @dataclass
 class UserCredentials:
-    """A user's file sign-in (POST /auth/login). observability-query reads
+    """A user's file sign-in (POST /auth/login). observability-controller reads
     traces only with a signed-in user's token."""
 
     username: str
@@ -224,14 +224,14 @@ class AmpClient:
 
     def observability_setup(self) -> tuple[str, str]:
         """Return where agents send spans (the OTLP/HTTP base URL) and where
-        traces are read (observability-query's URL). 501 means the
+        traces are read (observability-controller's URL). 501 means the
         observability module is off."""
         body = self._request("GET", "/api/v1/observability/setup", expect=(200,)).json()
         return body["otlpEndpoint"], body["queryUrl"]
 
     def resource_ids(self, project: str, agent: str) -> tuple[str, str]:
         """Return the IDs of the project and the agent, which
-        observability-query names them by."""
+        observability-controller names them by."""
         project_doc = self._request("GET", f"/api/v1/projects/{project}", expect=(200,)).json()
         agent_doc = self._request(
             "GET", f"/api/v1/agents/{agent}?project={project}", expect=(200,),

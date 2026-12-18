@@ -35,14 +35,14 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/controller/controllertest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 )
 
 // serveEnv points serve at the ClickHouse at CLICKHOUSE_TEST_URL, as the
 // reader and scorer logins, with core's key at the keys URL; it skips when
 // that is unset.
-func serveEnv(t *testing.T, core querytest.Signer) string {
+func serveEnv(t *testing.T, core controllertest.Signer) string {
 	t.Helper()
 	url := os.Getenv("CLICKHOUSE_TEST_URL")
 	if url == "" {
@@ -50,7 +50,7 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 	}
 	clearSettings(t)
 	keys := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write(querytest.KeySet(t, core))
+		_, _ = w.Write(controllertest.KeySet(t, core))
 	}))
 	t.Cleanup(keys.Close)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -75,20 +75,20 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 		_ = ln.Close()
 		_ = runnerLn.Close()
 	})
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_RUNNER_LISTEN", runnerAddr)
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_RUNNER_TOKEN_FILE", writeFile(t, "runner-token", newRunnerToken(t)+"\n"))
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_RUNNER_LISTEN", runnerAddr)
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_RUNNER_TOKEN_FILE", writeFile(t, "runner-token", newRunnerToken(t)+"\n"))
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", url)
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_READER_USER", "amp_reader")
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_READER_PASSWORD_FILE", writeFile(t, "reader-password", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")))
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER", "amp_scorer")
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE", writeFile(t, "scorer-password", os.Getenv("AMP_CLICKHOUSE_SCORER_PASSWORD")))
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE", filepath.Join(t.TempDir(), "signing-key.pem"))
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE", filepath.Join(t.TempDir(), "encryption-key"))
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_DATABASE_FILE", filepath.Join(t.TempDir(), "observability.db"))
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_ORGS_FILE", filepath.Join(t.TempDir(), "plane-orgs.json"))
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_URL", keys.URL)
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_LISTEN", addr)
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", writeFile(t, "credential", testCredential+"\n"))
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_SIGNING_KEY_FILE", filepath.Join(t.TempDir(), "signing-key.pem"))
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_ENCRYPTION_KEY_FILE", filepath.Join(t.TempDir(), "encryption-key"))
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_DATABASE_FILE", filepath.Join(t.TempDir(), "observability.db"))
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_ORGS_FILE", filepath.Join(t.TempDir(), "plane-orgs.json"))
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_KEYS_URL", keys.URL)
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_LISTEN", addr)
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_CREDENTIAL_FILE", writeFile(t, "credential", testCredential+"\n"))
 	return addr
 }
 
@@ -136,8 +136,8 @@ func startCore(t *testing.T) *coreFake {
 	})
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY", "true")
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_CHANNEL_URL", "wss"+strings.TrimPrefix(srv.URL, "https")+obsproto.PathChannel)
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_CORE_INSECURE_SKIP_VERIFY", "true")
+	t.Setenv("MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL", "wss"+strings.TrimPrefix(srv.URL, "https")+obsproto.PathChannel)
 	return c
 }
 
@@ -158,7 +158,7 @@ func migrateStore(t *testing.T) {
 // answers /healthz and a user token, and stops when its context ends, at
 // once also with a runner's request for work held.
 func TestServeAgainstClickHouse(t *testing.T) {
-	core := querytest.NewSigner(t, "k1")
+	core := controllertest.NewSigner(t, "k1")
 	addr := serveEnv(t, core)
 	fake := startCore(t)
 	migrateStore(t)
@@ -188,7 +188,7 @@ func TestServeAgainstClickHouse(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	token := core.Sign(t, querytest.User("serve-acme", time.Now()))
+	token := core.Sign(t, controllertest.User("serve-acme", time.Now()))
 	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/api/v1/traces?projectId=shop-id&agentId=bot-id&startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -254,11 +254,11 @@ func TestServeAgainstClickHouse(t *testing.T) {
 // sends the answer's status once it comes.
 func heldRunnerRequest(t *testing.T) <-chan int {
 	t.Helper()
-	token, err := os.ReadFile(os.Getenv("MODULE_OBSERVABILITY_QUERY_RUNNER_TOKEN_FILE"))
+	token, err := os.ReadFile(os.Getenv("MODULE_OBSERVABILITY_CONTROLLER_RUNNER_TOKEN_FILE"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequest(http.MethodPost, "http://"+os.Getenv("MODULE_OBSERVABILITY_QUERY_RUNNER_LISTEN")+"/runner/v1/jobs/request",
+	req, err := http.NewRequest(http.MethodPost, "http://"+os.Getenv("MODULE_OBSERVABILITY_CONTROLLER_RUNNER_LISTEN")+"/runner/v1/jobs/request",
 		strings.NewReader(`{"runner_id":"runner-1","python":"3.13"}`))
 	if err != nil {
 		t.Fatal(err)
@@ -279,7 +279,7 @@ func heldRunnerRequest(t *testing.T) <-chan int {
 
 // TestServeConnectsOnlyOnceItListens: a serve that can't listen never opens the channel.
 func TestServeConnectsOnlyOnceItListens(t *testing.T) {
-	serveEnv(t, querytest.NewSigner(t, "k1"))
+	serveEnv(t, controllertest.NewSigner(t, "k1"))
 	fake := startCore(t)
 	migrateStore(t)
 	taken := errors.New("the address is taken")
@@ -300,7 +300,7 @@ func TestServeConnectsOnlyOnceItListens(t *testing.T) {
 // TestServeRefusesASchemaBehindItsBuild: a database the schema was never
 // applied to stops serve before it listens.
 func TestServeRefusesASchemaBehindItsBuild(t *testing.T) {
-	serveEnv(t, querytest.NewSigner(t, "k1"))
+	serveEnv(t, controllertest.NewSigner(t, "k1"))
 	startCore(t)
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE", "otel_never_migrated")
 	err := run(context.Background(), []string{"serve"}, &bytes.Buffer{})

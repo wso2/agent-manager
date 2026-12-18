@@ -18,7 +18,7 @@ package obsproto
 
 import "encoding/json"
 
-// PathChannel is where amp-api serves the channel, the one WebSocket observability-query opens to it.
+// PathChannel is where amp-api serves the channel, the one WebSocket observability-controller opens to it.
 const PathChannel = "/api/internal/v1/ws/observability/connect"
 
 // Headers of the request that opens the channel, beside Authorization, which holds the credential.

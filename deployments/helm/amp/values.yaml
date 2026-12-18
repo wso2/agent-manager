@@ -31,14 +31,14 @@ modules:
     enabled: true
   # Traces. The module tells agents where to send spans and the console where
   # to read them; the observability data plane (the OTel collector,
-  # observability-query and ClickHouse) runs outside this chart, for example
+  # observability-controller and ClickHouse) runs outside this chart, for example
   # as deployments/compose/observability, at the two URLs below.
   # gatewayOtlpEndpoint, optional, is the collector's port 4319 as AI gateways
   # reach it.
   observability:
     enabled: false
     otlpEndpoint: ""
-    queryUrl: ""
+    controllerUrl: ""
     gatewayOtlpEndpoint: ""
   # The API portals MCP proxies are published to, and the subscriptions they
   # send by webhook (subscription plans are core resources). It runs no

@@ -28,7 +28,7 @@ import { Box, Chip, Divider, Skeleton, Typography } from "@wso2/oxygen-ui";
 import { MonitorCheck } from "@wso2/oxygen-ui-icons-react";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
-    isQueryUnreachable,
+    isControllerUnreachable,
     useListMonitors,
     useMonitorScores,
 } from "@agent-management-platform/api-client";
@@ -294,7 +294,7 @@ export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
     const canReadScores = useScoreAccess();
     const canWriteMonitors = useFeatureAccess("monitor_write");
 
-    // The first monitor's query, shared with its row: when observability-query doesn't
+    // The first monitor's query, shared with its row: when observability-controller doesn't
     // answer, the section says so once above the rows, which show no score.
     const firstMonitor = monitors[0];
     const first = useMemo(
@@ -307,7 +307,7 @@ export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
         first.query,
         { enabled: canReadScores && !!firstMonitor },
     );
-    const planeAway = isQueryUnreachable(firstError);
+    const planeAway = isControllerUnreachable(firstError);
 
     const [scores, setScores] = useState<Record<string, Score>>({});
     const onScore = useCallback((id: string, score: Score) => {

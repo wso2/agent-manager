@@ -15,7 +15,7 @@
 // under the License.
 
 // Package observability is an installable module for an organization's
-// traces and evaluation settings. Trace content is served by observability-query, outside amp.
+// traces and evaluation settings. Trace content is served by observability-controller, outside amp.
 package observability
 
 import (
@@ -95,24 +95,25 @@ func roleGrants() map[string][]string {
 	return grants
 }
 
-// QueryWorkload is observability-query, the data plane's query service.
-const QueryWorkload = "observability-query"
+// ControllerWorkload is observability-controller, the observability module's
+// container that runs outside Agent Manager.
+const ControllerWorkload = "observability-controller"
 
-// workloads are observability-query of the shared plane and of a connected plane: the same program, told apart by the
+// workloads are observability-controller of the shared plane and of a connected plane: the same program, told apart by the
 // credential. Neither is required, so an install with no shared plane is not degraded; the channel line shows whether
 // the shared plane is connected.
 var workloads = []modkit.WorkloadSpec{
 	{
-		Name: QueryWorkload, Kind: modkit.WorkloadService, Trusted: true,
+		Name: ControllerWorkload, Kind: modkit.WorkloadService, Trusted: true,
 		Scopes:      []string{obsproto.ScopeChannel},
 		Protocols:   []string{obsproto.Protocol},
-		Description: "The shared plane's observability-query: serves traces, deletes a deleted agent's spans and scores, reports the trace store's health and signs the span keys and gateway keys amp-api asks for, over the one WebSocket it opens to amp-api, and serves the public keys the collector checks them with; schedules, keeps and serves monitor runs from its copy of the evaluation settings, in a database of its own, and keeps their scores beside the spans; the only holder of the store's reader, cleaner and scorer logins and of the signing key",
+		Description: "The shared plane's observability-controller: serves traces, deletes a deleted agent's spans and scores, reports the trace store's health and signs the span keys and gateway keys amp-api asks for, over the one WebSocket it opens to amp-api, and serves the public keys the collector checks them with; schedules, keeps and serves monitor runs from its copy of the evaluation settings, in a database of its own, and keeps their scores beside the spans; the only holder of the store's reader, cleaner and scorer logins and of the signing key",
 	},
 	{
 		Name: PlaneWorkload, Kind: modkit.WorkloadService, Trusted: true,
 		Scopes:      []string{obsproto.ScopeChannel},
 		Protocols:   []string{obsproto.Protocol},
-		Description: "observability-query of a plane an organization's admin connected from the console, with a credential the console made: it does for the organizations on that plane what the shared plane's does for the rest",
+		Description: "observability-controller of a plane an organization's admin connected from the console, with a credential the console made: it does for the organizations on that plane what the shared plane's does for the rest",
 	},
 }
 
@@ -172,7 +173,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 
 var _ modkit.HealthReporter = module{}
 
-// Health is the shared plane's: its observability-query's newest report of the trace store, and whether its channel is
+// Health is the shared plane's: its observability-controller's newest report of the trace store, and whether its channel is
 // open. A connected plane's shows on its page.
 func (module) Health(ctx context.Context, rt modkit.Runtime) map[string]any {
 	if shared, err := agentSetup(rt.Config); err == nil && shared.Plane == setupNone {
@@ -185,4 +186,4 @@ func (module) Health(ctx context.Context, rt modkit.Runtime) map[string]any {
 }
 
 // noSharedPlane is Health's channel line with no shared plane.
-const noSharedPlane = "no shared plane: otlp_endpoint and query_url are unset, so only planes organizations connect serve traces"
+const noSharedPlane = "no shared plane: otlp_endpoint and controller_url are unset, so only planes organizations connect serve traces"

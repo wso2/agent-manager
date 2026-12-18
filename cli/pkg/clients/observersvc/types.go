@@ -14,8 +14,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package observersvc is a handwritten client for observability-query's trace
-// routes. Types mirror observability-query's response shapes.
+// Package observersvc is a handwritten client for
+// observability-controller's trace routes. Types mirror
+// observability-controller's response shapes.
 package observersvc
 
 import (
@@ -23,7 +24,7 @@ import (
 	"time"
 )
 
-// ErrorResponse is the error body observability-query answers with, the core's.
+// ErrorResponse is the error body observability-controller answers with, the core's.
 type ErrorResponse struct {
 	Message string `json:"message"`
 	Code    string `json:"code"`

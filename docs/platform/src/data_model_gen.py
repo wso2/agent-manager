@@ -514,7 +514,7 @@ DW = 360
 dx = 60
 deferred = [
     ("d_eval", "Evaluation runs and scores", "runs, scores",
-     "Runs and their totals are kept in observability-query's own database and the scores in ClickHouse beside the spans, not here. Evaluators, monitors with their alert rules and the judge connection are the observability module's tables."),
+     "Runs and their totals are kept in observability-controller's own database and the scores in ClickHouse beside the spans, not here. Evaluators, monitors with their alert rules and the judge connection are the observability module's tables."),
     ("d_host", "Hosted-agent runtime", "builds, deployments, env vars, resources, git credentials, agent kinds",
      "AMP 2.x only connects external agents. Added if hosted agents come to AMP 2.x."),
     ("d_pmcp", "Project MCP proxies", "mcp_proxies.project_id",
@@ -529,7 +529,7 @@ outside = [
     ("o_thunder", "Identity provider", "its own database",
      "Agent identities come from an identity provider an organization registers; ours stores only their IDs and claims. The stack runs none."),
     ("o_obs", "Traces", "observability module's trace store",
-     "Span content is in ClickHouse, written by the OTel collector and read by observability-query. Logs and metrics are not stored."),
+     "Span content is in ClickHouse, written by the OTel collector and read by observability-controller. Logs and metrics are not stored."),
     ("o_users", "Users and roles", "config file",
      "Console sign-in and role mapping come from a file. Tables refer to users by username."),
 ]
@@ -558,13 +558,13 @@ card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents, 
      [("item_id", "the MCP proxy or agent"), ("is_draft", "one draft, one live"), ("status", "PUBLISHED | DEPRECATED")])
 OW = 360
 card("obsdel", "obs", 1760, 0, OW, "Plane message", "plane_messages, plane_states",
-     "A message that waits for observability-query to confirm it on its WebSocket, such as a deleted agent. A plane's row numbers its messages.",
+     "A message that waits for observability-controller to confirm it on its WebSocket, such as a deleted agent. A plane's row numbers its messages.",
      [("plane_id", "shared"), ("seq", "the order sent"), ("kind", "agent.deleted | key.sign | key.cancel"), ("expires_at", "dropped unsent after")])
 card("obsrep", "obs", 2150, 0, OW, "Trace store health", "reports",
-     "observability-query's last report of the trace store's health, one row per instance. Aggregates only.",
+     "observability-controller's last report of the trace store's health, one row per instance. Aggregates only.",
      [("instance", "PK"), ("store_reachable", ""), ("newest_span", ""), ("reported_at", "")])
 card("obskey", "obs", 2540, 0, 280, "Key request", "key_requests",
-     "A call waiting for an agent's span key or a gateway's key, which observability-query signs and seals to the call's one-time key.",
+     "A call waiting for an agent's span key or a gateway's key, which observability-controller signs and seals to the call's one-time key.",
      [("slot", "caps waiting calls per org"), ("sealed_key", "the signed key, sealed"), ("created_at", "dropped after a minute")])
 # Evaluation's settings, in a second row.
 EW = 320
@@ -572,7 +572,7 @@ card("obseval", "obs", 1760, 0, EW, "Custom evaluator", "evaluators",
      "An LLM judge's prompt or Python code, by the identifier monitors name it with. Built-in evaluators are compiled in.",
      [("identifier", "unique per org"), ("kind", "code | llm_judge"), ("level", "trace | agent | llm")])
 card("obsmon", "obs", 2120, 0, EW, "Monitor", "monitors, monitor_evaluators, last_runs",
-     "A saved choice of evaluators for one agent, with their settings, for every interval or for a past window, and the last run observability-query reported for it.",
+     "A saved choice of evaluators for one agent, with their settings, for every interval or for a past window, and the last run observability-controller reported for it.",
      [("agent_id", "the agent's id, no FK"), ("name", "unique per agent"), ("kind", "future | past"),
       ("started", "false while stopped")])
 card("obsjudge", "obs", 2480, 0, EW, "Judge connection", "judge_connections",

@@ -70,7 +70,7 @@ func TestOpenMakesTheTablesOnce(t *testing.T) {
 	assert.Equal(t, int64(len(all)), recorded)
 }
 
-// TestCopiesStartingTogetherMigrateOnce: several observability-query copies opening one new database all start.
+// TestCopiesStartingTogetherMigrateOnce: several observability-controller copies opening one new database all start.
 func TestCopiesStartingTogetherMigrateOnce(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "observability.db")
 	var wg sync.WaitGroup

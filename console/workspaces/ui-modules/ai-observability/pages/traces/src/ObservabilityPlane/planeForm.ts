@@ -57,7 +57,7 @@ export const PLANE_FIELDS: Record<
   queryUrl: {
     label: "The console reads traces from",
     placeholder: "e.g. https://traces.example.com",
-    hint: "observability-query's address (port 9098, behind HTTPS), as browsers reach it.",
+    hint: "observability-controller's address (port 9098, behind HTTPS), as browsers reach it.",
   },
 };
 
@@ -132,7 +132,7 @@ export function composeBundle(version: string): { url: string; dir: string } {
   };
 }
 
-/** Agent Manager's host name, as the plane's query.core_host names it. */
+/** Agent Manager's host name, as the plane's controller.core_host names it. */
 export function agentManagerHost(): string {
   try {
     return new URL(getAgentManagerUrl()).hostname;
@@ -141,7 +141,7 @@ export function agentManagerHost(): string {
   }
 }
 
-export const CREDENTIAL_ENV = "OBSERVABILITY_QUERY_CREDENTIAL";
+export const CREDENTIAL_ENV = "OBSERVABILITY_CONTROLLER_CREDENTIAL";
 export const CREDENTIAL_PLACEHOLDER = "<the credential above>";
 
 /** The commands and lines of the connect steps. */
@@ -156,11 +156,11 @@ export function planeCommands() {
     yaml: [
       "clickhouse:",
       "  url: <your ClickHouse's https URL>",
-      "query:",
+      "controller:",
       `  core_host: ${agentManagerHost()}`,
     ].join("\n"),
     idp: [
-      "query:",
+      "controller:",
       "  key_manager_issuer: <your identity provider's issuer>",
       "  key_manager_audience: <the audiences Agent Manager accepts from it>",
     ].join("\n"),
@@ -170,6 +170,6 @@ export function planeCommands() {
     ].join("\n"),
     ca: "echo 'OBSERVABILITY_CORE_CA_DIR=./ca' >> .env",
     start: "docker compose up -d --wait",
-    restart: "docker compose up -d --wait --force-recreate observability-query",
+    restart: "docker compose up -d --wait --force-recreate observability-controller",
   };
 }

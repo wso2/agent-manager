@@ -29,7 +29,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 </style>
 </head>
 <body>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2880 4180" width="100%" role="img" aria-labelledby="dtitle ddesc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2880 4196" width="100%" role="img" aria-labelledby="dtitle ddesc">
 <title id="dtitle">AMP 2.x data model</title>
 <desc id="ddesc">Main tables of AMP 2.x grouped into tenancy, agents, LLM providers and MCP servers, AI gateway, secrets, events, audit, internals, and the AI Hub and observability modules, with labelled relationships.</desc>
 <defs>
@@ -39,7 +39,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <marker id="arrowp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/></marker>
 <marker id="arrowc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0891b2"/></marker>
 </defs>
-<rect x="0" y="0" width="2880" height="4180" fill="#ffffff"/>
+<rect x="0" y="0" width="2880" height="4196" fill="#ffffff"/>
 <text x="30" y="52" class="title">AMP 2.x data model</text>
 <text x="32" y="80" class="subtitle">Choreo Agent Manager without OpenChoreo. One database holds everything the control plane manages; environments exist but stay hidden.</text>
 <rect x="1560" y="14" width="1290" height="112" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
@@ -90,7 +90,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="1748" y="2748" class="aname" fill="#4d7c0f">OBSERVABILITY MODULE: CONTROL PART</text>
 <rect x="30" y="3532" width="2820" height="364" rx="14" fill="#f0f9ff" stroke="#0369a1" stroke-opacity="0.45" stroke-width="1.5"/>
 <text x="48" y="3562" class="aname" fill="#0369a1">AGENT DISCOVERY MODULE: PLATFORM CONNECTIONS, SCANS AND FOUND AGENTS</text>
-<rect x="30" y="3918" width="2820" height="232" rx="14" fill="#ffffff" stroke="#64748b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="8 6"/>
+<rect x="30" y="3918" width="2820" height="248" rx="14" fill="#ffffff" stroke="#64748b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="8 6"/>
 <text x="48" y="3948" class="aname" fill="#64748b">NOT IN AMP 2.X YET, OR KEPT OUTSIDE THIS DATABASE</text>
 <text x="320" y="546" class="anote">With file sign-in, core creates the trial org's default environment at startup;</text>
 <text x="320" y="564" class="anote">the gateway module seeds the bundled gateway and its token.</text>
@@ -1135,17 +1135,18 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2064" y="2582"><tspan class="fkey">last_seen</tspan><tspan class="fnote" dx="7">per instance</tspan></text>
 </g>
 <g class="card" id="card-d_eval">
-<rect x="60" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="60" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="74" y="4000" class="ctitle" fill="#64748b">Evaluation runs and scores</text>
 <text x="74" y="4014" class="ctable">runs, scores</text>
 <text x="74" y="4036" class="cpurpose" fill="#64748b">Runs and their totals are kept in</text>
-<text x="74" y="4052" class="cpurpose" fill="#64748b">observability-query's own database and the scores in</text>
-<text x="74" y="4068" class="cpurpose" fill="#64748b">ClickHouse beside the spans, not here. Evaluators,</text>
-<text x="74" y="4084" class="cpurpose" fill="#64748b">monitors with their alert rules and the judge</text>
-<text x="74" y="4100" class="cpurpose" fill="#64748b">connection are the observability module's tables.</text>
+<text x="74" y="4052" class="cpurpose" fill="#64748b">observability-controller's own database and the</text>
+<text x="74" y="4068" class="cpurpose" fill="#64748b">scores in ClickHouse beside the spans, not here.</text>
+<text x="74" y="4084" class="cpurpose" fill="#64748b">Evaluators, monitors with their alert rules and the</text>
+<text x="74" y="4100" class="cpurpose" fill="#64748b">judge connection are the observability module's</text>
+<text x="74" y="4116" class="cpurpose" fill="#64748b">tables.</text>
 </g>
 <g class="card" id="card-d_host">
-<rect x="444" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="444" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="458" y="4000" class="ctitle" fill="#64748b">Hosted-agent runtime</text>
 <text x="458" y="4014" class="ctable">builds, deployments, env vars, resources,</text>
 <text x="458" y="4028" class="ctable">git credentials, agent kinds</text>
@@ -1153,14 +1154,14 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="458" y="4066" class="cpurpose" fill="#64748b">hosted agents come to AMP 2.x.</text>
 </g>
 <g class="card" id="card-d_pmcp">
-<rect x="828" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="828" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="842" y="4000" class="ctitle" fill="#64748b">Project MCP proxies</text>
 <text x="842" y="4014" class="ctable">mcp_proxies.project_id</text>
 <text x="842" y="4036" class="cpurpose" fill="#64748b">Exposing a hosted agent's own MCP endpoint. AMP 2.x</text>
 <text x="842" y="4052" class="cpurpose" fill="#64748b">can read and delete one, but nothing creates one.</text>
 </g>
 <g class="card" id="card-d_envs">
-<rect x="1212" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="1212" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="1226" y="4000" class="ctitle" fill="#64748b">More environments</text>
 <text x="1226" y="4014" class="ctable">environment rows, deployment pipeline,</text>
 <text x="1226" y="4028" class="ctable">per-env Thunder</text>
@@ -1168,7 +1169,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="1226" y="4066" class="cpurpose" fill="#64748b">carry environment_id.</text>
 </g>
 <g class="card" id="card-o_thunder">
-<rect x="1626" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="1626" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="1640" y="4000" class="ctitle" fill="#64748b">Identity provider</text>
 <text x="1640" y="4014" class="ctable">its own database</text>
 <text x="1640" y="4036" class="cpurpose" fill="#64748b">Agent identities come from an identity provider an</text>
@@ -1176,15 +1177,15 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="1640" y="4068" class="cpurpose" fill="#64748b">and claims. The stack runs none.</text>
 </g>
 <g class="card" id="card-o_obs">
-<rect x="2010" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="2010" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="2024" y="4000" class="ctitle" fill="#64748b">Traces</text>
 <text x="2024" y="4014" class="ctable">observability module's trace store</text>
 <text x="2024" y="4036" class="cpurpose" fill="#64748b">Span content is in ClickHouse, written by the OTel</text>
-<text x="2024" y="4052" class="cpurpose" fill="#64748b">collector and read by observability-query. Logs and</text>
-<text x="2024" y="4068" class="cpurpose" fill="#64748b">metrics are not stored.</text>
+<text x="2024" y="4052" class="cpurpose" fill="#64748b">collector and read by observability-controller. Logs</text>
+<text x="2024" y="4068" class="cpurpose" fill="#64748b">and metrics are not stored.</text>
 </g>
 <g class="card" id="card-o_users">
-<rect x="2394" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="2394" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="2408" y="4000" class="ctitle" fill="#64748b">Users and roles</text>
 <text x="2408" y="4014" class="ctable">config file</text>
 <text x="2408" y="4036" class="cpurpose" fill="#64748b">Console sign-in and role mapping come from a file.</text>
@@ -1260,7 +1261,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <rect x="1760" y="2776" width="6" height="184" rx="3" fill="#4d7c0f"/>
 <text x="1774" y="2800" class="ctitle" fill="#0f172a">Plane message</text>
 <text x="1774" y="2814" class="ctable">plane_messages, plane_states</text>
-<text x="1774" y="2836" class="cpurpose" fill="#0f172a">A message that waits for observability-query to</text>
+<text x="1774" y="2836" class="cpurpose" fill="#0f172a">A message that waits for observability-controller to</text>
 <text x="1774" y="2852" class="cpurpose" fill="#0f172a">confirm it on its WebSocket, such as a deleted agent.</text>
 <text x="1774" y="2868" class="cpurpose" fill="#0f172a">A plane's row numbers its messages.</text>
 <line x1="1774" y1="2877" x2="2108" y2="2877" stroke="#e2e8f0"/>
@@ -1274,7 +1275,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <rect x="2150" y="2776" width="6" height="184" rx="3" fill="#4d7c0f"/>
 <text x="2164" y="2800" class="ctitle" fill="#0f172a">Trace store health</text>
 <text x="2164" y="2814" class="ctable">reports</text>
-<text x="2164" y="2836" class="cpurpose" fill="#0f172a">observability-query's last report of the trace</text>
+<text x="2164" y="2836" class="cpurpose" fill="#0f172a">observability-controller's last report of the trace</text>
 <text x="2164" y="2852" class="cpurpose" fill="#0f172a">store's health, one row per instance. Aggregates</text>
 <text x="2164" y="2868" class="cpurpose" fill="#0f172a">only.</text>
 <line x1="2164" y1="2877" x2="2498" y2="2877" stroke="#e2e8f0"/>
@@ -1290,8 +1291,8 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2554" y="2814" class="ctable">key_requests</text>
 <text x="2554" y="2836" class="cpurpose" fill="#0f172a">A call waiting for an agent's span key</text>
 <text x="2554" y="2852" class="cpurpose" fill="#0f172a">or a gateway's key, which</text>
-<text x="2554" y="2868" class="cpurpose" fill="#0f172a">observability-query signs and seals to</text>
-<text x="2554" y="2884" class="cpurpose" fill="#0f172a">the call's one-time key.</text>
+<text x="2554" y="2868" class="cpurpose" fill="#0f172a">observability-controller signs and seals</text>
+<text x="2554" y="2884" class="cpurpose" fill="#0f172a">to the call's one-time key.</text>
 <line x1="2554" y1="2893" x2="2808" y2="2893" stroke="#e2e8f0"/>
 <text x="2554" y="2910"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
 <text x="2554" y="2926"><tspan class="fkey">slot</tspan><tspan class="fnote" dx="7">caps waiting calls per org</tspan></text>
@@ -1320,7 +1321,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2134" y="3080" class="cpurpose" fill="#0f172a">A saved choice of evaluators for one agent,</text>
 <text x="2134" y="3096" class="cpurpose" fill="#0f172a">with their settings, for every interval or for</text>
 <text x="2134" y="3112" class="cpurpose" fill="#0f172a">a past window, and the last run</text>
-<text x="2134" y="3128" class="cpurpose" fill="#0f172a">observability-query reported for it.</text>
+<text x="2134" y="3128" class="cpurpose" fill="#0f172a">observability-controller reported for it.</text>
 <line x1="2134" y1="3137" x2="2428" y2="3137" stroke="#e2e8f0"/>
 <text x="2134" y="3154"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
 <text x="2134" y="3170"><tspan class="fkey">agent_id</tspan><tspan class="fnote" dx="7">the agent's id, no FK</tspan></text>

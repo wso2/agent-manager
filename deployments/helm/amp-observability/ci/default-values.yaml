@@ -9,8 +9,8 @@ agentManager:
   internalUrl: https://amp.amp.svc:9243
   caSecret: amp-ca
   credential:
-    existingSecret: observability-query-credential
+    existingSecret: observability-controller-credential
 config:
-  query:
+  controller:
     keys_url: http://amp.amp.svc:8080/auth/external/jwks.json
     allowed_origins: http://localhost:9000

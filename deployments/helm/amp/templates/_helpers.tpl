@@ -68,7 +68,7 @@ modules list holds every module's settings; AMP_MODULES decides which are on.
 {{- end -}}
 {{- $observability := dict -}}
 {{- with $obs.otlpEndpoint }}{{ $_ := set $observability "otlp_endpoint" . }}{{ end -}}
-{{- with $obs.queryUrl }}{{ $_ := set $observability "query_url" . }}{{ end -}}
+{{- with $obs.controllerUrl }}{{ $_ := set $observability "controller_url" . }}{{ end -}}
 {{- with $obs.gatewayOtlpEndpoint }}{{ $_ := set $observability "gateway_otlp_endpoint" . }}{{ end -}}
 {{- $modules := list (dict "name" "ai-gateway" "config" $aiGateway) -}}
 {{- if $observability -}}

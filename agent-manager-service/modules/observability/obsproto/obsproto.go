@@ -21,7 +21,7 @@ package obsproto
 
 import "time"
 
-// Protocol is the version observability-query speaks on the channel.
+// Protocol is the version observability-controller speaks on the channel.
 const Protocol = "amp-observability/v1"
 
 // Module is the module's name, as tokens name it.
@@ -44,10 +44,10 @@ const UserScoresScope = "amp:" + Module + ":score:read"
 // read monitors.
 const UserMonitorReadScope = "amp:" + Module + ":monitor:read"
 
-// ScopeChannel is observability-query's one scope: it opens the channel.
+// ScopeChannel is observability-controller's one scope: it opens the channel.
 const ScopeChannel = "channel"
 
-// KeyIssuer is the issuer of every span key observability-query signs,
+// KeyIssuer is the issuer of every span key observability-controller signs,
 // agents' and gateways'; their audiences tell them apart.
 const KeyIssuer = "amp-obs-plane"
 
@@ -55,19 +55,20 @@ const KeyIssuer = "amp-obs-plane"
 // checks.
 const AgentKeyAudience = "amp-agent-spans"
 
-// PathKeys is where observability-query serves its public keys, with no
+// PathKeys is where observability-controller serves its public keys, with no
 // sign-in: the collector's keys URL.
 const PathKeys = "/keys"
 
 // MaxKeyLifetime caps a span key's lifetime, as the core caps an agent key's.
 const MaxKeyLifetime = 10 * 365 * 24 * time.Hour
 
-// GatewayKeyAudience is the audience of the gateway keys observability-query
+// GatewayKeyAudience is the audience of the gateway keys observability-controller
 // signs, which the collector's port 4319 accepts: each names its gateway and
 // organization.
 const GatewayKeyAudience = "amp-gateway-spans"
 
-// Report is observability-query's view of the trace store: aggregates only.
+// Report is observability-controller's view of the trace store: aggregates
+// only.
 type Report struct {
 	// Store names the store, as its backend names itself.
 	Store string `json:"store"`
@@ -79,12 +80,12 @@ type Report struct {
 	NewestSpan *time.Time `json:"newestSpan,omitempty"`
 	// KeysAgeSeconds is how long ago the public keys that check user
 	// tokens, amp-api's or the identity provider's, were last fetched good;
-	// before the first good fetch, how long ago observability-query started.
+	// before the first good fetch, how long ago observability-controller started.
 	KeysAgeSeconds int64 `json:"keysAgeSeconds"`
 	// Error is a code when the store didn't answer: ErrorUnreachable or
 	// ErrorTimeout. Never the store's own text.
 	Error string `json:"error,omitempty"`
-	// RunnerAskedAgeSeconds is how long ago an evaluation runner last asked this observability-query for work or
+	// RunnerAskedAgeSeconds is how long ago an evaluation runner last asked this observability-controller for work or
 	// renewed a job; absent when none has since it started.
 	RunnerAskedAgeSeconds *int64 `json:"runnerAskedAgeSeconds,omitempty"`
 	// RunsWaiting is how many monitor runs wait for a runner; absent when it could not be counted.

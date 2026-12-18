@@ -28,7 +28,7 @@ services:
       dockerfile: cmd/amp-observability/Dockerfile
   observability-migrate:
     pull_policy: never
-  observability-query:
+  observability-controller:
     pull_policy: never
   observability-credential:
     pull_policy: never

@@ -76,7 +76,7 @@ func TestListTraces_BuildsQueryAndDecodes(t *testing.T) {
 	}
 }
 
-// wire is body as observability-query sends it: a trace or span list as {count, list, pagination}.
+// wire is body as observability-controller sends it: a trace or span list as {count, list, pagination}.
 func wire(body any) any {
 	switch b := body.(type) {
 	case TraceOverviewResponse:
@@ -378,9 +378,9 @@ func TestListTraces_OmitsUnsetMissingAndCursor(t *testing.T) {
 	}
 }
 
-// observability-query sends its paging in a pagination object; the client
+// observability-controller sends its paging in a pagination object; the client
 // reads it into the observer's fields, counting the page when no total is sent.
-func TestTraceResponses_ReadTheQueryServicesPagination(t *testing.T) {
+func TestTraceResponses_ReadTheControllersPagination(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {

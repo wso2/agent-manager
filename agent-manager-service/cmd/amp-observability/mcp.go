@@ -25,12 +25,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
 )
 
-// mcpSettings are query.public_url, with no trailing slash, and
-// query.mcp_authorization_server: each https, or http on this machine, with
+// mcpSettings are controller.public_url, with no trailing slash, and
+// controller.mcp_authorization_server: each https, or http on this machine, with
 // no login, query or fragment, and the public URL with no path. The
 // authorization server needs the public URL.
 func mcpSettings(config func(string) string) (publicURL, authorizationServer string, err error) {
-	const publicKey, serverKey = "query.public_url", "query.mcp_authorization_server"
+	const publicKey, serverKey = "controller.public_url", "controller.mcp_authorization_server"
 	publicURL, authorizationServer = strings.TrimRight(config(publicKey), "/"), config(serverKey)
 	if publicURL != "" && !secureURL(publicURL, true) {
 		return "", "", fmt.Errorf("observability: %s must be https://host[:port], or http on localhost, with no path", backends.EnvName(publicKey))
@@ -39,7 +39,7 @@ func mcpSettings(config func(string) string) (publicURL, authorizationServer str
 		return "", "", fmt.Errorf("observability: %s must be an https URL, or http on localhost, with no login or query", backends.EnvName(serverKey))
 	}
 	if authorizationServer != "" && publicURL == "" {
-		return "", "", fmt.Errorf("observability: %s is set, so set %s to observability-query's address as MCP clients reach it", backends.EnvName(serverKey), backends.EnvName(publicKey))
+		return "", "", fmt.Errorf("observability: %s is set, so set %s to observability-controller's address as MCP clients reach it", backends.EnvName(serverKey), backends.EnvName(publicKey))
 	}
 	return publicURL, authorizationServer, nil
 }

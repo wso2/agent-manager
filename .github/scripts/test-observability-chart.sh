@@ -75,14 +75,14 @@ def="$(helm template amp-observability "$chart" -n observability -f "$defaults")
 ext="$(helm template obs "$chart" -n observability -f "$external")"
 
 # --- names follow the release ----------------------------------------------
-for n in "Deployment amp-observability-query" "Deployment amp-observability-collector" \
+for n in "Deployment amp-observability-controller" "Deployment amp-observability-collector" \
 	"StatefulSet amp-observability-clickhouse" "Service amp-observability-clickhouse" \
-	"Service amp-observability-query" "Service amp-observability-collector" \
+	"Service amp-observability-controller" "Service amp-observability-collector" \
 	"Job amp-observability-init" "Job amp-observability-migrate-1" \
-	"PersistentVolumeClaim amp-observability-query-data"; do
+	"PersistentVolumeClaim amp-observability-controller-data"; do
 	check "names: $n" grep -qx "$n" <<<"$(names "$def")"
 done
-check "names: another release" grep -qx 'Deployment obs-amp-observability-query' <<<"$(names "$ext")"
+check "names: another release" grep -qx 'Deployment obs-amp-observability-controller' <<<"$(names "$ext")"
 long="$(printf 'a%.0s' $(seq 53))"
 lr="$(helm template "$long" "$chart" -f "$defaults")"
 toolong="$(names "$lr" | awk 'length($2) > 63' | tr '\n' ' ')"
@@ -96,41 +96,41 @@ init="$(doc "$def" Job amp-observability-init)"
 check "init: a pre-install, pre-upgrade and pre-rollback hook" grep -q 'helm.sh/hook: pre-install,pre-upgrade,pre-rollback' <<<"$init"
 check "init: its account is there for each of its hooks" \
 	test "$(grep -c 'helm.sh/hook: pre-install,pre-upgrade,pre-rollback' <<<"$def")" = 4
-for d in query migrate store collector runner; do
+for d in controller migrate store collector runner; do
 	check "init: writes amp-observability-$d-files" grep -q "save amp-observability-$d-files $d\$" <<<"$init"
 done
-for d in query migrate collector; do
+for d in controller migrate collector; do
 	check "init: keeps the $d passwords" grep -q "restore $d amp-observability-$d-files\$" <<<"$init"
 done
-check "init: keeps the runner token" grep -q "kubectl get secret amp-observability-query-files -o json >/work/secret.json" <<<"$init"
+check "init: keeps the runner token" grep -q "kubectl get secret amp-observability-controller-files -o json >/work/secret.json" <<<"$init"
 check "init: makes the signing key once" grep -q 'kept Secret amp-observability-signing-key' <<<"$init"
 check "init: the encryption key in the same Secret" grep -q -- '--from-file=encryption-key=/tmp/encryption-key' <<<"$init"
 none "init: never reads the signing key" "$init" 'kubectl get secret amp-observability-signing-key'
 check "init: runs amp-observability init" grep -q 'exec amp-observability init /work/out --config /work/observability.yaml' <<<"$init"
 role="$(doc "$def" Role amp-observability-init)"
-check "init: reads and updates only its Secrets" grep -q 'resourceNames: \[amp-observability-query-files, amp-observability-migrate-files, amp-observability-store-files, amp-observability-collector-files, amp-observability-runner-files\]' <<<"$role"
+check "init: reads and updates only its Secrets" grep -q 'resourceNames: \[amp-observability-controller-files, amp-observability-migrate-files, amp-observability-store-files, amp-observability-collector-files, amp-observability-runner-files\]' <<<"$role"
 check "init: its account is a hook" grep -q 'helm.sh/hook-weight: "-10"' <<<"$(doc "$def" ServiceAccount amp-observability-init)"
 
 # The settings init gets: the values' config, with what the chart knows.
 s="$(settings "$def")"
-check "settings: the channel on the internal URL" grep -qx 'query.channel_url: wss://amp.amp.svc:9243/api/internal/v1/ws/observability/connect' <<<"$s"
-check "settings: the credential's file" grep -qx 'query.credential_file: /amp/credential/credential' <<<"$s"
-check "settings: the certificate is checked" grep -qx 'query.core_insecure_skip_verify: "false"' <<<"$s"
-check "settings: the collector reads observability-query's Service" grep -qx 'collector.keys_url: http://amp-observability-query:8080/keys' <<<"$s"
+check "settings: the channel on the internal URL" grep -qx 'controller.channel_url: wss://amp.amp.svc:9243/api/internal/v1/ws/observability/connect' <<<"$s"
+check "settings: the credential's file" grep -qx 'controller.credential_file: /amp/credential/credential' <<<"$s"
+check "settings: the certificate is checked" grep -qx 'controller.core_insecure_skip_verify: "false"' <<<"$s"
+check "settings: the collector reads observability-controller's Service" grep -qx 'collector.keys_url: http://amp-observability-controller:8080/keys' <<<"$s"
 check "settings: the bundled ClickHouse" grep -qx 'clickhouse.url: http://amp-observability-clickhouse:8123' <<<"$s"
-check "settings: config's keys" grep -qx 'query.keys_url: http://amp.amp.svc:8080/auth/external/jwks.json' <<<"$s"
+check "settings: config's keys" grep -qx 'controller.keys_url: http://amp.amp.svc:8080/auth/external/jwks.json' <<<"$s"
 none "settings: no empty key" "$s" -E ': ""$'
 # Nested under each key's section, as observability.yaml is written.
 r="$(raw_settings "$def")"
-check "settings: nested under query" grep -qx 'query:' <<<"$r"
+check "settings: nested under controller" grep -qx 'controller:' <<<"$r"
 check "settings: a key under its section" grep -qx '  keys_url: http://amp.amp.svc:8080/auth/external/jwks.json' <<<"$r"
 none "settings: no dotted key" "$r" -E '^[a-z_]+\.[a-z_]+:'
-check "settings: a moved port follows" grep -qx 'collector.keys_url: http://amp-observability-query:9090/keys' \
-	<<<"$(settings "$(helm template amp-observability "$chart" -f "$defaults" --set query.service.port=9090)")"
+check "settings: a moved port follows" grep -qx 'collector.keys_url: http://amp-observability-controller:9090/keys' \
+	<<<"$(settings "$(helm template amp-observability "$chart" -f "$defaults" --set controller.service.port=9090)")"
 skip="$(helm template amp-observability "$chart" -f "$defaults" --set agentManager.caSecret= --set agentManager.insecureSkipVerify=true)"
-check "settings: insecureSkipVerify" grep -qx 'query.core_insecure_skip_verify: "true"' <<<"$(settings "$skip")"
+check "settings: insecureSkipVerify" grep -qx 'controller.core_insecure_skip_verify: "true"' <<<"$(settings "$skip")"
 
-# The signing key it makes is a P-256 key in PKCS #8, as observability-query reads it.
+# The signing key it makes is a P-256 key in PKCS #8, as observability-controller reads it.
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 sh -c '. "$1"; umask 077; signing_key "$2"' _ "$chart/files/signing-key.sh" "$work/key.pem"
@@ -147,40 +147,40 @@ check "migrate: reads only its own Secret" grep -q 'secretName: amp-observabilit
 check "migrate: one volume" test "$(grep -c 'secretName:' <<<"$mig")" = 1
 check "migrate: tries again until the store answers" grep -q 'until amp-observability migrate --config /amp/migrate/settings.yaml' <<<"$mig"
 
-# --- observability-query ----------------------------------------------------------
-q="$(doc "$def" Deployment amp-observability-query)"
-check "query: its files" grep -q 'secretName: amp-observability-query-files' <<<"$q"
-check "query: the signing key every copy mounts" grep -q 'secretName: amp-observability-signing-key' <<<"$q"
-check "query: the credential" grep -q 'secretName: observability-query-credential' <<<"$q"
-check "query: Agent Manager's CA" grep -q 'secretName: amp-ca' <<<"$q"
-check "query: trusts the CA beside the system's" grep -q 'value: /amp/core-ca' <<<"$(grep -A1 'name: SSL_CERT_DIR' <<<"$q")"
-check "query: read-only root" grep -q 'readOnlyRootFilesystem: true' <<<"$q"
-none "query: no other reader's Secret" "$q" -E 'secretName: amp-observability-(migrate|store|collector|runner)-files'
-q2="$(doc "$skip" Deployment amp-observability-query)"
-none "query: no CA unless named" "$q2" -e SSL_CERT_DIR -e core-ca
-check "query: SQLite on its volume" grep -q 'claimName: amp-observability-query-data' <<<"$q"
-check "query: the volume at the database's folder" grep -q 'mountPath: /amp/data$' <<<"$q"
-check "query: a writable folder for its organizations list" grep -q 'mountPath: /amp/state$' <<<"$q"
-check "query: one copy holds the volume at a time" grep -q 'type: Recreate' <<<"$q"
-check "query: the volume outlives the release" grep -q 'helm.sh/resource-policy: keep' <<<"$(doc "$def" PersistentVolumeClaim amp-observability-query-data)"
-pg=(--set 'query.database.url=postgres://pg.db.svc:5432/obs?sslmode=verify-full' --set query.database.user=obs --set query.database.existingSecret=obs-db)
-pgdef="$(helm template amp-observability "$chart" -f "$defaults" "${pg[@]}" --set query.replicas=3)"
-pgq="$(doc "$pgdef" Deployment amp-observability-query)"
-check "query: replicas" grep -q 'replicas: 3' <<<"$pgq"
-check "query: PostgreSQL's password from its Secret" grep -q 'secretName: obs-db' <<<"$pgq"
-check "query: PostgreSQL's password file" grep -q 'value: /amp/database/password' <<<"$(grep -A1 'name: MODULE_OBSERVABILITY_QUERY_DATABASE_PASSWORD_FILE' <<<"$pgq")"
-none "query: no volume with PostgreSQL" "$pgq" -e 'mountPath: /amp/data$' -e Recreate
-check "query: a writable folder for its organizations list with PostgreSQL" grep -q 'mountPath: /amp/state$' <<<"$pgq"
-none "query: no claim with PostgreSQL" "$(names "$pgdef")" '^PersistentVolumeClaim '
-check "settings: PostgreSQL's URL" grep -qx 'query.database_url: postgres://pg.db.svc:5432/obs?sslmode=verify-full' <<<"$(settings "$pgdef")"
-check "settings: PostgreSQL's login" grep -qx 'query.database_user: obs' <<<"$(settings "$pgdef")"
-none "settings: no database without its URL" "$s" query.database
-check "query: the credential's key" grep -q 'key: token' \
-	<<<"$(doc "$(helm template amp-observability "$chart" -f "$defaults" --set agentManager.credential.key=token)" Deployment amp-observability-query)"
+# --- observability-controller ----------------------------------------------------------
+q="$(doc "$def" Deployment amp-observability-controller)"
+check "controller: its files" grep -q 'secretName: amp-observability-controller-files' <<<"$q"
+check "controller: the signing key every copy mounts" grep -q 'secretName: amp-observability-signing-key' <<<"$q"
+check "controller: the credential" grep -q 'secretName: observability-controller-credential' <<<"$q"
+check "controller: Agent Manager's CA" grep -q 'secretName: amp-ca' <<<"$q"
+check "controller: trusts the CA beside the system's" grep -q 'value: /amp/core-ca' <<<"$(grep -A1 'name: SSL_CERT_DIR' <<<"$q")"
+check "controller: read-only root" grep -q 'readOnlyRootFilesystem: true' <<<"$q"
+none "controller: no other reader's Secret" "$q" -E 'secretName: amp-observability-(migrate|store|collector|runner)-files'
+q2="$(doc "$skip" Deployment amp-observability-controller)"
+none "controller: no CA unless named" "$q2" -e SSL_CERT_DIR -e core-ca
+check "controller: SQLite on its volume" grep -q 'claimName: amp-observability-controller-data' <<<"$q"
+check "controller: the volume at the database's folder" grep -q 'mountPath: /amp/data$' <<<"$q"
+check "controller: a writable folder for its organizations list" grep -q 'mountPath: /amp/state$' <<<"$q"
+check "controller: one copy holds the volume at a time" grep -q 'type: Recreate' <<<"$q"
+check "controller: the volume outlives the release" grep -q 'helm.sh/resource-policy: keep' <<<"$(doc "$def" PersistentVolumeClaim amp-observability-controller-data)"
+pg=(--set 'controller.database.url=postgres://pg.db.svc:5432/obs?sslmode=verify-full' --set controller.database.user=obs --set controller.database.existingSecret=obs-db)
+pgdef="$(helm template amp-observability "$chart" -f "$defaults" "${pg[@]}" --set controller.replicas=3)"
+pgq="$(doc "$pgdef" Deployment amp-observability-controller)"
+check "controller: replicas" grep -q 'replicas: 3' <<<"$pgq"
+check "controller: PostgreSQL's password from its Secret" grep -q 'secretName: obs-db' <<<"$pgq"
+check "controller: PostgreSQL's password file" grep -q 'value: /amp/database/password' <<<"$(grep -A1 'name: MODULE_OBSERVABILITY_CONTROLLER_DATABASE_PASSWORD_FILE' <<<"$pgq")"
+none "controller: no volume with PostgreSQL" "$pgq" -e 'mountPath: /amp/data$' -e Recreate
+check "controller: a writable folder for its organizations list with PostgreSQL" grep -q 'mountPath: /amp/state$' <<<"$pgq"
+none "controller: no claim with PostgreSQL" "$(names "$pgdef")" '^PersistentVolumeClaim '
+check "settings: PostgreSQL's URL" grep -qx 'controller.database_url: postgres://pg.db.svc:5432/obs?sslmode=verify-full' <<<"$(settings "$pgdef")"
+check "settings: PostgreSQL's login" grep -qx 'controller.database_user: obs' <<<"$(settings "$pgdef")"
+none "settings: no database without its URL" "$s" controller.database
+check "controller: the credential's key" grep -q 'key: token' \
+	<<<"$(doc "$(helm template amp-observability "$chart" -f "$defaults" --set agentManager.credential.key=token)" Deployment amp-observability-controller)"
 
 # --- the collector ----------------------------------------------------------------
 c="$(doc "$def" Deployment amp-observability-collector)"
-check "collector: waits for the keys URL" grep -q 'value: "http://amp-observability-query:8080/keys"' <<<"$c"
+check "collector: waits for the keys URL" grep -q 'value: "http://amp-observability-controller:8080/keys"' <<<"$c"
 check "collector: its files" grep -q 'secretName: amp-observability-collector-files' <<<"$c"
 check "collector: the gateway port" grep -A1 -q 'name: otlp-gateway' <<<"$c"
 check "collector: the gateway port is 4319" grep -q 'containerPort: 4319' <<<"$c"
@@ -189,13 +189,13 @@ check "collector service: the gateway port" grep -A1 -q 'name: otlp-gateway' <<<
 check "collector service: 4319 by default" grep -q 'port: 4319' <<<"$cs"
 check "collector service: a moved gateway port" grep -q 'port: 14319' \
 	<<<"$(doc "$(helm template amp-observability "$chart" -f "$defaults" --set collector.service.gatewayPort=14319)" Service amp-observability-collector)"
-none "collector: no other reader's Secret" "$c" -E 'secretName: amp-observability-(query|migrate|store|runner)-files|signing-key'
+none "collector: no other reader's Secret" "$c" -E 'secretName: amp-observability-(controller|migrate|store|runner)-files|signing-key'
 
 # --- the evaluation runner ---------------------------------------------------------
-none "runner: off by default" "$(names "$def")" -E '^(Deployment amp-observability-runner|Service amp-observability-query-runner)$'
+none "runner: off by default" "$(names "$def")" -E '^(Deployment amp-observability-runner|Service amp-observability-controller-runner)$'
 run="$(helm template amp-observability "$chart" -n observability -f "$runner")"
 r="$(doc "$run" Deployment amp-observability-runner)"
-check "runner: asks the runner port's Service" grep -q 'value: "http://amp-observability-query-runner:8081"' <<<"$(grep -A1 'name: EVALUATION_CONTROLLER_URL' <<<"$r")"
+check "runner: asks the runner port's Service" grep -q 'value: "http://amp-observability-controller-runner:8081"' <<<"$(grep -A1 'name: EVALUATION_CONTROLLER_URL' <<<"$r")"
 check "runner: reads the token from its file" grep -q 'value: /amp/runner/runner-token' <<<"$(grep -A1 'name: EVALUATION_RUNNER_TOKEN_FILE' <<<"$r")"
 check "runner: the runners' Secret" grep -q 'secretName: amp-observability-runner-files' <<<"$r"
 check "runner: no other Secret" test "$(grep -c 'secretName:' <<<"$r")" = 1
@@ -211,14 +211,14 @@ check "runner: the owner's container has CHOWN only" grep -q 'add: \[CHOWN\]' <<
 check "runner: /tmp, /sandbox and /dev/mqueue in memory" test "$(grep -c 'medium: Memory' <<<"$r")" = 3
 check "runner: /dev/mqueue is read-only" grep -q 'readOnly: true' <<<"$(grep -A1 'mountPath: /dev/mqueue' <<<"$r")"
 check "runner: a memory limit" grep -q 'memory: 1Gi' <<<"$r"
-rs="$(doc "$run" Service amp-observability-query-runner)"
+rs="$(doc "$run" Service amp-observability-controller-runner)"
 check "runner service: the runner port" grep -q 'targetPort: runner' <<<"$rs"
-check "runner service: selects observability-query" grep -q 'app.kubernetes.io/component: query' <<<"$rs"
-check "query: names the runner port" grep -q 'containerPort: 8081' <<<"$q"
-none "query service: no runner port" "$(doc "$run" Service amp-observability-query)" 8081
-runlb="$(helm template obs "$chart" -n observability -f "$external" --set runner.enabled=true --set query.service.type=LoadBalancer)"
-check "runner service: ClusterIP whatever observability-query's is" grep -q 'type: ClusterIP' <<<"$(doc "$runlb" Service obs-amp-observability-query-runner)"
-none "ingress: none names the runner port" "$(doc "$runlb" Ingress obs-amp-observability-query)$(doc "$runlb" Ingress obs-amp-observability-collector)" -e runner -e 8081
+check "runner service: selects observability-controller" grep -q 'app.kubernetes.io/component: controller' <<<"$rs"
+check "controller: names the runner port" grep -q 'containerPort: 8081' <<<"$q"
+none "controller service: no runner port" "$(doc "$run" Service amp-observability-controller)" 8081
+runlb="$(helm template obs "$chart" -n observability -f "$external" --set runner.enabled=true --set controller.service.type=LoadBalancer)"
+check "runner service: ClusterIP whatever observability-controller's is" grep -q 'type: ClusterIP' <<<"$(doc "$runlb" Service obs-amp-observability-controller-runner)"
+none "ingress: none names the runner port" "$(doc "$runlb" Ingress obs-amp-observability-controller)$(doc "$runlb" Ingress obs-amp-observability-collector)" -e runner -e 8081
 renv="$(doc "$(helm template amp-observability "$chart" -f "$runner" --set runner.replicas=3 \
 	--set 'runner.extraEnv[0].name=EVALUATION_RUNNER_CUSTOM_CODE' --set-string 'runner.extraEnv[0].value=off')" Deployment amp-observability-runner)"
 check "runner: replicas" grep -q 'replicas: 3' <<<"$renv"
@@ -248,60 +248,60 @@ check "checksum: follows the settings" test "$(sum "$def")" != "$(sum "$changed"
 none "external: no bundled ClickHouse" "$(names "$ext")" clickhouse
 s="$(settings "$ext")"
 check "external: its URL" grep -qx 'clickhouse.url: https://clickhouse.example.com:8443' <<<"$s"
-check "external: the host shortcut" grep -qx 'query.core_host: amp.example.com' <<<"$s"
+check "external: the host shortcut" grep -qx 'controller.core_host: amp.example.com' <<<"$s"
 eint="$(doc "$ext" Job obs-amp-observability-init)"
-check "external: init takes its passwords" grep -q 'take query reader-password' <<<"$eint"
-check "external: init takes the scorer's password" grep -q 'take query scorer-password' <<<"$eint"
-none "external: init keeps no generated password" "$eint" 'restore query'
-check "external: init keeps the runner token" grep -q "kubectl get secret obs-amp-observability-query-files -o json >/work/secret.json" <<<"$eint"
+check "external: init takes its passwords" grep -q 'take controller reader-password' <<<"$eint"
+check "external: init takes the scorer's password" grep -q 'take controller scorer-password' <<<"$eint"
+none "external: init keeps no generated password" "$eint" 'restore controller'
+check "external: init keeps the runner token" grep -q "kubectl get secret obs-amp-observability-controller-files -o json >/work/secret.json" <<<"$eint"
 check "external: init may read its Secret" grep -q 'resourceNames: \[clickhouse-logins\]' <<<"$(doc "$ext" Role obs-amp-observability-init)"
-check "ingress: observability-query" grep -q 'host: "traces.example.com"' <<<"$(doc "$ext" Ingress obs-amp-observability-query)"
+check "ingress: observability-controller" grep -q 'host: "traces.example.com"' <<<"$(doc "$ext" Ingress obs-amp-observability-controller)"
 check "ingress: the collector" grep -q 'name: otlp-http' <<<"$(doc "$ext" Ingress obs-amp-observability-collector)"
 none "ingress: none by default" "$(names "$def")" '^Ingress '
-lb="$(helm template amp-observability "$chart" -f "$defaults" --set query.service.type=LoadBalancer --set collector.service.type=LoadBalancer)"
+lb="$(helm template amp-observability "$chart" -f "$defaults" --set controller.service.type=LoadBalancer --set collector.service.type=LoadBalancer)"
 check "service: LoadBalancer" test "$(grep -c 'type: LoadBalancer' <<<"$lb")" = 2
 
 # --- refused values -----------------------------------------------------------------
-min=(--set agentManager.credential.existingSecret=c --set 'config.query.keys_url=http://amp.amp.svc:8080/auth/external/jwks.json')
+min=(--set agentManager.credential.existingSecret=c --set 'config.controller.keys_url=http://amp.amp.svc:8080/auth/external/jwks.json')
 refuses "no internal URL" agentManager.internalUrl "${min[@]}"
 refuses "an http internal URL" agentManager.internalUrl "${min[@]}" --set agentManager.internalUrl=http://amp.amp.svc:9243
 refuses "an internal URL with a path" agentManager.internalUrl "${min[@]}" --set agentManager.internalUrl=https://amp.amp.svc:9243/x
 refuses "no credential" agentManager.credential.existingSecret -f "$defaults" --set agentManager.credential.existingSecret=
 refuses "a CA and no check" "set one" -f "$defaults" --set agentManager.insecureSkipVerify=true
-refuses "no user keys" config.query.keys_url -f "$defaults" --set 'config.query.keys_url='
-refuses "the chart's channel" "set agentManager.internalUrl" -f "$defaults" --set 'config.query.channel_url=wss://x:1/y'
-refuses "a flat dotted config key" "config.query.allowed_origins is not a section" -f "$defaults" --set 'config.query\.allowed_origins=https://x'
-refuses "a config value that is no single value" "config.query.public_url is not a single value" -f "$defaults" --set config.query.public_url.x=https://x
+refuses "no user keys" config.controller.keys_url -f "$defaults" --set 'config.controller.keys_url='
+refuses "the chart's channel" "set agentManager.internalUrl" -f "$defaults" --set 'config.controller.channel_url=wss://x:1/y'
+refuses "a flat dotted config key" "config.controller.allowed_origins is not a section" -f "$defaults" --set 'config.controller\.allowed_origins=https://x'
+refuses "a config value that is no single value" "config.controller.public_url is not a single value" -f "$defaults" --set config.controller.public_url.x=https://x
 refuses "a URL beside the bundled ClickHouse" clickhouse.bundled -f "$defaults" --set 'config.clickhouse.url=https://ch:8443'
 refuses "logins beside the bundled ClickHouse" clickhouse.existingSecret -f "$defaults" --set clickhouse.existingSecret=x
 refuses "your own ClickHouse without its URL" "set clickhouse.bundled=true" -f "$defaults" --set clickhouse.bundled=false --set clickhouse.existingSecret=x
 refuses "your own ClickHouse without its logins" clickhouse.existingSecret -f "$external" --set clickhouse.existingSecret=
-refuses "an Ingress without a host" query.ingress.host -f "$defaults" --set query.ingress.enabled=true
-refuses "two copies on SQLite" query.database.url -f "$defaults" --set query.replicas=2
-refuses "runners beside two copies" "runner.enabled is true and query.replicas is 2" -f "$runner" --set query.replicas=2 \
-	--set 'query.database.url=postgres://pg/obs' --set query.database.user=obs --set query.database.existingSecret=obs-db
-check "runners beside one copy on PostgreSQL" test -n "$(helm template amp-observability "$chart" -f "$runner" --set query.replicas=1 \
-	--set 'query.database.url=postgres://pg/obs' --set query.database.user=obs --set query.database.existingSecret=obs-db)"
-refuses "PostgreSQL without its login" query.database.existingSecret -f "$defaults" --set 'query.database.url=postgres://pg/obs'
-refuses "the chart's database file" "PersistentVolumeClaim" -f "$defaults" --set 'config.query.database_file=/x'
-refuses "the chart's encryption key" "encryption key" -f "$defaults" --set 'config.query.encryption_key_file=/x'
+refuses "an Ingress without a host" controller.ingress.host -f "$defaults" --set controller.ingress.enabled=true
+refuses "two copies on SQLite" controller.database.url -f "$defaults" --set controller.replicas=2
+refuses "runners beside two copies" "runner.enabled is true and controller.replicas is 2" -f "$runner" --set controller.replicas=2 \
+	--set 'controller.database.url=postgres://pg/obs' --set controller.database.user=obs --set controller.database.existingSecret=obs-db
+check "runners beside one copy on PostgreSQL" test -n "$(helm template amp-observability "$chart" -f "$runner" --set controller.replicas=1 \
+	--set 'controller.database.url=postgres://pg/obs' --set controller.database.user=obs --set controller.database.existingSecret=obs-db)"
+refuses "PostgreSQL without its login" controller.database.existingSecret -f "$defaults" --set 'controller.database.url=postgres://pg/obs'
+refuses "the chart's database file" "PersistentVolumeClaim" -f "$defaults" --set 'config.controller.database_file=/x'
+refuses "the chart's encryption key" "encryption key" -f "$defaults" --set 'config.controller.encryption_key_file=/x'
 check "an identity provider needs no keys URL" helm template amp-observability "$chart" -f "$defaults" \
-	--set 'config.query.keys_url=' --set 'config.query.key_manager_issuer=https://idp.example.com' >/dev/null
+	--set 'config.controller.keys_url=' --set 'config.controller.key_manager_issuer=https://idp.example.com' >/dev/null
 check "an issuer with its keys address needs no keys URL" helm template amp-observability "$chart" -f "$defaults" \
-	--set 'config.query.keys_url=' --set 'config.query.key_manager_issuer=my-idp' \
-	--set 'config.query.key_manager_jwks_url=https://idp.example.com/keys' >/dev/null
-refuses "an issuer that is no URL, with no keys" config.query.keys_url -f "$defaults" \
-	--set 'config.query.keys_url=' --set 'config.query.key_manager_issuer=my-idp'
-refuses "a keys address with file sign-in's issuer" config.query.key_manager_issuer -f "$defaults" \
-	--set 'config.query.key_manager_jwks_url=https://idp.example.com/keys'
+	--set 'config.controller.keys_url=' --set 'config.controller.key_manager_issuer=my-idp' \
+	--set 'config.controller.key_manager_jwks_url=https://idp.example.com/keys' >/dev/null
+refuses "an issuer that is no URL, with no keys" config.controller.keys_url -f "$defaults" \
+	--set 'config.controller.keys_url=' --set 'config.controller.key_manager_issuer=my-idp'
+refuses "a keys address with file sign-in's issuer" config.controller.key_manager_issuer -f "$defaults" \
+	--set 'config.controller.key_manager_jwks_url=https://idp.example.com/keys'
 refuses "a password in config" "config.clickhouse.cleaner_password is a password" -f "$defaults" \
 	--set 'config.clickhouse.cleaner_password=from-a-file'
-refuses "an identity provider beside other issuers, with no keys address" config.query.key_manager_jwks_url -f "$defaults" \
-	--set 'config.query.keys_url=' --set 'config.query.key_manager_issuer=https://idp.example.com\,amp-file-auth'
+refuses "an identity provider beside other issuers, with no keys address" config.controller.key_manager_jwks_url -f "$defaults" \
+	--set 'config.controller.keys_url=' --set 'config.controller.key_manager_issuer=https://idp.example.com\,amp-file-auth'
 check "an upper-case issuer URL is an identity provider" helm template amp-observability "$chart" -f "$defaults" \
-	--set 'config.query.keys_url=' --set 'config.query.key_manager_issuer=HTTPS://idp.example.com' >/dev/null
+	--set 'config.controller.keys_url=' --set 'config.controller.key_manager_issuer=HTTPS://idp.example.com' >/dev/null
 check "blank issuers are not counted" helm template amp-observability "$chart" -f "$defaults" \
-	--set 'config.query.keys_url=' --set 'config.query.key_manager_issuer=https://idp.example.com\, \,' >/dev/null
+	--set 'config.controller.keys_url=' --set 'config.controller.key_manager_issuer=https://idp.example.com\, \,' >/dev/null
 
 echo "== observability chart: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

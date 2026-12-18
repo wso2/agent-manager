@@ -2,7 +2,7 @@
 {{- $f := include "obs.fullname" . -}}
 {{- $c := .Values.collector -}}
 # The OTel collector: agents send spans to its OTLP/HTTP port with their span
-# key. It checks each key against observability-query's keys URL, which it
+# key. It checks each key against observability-controller's keys URL, which it
 # waits for, and writes spans as the writer login; its config and password
 # are in its own Secret. It takes no AI Gateway spans.
 apiVersion: apps/v1
@@ -37,7 +37,7 @@ spec:
           args:
             - |
               until wget -q -O /dev/null -T 5 "$KEYS_URL"; do
-                echo "waiting for observability-query's keys at $KEYS_URL" >&2
+                echo "waiting for observability-controller's keys at $KEYS_URL" >&2
                 sleep 3
               done
           env:

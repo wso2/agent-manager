@@ -33,9 +33,9 @@ import (
 
 const (
 	// staleReport is how old the newest report may be before Health says so;
-	// observability-query reports every 30 seconds.
+	// observability-controller reports every 30 seconds.
 	staleReport = 90 * time.Second
-	// staleKeys is how long before its report observability-query may have
+	// staleKeys is how long before its report observability-controller may have
 	// last fetched the keys that check user tokens good before Health says
 	// so; it fetches them every 5 minutes.
 	staleKeys = 10 * time.Minute
@@ -49,25 +49,25 @@ const (
 
 // Health's notes.
 const (
-	noReport      = "observability-query has not reported yet"
-	reportIsStale = "observability-query has not reported in the last 90 seconds"
-	keysAreStale  = "observability-query has not fetched the keys that check user tokens in the last 10 minutes: a key added or removed may not be in use yet"
+	noReport      = "observability-controller has not reported yet"
+	reportIsStale = "observability-controller has not reported in the last 90 seconds"
+	keysAreStale  = "observability-controller has not fetched the keys that check user tokens in the last 10 minutes: a key added or removed may not be in use yet"
 	runsWaitAlone = "monitor runs are waiting and no evaluation runner has asked for work in the last 2 minutes: start a runner, or check that it reaches the runner port with the runner token"
 	noRecentSpans = "no spans in the last day: the collector may be down, or no agent is sending"
 )
 
-// Health's lines from observability-query's report: the collector, which
-// opens no channel, and the keys observability-query keeps for it.
+// Health's lines from observability-controller's report: the collector, which
+// opens no channel, and the keys observability-controller keeps for it.
 const (
 	collector  = "otel-collector"
 	keysLine   = "keys"
 	runnerLine = "evaluation-runner"
 )
 
-// storeName is a store's name as observability-query reports it.
+// storeName is a store's name as observability-controller reports it.
 var storeName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 
-// healthReport is observability-query's last report, one row per instance.
+// healthReport is observability-controller's last report, one row per instance.
 type healthReport struct {
 	Instance       string     `gorm:"column:instance;primaryKey"`
 	Store          string     `gorm:"column:store"`
@@ -83,7 +83,8 @@ type healthReport struct {
 
 func (healthReport) TableName() string { return "mod_observability_reports" }
 
-// reports keeps observability-query's reports and shows the newest in Health.
+// reports keeps observability-controller's reports and shows the newest in
+// Health.
 type reports struct {
 	db  func() *gorm.DB
 	log *slog.Logger
@@ -227,7 +228,7 @@ func runnerAskedLine(r healthReport, now time.Time) string {
 	ago, asked := runnerAsked(r, now)
 	switch {
 	case !asked:
-		return "no runner has asked for work since observability-query started"
+		return "no runner has asked for work since observability-controller started"
 	case ago > staleRunner:
 		return "no runner has asked for work for " + age(ago)
 	}
@@ -249,10 +250,10 @@ func collectorLine(r healthReport, now time.Time) string {
 }
 
 // keysAgeLine says when the keys were last fetched good, or, before the first
-// good fetch, observability-query started; past a stale report, only as it
+// good fetch, observability-controller started; past a stale report, only as it
 // was reported.
 func keysAgeLine(r healthReport, now time.Time) string {
-	line := "fetched, or observability-query started, " + age(keysAge(r, now)) + " ago"
+	line := "fetched, or observability-controller started, " + age(keysAge(r, now)) + " ago"
 	if now.Sub(r.ReportedAt) > staleReport {
 		line += " at the last report"
 	}

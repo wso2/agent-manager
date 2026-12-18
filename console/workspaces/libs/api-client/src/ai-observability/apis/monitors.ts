@@ -55,7 +55,7 @@ import {
   nullIfNotFound,
   SERVICE_BASE,
 } from "../../shared/utils";
-import { queryGET } from "./traces";
+import { controllerGET } from "./traces";
 import type { TraceReader } from "./traceAccess";
 
 /** An agent's monitors in the observability module, and the project query they need. */
@@ -209,12 +209,12 @@ export async function startMonitor(
   return monitorFromDocument(await res.json());
 }
 
-/** A monitor's run path in observability-query, by the monitor's ID. */
+/** A monitor's run path in observability-controller, by the monitor's ID. */
 function runsPath(monitorId: string, suffix = ""): string {
   return `/monitors/${encodeRequired(monitorId, "monitorId")}/runs${suffix}`;
 }
 
-// observability-query answers 404 for a monitor whose copy from Agent Manager hasn't arrived
+// observability-controller answers 404 for a monitor whose copy from Agent Manager hasn't arrived
 // yet, so the run list and the scores read that as nothing yet.
 
 /** The window an empty score answer reports. */
@@ -222,7 +222,7 @@ function windowOf(query: { startTime?: string; endTime?: string }): TimeRange {
   return { start: query.startTime ?? "", end: query.endTime ?? "" };
 }
 
-/** A page of the monitor's runs, newest first, from observability-query. */
+/** A page of the monitor's runs, newest first, from observability-controller. */
 export async function listMonitorRuns(
   monitorId: string,
   queryParams: ListMonitorRunsQueryParams | undefined,
@@ -235,19 +235,19 @@ export async function listMonitorRuns(
   if (queryParams?.offset != null) {
     searchParams.offset = String(queryParams.offset);
   }
-  const res = await nullIfNotFound(queryGET(runsPath(monitorId), searchParams, reader));
+  const res = await nullIfNotFound(controllerGET(runsPath(monitorId), searchParams, reader));
   if (!res) return { runs: [], total: 0 };
   const page: { list: MonitorRunResponse[]; pagination: { total: number } } = await res.json();
   return { runs: page.list, total: page.pagination.total };
 }
 
-/** One run of the monitor, from observability-query. */
+/** One run of the monitor, from observability-controller. */
 export async function getMonitorRun(
   monitorId: string,
   runId: string,
   reader: TraceReader,
 ): Promise<MonitorRunResponse> {
-  const res = await queryGET(runsPath(monitorId, `/${encodeRequired(runId, "runId")}`), {}, reader);
+  const res = await controllerGET(runsPath(monitorId, `/${encodeRequired(runId, "runId")}`), {}, reader);
   return res.json();
 }
 
@@ -262,12 +262,12 @@ export async function rerunMonitor(
   await httpPOST(monitorPath(params, `/runs/${run}/rerun`), {}, { searchParams, token });
 }
 
-/** A monitor's score path in observability-query, by the monitor's ID. */
+/** A monitor's score path in observability-controller, by the monitor's ID. */
 function scoresPath(monitorId: string, suffix = ""): string {
   return `/monitors/${encodeRequired(monitorId, "monitorId")}/scores${suffix}`;
 }
 
-/** Each evaluator's totals over the window, from observability-query. */
+/** Each evaluator's totals over the window, from observability-controller. */
 export async function getMonitorScores(
   monitorId: string,
   query: MonitorScoresQueryParams,
@@ -279,11 +279,11 @@ export async function getMonitorScores(
   };
   if (query.evaluator) searchParams.evaluator = query.evaluator;
   if (query.level) searchParams.level = query.level;
-  const res = await nullIfNotFound(queryGET(scoresPath(monitorId), searchParams, reader));
+  const res = await nullIfNotFound(controllerGET(scoresPath(monitorId), searchParams, reader));
   return res ? res.json() : { monitorId, timeRange: windowOf(query), evaluators: [] };
 }
 
-/** Each named evaluator's points over the window, from observability-query. */
+/** Each named evaluator's points over the window, from observability-controller. */
 export async function getMonitorScoresTimeSeries(
   monitorId: string,
   query: MonitorScoresTimeSeriesQueryParams,
@@ -293,20 +293,20 @@ export async function getMonitorScoresTimeSeries(
     startTime: query.startTime ?? "",
     endTime: query.endTime ?? "",
   };
-  // observability-query splits every evaluator value at commas, so a name with one is read
+  // observability-controller splits every evaluator value at commas, so a name with one is read
   // unfiltered: the answer then holds every evaluator with points.
   if (!query.evaluators.some((name) => name.includes(","))) {
     searchParams.evaluator = query.evaluators;
   }
   const res = await nullIfNotFound(
-    queryGET(scoresPath(monitorId, "/timeseries"), searchParams, reader),
+    controllerGET(scoresPath(monitorId, "/timeseries"), searchParams, reader),
   );
   return res
     ? res.json()
     : { monitorId, granularity: "trace", timeRange: windowOf(query), evaluators: [] };
 }
 
-/** Agent or LLM span scores by span label, from observability-query. */
+/** Agent or LLM span scores by span label, from observability-controller. */
 export async function getGroupedScores(
   monitorId: string,
   query: GroupedScoresQueryParams,
@@ -318,7 +318,7 @@ export async function getGroupedScores(
     level: query.level,
   };
   const res = await nullIfNotFound(
-    queryGET(scoresPath(monitorId, "/breakdown"), searchParams, reader),
+    controllerGET(scoresPath(monitorId, "/breakdown"), searchParams, reader),
   );
   return res
     ? res.json()

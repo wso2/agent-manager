@@ -44,7 +44,7 @@ spec:
             - |
               set -eu
               umask 077
-              mkdir -p /work/out/query /work/out/migrate /work/out/collector
+              mkdir -p /work/out/controller /work/out/migrate /work/out/collector
               # exists NAME: whether the Secret is there; any error but
               # NotFound stops the Job.
               exists() {
@@ -53,13 +53,13 @@ spec:
                 echo "$out" >&2
                 exit 1
               }
-              # The runner token observability-query holds, kept so runners
+              # The runner token observability-controller holds, kept so runners
               # keep working.
-              if exists {{ $s.query }}; then
-                kubectl get secret {{ $s.query }} -o json >/work/secret.json
-                jq -r '.data["runner-token"] // empty' /work/secret.json | base64 -d >/work/out/query/runner-token
+              if exists {{ $s.controller }}; then
+                kubectl get secret {{ $s.controller }} -o json >/work/secret.json
+                jq -r '.data["runner-token"] // empty' /work/secret.json | base64 -d >/work/out/controller/runner-token
                 rm -f /work/secret.json
-                [ -s /work/out/query/runner-token ] || rm -f /work/out/query/runner-token
+                [ -s /work/out/controller/runner-token ] || rm -f /work/out/controller/runner-token
               fi
               {{- if .Values.clickhouse.bundled }}
               # restore DIR SECRET: the passwords SECRET holds, back into DIR.
@@ -71,7 +71,7 @@ spec:
                 done
                 rm -f /work/secret.json
               }
-              restore query {{ $s.query }}
+              restore controller {{ $s.controller }}
               restore migrate {{ $s.migrate }}
               restore collector {{ $s.collector }}
               {{- else }}
@@ -86,9 +86,9 @@ spec:
                 [ -s "/work/out/$1/$2" ] || { echo "clickhouse.existingSecret: Secret $logins has no $2" >&2; exit 1; }
               }
               take migrate migrator-password
-              take query reader-password
-              take query cleaner-password
-              take query scorer-password
+              take controller reader-password
+              take controller cleaner-password
+              take controller scorer-password
               take collector writer-password
               rm -f /work/secret.json
               {{- end }}
@@ -142,13 +142,13 @@ spec:
                   kubectl label --local -f - {{ $labels }} -o yaml |
                   kubectl apply --server-side --force-conflicts --field-manager=amp-observability-init -f -
               }
-              save {{ $s.query }} query
+              save {{ $s.controller }} controller
               save {{ $s.migrate }} migrate
               save {{ $s.store }} store
               save {{ $s.collector }} collector
               # The runners' copy of the runner token, which only runner pods mount.
               save {{ $s.runner }} runner
-              # The signing key every observability-query copy mounts, and
+              # The signing key every observability-controller copy mounts, and
               # the encryption key of the judge keys it stores, made once and
               # never replaced: a new signing key fails every span key signed
               # before it, and a new encryption key can't read the stored

@@ -148,8 +148,8 @@ check ws-internal "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/ws/gateways
 check gateway-import "$(pick 401 404)" "$(code -k -X POST "$INT/api/internal/v1/artifacts/import-gateway-artifacts")"
 # Where a gateway fetches an organization's own LLM provider template; it needs the gateway's api-key.
 check gateway-llm-template "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/llm-provider-templates/smoke")"
-# Trace content is served by observability-query, outside amp: amp-api has no
-# trace routes, whether or not the observability module is on.
+# Trace content is served by observability-controller, outside amp: amp-api
+# has no trace routes, whether or not the observability module is on.
 OBS=$API/api/v1/observability/traces
 WINDOW="startTime=2026-01-01T00:00:00Z&endTime=2026-01-02T00:00:00Z"
 check traces-not-in-amp 404 "$(code "${A[@]}" "$OBS?project=$P&agent=$AG&$WINDOW")"

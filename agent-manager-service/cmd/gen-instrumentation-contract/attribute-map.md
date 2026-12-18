@@ -1,7 +1,7 @@
 # Span attribute-read map
 
 Per-kind catalog of every attribute key the observability module reads in
-[`query/amp.go`](../../modules/observability/query/amp.go), grouped by the
+[`controller/amp.go`](../../modules/observability/controller/amp.go), grouped by the
 function that reads that kind.
 
 The `gen-instrumentation-contract` tool turns this into JSON Schema bundles

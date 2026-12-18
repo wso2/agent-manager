@@ -268,7 +268,7 @@ export function ConnectPlane() {
               />
               <Text>
                 If users sign in to Agent Manager through an identity provider, add its issuer and
-                audiences under query too, the same as Agent Manager uses:
+                audiences under controller too, the same as Agent Manager uses:
               </Text>
               <CommandBlock
                 display={shown.idp}
@@ -331,9 +331,9 @@ export function ConnectPlane() {
               {slow && (
                 <Alert severity="info">
                   Your plane hasn&apos;t connected for a minute. On its machine, check that docker
-                  compose ps shows observability-query running, that .env has the credential above,
-                  and that it reaches Agent Manager. docker compose logs observability-query says
-                  why it can&apos;t connect.
+                  compose ps shows observability-controller running, that .env has the credential
+                  above, and that it reaches Agent Manager. docker compose logs
+                  observability-controller says why it can&apos;t connect.
                 </Alert>
               )}
             </Stack>

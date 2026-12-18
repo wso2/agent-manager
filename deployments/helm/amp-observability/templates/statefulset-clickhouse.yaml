@@ -89,7 +89,7 @@ spec:
           requests:
             storage: {{ $ch.persistence.size }}
 ---
-# Reachable in the cluster only: from the schema Job, observability-query
+# Reachable in the cluster only: from the schema Job, observability-controller
 # and the collector.
 apiVersion: v1
 kind: Service

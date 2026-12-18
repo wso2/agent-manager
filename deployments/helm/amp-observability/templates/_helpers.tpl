@@ -31,7 +31,7 @@ app.kubernetes.io/part-of: {{ .Chart.Name }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end -}}
 
-{{/* One component's selector labels. Usage: include "obs.selectorLabels" (list . "query") */}}
+{{/* One component's selector labels. Usage: include "obs.selectorLabels" (list . "controller") */}}
 {{- define "obs.selectorLabels" -}}
 {{- $root := index . 0 -}}
 app.kubernetes.io/name: {{ include "obs.name" $root }}
@@ -47,7 +47,7 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{/* The Secrets the init Job writes: each reader's files, and the signing and encryption keys. */}}
 {{- define "obs.secretNames" -}}
 {{- $f := include "obs.fullname" . -}}
-query: {{ $f }}-query-files
+controller: {{ $f }}-controller-files
 migrate: {{ $f }}-migrate-files
 store: {{ $f }}-store-files
 collector: {{ $f }}-collector-files
@@ -62,18 +62,18 @@ files set them on observability-init.
 {{- define "obs.chartSettings" -}}
 {{- $f := include "obs.fullname" . -}}
 {{- $host := trimSuffix "/" (trimPrefix "https://" (toString .Values.agentManager.internalUrl)) -}}
-{{- $query := dict
+{{- $controller := dict
   "channel_url" (printf "wss://%s/api/internal/v1/ws/observability/connect" $host)
   "credential_file" "/amp/credential/credential"
   "core_insecure_skip_verify" (ternary "true" "false" (eq (toString .Values.agentManager.insecureSkipVerify) "true"))
 -}}
-{{- with .Values.query.database.url -}}
-{{- $_ := set $query "database_url" . -}}
-{{- $_ := set $query "database_user" $.Values.query.database.user -}}
+{{- with .Values.controller.database.url -}}
+{{- $_ := set $controller "database_url" . -}}
+{{- $_ := set $controller "database_user" $.Values.controller.database.user -}}
 {{- end -}}
 {{- $s := dict
-  "query" $query
-  "collector" (dict "keys_url" (printf "http://%s-query:%d/keys" $f (int .Values.query.service.port)))
+  "controller" $controller
+  "collector" (dict "keys_url" (printf "http://%s-controller:%d/keys" $f (int .Values.controller.service.port)))
 -}}
 {{- if .Values.clickhouse.bundled -}}
 {{- $_ := set $s "clickhouse" (dict "url" (printf "http://%s-clickhouse:8123" $f)) -}}
@@ -156,21 +156,21 @@ value to set.
 {{- $am := .Values.agentManager -}}
 {{- $url := toString $am.internalUrl -}}
 {{- if not $url -}}
-{{- fail "agentManager.internalUrl is required: Agent Manager's internal server as observability-query reaches it, https://<host>:<port> (https://amp.amp.svc:9243 for the amp chart's release amp in namespace amp)." -}}
+{{- fail "agentManager.internalUrl is required: Agent Manager's internal server as observability-controller reaches it, https://<host>:<port> (https://amp.amp.svc:9243 for the amp chart's release amp in namespace amp)." -}}
 {{- end -}}
 {{- $port := int (regexReplaceAll `^.*:([0-9]{1,5})/?$` $url "${1}") -}}
 {{- if or (not (regexMatch `^https://[^/:@?#\s]+:[0-9]{1,5}/?$` $url)) (lt $port 1) (gt $port 65535) -}}
 {{- fail (printf "agentManager.internalUrl must be https://<host>:<port> with no path and a port from 1 to 65535, for example https://amp.amp.svc:9243; got %q." $url) -}}
 {{- end -}}
 {{- if not $am.credential.existingSecret -}}
-{{- fail "agentManager.credential.existingSecret is required: a Secret in this namespace with observability-query's workload credential, from `amp module credential observability observability-query` (README.md)." -}}
+{{- fail "agentManager.credential.existingSecret is required: a Secret in this namespace with observability-controller's workload credential, from `amp module credential observability observability-controller` (README.md)." -}}
 {{- end -}}
 {{- if and $am.caSecret (eq (toString $am.insecureSkipVerify) "true") -}}
 {{- fail "agentManager.caSecret and agentManager.insecureSkipVerify are both set: set one." -}}
 {{- end -}}
 {{- range $section, $names := .Values.config -}}
 {{- if not (or (kindIs "map" $names) (kindIs "invalid" $names)) -}}
-{{- fail (printf "config.%s is not a section: each setting is nested under its section, as in observability.yaml, such as config.query.keys_url (--set config.query.keys_url=...)." $section) -}}
+{{- fail (printf "config.%s is not a section: each setting is nested under its section, as in observability.yaml, such as config.controller.keys_url (--set config.controller.keys_url=...)." $section) -}}
 {{- end -}}
 {{- if kindIs "map" $names -}}
 {{- range $k, $v := $names -}}
@@ -184,17 +184,17 @@ value to set.
 {{- end -}}
 {{- end -}}
 {{- $owned := dict
-  "query.channel_url" "set agentManager.internalUrl"
-  "query.credential_file" "set agentManager.credential"
-  "query.core_insecure_skip_verify" "set agentManager.insecureSkipVerify"
-  "query.signing_key_file" "the init Job writes the signing key into its own Secret"
-  "query.encryption_key_file" "the init Job writes the encryption key beside the signing key"
-  "query.database_url" "set query.database.url"
-  "query.database_user" "set query.database.user"
-  "query.database_file" "the chart keeps the SQLite file on its PersistentVolumeClaim"
-  "query.listen" "observability-query listens on its container's port 8080"
-  "collector.keys_url" "the collector reads observability-query's Service"
-  "query.file_owner" "Secrets carry no file owner"
+  "controller.channel_url" "set agentManager.internalUrl"
+  "controller.credential_file" "set agentManager.credential"
+  "controller.core_insecure_skip_verify" "set agentManager.insecureSkipVerify"
+  "controller.signing_key_file" "the init Job writes the signing key into its own Secret"
+  "controller.encryption_key_file" "the init Job writes the encryption key beside the signing key"
+  "controller.database_url" "set controller.database.url"
+  "controller.database_user" "set controller.database.user"
+  "controller.database_file" "the chart keeps the SQLite file on its PersistentVolumeClaim"
+  "controller.listen" "observability-controller listens on its container's port 8080"
+  "collector.keys_url" "the collector reads observability-controller's Service"
+  "controller.file_owner" "Secrets carry no file owner"
   "migrate.file_owner" "Secrets carry no file owner"
   "store.file_owner" "Secrets carry no file owner"
   "collector.file_owner" "Secrets carry no file owner"
@@ -207,15 +207,15 @@ value to set.
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- $db := .Values.query.database -}}
-{{- if and (gt (int .Values.query.replicas) 1) (not $db.url) -}}
-{{- fail (printf "query.replicas is %d, but query.database.url is unset: SQLite takes one observability-query, and several copies share one PostgreSQL database (README.md)." (int .Values.query.replicas)) -}}
+{{- $db := .Values.controller.database -}}
+{{- if and (gt (int .Values.controller.replicas) 1) (not $db.url) -}}
+{{- fail (printf "controller.replicas is %d, but controller.database.url is unset: SQLite takes one observability-controller, and several copies share one PostgreSQL database (README.md)." (int .Values.controller.replicas)) -}}
 {{- end -}}
-{{- if and .Values.runner.enabled (gt (int .Values.query.replicas) 1) -}}
-{{- fail (printf "runner.enabled is true and query.replicas is %d: a runner must reach one observability-query, since a batch is held in the memory of the copy that handed it out. With several copies a runner's renew or result reaches another copy, which answers 409, and the batch is scored again. Set query.replicas=1 to run evaluation runners." (int .Values.query.replicas)) -}}
+{{- if and .Values.runner.enabled (gt (int .Values.controller.replicas) 1) -}}
+{{- fail (printf "runner.enabled is true and controller.replicas is %d: a runner must reach one observability-controller, since a batch is held in the memory of the copy that handed it out. With several copies a runner's renew or result reaches another copy, which answers 409, and the batch is scored again. Set controller.replicas=1 to run evaluation runners." (int .Values.controller.replicas)) -}}
 {{- end -}}
 {{- if and $db.url (or (not $db.user) (not $db.existingSecret)) -}}
-{{- fail "query.database.url is set, so query.database.user and query.database.existingSecret are required: the PostgreSQL login, and a Secret in this namespace with its password under the key password." -}}
+{{- fail "controller.database.url is set, so controller.database.user and controller.database.existingSecret are required: the PostgreSQL login, and a Secret in this namespace with its password under the key password." -}}
 {{- end -}}
 {{- $set := include "obs.settings" . | fromYaml -}}
 {{- $ch := .Values.clickhouse -}}
@@ -236,23 +236,23 @@ value to set.
 {{- end -}}
 {{- /* The keys that check users' tokens, as serve checks them. */ -}}
 {{- $issuers := list -}}
-{{- range splitList "," (toString (dig "query" "key_manager_issuer" "" $set | default "amp-file-auth")) -}}
+{{- range splitList "," (toString (dig "controller" "key_manager_issuer" "" $set | default "amp-file-auth")) -}}
 {{- if trim . -}}{{- $issuers = append $issuers (trim .) -}}{{- end -}}
 {{- end -}}
 {{- $providers := 0 -}}
 {{- range $issuers -}}
 {{- if regexMatch `(?i)^https?://[^/\s]+` . -}}{{- $providers = add1 $providers -}}{{- end -}}
 {{- end -}}
-{{- if dig "query" "key_manager_jwks_url" "" $set -}}
+{{- if dig "controller" "key_manager_jwks_url" "" $set -}}
 {{- if has "amp-file-auth" $issuers -}}
-{{- fail "config.query.key_manager_jwks_url is set: set config.query.key_manager_issuer to the identity provider's issuer too." -}}
+{{- fail "config.controller.key_manager_jwks_url is set: set config.controller.key_manager_issuer to the identity provider's issuer too." -}}
 {{- end -}}
-{{- else if and (eq $providers 0) (not (or (dig "query" "keys_url" "" $set) (dig "query" "core_host" "" $set))) -}}
-{{- fail "config.query.keys_url is required with file sign-in: Agent Manager's public keys, which check users' tokens, at <public URL>/auth/external/jwks.json, or http://amp.amp.svc:8080/auth/external/jwks.json with both in one cluster. With an identity provider, set config.query.key_manager_issuer to its issuer URL instead." -}}
+{{- else if and (eq $providers 0) (not (or (dig "controller" "keys_url" "" $set) (dig "controller" "core_host" "" $set))) -}}
+{{- fail "config.controller.keys_url is required with file sign-in: Agent Manager's public keys, which check users' tokens, at <public URL>/auth/external/jwks.json, or http://amp.amp.svc:8080/auth/external/jwks.json with both in one cluster. With an identity provider, set config.controller.key_manager_issuer to its issuer URL instead." -}}
 {{- else if and (gt $providers 0) (gt (len $issuers) 1) -}}
-{{- fail "config.query.key_manager_issuer names an identity provider and other issuers: set config.query.key_manager_jwks_url to the keys address they share." -}}
+{{- fail "config.controller.key_manager_issuer names an identity provider and other issuers: set config.controller.key_manager_jwks_url to the keys address they share." -}}
 {{- end -}}
-{{- range $c := list "query" "collector" -}}
+{{- range $c := list "controller" "collector" -}}
 {{- $ing := (index $.Values $c).ingress -}}
 {{- if and $ing.enabled (not $ing.host) -}}
 {{- fail (printf "%s.ingress.host is required with %s.ingress.enabled." $c $c) -}}

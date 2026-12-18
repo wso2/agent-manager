@@ -33,18 +33,18 @@ func TestMCPSettings(t *testing.T) {
 		{"https://obs.example.com/", "", ""},
 		{"http://localhost:9098", "http://127.0.0.1:8090", ""},
 		{"https://obs.example.com", "https://idp.example.com/oauth2/token", ""},
-		{"http://obs.example.com", "", "QUERY_PUBLIC_URL"},
-		{"https://obs.example.com/mcp", "", "QUERY_PUBLIC_URL"},
-		{"https://user@obs.example.com", "", "QUERY_PUBLIC_URL"},
-		{"https://:443", "", "QUERY_PUBLIC_URL"},
-		{"https://obs.example.com?", "", "QUERY_PUBLIC_URL"},
-		{"https://obs.example.com#", "", "QUERY_PUBLIC_URL"},
-		{"https://obs.example.com", "http://idp.example.com", "QUERY_MCP_AUTHORIZATION_SERVER"},
-		{"https://obs.example.com", "https://idp.example.com?x=1", "QUERY_MCP_AUTHORIZATION_SERVER"},
-		{"https://obs.example.com", "https://idp.example.com/oauth2/token?", "QUERY_MCP_AUTHORIZATION_SERVER"},
-		{"", "https://idp.example.com", "set MODULE_OBSERVABILITY_QUERY_PUBLIC_URL"},
+		{"http://obs.example.com", "", "CONTROLLER_PUBLIC_URL"},
+		{"https://obs.example.com/mcp", "", "CONTROLLER_PUBLIC_URL"},
+		{"https://user@obs.example.com", "", "CONTROLLER_PUBLIC_URL"},
+		{"https://:443", "", "CONTROLLER_PUBLIC_URL"},
+		{"https://obs.example.com?", "", "CONTROLLER_PUBLIC_URL"},
+		{"https://obs.example.com#", "", "CONTROLLER_PUBLIC_URL"},
+		{"https://obs.example.com", "http://idp.example.com", "CONTROLLER_MCP_AUTHORIZATION_SERVER"},
+		{"https://obs.example.com", "https://idp.example.com?x=1", "CONTROLLER_MCP_AUTHORIZATION_SERVER"},
+		{"https://obs.example.com", "https://idp.example.com/oauth2/token?", "CONTROLLER_MCP_AUTHORIZATION_SERVER"},
+		{"", "https://idp.example.com", "set MODULE_OBSERVABILITY_CONTROLLER_PUBLIC_URL"},
 	} {
-		values := map[string]string{"query.public_url": c.public, "query.mcp_authorization_server": c.server}
+		values := map[string]string{"controller.public_url": c.public, "controller.mcp_authorization_server": c.server}
 		public, server, err := mcpSettings(func(k string) string { return values[k] })
 		switch {
 		case c.want == "" && err != nil:

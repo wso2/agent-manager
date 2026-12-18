@@ -5,7 +5,7 @@ module: observability
 # which organizations each serves, evaluation's settings (custom
 # evaluators, monitors and the judge connection) and each monitor's last run
 # report. Built-in evaluators are compiled in (catalog/). Runs and scores stay
-# in observability-query's own database. Fractions are stored as parts per
+# in observability-controller's own database. Fractions are stored as parts per
 # million in int columns.
 tables:
 
@@ -54,7 +54,7 @@ tables:
     unique: [[org_id, slot]]
     indexes: [[created_at]]
 
-  # observability-query's last report of the trace store's health, one row
+  # observability-controller's last report of the trace store's health, one row
   # per instance; Health shows the newest. Aggregates only, never span content.
   - name: mod_observability_reports
     columns:
@@ -169,7 +169,7 @@ tables:
       - {name: updated_at, type: time}
     primary_key: [org_id]
 
-  # The newest run report observability-query sent for a monitor: the run,
+  # The newest run report observability-controller sent for a monitor: the run,
   # how it ended, its time window, and its totals for each evaluator (how many
   # traces or spans it scored, skipped and failed, and the mean score), and
   # when the monitor runs next. The monitor list shows it. Never a single score.
@@ -202,7 +202,7 @@ tables:
   # credential's ID is kept, never the credential. first_opened_at is when its
   # channel first opened, which moves its owner organization onto it. A join
   # code is kept as a hash until it is used or runs out. The report columns
-  # are its observability-query's newest health report.
+  # are its observability-controller's newest health report.
   - name: mod_observability_planes
     columns:
       - {name: id, type: id}

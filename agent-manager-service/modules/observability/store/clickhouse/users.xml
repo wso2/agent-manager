@@ -14,14 +14,14 @@
                 history it keeps. No reads or writes of spans or scores.
   amp_writer    INSERT on the span table, for the OTel collector.
   amp_reader    SELECT on the span and score tables and the schema history,
-                for observability-query. Its profile, amp_reader_profile, is
-                read-only, stops a read after 25 s (the query client gives
-                up at 30 s), refuses a max_execution_time outside 1-25 s and
-                cancels a read when the client disconnects.
-  amp_scorer    INSERT on the score table, for observability-query to save
+                for observability-controller. Its profile, amp_reader_profile, is
+                read-only, stops a read after 25 s (observability-controller's
+                client gives up at 30 s), refuses a max_execution_time outside
+                1-25 s and cancels a read when the client disconnects.
+  amp_scorer    INSERT on the score table, for observability-controller to save
                 the scores of the monitor runs it scores. No reads, and no
                 writes of spans.
-  amp_cleaner   DELETE on the span and score tables, for observability-query
+  amp_cleaner   DELETE on the span and score tables, for observability-controller
                 to remove a deleted agent's spans and scores.
 
   The grants name the otel database. Mounted as is with another

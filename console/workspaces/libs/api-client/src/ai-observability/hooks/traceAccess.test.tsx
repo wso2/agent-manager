@@ -111,7 +111,7 @@ afterEach(() => {
 });
 
 describe("useTraceReader", () => {
-  it("gives the IDs and the query URL with the latest user token, looking each up once", async () => {
+  it("gives the IDs and observability-controller's URL with the latest user token, looking each up once", async () => {
     render(SCOPE);
     await expect(reader()).resolves.toEqual({ ...ACCESS, token: "user-token" });
     auth.getToken.mockResolvedValue("renewed-user-token");
@@ -155,7 +155,7 @@ describe("useTraceReader", () => {
     expect(mockProject).toHaveBeenCalledTimes(1);
   });
 
-  it("looks the project, the agent and the query URL up again once 8 seconds old", async () => {
+  it("looks the project, the agent and observability-controller's URL up again once 8 seconds old", async () => {
     render(SCOPE);
     await reader();
     const own = "https://traces.acme.example.com";
@@ -193,11 +193,11 @@ describe("useTraceReader", () => {
   it.each([
     ["the project's ID", () => mockProject.mockResolvedValue({ ...PROJECT, metadata: { name: "proj" } })],
     ["the agent's ID", () => mockAgent.mockResolvedValue({ ...AGENT, metadata: { name: "bot" } })],
-    ["the query URL", () => mockSetup.mockResolvedValue({ ...SETUP, queryUrl: "" })],
+    ["observability-controller's URL", () => mockSetup.mockResolvedValue({ ...SETUP, queryUrl: "" })],
   ])("fails without %s", async (_what, omit) => {
     omit();
     render(SCOPE);
-    await expect(reader()).rejects.toThrow("gave no query URL");
+    await expect(reader()).rejects.toThrow("gave no observability-controller URL");
   });
 
   it("refuses while the scope is incomplete", async () => {
@@ -219,7 +219,7 @@ describe("useTraceReadersById", () => {
     return readerFor!({ organization: "org", project: "proj", agentId });
   }
 
-  it("takes the agent's ID as given, looking only the project and the query URL up", async () => {
+  it("takes the agent's ID as given, looking only the project and observability-controller's URL up", async () => {
     const byId = readerById("a-9");
     await expect(byId()).resolves.toEqual({ ...ACCESS, agentId: "a-9", token: "user-token" });
     await byId();
@@ -240,6 +240,6 @@ describe("useTraceReadersById", () => {
     ["the agent's ID", "", () => {}],
   ])("fails without %s", async (_what, agentId, omit) => {
     omit();
-    await expect(readerById(agentId)()).rejects.toThrow("gave no query URL");
+    await expect(readerById(agentId)()).rejects.toThrow("gave no observability-controller URL");
   });
 });

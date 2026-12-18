@@ -151,7 +151,7 @@ func writeGatewayKeyError(w http.ResponseWriter, err error, msg string) {
 	case errors.Is(err, spankeyv1.ErrNoAnswer):
 		w.Header().Set("Retry-After", "5")
 		httpx.WriteErrorResponse(w, http.StatusServiceUnavailable,
-			"The observability data plane didn't answer; check that observability-query is running and try again")
+			"The observability data plane didn't answer; check that observability-controller is running and try again")
 	case errors.Is(err, spankeyv1.ErrBusy):
 		w.Header().Set("Retry-After", "5")
 		httpx.WriteErrorResponse(w, http.StatusTooManyRequests, "Too many keys are waiting for this organization; try again")

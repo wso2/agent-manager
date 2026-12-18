@@ -25,7 +25,7 @@ import { TraceListTimeRange } from "@agent-management-platform/types";
 
 // api-client crashes at import time outside a configured app shell.
 vi.mock("@agent-management-platform/api-client", () => ({
-  isQueryUnreachable: (e: { unreachable?: boolean } | null) => e?.unreachable === true,
+  isControllerUnreachable: (e: { unreachable?: boolean } | null) => e?.unreachable === true,
   useListMonitors: vi.fn(),
   useMonitorScores: vi.fn(),
 }));
@@ -131,7 +131,7 @@ describe("EnvMonitorsSection", () => {
     expect(screen.getByText("Historical")).toBeInTheDocument();
   });
 
-  it("says once that observability-query isn't answering, above the rows", () => {
+  it("says once that observability-controller isn't answering, above the rows", () => {
     setUp({ unreachable: true });
     const invalidate = vi.spyOn(client, "invalidateQueries");
     renderSection();
