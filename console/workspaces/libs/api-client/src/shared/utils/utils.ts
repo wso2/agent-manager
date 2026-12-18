@@ -210,7 +210,7 @@ let observerBaseUrl: string | undefined;
 export function setObserverBaseUrl(url: string | undefined): void {
   // Strip trailing slashes: requests are built as `${observerBaseUrl}${context}`
   // where context already starts with "/", so a trailing slash here would
-  // produce "//api/v2/..." and 404 on gateways that don't collapse "//".
+  // produce "//api/v1/..." and 404 on gateways that don't collapse "//".
   observerBaseUrl = url?.trim().replace(/\/+$/, "") || undefined;
 }
 
