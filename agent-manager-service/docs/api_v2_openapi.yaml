@@ -3,7 +3,7 @@ info:
   version: 1.0.0
   title: Agent Manager Service API
 servers:
-  - url: /api/v1
+  - url: /api/v2
 security:
   - bearerAuth: []
 x-amp-events:
@@ -1031,7 +1031,7 @@ paths:
         description: An agent was created in the project.
       summary: Create a new agent
       description: >-
-        The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
+        The project is named by the `acp.choreolabs.com/project-id` annotation in metadata.
         An agent created with spec.identity gets no identity in the control plane's identity provider; the request is refused
         with 409 when another agent of the organization already uses that identity.
       operationId: createAgent
@@ -2018,7 +2018,7 @@ paths:
   /auth/external/jwks.json:
     servers:
       - url: /
-        description: Served from root path (not /api/v1)
+        description: Served from root path (not /api/v2)
     get:
       summary: Get JSON Web Key Set (JWKS)
       description: |
@@ -4627,7 +4627,7 @@ paths:
     post:
       x-amp-module: ai-gateway
       summary: Create agent model configuration
-      description: Creates a model configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata, and the agent by the `ai-control-plane.choreolabs.com/agent` annotation, which must match agentName in the path.
+      description: Creates a model configuration for an agent in the default environment. The project is named by the `acp.choreolabs.com/project-id` annotation in metadata, and the agent by the `acp.choreolabs.com/agent` annotation, which must match agentName in the path.
       operationId: createAgentModelConfig
       parameters:
         - name: agentName
@@ -4905,7 +4905,7 @@ paths:
     post:
       x-amp-module: ai-gateway
       summary: Create agent MCP configuration
-      description: Creates an MCP configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata, and the agent by the `ai-control-plane.choreolabs.com/agent` annotation, which must match agentName in the path.
+      description: Creates an MCP configuration for an agent in the default environment. The project is named by the `acp.choreolabs.com/project-id` annotation in metadata, and the agent by the `acp.choreolabs.com/agent` annotation, which must match agentName in the path.
       operationId: createAgentMCPConfig
       parameters:
         - name: agentName
@@ -6355,7 +6355,7 @@ paths:
       tags:
         - LLM Proxies
       summary: Create a new LLM proxy
-      description: Create a new LLM proxy in the project named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
+      description: Create a new LLM proxy in the project named by the `acp.choreolabs.com/project-id` annotation in metadata.
       operationId: createLLMProxy
       requestBody:
         required: true
@@ -8633,7 +8633,7 @@ paths:
       summary: Route an external agent through the gateway
       description: >-
         Creates an A2A proxy for the external agent named by spec.agent, in the project named by the
-        `ai-control-plane.choreolabs.com/project-id` annotation. metadata.name must equal spec.agent.
+        `acp.choreolabs.com/project-id` annotation. metadata.name must equal spec.agent.
         The agent is published through the ingress gateway, with routes derived from its registered card
         URL. External agents only.
       operationId: createA2AProxy
@@ -16616,7 +16616,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -16741,7 +16741,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -16774,7 +16774,7 @@ components:
             type: string
           description: >-
             Free-form key-value pairs. A kind that lives inside a project names it with the
-            `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is
+            `acp.choreolabs.com/project-id` annotation, whose value is the project's handle. It is
             required for those kinds and ignored for the others.
         name:
           type: string
@@ -18538,7 +18538,7 @@ components:
       description: >-
         An agent's binding to an LLM provider, as a document. metadata.name is the
         configuration's name; metadata.uid is the configId in the path. The
-        `ai-control-plane.choreolabs.com/agent` annotation is required and names the agent in the path.
+        `acp.choreolabs.com/agent` annotation is required and names the agent in the path.
         It applies to the default environment.
       required:
         - apiVersion
@@ -18549,7 +18549,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -18669,7 +18669,7 @@ components:
       description: >-
         An agent's binding to an MCP proxy, as a document. metadata.name is the
         configuration's name; metadata.uid is the configId in the path. The
-        `ai-control-plane.choreolabs.com/agent` annotation is required and names the agent in the path.
+        `acp.choreolabs.com/agent` annotation is required and names the agent in the path.
         It applies to the default environment.
       required:
         - apiVersion
@@ -18680,7 +18680,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -18844,7 +18844,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -19017,7 +19017,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -19041,7 +19041,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -19486,7 +19486,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -19758,7 +19758,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -19782,7 +19782,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -20148,7 +20148,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -20378,7 +20378,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -20478,7 +20478,7 @@ components:
         the proxy is created and whenever upstream.url changes. Exactly one of mcpServer and upstream is set;
         both, or neither, is refused with 400. The gateway settings (resilience, policies, security) apply
         on every gateway the proxy is placed on. A proxy with the
-        `ai-control-plane.choreolabs.com/project-id` annotation lives in that project, and one without it
+        `acp.choreolabs.com/project-id` annotation lives in that project, and one without it
         in the organization; the project can't change after create.
       required:
         - displayName
@@ -20610,7 +20610,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -21773,7 +21773,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -21842,7 +21842,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -21946,9 +21946,9 @@ components:
             type: string
           description: >-
             Free-form key-value pairs. A kind that lives inside a project names it with the
-            `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is
+            `acp.choreolabs.com/project-id` annotation, whose value is the project's handle. It is
             required for those kinds and ignored for the others. A kind that lives under an agent
-            (AgentModelConfig, AgentMcpConfig) also names it with the `ai-control-plane.choreolabs.com/agent`
+            (AgentModelConfig, AgentMcpConfig) also names it with the `acp.choreolabs.com/agent`
             annotation, whose value is the agent's handle (its metadata.name, the agentName in the path),
             not its display name; other kinds refuse it.
         creationTimestamp:
@@ -21993,7 +21993,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -22150,7 +22150,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -22765,7 +22765,7 @@ components:
       properties:
         apiVersion:
           type: string
-          enum: [ai-control-plane.choreolabs.com/v1]
+          enum: [acp.choreolabs.com/v1alpha1]
         kind:
           type: string
           enum: [SubscriptionPlan]
@@ -22945,7 +22945,7 @@ components:
       properties:
         apiVersion:
           type: string
-          enum: [ai-control-plane.choreolabs.com/v1]
+          enum: [acp.choreolabs.com/v1alpha1]
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -24236,7 +24236,7 @@ components:
       properties:
         apiVersion:
           type: string
-          enum: [ai-control-plane.choreolabs.com/v1]
+          enum: [acp.choreolabs.com/v1alpha1]
           x-enum-varnames: [BudgetApiVersionAiControlPlaneChoreolabsComv1]
         kind:
           type: string
@@ -24248,12 +24248,12 @@ components:
         status:
           $ref: "#/components/schemas/BudgetServerStatus"
       example:
-        apiVersion: ai-control-plane.choreolabs.com/v1
+        apiVersion: acp.choreolabs.com/v1alpha1
         kind: Budget
         metadata:
           name: api-platform-per-agent-openai
           annotations:
-            ai-control-plane.choreolabs.com/org-id: choreo
+            acp.choreolabs.com/org-id: choreo
         spec:
           displayName: API Platform, per agent on OpenAI
           limit:
@@ -24297,7 +24297,7 @@ components:
         annotations:
           type: object
           description: >-
-            ai-control-plane.choreolabs.com/org-id is the handle of the organization that owns the budget:
+            acp.choreolabs.com/org-id is the handle of the organization that owns the budget:
             it must be the caller's organization, and is added when left out, so every returned budget
             has it. A budget belongs to the organization; to limit a project, list a project filter.
             Other annotations are ignored.
@@ -24726,7 +24726,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.
@@ -25067,7 +25067,7 @@ components:
         apiVersion:
           type: string
           enum:
-            - ai-control-plane.choreolabs.com/v1
+            - acp.choreolabs.com/v1alpha1
         kind:
           type: string
           description: Must match the route; never ignored.

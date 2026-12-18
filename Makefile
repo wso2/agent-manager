@@ -255,8 +255,8 @@ console-logs:
 # amctl CLI client codegen (oapi-codegen against local OpenAPI spec)
 # oapi-codegen comes from `make tools`, pinned to match .github/workflows/cli-codegen-check.yaml
 amctl-gen-client:
-	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen.yaml agent-manager-service/docs/api_v1_openapi.yaml
-	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen-client.yaml agent-manager-service/docs/api_v1_openapi.yaml
+	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen.yaml agent-manager-service/docs/api_v2_openapi.yaml
+	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen-client.yaml agent-manager-service/docs/api_v2_openapi.yaml
 	@echo "amctl client generated successfully"
 
 # Validates the OpenAPI spec, then checks it for breaking changes against a git ref (default: the
@@ -268,14 +268,14 @@ api-check:
 	if [ -z "$$base" ]; then \
 		base=$$(git merge-base HEAD origin/amp-2.x 2>/dev/null) || { echo "ERROR: no origin/amp-2.x to compare with. Pass API_BASE=<ref>."; exit 1; }; \
 	fi; \
-	oasdiff validate agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR || exit $$?; \
-	mkdir -p .tools && git show "$$base:agent-manager-service/docs/api_v1_openapi.yaml" > .tools/api-base.yaml || exit 1; \
+	oasdiff validate agent-manager-service/docs/api_v2_openapi.yaml --fail-on ERR || exit $$?; \
+	mkdir -p .tools && git show "$$base:agent-manager-service/docs/api_v2_openapi.yaml" > .tools/api-base.yaml || exit 1; \
 	status=0; oasdiff validate .tools/api-base.yaml --fail-on ERR >/dev/null 2>&1 || status=$$?; \
 	if [ "$$status" -gt 1 ]; then \
 		echo "The spec on $$base does not load (oasdiff validate exited $$status), so there is nothing to compare against."; \
 		exit 0; \
 	fi; \
-	oasdiff breaking .tools/api-base.yaml agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR
+	oasdiff breaking .tools/api-base.yaml agent-manager-service/docs/api_v2_openapi.yaml --fail-on ERR
 
 # amctl CLI build targets
 amctl-build:

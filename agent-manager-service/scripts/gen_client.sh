@@ -4,7 +4,7 @@
 #   gen_client.sh INPUT OUTPUT PACKAGE  another document into OUTPUT
 set -e
 
-INPUT="${1:-docs/api_v1_openapi.yaml}"
+INPUT="${1:-docs/api_v2_openapi.yaml}"
 OUT="${2:-pkg/apiv1}"
 PKG="${3:-apiv1}"
 
@@ -21,7 +21,7 @@ rm -rf "./$OUT"
 mkdir -p "./$OUT"
 cp scripts/.openapi-generator-ignore "./$OUT/.openapi-generator-ignore"
 # Remove tags from the openapi file to prevent changing output based on tags
-npx openapi-format "$INPUT" -o "./$OUT/api_v1_openapi.yaml"
+npx openapi-format "$INPUT" -o "./$OUT/api_v2_openapi.yaml"
 
 export GO_POST_PROCESS_FILE="$(which gofmt) -w"
 
@@ -36,7 +36,7 @@ if [ "$CI" = "true" ]; then
     fi
 
     java -jar "$OPENAPI_GENERATOR_JAR" generate \
-        -i "$OUT/api_v1_openapi.yaml" \
+        -i "$OUT/api_v2_openapi.yaml" \
         -g go \
         -o "$OUT" \
         --package-name "$PKG" \
@@ -51,7 +51,7 @@ else
     docker run --rm -v "${PWD}:/local" -e GO_POST_PROCESS_FILE="/usr/local/bin/gofmt -w" \
         -u $USER_ID:$GROUP_ID \
         "openapitools/openapi-generator-cli:v${OPENAPI_GENERATOR_VERSION}" generate \
-        -i "/local/$OUT/api_v1_openapi.yaml" \
+        -i "/local/$OUT/api_v2_openapi.yaml" \
         -g go \
         -o "/local/$OUT" \
         --package-name "$PKG" \
@@ -60,7 +60,7 @@ else
 fi
 
 rm "./$OUT/.openapi-generator-ignore"
-rm "./$OUT/api_v1_openapi.yaml"
+rm "./$OUT/api_v2_openapi.yaml"
 rm -rf "./$OUT/.openapi-generator"
 rm -rf "./$OUT/api"
 rm -rf "./$OUT/README.md"

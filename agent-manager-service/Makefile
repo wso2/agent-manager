@@ -140,7 +140,7 @@ lint: ## Lint code.
 .PHONY: spec
 spec: ## Code gen the API types (pkg/apiv1) and the operations table from the one spec.
 	sh scripts/gen_client.sh
-	go run ./cmd/gen-apiv1-ops docs/api_v1_openapi.yaml pkg/apiv1/operations_gen.go
+	go run ./cmd/gen-apiv1-ops docs/api_v2_openapi.yaml pkg/apiv1/operations_gen.go
 	sh scripts/fmt.sh
 
 # Pin the oapi-codegen CLI version. Must stay in lockstep with the
