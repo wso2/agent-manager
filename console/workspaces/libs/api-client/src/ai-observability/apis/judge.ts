@@ -54,7 +54,7 @@ export async function setJudgeConnection(
 ): Promise<JudgeConnectionResponse> {
   const token = getToken ? await getToken() : undefined;
   const doc: JudgeConnectionDocument = {
-    apiVersion: "ai-control-plane.choreolabs.com/v1",
+    apiVersion: "acp.choreolabs.com/v1",
     kind: "JudgeConnection",
     spec: body,
   };

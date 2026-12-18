@@ -306,7 +306,7 @@ func authWithoutPlans(org, handle string, extra ...string) jwtassertion.Middlewa
 // planDoc is a plan document to send: metadata.name is the handle, spec the rest.
 func planDoc(name string, spec map[string]any) map[string]any {
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "SubscriptionPlan",
+		"apiVersion": "acp.choreolabs.com/v1", "kind": "SubscriptionPlan",
 		"metadata": map[string]any{"name": name}, "spec": spec,
 	}
 }
@@ -433,7 +433,7 @@ func TestSubscriptionPlansModule(t *testing.T) {
 		code, body := w.call(t, w.full, http.MethodPost, plansPath, gold)
 		require.Equal(t, http.StatusCreated, code, string(body))
 		p := decodeAs[planBody](t, body)
-		assert.Equal(t, "ai-control-plane.choreolabs.com/v1", p.APIVersion)
+		assert.Equal(t, "acp.choreolabs.com/v1", p.APIVersion)
 		assert.Equal(t, "SubscriptionPlan", p.Kind)
 		assert.Equal(t, "gold", p.ID)
 		assert.NotEmpty(t, p.UID)
@@ -466,7 +466,7 @@ func TestSubscriptionPlansModule(t *testing.T) {
 	})
 
 	t.Run("YAML in and out", func(t *testing.T) {
-		yamlDoc := "apiVersion: ai-control-plane.choreolabs.com/v1\nkind: SubscriptionPlan\nmetadata:\n  name: yaml-plan\n" +
+		yamlDoc := "apiVersion: acp.choreolabs.com/v1\nkind: SubscriptionPlan\nmetadata:\n  name: yaml-plan\n" +
 			"spec:\n  displayName: From YAML\n  expiryTime: 2030-01-01T00:00:00Z\n  conditions:\n" +
 			"    - type: tool-call-count\n      params:\n        limits: [{count: 5, timeUnit: MINUTE}]\n"
 		req := httptest.NewRequest(http.MethodPost, plansPath, strings.NewReader(yamlDoc))

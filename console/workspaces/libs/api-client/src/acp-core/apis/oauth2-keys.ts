@@ -44,7 +44,7 @@ import {
 
 // The organization comes from the access token; `orgName` in the params only keys the cache.
 const OAUTH2_KEYS = `${SERVICE_BASE}/oauth2-keys`;
-const API_VERSION = "ai-control-plane.choreolabs.com/v1" as const;
+const API_VERSION = "acp.choreolabs.com/v1" as const;
 const KIND = "OAuth2Key" as const;
 
 const oauth2KeyPath = (params: GetOAuth2KeyPathParams) =>

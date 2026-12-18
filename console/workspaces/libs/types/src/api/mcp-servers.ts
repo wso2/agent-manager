@@ -70,7 +70,7 @@ export interface MCPServerSpec {
 }
 
 export interface MCPServerDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1";
   kind: "McpServer";
   metadata: DocumentMetadata;
   spec: MCPServerSpec;

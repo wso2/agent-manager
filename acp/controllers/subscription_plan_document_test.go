@@ -38,7 +38,7 @@ func TestDocumentFor(t *testing.T) {
 	}
 
 	doc := planDocumentFor(p, nil)
-	assert.Equal(t, "ai-control-plane.choreolabs.com/v1", doc.APIVersion)
+	assert.Equal(t, "acp.choreolabs.com/v1", doc.APIVersion)
 	assert.Equal(t, "SubscriptionPlan", doc.Kind)
 	assert.Equal(t, planDocumentMetadata{
 		Name: "gold", UID: p.UUID, CreationTimestamp: &p.CreatedAt,
@@ -64,7 +64,7 @@ func TestDocumentFor(t *testing.T) {
 func TestYAMLDocuments(t *testing.T) {
 	t.Run("YAML in reads as the same JSON, timestamps as written", func(t *testing.T) {
 		got, err := planYAMLToJSON([]byte(`
-apiVersion: ai-control-plane.choreolabs.com/v1
+apiVersion: acp.choreolabs.com/v1
 kind: SubscriptionPlan
 metadata:
   name: gold
@@ -79,7 +79,7 @@ spec:
         limits: [{count: 30, timeAmount: 1, timeUnit: MINUTE}]
 `))
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"SubscriptionPlan",
+		assert.JSONEq(t, `{"apiVersion":"acp.choreolabs.com/v1","kind":"SubscriptionPlan",
 			"metadata":{"name":"gold"},"spec":{"displayName":"Gold","status":"ACTIVE","expiryTime":"2027-01-01T00:00:00Z",
 			"conditions":[{"type":"tool-call-count","params":{"onExceed":"reject",
 			"limits":[{"count":30,"timeAmount":1,"timeUnit":"MINUTE"}]}}]}}`, string(got))

@@ -105,7 +105,7 @@ def test_register_external_agent_creates_project_and_agent():
     assert agent_body["kind"] == "Agent"
     assert agent_body["metadata"] == {
         "name": name,
-        "annotations": {"ai-control-plane.choreolabs.com/project-id": name},
+        "annotations": {"acp.choreolabs.com/project-id": name},
     }
     assert agent_body["spec"]["provisioning"] == {"type": "external"}
     assert not [c for c in responses.calls if "/span-key" in c.request.url], "registering asks for no span key"

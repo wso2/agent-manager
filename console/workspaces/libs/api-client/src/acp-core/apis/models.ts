@@ -41,7 +41,7 @@ import { readAllPages } from "../../shared/pagination";
 // Models: the core's documents. Their gateway settings and placement are the AI Gateway's
 // (ai-gateway/apis/model-gateway).
 const MODELS = `${SERVICE_BASE}/models`;
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const API_VERSION = "acp.choreolabs.com/v1";
 
 /** Wraps a spec in the Model document envelope a POST or PUT takes. */
 export function modelDocument(name: string, spec: ModelSpec): ModelDocument {

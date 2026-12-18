@@ -69,7 +69,7 @@ func TestCheckAgentAnnotations(t *testing.T) {
 		{"surrounding spaces are trimmed", annotations(AnnotationProjectID, "checkout", AnnotationAgent, " support-bot "), ""},
 		{"no annotations", nil, "project must match"},
 		{"other project", annotations(AnnotationProjectID, "other", AnnotationAgent, "support-bot"), "project must match"},
-		{"no agent", annotations(AnnotationProjectID, "checkout"), `metadata.annotations["ai-control-plane.choreolabs.com/agent"] is required`},
+		{"no agent", annotations(AnnotationProjectID, "checkout"), `metadata.annotations["acp.choreolabs.com/agent"] is required`},
 		{"other agent", annotations(AnnotationProjectID, "checkout", AnnotationAgent, "other"), `agent must match the agent in the path, got "other"`},
 		{"unknown annotation", annotations(AnnotationProjectID, "checkout", AnnotationAgent, "support-bot", "x/team", "y"), "x/team not supported"},
 	}

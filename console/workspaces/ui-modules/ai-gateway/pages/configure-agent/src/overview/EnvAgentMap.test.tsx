@@ -274,7 +274,7 @@ describe("EnvAgentMap", () => {
       typeof import("@agent-management-platform/api-client")
     >("@agent-management-platform/api-client");
     const doc = (kind: "AgentModelConfig" | "AgentMcpConfig", name: string, spec: object) => ({
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind,
       metadata: { name, uid: `uid-${name}` },
       spec,

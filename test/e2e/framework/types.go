@@ -153,7 +153,7 @@ type UpdateAgentRequest struct {
 }
 
 // AgentDocumentAPIVersion is the apiVersion of every resource document.
-const AgentDocumentAPIVersion = "ai-control-plane.choreolabs.com/v1"
+const AgentDocumentAPIVersion = "acp.choreolabs.com/v1"
 
 // AgentDocument is an agent as the API reads and writes it.
 type AgentDocument struct {
@@ -165,11 +165,11 @@ type AgentDocument struct {
 }
 
 // AnnotationProjectID is the annotation that names the project a project-scoped document lives in.
-const AnnotationProjectID = "ai-control-plane.choreolabs.com/project-id"
+const AnnotationProjectID = "acp.choreolabs.com/project-id"
 
 // AnnotationAgent is the annotation that names the agent an agent-scoped document (AgentModelConfig,
 // AgentMcpConfig) belongs to. Its value is the agent's handle, and it must match the agent in the request path.
-const AnnotationAgent = "ai-control-plane.choreolabs.com/agent"
+const AnnotationAgent = "acp.choreolabs.com/agent"
 
 // projectAnnotations returns the annotations that place a document in project.
 func projectAnnotations(project string) map[string]string {
@@ -500,7 +500,7 @@ type LLMAccessControl struct {
 
 // LLMProviderAPIVersion and LLMProviderKind identify an LLM provider document.
 const (
-	LLMProviderAPIVersion = "ai-control-plane.choreolabs.com/v1"
+	LLMProviderAPIVersion = "acp.choreolabs.com/v1"
 	LLMProviderKind       = "LlmProvider"
 )
 
@@ -623,7 +623,7 @@ type MCPProxyStatus struct {
 
 // MCPProxyAPIVersion, MCPProxyKind and MCPProxyScopeKind identify MCP proxy documents.
 const (
-	MCPProxyAPIVersion = "ai-control-plane.choreolabs.com/v1"
+	MCPProxyAPIVersion = "acp.choreolabs.com/v1"
 	MCPProxyKind       = "McpProxy"
 	MCPProxyScopeKind  = "McpProxyScope"
 )
@@ -1099,7 +1099,7 @@ type PlanCondition struct {
 
 // PlanAPIVersion and PlanKind are the envelope of a subscription plan document.
 const (
-	PlanAPIVersion = "ai-control-plane.choreolabs.com/v1"
+	PlanAPIVersion = "acp.choreolabs.com/v1"
 	PlanKind       = "SubscriptionPlan"
 )
 

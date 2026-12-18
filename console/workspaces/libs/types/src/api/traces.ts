@@ -414,7 +414,7 @@ export interface ObservabilityPlane {
  * A plane as the API reads and writes it; the server sets its metadata, named by the plane's ID.
  */
 export interface ObservabilityPlaneDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1";
   kind: "ObservabilityPlane";
   metadata?: DocumentMetadata;
   spec: ConnectObservabilityPlaneRequest;

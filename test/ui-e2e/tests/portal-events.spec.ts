@@ -43,7 +43,7 @@ test.describe('Receive portal events', () => {
   test.beforeAll(async ({ api }) => {
     const res = await api.ctx.post(`${hub}/ai-hubs`, {
       data: {
-        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        apiVersion: 'acp.choreolabs.com/v1',
         kind: 'ApiPortal',
         metadata: { name: portalHandle },
         spec: { displayName: portalName, url: portalUrl, sharedKey },

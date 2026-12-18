@@ -49,9 +49,9 @@ const proxy = { kind: "A2aProxy", status: { state: "DEPLOYED", gatewayUrl: "http
 const auth = { header: "X-Key", value: "s3cret" };
 // The document a save sends: named after the agent, its project in the annotation.
 const proxyDoc = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "A2aProxy",
-  metadata: { name: "bot", annotations: { "ai-control-plane.choreolabs.com/project-id": "p/1" } },
+  metadata: { name: "bot", annotations: { "acp.choreolabs.com/project-id": "p/1" } },
   spec: { agent: "bot", upstream: { auth } },
 };
 const card = { source: "external", status: "fetched", sourceUrl: "https://a.example/card" };

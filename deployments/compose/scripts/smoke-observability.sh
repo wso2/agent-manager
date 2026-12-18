@@ -584,9 +584,9 @@ check setup-otlp-endpoint "$OTLP" "$(jq -r '.otlpEndpoint' "$BODY")"
 check setup-controller-url "$CONTROLLER" "$(jq -r '.queryUrl' "$BODY")"
 check setup-gateway-otlp-endpoint "$GATEWAY_OTLP" "$(jq -r '.gatewayOtlpEndpoint' "$BODY")"
 check project-create 202 "$(api -X POST "$API/api/v2/projects" \
-  -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
+  -d "{\"apiVersion\":\"acp.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
 check agent-create 202 "$(api -X POST "$API/api/v2/agents" \
-  -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Agent\",\"metadata\":{\"name\":\"$AG\",\"annotations\":{\"ai-control-plane.choreolabs.com/project-id\":\"$P\"}},\"spec\":{\"displayName\":\"Smoke $AG\",\"provisioning\":{\"type\":\"external\"},\"agentType\":{\"type\":\"external-agent-api\",\"subType\":\"custom-api\"}}}")"
+  -d "{\"apiVersion\":\"acp.choreolabs.com/v1\",\"kind\":\"Agent\",\"metadata\":{\"name\":\"$AG\",\"annotations\":{\"acp.choreolabs.com/project-id\":\"$P\"}},\"spec\":{\"displayName\":\"Smoke $AG\",\"provisioning\":{\"type\":\"external\"},\"agentType\":{\"type\":\"external-agent-api\",\"subType\":\"custom-api\"}}}")"
 CREATED=yes
 if agent_key "$DIR/agent.jwt"; then check agent-key ok ok; else check agent-key ok none; exit 1; fi
 bearer "$DIR/agent.jwt" "$DIR/agent.h"
@@ -630,7 +630,7 @@ check controller-no-agent 400 "$(read_controller "$DIR/user.h" "/traces?$WINDOW"
 if [ -n "$GATEWAY_C" ]; then
   LP_CREATED=yes
   check llm-provider-create 201 "$(api -X POST "$API/api/v2/llm-providers" -d "$(jq -n --arg n "$LP" '{
-    apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "LlmProvider", metadata: {name: $n},
+    apiVersion: "acp.choreolabs.com/v1", kind: "LlmProvider", metadata: {name: $n},
     spec: {displayName: ("Smoke " + $n), template: "openai", upstream: {main: {url: "http://upstream.invalid/v1",
       auth: {type: "api-key", header: "Authorization", value: "Bearer smoke-placeholder"}}}}}')")"
   check llm-provider-on-gateway 200 "$(api -X PUT "$API/api/v2/llm-providers/$LP/gateway-config" -d "$(jq -n --arg n "$LP" '{

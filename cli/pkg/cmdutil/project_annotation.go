@@ -20,7 +20,7 @@ import "strings"
 
 // AnnotationProjectID is the document annotation that names the project a project-scoped kind lives in.
 // The value is the project's handle.
-const AnnotationProjectID = "ai-control-plane.choreolabs.com/project-id"
+const AnnotationProjectID = "acp.choreolabs.com/project-id"
 
 // ProjectAnnotations returns the annotations that place a document in project, or nil for an empty name.
 func ProjectAnnotations(project string) *map[string]string {
@@ -33,7 +33,7 @@ func ProjectAnnotations(project string) *map[string]string {
 // AnnotationAgent is the document annotation that names the agent an agent-scoped kind (AgentModelConfig,
 // AgentMcpConfig) belongs to. The value is the agent's handle (agentName in the request path, not its display
 // name) and must match it.
-const AnnotationAgent = "ai-control-plane.choreolabs.com/agent"
+const AnnotationAgent = "acp.choreolabs.com/agent"
 
 // AgentAnnotations returns the annotations that place a document in project under agent. An empty value is left
 // out, and the result is nil when both are empty.

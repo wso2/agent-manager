@@ -54,13 +54,13 @@ vi.mock("../../shared/react-query-notifications", async () => {
 
 const SCOPE: TraceScope = { organization: "org", project: "proj", agent: "bot" };
 const PROJECT: ProjectDocument = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "Project",
   metadata: { name: "proj", uid: "p-1" },
   spec: { displayName: "Proj" },
 };
 const AGENT: AgentDocument = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "Agent",
   metadata: { name: "bot", uid: "a-1" },
   spec: { displayName: "Bot", provisioning: { type: "external" }, agentType: { type: "external-agent-api" } },

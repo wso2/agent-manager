@@ -237,8 +237,8 @@ func (w obsWorld) addAgent(t *testing.T, o obsOrg, project, agent string) (strin
 	code, body := w.call(t, o.full, http.MethodPost, "/api/v2/projects", projectDocument(project, project, nil))
 	require.Equal(t, http.StatusAccepted, code, string(body))
 	code, body = w.call(t, o.full, http.MethodPost, "/api/v2/agents", map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
-		"metadata": map[string]any{"name": agent, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project}},
+		"apiVersion": "acp.choreolabs.com/v1", "kind": "Agent",
+		"metadata": map[string]any{"name": agent, "annotations": map[string]any{"acp.choreolabs.com/project-id": project}},
 		"spec": map[string]any{
 			"displayName":  agent,
 			"provisioning": map[string]any{"type": "external"},
@@ -751,8 +751,8 @@ func TestObservabilitySpanKeys(t *testing.T) {
 
 	// The organization is the caller's: another organization's agent isn't found, and the body names nothing but the lifetime.
 	code, body = w.call(t, w.b.full, http.MethodPost, "/api/v2/agents", map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
-		"metadata": map[string]any{"name": "onlyinb", "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": obsProject}},
+		"apiVersion": "acp.choreolabs.com/v1", "kind": "Agent",
+		"metadata": map[string]any{"name": "onlyinb", "annotations": map[string]any{"acp.choreolabs.com/project-id": obsProject}},
 		"spec": map[string]any{
 			"displayName": "onlyinb", "provisioning": map[string]any{"type": "external"}, "agentType": map[string]any{"type": "external-agent-api"},
 		},

@@ -88,7 +88,7 @@ cleanup() {
 trap cleanup EXIT
 
 code=$(jq -n --arg n "$NAME" --arg e "http://localhost:$(setting STANDALONE_GATEWAY_PORT 19180)" \
-	'{apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Gateway", metadata: {name: $n}, spec: {displayName: $n, endpoint: $e}}' |
+	'{apiVersion: "acp.choreolabs.com/v1", kind: "Gateway", metadata: {name: $n}, spec: {displayName: $n, endpoint: $e}}' |
 	curl -s -o /dev/null -w '%{http_code}' -X POST "${A[@]}" "$API/api/v2/gateways" -d @-)
 [ "$code" = 201 ] || { echo "FAIL registering gateway $NAME: HTTP $code" >&2; exit 1; }
 registered=yes

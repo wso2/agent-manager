@@ -38,7 +38,7 @@ const (
 	// maxAgentListLimit is the largest page an agent list returns; high enough to list a whole org at once.
 	maxAgentListLimit = 500
 	// documentGroupVersion is the apiVersion of every document kind.
-	documentGroupVersion = "ai-control-plane.choreolabs.com/v1"
+	documentGroupVersion = "acp.choreolabs.com/v1"
 	kindAgent            = "Agent"
 )
 

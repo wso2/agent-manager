@@ -50,7 +50,7 @@ func llmProviderDoc(handle string, gateways ...string) map[string]any {
 		spec["gateways"] = gateways
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "LlmProvider",
 		"metadata":   map[string]any{"name": handle},
 		"spec":       spec,
@@ -126,9 +126,9 @@ func llmProxyDoc(project, provider, name string, gateways []string) map[string]a
 		spec["gateways"] = gateways
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "LlmProxy",
-		"metadata":   map[string]any{"name": name, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project}},
+		"metadata":   map[string]any{"name": name, "annotations": map[string]any{"acp.choreolabs.com/project-id": project}},
 		"spec":       spec,
 	}
 }

@@ -54,7 +54,7 @@ const upstream = {
 };
 
 const doc: LLMProviderDocument = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "LlmProvider",
   metadata: {
     name: "openai-prod",
@@ -148,7 +148,7 @@ describe("provider document conversion", () => {
     const d = documentFromCreateRequest({
       id: "openai-prod", name: "OpenAI Prod", template: "openai", upstream,
     });
-    expect(d.apiVersion).toBe("ai-control-plane.choreolabs.com/v1");
+    expect(d.apiVersion).toBe("acp.choreolabs.com/v1");
     expect(d.kind).toBe("LlmProvider");
     expect(d.metadata).toEqual({ name: "openai-prod" });
     expect(d.spec.displayName).toBe("OpenAI Prod");

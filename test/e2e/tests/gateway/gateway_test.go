@@ -59,7 +59,7 @@ func internalStatus(token string) int {
 // gatewayDoc is a self-hosted Gateway document; the server places it in the organization's default environment.
 func gatewayDoc(name, displayName, hosting string) framework.Obj {
 	return framework.Obj{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Gateway",
+		"apiVersion": "acp.choreolabs.com/v1", "kind": "Gateway",
 		"metadata": framework.Obj{"name": name},
 		"spec": framework.Obj{
 			"displayName": displayName, "hosting": hosting, "type": "EGRESS",

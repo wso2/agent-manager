@@ -71,11 +71,11 @@ func a2aProxyDoc(project, agent string, auth map[string]any) map[string]any {
 		spec["upstream"] = map[string]any{"auth": auth}
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "A2aProxy",
 		"metadata": map[string]any{
 			"name":        agent,
-			"annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project},
+			"annotations": map[string]any{"acp.choreolabs.com/project-id": project},
 		},
 		"spec": spec,
 	}
@@ -97,7 +97,7 @@ func agSetup(t *testing.T) (*routeAPI, *gwmodels.Gateway) {
 func agCreateProvider(t *testing.T, a *routeAPI, handle string, gateway *gwmodels.Gateway) string {
 	t.Helper()
 	doc := map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "LlmProvider",
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{
@@ -120,7 +120,7 @@ func agCreateServer(t *testing.T, a *routeAPI, handle string, tools ...string) {
 		listed = append(listed, map[string]any{"name": tl})
 	}
 	expect(t, a.do(http.MethodPost, "/mcp-servers", map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "McpServer",
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{
@@ -137,7 +137,7 @@ func agMCPProxyBody(handle string, gateways ...string) map[string]any {
 		gateways = []string{}
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1",
 		"kind":       "McpProxy",
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{

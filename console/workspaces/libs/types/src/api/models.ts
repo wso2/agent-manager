@@ -23,7 +23,7 @@
 import type { DocumentMetadata, ErrorResponse, ManagedStatus, OrgPathParams } from "./common";
 import type { GatewayPlacement } from "./llm-providers";
 
-export const MODEL_API_VERSION = "ai-control-plane.choreolabs.com/v1";
+export const MODEL_API_VERSION = "acp.choreolabs.com/v1";
 export const MODEL_KIND = "Model";
 export const MODEL_ENDPOINT_KIND = "ModelEndpoint";
 /** The endpoint every gateway provisions; read-only in the console. */
