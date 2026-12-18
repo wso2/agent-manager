@@ -159,7 +159,7 @@ func TestLLMRoutesProxyErrors(t *testing.T) {
 		{"create malformed body", http.MethodPost, "/llm-proxies", "{", http.StatusBadRequest, ""},
 		{"create with the wrong kind", http.MethodPost, "/llm-proxies", wrongKind, http.StatusBadRequest, `invalid document: kind must be "LlmProxy" on this route, got "LlmProvider"`},
 		{"create without a name", http.MethodPost, "/llm-proxies", noName, http.StatusBadRequest, "invalid document: metadata.name is required - it is the proxy's handle"},
-		{"create without a project", http.MethodPost, "/llm-proxies", noProjectDoc, http.StatusBadRequest, "invalid document: metadata.annotations[\"ai-control-plane.choreolabs.com/project-id\"] is required - it names the proxy's project"},
+		{"create without a project", http.MethodPost, "/llm-proxies", noProjectDoc, http.StatusBadRequest, "invalid document: metadata.annotations[\"acp.choreolabs.com/project-id\"] is required - it names the proxy's project"},
 		{"create on an unknown provider", http.MethodPost, "/llm-proxies", llmProxyDoc(project, uuid.NewString(), unique("px"), nil), http.StatusBadRequest, "Referenced provider not found"},
 		{"create a duplicate", http.MethodPost, "/llm-proxies", llmProxyDoc(project, providerUID, existing, nil), http.StatusConflict, "LLM proxy already exists"},
 		{"list an unknown project", http.MethodGet, llmProxyURL(noProject, "", ""), nil, http.StatusNotFound, "Project not found"},

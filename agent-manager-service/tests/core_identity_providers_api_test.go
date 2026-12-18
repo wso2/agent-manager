@@ -212,12 +212,12 @@ func newIdentityProviderWorld(t *testing.T) identityProviderWorld {
 }
 
 func identityProviderDoc(name string, spec map[string]any) map[string]any {
-	return map[string]any{"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "IdentityProvider", "metadata": map[string]any{"name": name}, "spec": spec}
+	return map[string]any{"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "IdentityProvider", "metadata": map[string]any{"name": name}, "spec": spec}
 }
 
 func oauth2KeyDoc(name, identityProvider string, properties map[string]any) map[string]any {
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "OAuth2Key", "metadata": map[string]any{"name": name},
+		"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "OAuth2Key", "metadata": map[string]any{"name": name},
 		"spec": map[string]any{"identityProvider": identityProvider, "properties": properties},
 	}
 }
@@ -228,7 +228,7 @@ func oauth2KeyDoc(name, identityProvider string, properties map[string]any) map[
 func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
 	w := newIdentityProviderWorld(t)
 	idp := newDCRServer(t)
-	const idps, keys = "/api/v1/identity-providers", "/api/v1/oauth2-keys"
+	const idps, keys = "/api/v2/identity-providers", "/api/v2/oauth2-keys"
 
 	t.Run("discovery fills the endpoints, and says why when it cannot", func(t *testing.T) {
 		found := decodeAs[apiv2.IdentityProviderDiscoveryResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodPost, idps+"/discover", map[string]any{"url": idp.URL}))
@@ -263,7 +263,7 @@ func TestCoreIdentityProvidersAndOAuth2KeysAPI(t *testing.T) {
 		mustCall(t, w.admin, http.StatusCreated, http.MethodPost, idps, identityProviderDoc("partner", map[string]any{
 			"displayName": "Partner", "type": "provision", "tokenEndpoint": idp.URL + "/token",
 		}))
-		settings := decodeAs[apiv2.Settings](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, "/api/v1/settings", nil))
+		settings := decodeAs[apiv2.Settings](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, "/api/v2/settings", nil))
 		assert.Len(t, settings.IdentityProviderConfiguration, 4)
 
 		page := decodeAs[apiv2.IdentityProviderListResponse](t, mustCall(t, w.developer, http.StatusOK, http.MethodGet, idps+"?limit=1&offset=1", nil))

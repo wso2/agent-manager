@@ -142,7 +142,7 @@ func TestAgentPublishingRoutesLifecycle(t *testing.T) {
 	etag = w.call(t, http.MethodGet, "/draft", "", http.StatusOK).Header().Get("ETag")
 
 	published := w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusCreated, "If-Match", etag)
-	assert.Equal(t, "/api/v1/ai-hubs/"+w.portal.Handle+"/agents/triage/publication?project=finance", published.Header().Get("Location"))
+	assert.Equal(t, "/api/v2/ai-hubs/"+w.portal.Handle+"/agents/triage/publication?project=finance", published.Header().Get("Location"))
 	assert.Equal(t, StatusPublished, decodeBody(t, published)["status"])
 	require.Contains(t, w.listed, "triage")
 	assert.Equal(t, map[string]string{"content/web/api-content.md": "# Triage"}, w.content,

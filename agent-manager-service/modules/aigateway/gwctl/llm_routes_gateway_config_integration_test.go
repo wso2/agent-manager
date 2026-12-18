@@ -38,7 +38,7 @@ import (
 // coreProviderDoc is a core provider document on the built-in openai template whose main upstream is url.
 func coreProviderDoc(handle, url string) map[string]any {
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1alpha1",
 		"kind":       "LlmProvider",
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{

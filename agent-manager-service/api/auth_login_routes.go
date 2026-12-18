@@ -53,7 +53,7 @@ type loginResponse struct {
 // nothing at all.
 //
 // Unlike its neighbours it is called by the browser rather than by a server,
-// so it carries CORS of its own. The /api/v1 surface wraps its whole mux
+// so it carries CORS of its own. The /api/v2 surface wraps its whole mux
 // (app.go), which this route sits outside of: without this, the console's
 // preflight OPTIONS gets a 405 from the ServeMux and the POST that follows is
 // discarded by the browser for want of an Allow-Origin header — surfacing to

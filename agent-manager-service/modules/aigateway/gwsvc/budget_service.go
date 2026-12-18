@@ -50,7 +50,7 @@ import (
 
 // AnnotationOrgID names the organization that owns a budget, by handle. Every budget
 // carries it; one sent without it gets the caller's organization.
-const AnnotationOrgID = "ai-control-plane.choreolabs.com/org-id"
+const AnnotationOrgID = "acp.choreolabs.com/org-id"
 
 // The same annotation on a gateway's Budget.
 const GatewayAnnotationOrgID = "gateway.choreolabs.com/org-id"

@@ -44,7 +44,7 @@ func coreModelDoc(handle, provider string, endpoints ...string) map[string]any {
 		spec["endpoints"] = endpoints
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Model",
+		"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "Model",
 		"metadata": map[string]any{"name": handle}, "spec": spec,
 	}
 }
@@ -52,7 +52,7 @@ func coreModelDoc(handle, provider string, endpoints ...string) map[string]any {
 // coreEndpointDoc is a core ModelEndpoint document in the OpenAI format.
 func coreEndpointDoc(handle string) map[string]any {
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "ModelEndpoint",
+		"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "ModelEndpoint",
 		"metadata": map[string]any{"name": handle},
 		"spec":     map[string]any{"displayName": "Endpoint " + handle, "version": "v1.0", "context": "/" + handle, "inboundFormat": "openai"},
 	}

@@ -36,7 +36,7 @@ info:
 
 servers:
   - url: http://localhost:9098
-    description: The query URL, as Agent Manager's `GET /api/v1/observability/setup` gives it
+    description: The query URL, as Agent Manager's `GET /api/v2/observability/setup` gives it
 
 security:
   - bearerAuth: []

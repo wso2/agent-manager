@@ -48,7 +48,7 @@ func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 
 	created := expectInto[apiv2.McpProxyDocument](t,
 		a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("weather", gatewayID)), http.StatusCreated)
-	assert.Equal(t, "ai-control-plane.choreolabs.com/v1", created.ApiVersion)
+	assert.Equal(t, "acp.choreolabs.com/v1alpha1", created.ApiVersion)
 	assert.Equal(t, "McpProxy", created.Kind)
 	assert.Equal(t, "weather", created.Metadata.Name)
 	assert.Equal(t, "MCP weather", created.Spec.DisplayName)
@@ -341,7 +341,7 @@ func TestAGRoutesMCPProxyDeleteProjectProxy(t *testing.T) {
 			require.Positive(t, before[table], "the proxy holds rows in %s before the delete", table)
 		}
 
-		rec := a.raw(http.MethodDelete, "/api/v1/projects/"+project, nil)
+		rec := a.raw(http.MethodDelete, "/api/v2/projects/"+project, nil)
 		require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 		assert.Contains(t, errorMessage(t, rec), "1 MCP proxy(ies); delete them first")
 
@@ -352,7 +352,7 @@ func TestAGRoutesMCPProxyDeleteProjectProxy(t *testing.T) {
 		}
 		expect(t, a.do(http.MethodGet, "/mcp-proxies/proj-proxy", nil), http.StatusNotFound)
 
-		rec = a.raw(http.MethodDelete, "/api/v1/projects/"+project, nil)
+		rec = a.raw(http.MethodDelete, "/api/v2/projects/"+project, nil)
 		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	})
 

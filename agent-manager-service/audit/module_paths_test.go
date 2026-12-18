@@ -24,7 +24,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv2"
 )
 
-// Module operations share /api/v1 with the core's, and the path tables here
+// Module operations share /api/v2 with the core's, and the path tables here
 // are keyed by path: a module path that matched a core entry would take the
 // core route's audit treatment.
 func TestModulePathsAreNotCoreAuditKeys(t *testing.T) {

@@ -231,8 +231,8 @@ func agentModel(name string) *models.AgentResponse {
 
 // agentDoc is an Agent document body for agent in project proj with the given spec.
 func agentDoc(name, spec string) string {
-	return `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":"` + name +
-		`","annotations":{"ai-control-plane.choreolabs.com/project-id":"proj"}},"spec":` + spec + `}`
+	return `{"apiVersion":"acp.choreolabs.com/v1alpha1","kind":"Agent","metadata":{"name":"` + name +
+		`","annotations":{"acp.choreolabs.com/project-id":"proj"}},"spec":` + spec + `}`
 }
 
 func TestAgentController_GetAgent(t *testing.T) {
@@ -247,7 +247,7 @@ func TestAgentController_GetAgent(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	var resp apiv2.AgentDocument
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, "ai-control-plane.choreolabs.com/v1", resp.ApiVersion)
+	assert.Equal(t, "acp.choreolabs.com/v1alpha1", resp.ApiVersion)
 	assert.Equal(t, "Agent", resp.Kind)
 	assert.Equal(t, "agent", resp.Metadata.Name)
 	assert.Equal(t, "proj", modkit.ProjectOf(resp.Metadata.Annotations))
@@ -342,9 +342,9 @@ func TestAgentController_CreateAgent(t *testing.T) {
 	}{
 		{"malformed body", "{", http.StatusBadRequest, "Invalid request body"},
 		{"wrong kind", strings.Replace(valid, `"kind":"Agent"`, `"kind":"LlmProvider"`, 1), http.StatusBadRequest, `kind must be "Agent" on this route, got "LlmProvider"`},
-		{"wrong apiVersion", strings.Replace(valid, "choreolabs.com/v1", "choreolabs.com/v2", 1), http.StatusBadRequest, `apiVersion must be "ai-control-plane.choreolabs.com/v1", got "ai-control-plane.choreolabs.com/v2"`},
-		{"missing project", strings.Replace(valid, `,"annotations":{"ai-control-plane.choreolabs.com/project-id":"proj"}`, "", 1), http.StatusBadRequest, "metadata.annotations[\"ai-control-plane.choreolabs.com/project-id\"] is required - it names the agent's project"},
-		{"missing spec", `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":"a","annotations":{"ai-control-plane.choreolabs.com/project-id":"proj"}}}`, http.StatusBadRequest, "spec is required"},
+		{"wrong apiVersion", strings.Replace(valid, "acp.choreolabs.com/v1alpha1", "acp.choreolabs.com/v2", 1), http.StatusBadRequest, `apiVersion must be "acp.choreolabs.com/v1alpha1", got "acp.choreolabs.com/v2"`},
+		{"missing project", strings.Replace(valid, `,"annotations":{"acp.choreolabs.com/project-id":"proj"}`, "", 1), http.StatusBadRequest, "metadata.annotations[\"acp.choreolabs.com/project-id\"] is required - it names the agent's project"},
+		{"missing spec", `{"apiVersion":"acp.choreolabs.com/v1alpha1","kind":"Agent","metadata":{"name":"a","annotations":{"acp.choreolabs.com/project-id":"proj"}}}`, http.StatusBadRequest, "spec is required"},
 		{"hosted agents are refused", agentDoc("a", `{"displayName":"x","provisioning":{"type":"internal"}}`), http.StatusNotImplemented, "Only external agents can be created in this deployment"},
 		{"invalid name", agentDoc("Bad_Name", `{"displayName":"x","provisioning":{"type":"external"},"agentType":{"type":"external-agent-api"}}`), http.StatusBadRequest, "Agent name must contain only lowercase alphanumeric characters or '-'"},
 		{"missing agent type", agentDoc("a", `{"displayName":"x","provisioning":{"type":"external"}}`), http.StatusBadRequest, "Agent type is required"},
@@ -414,7 +414,7 @@ func TestAgentController_UpdateAgentBasicInfo(t *testing.T) {
 		{"malformed body", "nope", "Invalid request body"},
 		{"empty display name", agentDoc("agent", `{"displayName":""}`), "Agent display name cannot be empty"},
 		{"another agent's name", agentDoc("other", `{"displayName":"x"}`), "metadata.name does not match the agent in the path"},
-		{"another project", strings.Replace(agentDoc("agent", `{"displayName":"x"}`), `"annotations":{"ai-control-plane.choreolabs.com/project-id":"proj"}`, `"annotations":{"ai-control-plane.choreolabs.com/project-id":"p2"}`, 1), "the project annotation does not match the project of the agent"},
+		{"another project", strings.Replace(agentDoc("agent", `{"displayName":"x"}`), `"annotations":{"acp.choreolabs.com/project-id":"proj"}`, `"annotations":{"acp.choreolabs.com/project-id":"p2"}`, 1), "the project annotation does not match the project of the agent"},
 		{"changed provisioning", agentDoc("agent", `{"displayName":"x","provisioning":{"type":"internal"}}`), "apiv2.provisioning cannot be changed"},
 		{"changed agent type", agentDoc("agent", `{"displayName":"x","agentType":{"type":"chat-api"}}`), "apiv2.agentType cannot be changed"},
 	} {

@@ -69,7 +69,7 @@ type Options struct {
 
 	// Server indicates whether to start the HTTP server
 	Server bool
-	// ExtraAPIRoutes registers additional routes onto the authenticated /api/v1 sub-mux.
+	// ExtraAPIRoutes registers additional routes onto the authenticated /api/v2 sub-mux.
 	// Use this to inject deployment-specific routes without modifying the core handler.
 	ExtraAPIRoutes func(mux *http.ServeMux, params *wiring.AppParams)
 	// EnvThunderEndpointResolver optionally separates environment-Thunder

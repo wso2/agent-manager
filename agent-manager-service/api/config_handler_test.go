@@ -35,7 +35,7 @@ func setupConfigMux() *http.ServeMux {
 
 func TestConfigEndpoint_HappyPath(t *testing.T) {
 	mux := setupConfigMux()
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/config", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v2/config", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
@@ -60,7 +60,7 @@ func TestConfigEndpoint_HappyPath(t *testing.T) {
 
 func TestConfigEndpoint_MethodNotAllowed(t *testing.T) {
 	mux := setupConfigMux()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/config", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/config", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
@@ -71,7 +71,7 @@ func TestConfigEndpoint_MethodNotAllowed(t *testing.T) {
 
 func TestConfigEndpoint_NoAuthRequired(t *testing.T) {
 	mux := setupConfigMux()
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/config", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v2/config", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
@@ -83,7 +83,7 @@ func TestConfigEndpoint_NoAuthRequired(t *testing.T) {
 func TestConfigEndpoint_CORSHeadersPresentForCrossOriginRequest(t *testing.T) {
 	origin := config.GetConfig().CORSAllowedOrigin
 	mux := setupConfigMux()
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/config", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v2/config", nil)
 	req.Header.Set("Origin", origin)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
@@ -99,7 +99,7 @@ func TestConfigEndpoint_CORSHeadersPresentForCrossOriginRequest(t *testing.T) {
 func TestConfigEndpoint_PreflightOptionsSucceeds(t *testing.T) {
 	origin := config.GetConfig().CORSAllowedOrigin
 	mux := setupConfigMux()
-	req := httptest.NewRequest(http.MethodOptions, "/api/v1/config", nil)
+	req := httptest.NewRequest(http.MethodOptions, "/api/v2/config", nil)
 	req.Header.Set("Origin", origin)
 	req.Header.Set("Access-Control-Request-Method", http.MethodGet)
 	rec := httptest.NewRecorder()
@@ -119,7 +119,7 @@ func TestConfigListsTheOnModules(t *testing.T) {
 	mux := http.NewServeMux()
 	registerConfigRoutes(mux, func() []string { return []string{"ai-gateway", "observability"} })
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/config", nil))
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v2/config", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	var got struct {
 		Modules []string `json:"modules"`
@@ -133,7 +133,7 @@ func TestConfigListsNoModules(t *testing.T) {
 	mux := http.NewServeMux()
 	registerConfigRoutes(mux, nil)
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/config", nil))
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v2/config", nil))
 	assert.Contains(t, rec.Body.String(), `"modules":[]`)
 }
 
@@ -144,7 +144,7 @@ func TestConfigTellsWhetherCostManagementIsOn(t *testing.T) {
 		mux := http.NewServeMux()
 		registerConfigRoutes(mux, nil)
 		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/config", nil))
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v2/config", nil))
 		var got struct {
 			CostManagementEnabled bool `json:"costManagementEnabled"`
 		}

@@ -37,7 +37,7 @@ import (
 )
 
 // The subscription plans API (GET/POST /subscription-plans, GET/PUT/DELETE
-// /subscription-plans/{subscriptionPlanId}), served by the core at /api/v1/subscription-plans.
+// /subscription-plans/{subscriptionPlanId}), served by the core at /api/v2/subscription-plans.
 // A plan is a document, as Kubernetes resources are: apiVersion, kind, metadata (name is the plan's handle),
 // spec (what the caller declares) and status (what the server observes, ignored on input). Bodies are JSON,
 // or YAML (plan_document.go). Pricing (paid plans) is not supported.
@@ -47,7 +47,7 @@ const (
 	planDefaultPageLimit = 20
 	planMinPageLimit     = 1
 	planMaxPageLimit     = 100
-	planBasePath         = "/api/v1/subscription-plans"
+	planBasePath         = "/api/v2/subscription-plans"
 )
 
 // Error codes.

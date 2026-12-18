@@ -73,7 +73,7 @@ type Route struct {
 }
 
 // Pattern is the route's net/http pattern: <path> on the API port, relative to
-// /api/v1 like the core's routes, or /m/<module>/internal<path> on the
+// /api/v2 like the core's routes, or /m/<module>/internal<path> on the
 // internal server.
 func (r Route) Pattern() string {
 	if r.At != "" {
@@ -285,7 +285,7 @@ func moduleOf(path string) string {
 }
 
 // APIRoutes maps the pattern of each route a started module registered with
-// Handle to that module's mux, for the core to mount on its /api/v1 router
+// Handle to that module's mux, for the core to mount on its /api/v2 router
 // beside its own routes.
 func (h *Host) APIRoutes() map[string]http.Handler {
 	v := h.current()

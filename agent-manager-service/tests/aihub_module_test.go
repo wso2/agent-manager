@@ -56,7 +56,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
 
-const plansPath = "/api/v1/subscription-plans"
+const plansPath = "/api/v2/subscription-plans"
 
 type plansWorld struct {
 	moduleWorld
@@ -306,7 +306,7 @@ func authWithoutPlans(org, handle string, extra ...string) jwtassertion.Middlewa
 // planDoc is a plan document to send: metadata.name is the handle, spec the rest.
 func planDoc(name string, spec map[string]any) map[string]any {
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "SubscriptionPlan",
+		"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "SubscriptionPlan",
 		"metadata": map[string]any{"name": name}, "spec": spec,
 	}
 }
@@ -409,10 +409,10 @@ func TestSubscriptionPlansModule(t *testing.T) {
 	})
 
 	// Creating a project creates the organization in the core: plans need their organization to exist.
-	code, body := w.call(t, w.full, http.MethodPost, "/api/v1/projects",
+	code, body := w.call(t, w.full, http.MethodPost, "/api/v2/projects",
 		projectDocument("plans", "Plans", nil))
 	require.Equal(t, http.StatusAccepted, code, string(body))
-	code, body = w.call(t, w.other, http.MethodPost, "/api/v1/projects",
+	code, body = w.call(t, w.other, http.MethodPost, "/api/v2/projects",
 		projectDocument("plans", "Plans", nil))
 	require.Equal(t, http.StatusAccepted, code, string(body))
 
@@ -433,7 +433,7 @@ func TestSubscriptionPlansModule(t *testing.T) {
 		code, body := w.call(t, w.full, http.MethodPost, plansPath, gold)
 		require.Equal(t, http.StatusCreated, code, string(body))
 		p := decodeAs[planBody](t, body)
-		assert.Equal(t, "ai-control-plane.choreolabs.com/v1", p.APIVersion)
+		assert.Equal(t, "acp.choreolabs.com/v1alpha1", p.APIVersion)
 		assert.Equal(t, "SubscriptionPlan", p.Kind)
 		assert.Equal(t, "gold", p.ID)
 		assert.NotEmpty(t, p.UID)
@@ -466,7 +466,7 @@ func TestSubscriptionPlansModule(t *testing.T) {
 	})
 
 	t.Run("YAML in and out", func(t *testing.T) {
-		yamlDoc := "apiVersion: ai-control-plane.choreolabs.com/v1\nkind: SubscriptionPlan\nmetadata:\n  name: yaml-plan\n" +
+		yamlDoc := "apiVersion: acp.choreolabs.com/v1alpha1\nkind: SubscriptionPlan\nmetadata:\n  name: yaml-plan\n" +
 			"spec:\n  displayName: From YAML\n  expiryTime: 2030-01-01T00:00:00Z\n  conditions:\n" +
 			"    - type: tool-call-count\n      params:\n        limits: [{count: 5, timeUnit: MINUTE}]\n"
 		req := httptest.NewRequest(http.MethodPost, plansPath, strings.NewReader(yamlDoc))
@@ -722,7 +722,7 @@ var webhookSecret string
 // the suite's deliveries with it.
 func usePortalSecret(t *testing.T, w plansWorld) {
 	t.Helper()
-	code, body := w.call(t, w.full, http.MethodPost, "/api/v1/webhook-secrets",
+	code, body := w.call(t, w.full, http.MethodPost, "/api/v2/webhook-secrets",
 		map[string]any{"id": "portal-" + uuid.NewString()[:8], "name": "Developer portal"})
 	require.Equal(t, http.StatusCreated, code, string(body))
 	var created struct {
@@ -760,7 +760,7 @@ func send(t *testing.T, h http.Handler, req *http.Request) (int, string) {
 // they leave, through the plans API.
 func TestSubscriptionPlanWebhook(t *testing.T) {
 	w := newPlansWorld(t)
-	code, body := w.call(t, w.full, http.MethodPost, "/api/v1/projects",
+	code, body := w.call(t, w.full, http.MethodPost, "/api/v2/projects",
 		projectDocument("hooks", "Hooks", nil))
 	require.Equal(t, http.StatusAccepted, code, body)
 	now := time.Now()
@@ -978,7 +978,7 @@ func deactivatePlans(t *testing.T, w plansWorld) plansWorld {
 	w = w.restart()
 	code, _ := w.call(t, w.full, http.MethodGet, plansPath, nil)
 	require.Equal(t, http.StatusOK, code)
-	code, _ = w.call(t, w.full, http.MethodGet, "/api/v1/webhook-secrets", nil)
+	code, _ = w.call(t, w.full, http.MethodGet, "/api/v2/webhook-secrets", nil)
 	require.Equal(t, http.StatusNotImplemented, code)
 	return w
 }
@@ -996,7 +996,7 @@ func installPlans(t *testing.T, w plansWorld, also ...string) plansWorld {
 func TestSubscriptionPlanGatewaySync(t *testing.T) {
 	w := newPlansWorld(t)
 	ctx := context.Background()
-	code, body := w.call(t, w.full, http.MethodPost, "/api/v1/projects",
+	code, body := w.call(t, w.full, http.MethodPost, "/api/v2/projects",
 		projectDocument("gwsync", "Gateway sync", nil))
 	require.Equal(t, http.StatusAccepted, code, string(body))
 	w = installPlans(t, w, planGatewayModuleName)
@@ -1127,7 +1127,7 @@ func subscriptionDelivery(t *testing.T, org, eventType string, data map[string]a
 func TestSubscriptionsFromThePortal(t *testing.T) {
 	w := newPlansWorld(t)
 	ctx := context.Background()
-	code, body := w.call(t, w.full, http.MethodPost, "/api/v1/projects",
+	code, body := w.call(t, w.full, http.MethodPost, "/api/v2/projects",
 		projectDocument("subs", "Subscriptions", nil))
 	require.Equal(t, http.StatusAccepted, code, string(body))
 	w = installPlans(t, w, planGatewayModuleName)
@@ -1341,7 +1341,7 @@ func TestSubscriptionsFromThePortal(t *testing.T) {
 // (subplanv1.Offers) in the plan's usage. An offer doesn't lock the plan: only subscriptions do.
 func TestPlanOfferedByMCPProxies(t *testing.T) {
 	w := newPlansWorld(t)
-	code, body := w.call(t, w.full, http.MethodPost, "/api/v1/projects",
+	code, body := w.call(t, w.full, http.MethodPost, "/api/v2/projects",
 		projectDocument("offers", "Offers", nil))
 	require.Equal(t, http.StatusAccepted, code, string(body))
 	w = installPlans(t, w)

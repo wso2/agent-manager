@@ -262,7 +262,7 @@ func (c *mcpController) publish(w http.ResponseWriter, r *http.Request) {
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
-		w.Header().Set("Location", "/api/v1/ai-hubs/"+url.PathEscape(portal)+"/mcp-proxies/"+url.PathEscape(proxy)+"/publication")
+		w.Header().Set("Location", "/api/v2/ai-hubs/"+url.PathEscape(portal)+"/mcp-proxies/"+url.PathEscape(proxy)+"/publication")
 	}
 	httpx.WriteSuccessResponse(w, status, toPublicationResponse(pub))
 }

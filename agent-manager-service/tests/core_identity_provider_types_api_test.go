@@ -234,7 +234,7 @@ func (s *provisioningIdP) has(id string) bool {
 func TestCoreIdentityProviderTypesAndProvisioningMethods(t *testing.T) {
 	w := newIdentityProviderWorld(t)
 	idp := newProvisioningIdP(t)
-	const idps, keys = "/api/v1/identity-providers", "/api/v1/oauth2-keys"
+	const idps, keys = "/api/v2/identity-providers", "/api/v2/oauth2-keys"
 	auths := map[string]map[string]any{
 		"client_credentials": {
 			"method": "client_credentials", "clientId": provisioningClientID, "clientSecret": provisioningClientSecret,

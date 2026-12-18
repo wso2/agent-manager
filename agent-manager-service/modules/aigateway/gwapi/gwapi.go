@@ -15,7 +15,7 @@
 // under the License.
 
 // Package gwapi registers the AI Gateway's routes: its operations under
-// /api/v1 and the controller-facing routes below /api/internal/v1.
+// /api/v2 and the controller-facing routes below /api/internal/v1.
 package gwapi
 
 import (

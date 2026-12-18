@@ -34,7 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/shadowagents/connectors/openai"
 )
 
-// routeBase is where the module's routes live, below /api/v1.
+// routeBase is where the module's routes live, below /api/v2.
 const routeBase = "/shadow-ai-discovery"
 
 // settingAllowPrivateEndpoints is the module setting that lets AI platform connections reach private, loopback or
@@ -78,7 +78,7 @@ func newConnectors(allowPrivate bool, log *slog.Logger) services.ShadowConnector
 	return out
 }
 
-// registerRoutes mounts the module's routes under /api/v1/shadow-ai-discovery. It is an org admin feature: a
+// registerRoutes mounts the module's routes under /api/v2/shadow-ai-discovery. It is an org admin feature: a
 // connection holds an AI platform's credential, and the agents it finds are the org's unmanaged agents.
 //
 // Each changing route records its own audit action (main's shadow agent actions). A route that adds, changes or

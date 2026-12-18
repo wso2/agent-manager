@@ -52,7 +52,7 @@ const (
 const QueryParamProject = "project"
 
 // DocumentGroupVersion is the apiVersion of every document kind.
-const DocumentGroupVersion = "ai-control-plane.choreolabs.com/v1"
+const DocumentGroupVersion = "acp.choreolabs.com/v1alpha1"
 
 // Kinds of the core's documents.
 const (

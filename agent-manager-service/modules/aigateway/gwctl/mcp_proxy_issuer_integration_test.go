@@ -39,7 +39,7 @@ const (
 	secretValue  = "Ledger.TopSecret"
 	issuersBase  = "/mcp-proxies/ledger/issuers"
 	issuerKind   = "MCPProxyIssuer"
-	issuerAPIVer = "ai-control-plane.choreolabs.com/v1"
+	issuerAPIVer = "acp.choreolabs.com/v1alpha1"
 )
 
 // agTrustIssuer registers an identity provider of the organization with issuer, as an admin does.
@@ -371,7 +371,7 @@ func TestAGRoutesServerUpdatePrunesRulesOfRemovedTools(t *testing.T) {
 	deployments := countRows(t, a, "mod_ai_gateway_artifact_deployments")
 
 	expect(t, a.do(http.MethodPut, "/mcp-servers/ledger", map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpServer", "metadata": map[string]any{"name": "ledger"},
+		"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "McpServer", "metadata": map[string]any{"name": "ledger"},
 		"spec": map[string]any{
 			"displayName": "Server ledger", "upstream": map[string]any{"url": agPublicURL},
 			"tools": []any{map[string]any{"name": "get_balance"}},

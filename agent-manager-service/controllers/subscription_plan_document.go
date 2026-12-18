@@ -34,7 +34,7 @@ import (
 // A plan as a document, the shape Kubernetes resources have, so a plan can be kept in a file and applied, by a
 // person or an operator, as well as edited in the console:
 //
-//	apiVersion: ai-control-plane.choreolabs.com/v1
+//	apiVersion: acp.choreolabs.com/v1alpha1
 //	kind: SubscriptionPlan
 //	metadata:
 //	  name: gold              # the handle; the rest of metadata is set by the server
@@ -49,7 +49,7 @@ import (
 // version the AI Gateway's documents (LLM providers) carry.
 
 const (
-	planDocumentAPIVersion = "ai-control-plane.choreolabs.com/v1"
+	planDocumentAPIVersion = "acp.choreolabs.com/v1alpha1"
 	planDocumentKind       = "SubscriptionPlan"
 	planContentTypeYAML    = "application/yaml"
 )

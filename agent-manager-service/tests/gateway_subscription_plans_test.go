@@ -69,7 +69,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 		app.ServeHTTP(rr, req)
 		return rr.Code, rr.Body.Bytes()
 	}
-	proxies := "/api/v1/mcp-proxies"
+	proxies := "/api/v2/mcp-proxies"
 	// The mocked tokens' organization exists once it has its default environment.
 	_, err := repositories.EnsureOrg(context.Background(), db.GetDB(), jwtassertion.MockOUID)
 	require.NoError(t, err)
@@ -80,8 +80,8 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 	suffix := uuid.NewString()[:8]
 	// The MCP servers the proxies below front: a server has one proxy, named after it.
 	for _, server := range []string{"no-hub-" + suffix, "offers-" + suffix, "again-" + suffix} {
-		code, body := call(http.MethodPost, "/api/v1/mcp-servers", map[string]any{
-			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpServer",
+		code, body := call(http.MethodPost, "/api/v2/mcp-servers", map[string]any{
+			"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "McpServer",
 			"metadata": map[string]any{"name": server},
 			"spec":     map[string]any{"displayName": "Plans server", "upstream": map[string]any{"url": "https://1.1.1.1/mcp"}},
 		})
@@ -89,7 +89,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 	}
 	proxy := func(id string, plans []string) map[string]any {
 		return map[string]any{
-			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpProxy",
+			"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "McpProxy",
 			"metadata": map[string]any{"name": id},
 			"spec": map[string]any{
 				"displayName": "Plans " + id, "version": "v1.0", "context": "/" + id, "mcpServer": id,
@@ -168,7 +168,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, code, "once removed, it can't be offered again: "+string(body))
 		assert.Contains(t, string(body), "deprecated")
 		// The proxy goes with its server, from the server's delete event.
-		code, body = call(http.MethodDelete, "/api/v1/mcp-servers/offers-"+suffix, nil)
+		code, body = call(http.MethodDelete, "/api/v2/mcp-servers/offers-"+suffix, nil)
 		require.Equal(t, http.StatusNoContent, code, string(body))
 		assert.Eventually(t, func() bool { return fmt.Sprint(usage(t)["mcpProxies"]) == "0" }, 15*time.Second, 100*time.Millisecond)
 	})

@@ -32,7 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
 
-// registerAPIRoutes registers every authenticated /api/v1 route.
+// registerAPIRoutes registers every authenticated /api/v2 route.
 //
 // It is separated from MakeHTTPHandler so the audit coverage test can drive
 // registration with a bare registrar and assert that no mutating route shipped
@@ -58,7 +58,7 @@ func registerAPIRoutes(rr *middleware.RouteRegistrar, params *wiring.AppParams) 
 
 // MakeHTTPHandler creates a new HTTP handler with middleware and routes.
 // extraAPIRoutes, if non-nil, is called to register additional routes onto the
-// authenticated /api/v1 sub-mux before middleware is applied.
+// authenticated /api/v2 sub-mux before middleware is applied.
 func MakeHTTPHandler(params *wiring.AppParams, extraAPIRoutes func(*http.ServeMux, *wiring.AppParams)) http.Handler {
 	return MakeHTTPHandlerWithMiddleware(params, extraAPIRoutes, nil)
 }
@@ -72,7 +72,7 @@ func MakeHTTPHandlerWithMiddleware(params *wiring.AppParams, extraAPIRoutes func
 // Modules serves the routes of the active modules.
 type Modules interface {
 	// APIRoutes maps each started module's route pattern, relative to
-	// /api/v1, to the handler that serves it.
+	// /api/v2, to the handler that serves it.
 	APIRoutes() map[string]http.Handler
 	// On reports whether a module is on.
 	On(name string) bool
@@ -207,7 +207,7 @@ func MakeHTTPHandlerWithModules(params *wiring.AppParams, extraAPIRoutes func(*h
 	}
 	registerModuleDisabled(apiMux, apiv2.Operations, on)
 
-	mux.Handle("/api/v1/", http.StripPrefix("/api/v1", signedIn(params, apiMux, apiMiddleware)))
+	mux.Handle("/api/v2/", http.StripPrefix("/api/v2", signedIn(params, apiMux, apiMiddleware)))
 
 	// The console, at the root: its files, its runtime config and, for any
 	// other path, its index page. Every API path above is more specific.

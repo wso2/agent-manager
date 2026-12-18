@@ -68,7 +68,7 @@ func onlyScopes(org, handle string, scopes ...string) jwtassertion.Middleware {
 }
 
 const (
-	evalMonitors = "/api/v1/observability/agents/" + obsAgent + "/monitors"
+	evalMonitors = "/api/v2/observability/agents/" + obsAgent + "/monitors"
 	evalProject  = "?project=" + obsProject
 )
 
@@ -90,10 +90,10 @@ func TestObservabilityEvaluationRoutes(t *testing.T) {
 	rerun := uuid.NewString()
 
 	routes := []evalRoute{
-		{http.MethodGet, "/api/v1/observability/evaluators", nil, http.StatusOK, ""},
-		{http.MethodPost, "/api/v1/observability/evaluators", map[string]any{"displayName": "Polite", "type": "llm_judge", "level": "trace", "source": "Is it polite? {trace.output}"}, http.StatusCreated, observability.EvaluatorCreate},
-		{http.MethodGet, "/api/v1/observability/evaluators/polite", nil, http.StatusOK, ""},
-		{http.MethodPut, "/api/v1/observability/evaluators/polite", map[string]any{"description": "Polite answers"}, http.StatusOK, observability.EvaluatorUpdate},
+		{http.MethodGet, "/api/v2/observability/evaluators", nil, http.StatusOK, ""},
+		{http.MethodPost, "/api/v2/observability/evaluators", map[string]any{"displayName": "Polite", "type": "llm_judge", "level": "trace", "source": "Is it polite? {trace.output}"}, http.StatusCreated, observability.EvaluatorCreate},
+		{http.MethodGet, "/api/v2/observability/evaluators/polite", nil, http.StatusOK, ""},
+		{http.MethodPut, "/api/v2/observability/evaluators/polite", map[string]any{"description": "Polite answers"}, http.StatusOK, observability.EvaluatorUpdate},
 		{http.MethodPost, evalMonitors + evalProject, map[string]any{
 			"name": "quality", "displayName": "Quality", "type": "future",
 			"evaluators": []any{map[string]any{"identifier": "polite", "displayName": "Polite"}, map[string]any{"identifier": "accuracy", "displayName": "Accuracy"}},
@@ -105,9 +105,9 @@ func TestObservabilityEvaluationRoutes(t *testing.T) {
 		{http.MethodPost, evalMonitor("/start"), nil, http.StatusOK, "observability:monitor:start"},
 		{http.MethodPost, evalMonitor("/runs/" + rerun + "/rerun"), nil, http.StatusAccepted, "observability:monitor:rerun"},
 		{http.MethodDelete, evalMonitor(""), nil, http.StatusNoContent, observability.MonitorDelete},
-		{http.MethodDelete, "/api/v1/observability/evaluators/polite", nil, http.StatusNoContent, observability.EvaluatorDelete},
-		{http.MethodPut, "/api/v1/observability/judge-connection", map[string]any{"baseUrl": "http://fake-llm:8080/v1", "model": "small"}, http.StatusOK, "observability:judge:set"},
-		{http.MethodGet, "/api/v1/observability/judge-connection", nil, http.StatusOK, ""},
+		{http.MethodDelete, "/api/v2/observability/evaluators/polite", nil, http.StatusNoContent, observability.EvaluatorDelete},
+		{http.MethodPut, "/api/v2/observability/judge-connection", map[string]any{"baseUrl": "http://fake-llm:8080/v1", "model": "small"}, http.StatusOK, "observability:judge:set"},
+		{http.MethodGet, "/api/v2/observability/judge-connection", nil, http.StatusOK, ""},
 	}
 	for _, r := range routes {
 		code, body := w.call(t, w.as(w.a, evaluationScopes...), r.method, r.path, r.body)
@@ -155,7 +155,7 @@ func TestObservabilityEvaluationIsolation(t *testing.T) {
 	w.withAgents(t)
 	w.addAgent(t, w.a, "onlya", "onlyabot")
 	a, b := w.as(w.a, evaluationScopes...), w.as(w.b, evaluationScopes...)
-	onlyA := "/api/v1/observability/agents/onlyabot/monitors"
+	onlyA := "/api/v2/observability/agents/onlyabot/monitors"
 	accuracy := map[string]any{
 		"name": "mine", "displayName": "Mine", "type": "future",
 		"evaluators": []any{map[string]any{"identifier": "accuracy", "displayName": "Accuracy"}},
@@ -163,7 +163,7 @@ func TestObservabilityEvaluationIsolation(t *testing.T) {
 	code, body := w.call(t, a, http.MethodPost, onlyA+"?project=onlya", accuracy)
 	require.Equal(t, http.StatusCreated, code, string(body))
 
-	code, body = w.call(t, a, http.MethodPost, "/api/v1/observability/evaluators", map[string]any{"identifier": "secret", "displayName": "Secret", "type": "code", "level": "trace", "source": "def evaluate(trace):\n    return 1"})
+	code, body = w.call(t, a, http.MethodPost, "/api/v2/observability/evaluators", map[string]any{"identifier": "secret", "displayName": "Secret", "type": "code", "level": "trace", "source": "def evaluate(trace):\n    return 1"})
 	require.Equal(t, http.StatusCreated, code, string(body))
 	code, body = w.call(t, a, http.MethodPost, evalMonitors+evalProject, map[string]any{
 		"name": "quality", "displayName": "Quality", "type": "future",
@@ -173,25 +173,25 @@ func TestObservabilityEvaluationIsolation(t *testing.T) {
 	var made observability.MonitorResponse
 	require.NoError(t, json.Unmarshal(body, &made))
 	assert.Equal(t, w.a.agentID, made.AgentID)
-	code, body = w.call(t, a, http.MethodPut, "/api/v1/observability/judge-connection", map[string]any{"baseUrl": "http://fake-llm:8080/v1", "model": "small"})
+	code, body = w.call(t, a, http.MethodPut, "/api/v2/observability/judge-connection", map[string]any{"baseUrl": "http://fake-llm:8080/v1", "model": "small"})
 	require.Equal(t, http.StatusOK, code, string(body))
 
 	for _, r := range []evalRoute{
-		{method: http.MethodGet, path: "/api/v1/observability/evaluators/secret", want: http.StatusNotFound},
-		{method: http.MethodPut, path: "/api/v1/observability/evaluators/secret", body: map[string]any{"source": "def evaluate(trace):\n    return 0"}, want: http.StatusNotFound},
-		{method: http.MethodDelete, path: "/api/v1/observability/evaluators/secret", want: http.StatusNotFound},
+		{method: http.MethodGet, path: "/api/v2/observability/evaluators/secret", want: http.StatusNotFound},
+		{method: http.MethodPut, path: "/api/v2/observability/evaluators/secret", body: map[string]any{"source": "def evaluate(trace):\n    return 0"}, want: http.StatusNotFound},
+		{method: http.MethodDelete, path: "/api/v2/observability/evaluators/secret", want: http.StatusNotFound},
 		{method: http.MethodGet, path: evalMonitor(""), want: http.StatusNotFound},
 		{method: http.MethodPatch, path: evalMonitor(""), body: map[string]any{"displayName": "Mine"}, want: http.StatusNotFound},
 		{method: http.MethodPost, path: evalMonitor("/stop"), want: http.StatusNotFound},
 		{method: http.MethodDelete, path: evalMonitor(""), want: http.StatusNotFound},
-		{method: http.MethodGet, path: "/api/v1/observability/judge-connection", want: http.StatusNotFound},
+		{method: http.MethodGet, path: "/api/v2/observability/judge-connection", want: http.StatusNotFound},
 		// orgB can't name orgA's evaluator in its own monitor.
 		{method: http.MethodPost, path: evalMonitors + evalProject, body: map[string]any{
 			"name": "borrow", "displayName": "Borrow", "type": "future",
 			"evaluators": []any{map[string]any{"identifier": "secret", "displayName": "Secret"}},
 		}, want: http.StatusBadRequest},
 		// Names orgB doesn't have are not found, whoever has them.
-		{method: http.MethodGet, path: "/api/v1/observability/agents/nosuch/monitors" + evalProject, want: http.StatusNotFound},
+		{method: http.MethodGet, path: "/api/v2/observability/agents/nosuch/monitors" + evalProject, want: http.StatusNotFound},
 		{method: http.MethodGet, path: evalMonitors + "?project=nosuch", want: http.StatusNotFound},
 		{method: http.MethodGet, path: onlyA + "?project=onlya", want: http.StatusNotFound},
 		{method: http.MethodPost, path: onlyA + "?project=onlya", body: accuracy, want: http.StatusNotFound},
@@ -205,7 +205,7 @@ func TestObservabilityEvaluationIsolation(t *testing.T) {
 	}
 
 	var list observability.EvaluatorListResponse
-	code, body = w.call(t, b, http.MethodGet, "/api/v1/observability/evaluators?source=custom", nil)
+	code, body = w.call(t, b, http.MethodGet, "/api/v2/observability/evaluators?source=custom", nil)
 	require.Equal(t, http.StatusOK, code, string(body))
 	require.NoError(t, json.Unmarshal(body, &list))
 	assert.Empty(t, list.Evaluators)
@@ -256,23 +256,23 @@ func TestObservabilityEvaluationCodeNeedsItsPermission(t *testing.T) {
 	admin, lead := w.as(w.a, evaluationScopes...), w.as(w.a, noCodeScopes...)
 	code := map[string]any{"identifier": "short", "displayName": "Short", "type": "code", "level": "trace", "source": "def evaluate(trace):\n    return 1"}
 
-	status, body := w.call(t, lead, http.MethodPost, "/api/v1/observability/evaluators", code)
+	status, body := w.call(t, lead, http.MethodPost, "/api/v2/observability/evaluators", code)
 	assert.Equal(t, http.StatusForbidden, status, string(body))
 	assert.Contains(t, string(body), "amp:"+observability.EvaluatorWriteCode)
-	status, body = w.call(t, lead, http.MethodPost, "/api/v1/observability/evaluators", map[string]any{"displayName": "Kind", "type": "llm_judge", "level": "trace", "source": "Is it kind? {trace.output}"})
+	status, body = w.call(t, lead, http.MethodPost, "/api/v2/observability/evaluators", map[string]any{"displayName": "Kind", "type": "llm_judge", "level": "trace", "source": "Is it kind? {trace.output}"})
 	assert.Equal(t, http.StatusCreated, status, string(body))
 
-	status, body = w.call(t, admin, http.MethodPost, "/api/v1/observability/evaluators", code)
+	status, body = w.call(t, admin, http.MethodPost, "/api/v2/observability/evaluators", code)
 	require.Equal(t, http.StatusCreated, status, string(body))
-	status, body = w.call(t, lead, http.MethodPut, "/api/v1/observability/evaluators/short", map[string]any{"source": "def evaluate(trace):\n    return 0"})
+	status, body = w.call(t, lead, http.MethodPut, "/api/v2/observability/evaluators/short", map[string]any{"source": "def evaluate(trace):\n    return 0"})
 	assert.Equal(t, http.StatusForbidden, status, string(body))
-	status, body = w.call(t, lead, http.MethodPut, "/api/v1/observability/evaluators/kind", map[string]any{"source": "Is it kinder? {trace.output}"})
+	status, body = w.call(t, lead, http.MethodPut, "/api/v2/observability/evaluators/kind", map[string]any{"source": "Is it kinder? {trace.output}"})
 	assert.Equal(t, http.StatusOK, status, string(body))
-	status, body = w.call(t, lead, http.MethodDelete, "/api/v1/observability/evaluators/short", nil)
+	status, body = w.call(t, lead, http.MethodDelete, "/api/v2/observability/evaluators/short", nil)
 	assert.Equal(t, http.StatusForbidden, status, string(body))
-	status, body = w.call(t, lead, http.MethodPost, "/api/v1/observability/evaluators", map[string]any{"displayName": "Gentle", "type": "llm_judge", "level": "trace", "source": "Is it gentle? {trace.output}"})
+	status, body = w.call(t, lead, http.MethodPost, "/api/v2/observability/evaluators", map[string]any{"displayName": "Gentle", "type": "llm_judge", "level": "trace", "source": "Is it gentle? {trace.output}"})
 	require.Equal(t, http.StatusCreated, status, string(body))
-	status, body = w.call(t, lead, http.MethodDelete, "/api/v1/observability/evaluators/gentle", nil)
+	status, body = w.call(t, lead, http.MethodDelete, "/api/v2/observability/evaluators/gentle", nil)
 	assert.Equal(t, http.StatusNoContent, status, string(body))
 
 	monitor := func(evals ...map[string]any) map[string]any {
@@ -293,10 +293,10 @@ func TestObservabilityEvaluationCodeNeedsItsPermission(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, string(body))
 
 	// An evaluator a monitor uses keeps its settings and can't be deleted.
-	status, body = w.call(t, admin, http.MethodPut, "/api/v1/observability/evaluators/kind",
+	status, body = w.call(t, admin, http.MethodPut, "/api/v2/observability/evaluators/kind",
 		map[string]any{"configSchema": []any{map[string]any{"key": "tone", "type": "string", "description": "", "required": true}}})
 	assert.Equal(t, http.StatusConflict, status, string(body))
-	status, body = w.call(t, admin, http.MethodDelete, "/api/v1/observability/evaluators/kind", nil)
+	status, body = w.call(t, admin, http.MethodDelete, "/api/v2/observability/evaluators/kind", nil)
 	assert.Equal(t, http.StatusConflict, status, string(body))
 }
 
@@ -341,15 +341,15 @@ func TestObservabilityEvaluationAudit(t *testing.T) {
 	source := "def evaluate(trace):\n    return 0.5  # marker-in-source"
 	body := map[string]any{"identifier": "half", "displayName": "Half", "type": "code", "level": "trace", "source": source}
 
-	status, _ := w.call(t, lead, http.MethodPost, "/api/v1/observability/evaluators", body)
+	status, _ := w.call(t, lead, http.MethodPost, "/api/v2/observability/evaluators", body)
 	require.Equal(t, http.StatusForbidden, status)
-	status, _ = w.call(t, admin, http.MethodPost, "/api/v1/observability/evaluators", body)
+	status, _ = w.call(t, admin, http.MethodPost, "/api/v2/observability/evaluators", body)
 	require.Equal(t, http.StatusCreated, status)
-	status, _ = w.call(t, admin, http.MethodPut, "/api/v1/observability/evaluators/half", map[string]any{"displayName": "Half score"})
+	status, _ = w.call(t, admin, http.MethodPut, "/api/v2/observability/evaluators/half", map[string]any{"displayName": "Half score"})
 	require.Equal(t, http.StatusOK, status)
-	status, _ = w.call(t, lead, http.MethodDelete, "/api/v1/observability/evaluators/half", nil)
+	status, _ = w.call(t, lead, http.MethodDelete, "/api/v2/observability/evaluators/half", nil)
 	require.Equal(t, http.StatusForbidden, status)
-	status, _ = w.call(t, admin, http.MethodDelete, "/api/v1/observability/evaluators/half", nil)
+	status, _ = w.call(t, admin, http.MethodDelete, "/api/v2/observability/evaluators/half", nil)
 	require.Equal(t, http.StatusNoContent, status)
 
 	created, deleted := rec.outcomes("observability:evaluator:create"), rec.outcomes("observability:evaluator:delete")
@@ -379,7 +379,7 @@ func TestObservabilityJudgeConnection(t *testing.T) {
 	w := newObsWorld(t)
 	w = w.restart(observability.Name)
 	key := "judge-" + uuid.NewString()
-	const path = "/api/v1/observability/judge-connection"
+	const path = "/api/v2/observability/judge-connection"
 	body := map[string]any{"baseUrl": "https://llm.example.com/v1", "model": "gpt-4o-mini", "apiKey": key}
 	admin, noJudge := w.as(w.a, evaluationScopes...), w.as(w.a, noCodeScopes...)
 
@@ -436,7 +436,7 @@ func TestObservabilityAgentDeleteDeletesItsMonitors(t *testing.T) {
 	deletedA := map[string]string{w.a.id: w.a.agentID}
 	deletedBoth := map[string]string{w.a.id: w.a.agentID, w.b.id: w.b.agentID}
 
-	code, body := w.call(t, w.a.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
+	code, body := w.call(t, w.a.full, http.MethodDelete, "/api/v2/agents/"+obsAgent+"?project="+obsProject, nil)
 	require.Equal(t, http.StatusNoContent, code, string(body))
 	assert.Zero(t, count("mod_observability_monitors", w.a.id), "deleted in the agent's delete")
 	assert.Zero(t, count("mod_observability_monitor_evaluators", w.a.id))
@@ -447,7 +447,7 @@ func TestObservabilityAgentDeleteDeletesItsMonitors(t *testing.T) {
 
 	// With the module off, an agent's delete still deletes its monitors.
 	w = w.restart()
-	code, body = w.call(t, w.b.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
+	code, body = w.call(t, w.b.full, http.MethodDelete, "/api/v2/agents/"+obsAgent+"?project="+obsProject, nil)
 	require.Equal(t, http.StatusNoContent, code, string(body))
 	assert.Zero(t, count("mod_observability_monitors", w.b.id), "deleted while the module is off")
 	assert.Zero(t, count("mod_observability_monitor_evaluators", w.b.id))

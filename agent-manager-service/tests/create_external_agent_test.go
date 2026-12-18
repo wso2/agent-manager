@@ -78,7 +78,7 @@ func TestCreateExternalAgent(t *testing.T) {
 		require.NoError(t, err)
 
 		// Send the request
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/agents", reqBody)
+		req := httptest.NewRequest(http.MethodPost, "/api/v2/agents", reqBody)
 		req.Header.Set("Content-Type", "application/json")
 
 		rr := httptest.NewRecorder()
@@ -310,7 +310,7 @@ func TestCreateExternalAgent(t *testing.T) {
 			require.NoError(t, err)
 
 			// Send the request
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/agents", reqBody)
+			req := httptest.NewRequest(http.MethodPost, "/api/v2/agents", reqBody)
 			req.Header.Set("Content-Type", "application/json")
 
 			rr := httptest.NewRecorder()

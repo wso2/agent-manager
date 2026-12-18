@@ -57,7 +57,7 @@ func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 			raw, err = json.Marshal(body)
 			require.NoError(t, err)
 		}
-		req := httptest.NewRequest(method, "/api/v1"+path, bytes.NewReader(raw))
+		req := httptest.NewRequest(method, "/api/v2"+path, bytes.NewReader(raw))
 		req.Header.Set("Content-Type", "application/json")
 		rr := httptest.NewRecorder()
 		app.ServeHTTP(rr, req)
@@ -80,7 +80,7 @@ func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 		Status: aihub.PortalStatusActive,
 	}, nil))
 	call(http.MethodPost, "/mcp-servers", map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpServer",
+		"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "McpServer",
 		"metadata": map[string]any{"name": server},
 		"spec": map[string]any{
 			"displayName": "Server", "upstream": map[string]any{"url": "https://1.1.1.1/mcp"},
@@ -88,7 +88,7 @@ func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 		},
 	}, http.StatusCreated)
 	call(http.MethodPost, "/mcp-proxies", map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpProxy",
+		"apiVersion": "acp.choreolabs.com/v1alpha1", "kind": "McpProxy",
 		"metadata": map[string]any{"name": proxy},
 		"spec": map[string]any{
 			"displayName": "Proxy", "version": "v1.0", "context": "/" + proxy, "mcpServer": server,
@@ -105,7 +105,7 @@ func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 		t.Helper()
 		raw, err := json.Marshal(map[string]any{"displayName": "Weather", "version": version})
 		require.NoError(t, err)
-		req := httptest.NewRequest(http.MethodPut, "/api/v1"+base+"/draft", bytes.NewReader(raw))
+		req := httptest.NewRequest(http.MethodPut, "/api/v2"+base+"/draft", bytes.NewReader(raw))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set(header, revision)
 		rr := httptest.NewRecorder()

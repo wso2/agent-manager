@@ -106,23 +106,23 @@ func newCoreWorld(t *testing.T) coreWorld {
 
 // path is an API path; the organization comes from the caller's token.
 func (w coreWorld) path(format string, a ...any) string {
-	return "/api/v1" + fmt.Sprintf(format, a...)
+	return "/api/v2" + fmt.Sprintf(format, a...)
 }
 
 // orgPath is a retired API path under the world's organization.
 func (w coreWorld) orgPath(format string, a ...any) string {
-	return "/api/v1/orgs/" + w.handle + fmt.Sprintf(format, a...)
+	return "/api/v2/orgs/" + w.handle + fmt.Sprintf(format, a...)
 }
 
 // projectsPath is a project API path; the organization comes from the caller's token.
 func projectsPath(format string, a ...any) string {
-	return "/api/v1/projects" + fmt.Sprintf(format, a...)
+	return "/api/v2/projects" + fmt.Sprintf(format, a...)
 }
 
 // projectDocument is a Project document body.
 func projectDocument(name, displayName string, description *string) apiv2.ProjectDocument {
 	return apiv2.ProjectDocument{
-		ApiVersion: "ai-control-plane.choreolabs.com/v1",
+		ApiVersion: "acp.choreolabs.com/v1alpha1",
 		Kind:       "Project",
 		Metadata:   apiv2.DocumentMetadata{Name: name},
 		Spec:       apiv2.ProjectSpec{DisplayName: displayName, Description: description},
@@ -131,7 +131,7 @@ func projectDocument(name, displayName string, description *string) apiv2.Projec
 
 // agentsPath is an agent API path; the organization comes from the caller's token.
 func agentsPath(format string, a ...any) string {
-	return "/api/v1/agents" + fmt.Sprintf(format, a...)
+	return "/api/v2/agents" + fmt.Sprintf(format, a...)
 }
 
 // call sends body (marshalled unless it is a string) and returns the status

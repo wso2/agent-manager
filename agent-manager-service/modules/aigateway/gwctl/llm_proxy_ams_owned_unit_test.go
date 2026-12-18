@@ -62,8 +62,8 @@ func TestLLMProxyMutatingRoutes_RefuseAgentOrMonitorProxy(t *testing.T) {
 		},
 		{
 			name: "update", method: http.MethodPut,
-			body: `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProxy",` +
-				`"metadata":{"name":"agent-llm-proxy","annotations":{"ai-control-plane.choreolabs.com/project-id":"checkout"}},"spec":{"provider":"p","version":"v1"}}`,
+			body: `{"apiVersion":"acp.choreolabs.com/v1alpha1","kind":"LlmProxy",` +
+				`"metadata":{"name":"agent-llm-proxy","annotations":{"acp.choreolabs.com/project-id":"checkout"}},"spec":{"provider":"p","version":"v1"}}`,
 			call: func(_ LLMProxyDeploymentController, l LLMController, w http.ResponseWriter, r *http.Request) {
 				l.UpdateLLMProxy(w, r)
 			},

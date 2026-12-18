@@ -120,7 +120,7 @@ func TestImportedProviderAPIKeysAllowed(t *testing.T) {
 
 func TestDetachedProviderGatewayConfigEditableAndCleaned(t *testing.T) {
 	a, handle, id := importedProviderWithID(t)
-	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/detach", nil), http.StatusOK)
+	expect(t, a.raw(http.MethodPost, "/api/v2/llm-providers/"+handle+"/detach", nil), http.StatusOK)
 
 	rec := a.do(http.MethodPut, llmProviderGatewayConfigPath(handle), map[string]any{"context": "/" + handle})
 
@@ -153,9 +153,9 @@ func teardownGateways(t *testing.T, a *intAPI, providerID string) []string {
 
 func TestDeleteDetachedProviderSendsNoEventToItsGateway(t *testing.T) {
 	a, handle, id := importedProviderWithID(t)
-	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/detach", nil), http.StatusOK)
+	expect(t, a.raw(http.MethodPost, "/api/v2/llm-providers/"+handle+"/detach", nil), http.StatusOK)
 
-	rec := a.raw(http.MethodDelete, "/api/v1/llm-providers/"+handle, nil)
+	rec := a.raw(http.MethodDelete, "/api/v2/llm-providers/"+handle, nil)
 
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	assert.NotContains(t, teardownGateways(t, a, id), a.gateway.UUID.String(), "the importing gateway gets no delete")
@@ -167,14 +167,14 @@ func TestDeleteDetachedProviderSendsNoEventToItsGateway(t *testing.T) {
 	_, again := pushProvider(t, a, handle, time.Now().UTC().Truncate(time.Second))
 	require.Empty(t, again.Error)
 	require.NotEmpty(t, again.ID, "%+v", again)
-	doc := expect(t, a.raw(http.MethodGet, "/api/v1/llm-providers/"+handle, nil), http.StatusOK)
+	doc := expect(t, a.raw(http.MethodGet, "/api/v2/llm-providers/"+handle, nil), http.StatusOK)
 	status, _ := doc["status"].(map[string]any)
 	assert.NotNil(t, status["managed"], "document: %v", doc)
 }
 
 func TestDeleteProviderAfterLearnedDetachSendsNoEventToItsGateway(t *testing.T) {
 	a, handle, id := importedProviderWithID(t)
-	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/detach", nil), http.StatusOK)
+	expect(t, a.raw(http.MethodPost, "/api/v2/llm-providers/"+handle+"/detach", nil), http.StatusOK)
 	// A guarded edit makes the module learn of the detach and drop the import placement.
 	require.Equal(t, http.StatusOK, a.do(http.MethodPut, llmProviderGatewayConfigPath(handle), map[string]any{"context": "/" + handle}).Code)
 	var placements int64
@@ -185,7 +185,7 @@ func TestDeleteProviderAfterLearnedDetachSendsNoEventToItsGateway(t *testing.T) 
 	require.NoError(t, a.db.Raw(`SELECT is_active FROM mod_ai_gateway_gateways WHERE id = ?`, a.gateway.UUID).Scan(&active).Error)
 	require.True(t, active)
 
-	rec := a.raw(http.MethodDelete, "/api/v1/llm-providers/"+handle, nil)
+	rec := a.raw(http.MethodDelete, "/api/v2/llm-providers/"+handle, nil)
 
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	assert.NotContains(t, teardownGateways(t, a, id), a.gateway.UUID.String(), "the importing gateway gets no delete")
@@ -195,13 +195,13 @@ func TestDeleteDetachedTemplateHandsBack(t *testing.T) {
 	a := newINTAPI(t)
 	handle := unique("tpl")
 	pushTemplate(t, a, handle)
-	expect(t, a.raw(http.MethodPost, "/api/v1/llm-provider-templates/"+handle+"/detach", nil), http.StatusOK)
+	expect(t, a.raw(http.MethodPost, "/api/v2/llm-provider-templates/"+handle+"/detach", nil), http.StatusOK)
 	other := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
 	for _, gw := range []uuid.UUID{a.gateway.UUID, other.UUID} {
 		require.NoError(t, gwrepo.NewGatewayImportRepo(a.db).RefuseTemplate(context.Background(), nil, a.org, gw, handle))
 	}
 
-	rec := a.raw(http.MethodDelete, "/api/v1/llm-provider-templates/"+handle, nil)
+	rec := a.raw(http.MethodDelete, "/api/v2/llm-provider-templates/"+handle, nil)
 
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	var claims, refused int64
@@ -211,7 +211,7 @@ func TestDeleteDetachedTemplateHandsBack(t *testing.T) {
 	assert.Zero(t, refused, "the refusals of both gateways are cleared")
 	again := pushTemplate(t, a, handle)
 	require.Empty(t, again.Error, "%+v", again)
-	doc := expect(t, a.raw(http.MethodGet, "/api/v1/llm-provider-templates/"+handle, nil), http.StatusOK)
+	doc := expect(t, a.raw(http.MethodGet, "/api/v2/llm-provider-templates/"+handle, nil), http.StatusOK)
 	status, _ := doc["status"].(map[string]any)
 	assert.NotNil(t, status["managed"], "managed again: %v", doc)
 }
@@ -219,7 +219,7 @@ func TestDeleteDetachedTemplateHandsBack(t *testing.T) {
 func TestManagedProviderDeleteRefusedByCore(t *testing.T) {
 	a, handle := importedProvider(t)
 
-	body := expect(t, a.raw(http.MethodDelete, "/api/v1/llm-providers/"+handle, nil), http.StatusConflict)
+	body := expect(t, a.raw(http.MethodDelete, "/api/v2/llm-providers/"+handle, nil), http.StatusConflict)
 
 	assert.Equal(t, "MANAGED_BY_MODULE", body["code"])
 }

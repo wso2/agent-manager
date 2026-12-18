@@ -34,7 +34,7 @@ import (
 // agConfigDoc is a config document of kind for the test agent in its project.
 func agConfigDoc(kind, name string, spec map[string]any) map[string]any {
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1alpha1",
 		"kind":       kind,
 		"metadata":   map[string]any{"name": name, "annotations": agAnnotations(agProject, agAgent)},
 		"spec":       spec,
@@ -45,10 +45,10 @@ func agConfigDoc(kind, name string, spec map[string]any) map[string]any {
 func agAnnotations(project, agent string) map[string]any {
 	annotations := map[string]any{}
 	if project != "" {
-		annotations["ai-control-plane.choreolabs.com/project-id"] = project
+		annotations["acp.choreolabs.com/project-id"] = project
 	}
 	if agent != "" {
-		annotations["ai-control-plane.choreolabs.com/agent"] = agent
+		annotations["acp.choreolabs.com/agent"] = agent
 	}
 	return annotations
 }
@@ -106,8 +106,8 @@ func TestAGRoutesModelConfigLifecycle(t *testing.T) {
 	assert.Equal(t, "AgentModelConfig", created["kind"])
 	assert.Equal(t, "chat", agPart(t, created, "metadata")["name"])
 	annotations := agPart(t, agPart(t, created, "metadata"), "annotations")
-	assert.Equal(t, agProject, annotations["ai-control-plane.choreolabs.com/project-id"])
-	assert.Equal(t, agAgent, annotations["ai-control-plane.choreolabs.com/agent"], "the document names the agent in the path")
+	assert.Equal(t, agProject, annotations["acp.choreolabs.com/project-id"])
+	assert.Equal(t, agAgent, annotations["acp.choreolabs.com/agent"], "the document names the agent in the path")
 	spec := agPart(t, created, "spec")
 	assert.Equal(t, "agprov", spec["provider"])
 	assert.Len(t, spec["environmentVariables"], 2)
@@ -205,7 +205,7 @@ func TestAGRoutesModelConfigCreateRejections(t *testing.T) {
 		{"malformed json", agAgentPath("/model-configs"), "{", http.StatusBadRequest, "Invalid request body"},
 		{"no project", "/agents/" + agAgent + "/model-configs", agModelConfigBody("x", "agprov"), http.StatusBadRequest, "project query parameter is required"},
 		{"other project", agAgentPath("/model-configs"), otherProject, http.StatusBadRequest, "project must match"},
-		{"no agent annotation", agAgentPath("/model-configs"), noAgent, http.StatusBadRequest, `metadata.annotations["ai-control-plane.choreolabs.com/agent"] is required`},
+		{"no agent annotation", agAgentPath("/model-configs"), noAgent, http.StatusBadRequest, `metadata.annotations["acp.choreolabs.com/agent"] is required`},
 		{"other agent", agAgentPath("/model-configs"), otherAgent, http.StatusBadRequest, "agent must match the agent in the path"},
 		{"invalid name", agAgentPath("/model-configs"), agModelConfigBody("bad/name", "agprov"), http.StatusBadRequest, "invalid characters"},
 		{"wrong kind", agAgentPath("/model-configs"), wrongKind, http.StatusBadRequest, `kind must be "AgentModelConfig"`},
@@ -482,7 +482,7 @@ func TestAGRoutesMCPConfigUpdate(t *testing.T) {
 		{"malformed json", "{", http.StatusBadRequest, "Invalid request body"},
 		{"invalid name", agMCPConfigBody("bad/name", "first"), http.StatusBadRequest, "invalid characters"},
 		{"other project", otherProject, http.StatusBadRequest, "project must match"},
-		{"no agent annotation", noAgent, http.StatusBadRequest, `metadata.annotations["ai-control-plane.choreolabs.com/agent"] is required`},
+		{"no agent annotation", noAgent, http.StatusBadRequest, `metadata.annotations["acp.choreolabs.com/agent"] is required`},
 		{"other agent", otherAgent, http.StatusBadRequest, "agent must match the agent in the path"},
 		{"unknown annotation", unknownAnnotation, http.StatusBadRequest, "team not supported"},
 		{"no proxy", agConfigDoc("AgentMcpConfig", "tools", map[string]any{"configuration": map[string]any{}}), http.StatusBadRequest, "spec.proxyName is required"},

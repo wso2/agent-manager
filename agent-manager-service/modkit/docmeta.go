@@ -28,13 +28,13 @@ import (
 // project's handle. The key sits under the same domain as the documents' apiVersion, because the project is a
 // control-plane concept, not a gateway one. The core and the modules share the document shape, so the key lives here
 // with the rest of the contract.
-const AnnotationProjectID = "ai-control-plane.choreolabs.com/project-id"
+const AnnotationProjectID = "acp.choreolabs.com/project-id"
 
 // AnnotationAgent is the document annotation that names the agent a document belongs to. Its value is the agent's
 // handle (the agent document's metadata.name, and agentName in the routes), not its display name, the same kind of
 // value AnnotationProjectID holds. The key is not "agent-id", as that would read as the agent's UUID (metadata.uid).
 // Only kinds that live under an agent carry it; the others refuse it.
-const AnnotationAgent = "ai-control-plane.choreolabs.com/agent"
+const AnnotationAgent = "acp.choreolabs.com/agent"
 
 // ProjectOf returns the project handle a document's annotations name, or "" when they name none.
 func ProjectOf(annotations *map[string]string) string {

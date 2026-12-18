@@ -34,14 +34,14 @@ func TestObservabilityModuleSwitchesOffAndOn(t *testing.T) {
 	w = w.restart(observability.Name)
 	w.withAgents(t)
 	credential := w.credential(t)
-	code, body := w.call(t, w.b.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
+	code, body := w.call(t, w.b.full, http.MethodDelete, "/api/v2/agents/"+obsAgent+"?project="+obsProject, nil)
 	require.Equal(t, http.StatusNoContent, code, string(body))
 	waiting := map[string]string{w.b.id: w.b.agentID}
 	eventually(t, "the agent's message waiting", func() bool { return len(w.waitingDeletes(t)) == 1 })
 
 	results := func() map[string]any {
 		out := map[string]any{"channel": w.channelStatus(t, "Bearer "+credential), "waiting": w.waitingDeletes(t)}
-		code, body := w.call(t, w.a.full, http.MethodGet, "/api/v1/observability/setup", nil)
+		code, body := w.call(t, w.a.full, http.MethodGet, "/api/v2/observability/setup", nil)
 		out["setup"] = []any{code, string(body)}
 		return out
 	}

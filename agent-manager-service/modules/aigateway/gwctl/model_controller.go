@@ -226,7 +226,7 @@ func modelGatewayConfig(v *gwsvc.ModelGatewayView, warnings []string) apiv2.Mode
 	return out
 }
 
-// GetModelGatewayConfig handles GET /api/v1/models/{modelId}/gateway-config.
+// GetModelGatewayConfig handles GET /api/v2/models/{modelId}/gateway-config.
 func (c *modelController) GetModelGatewayConfig(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	v, err := c.svc.GetModelGateway(ctx, modkit.OrgID(ctx), r.PathValue(pathParamModelID))
@@ -237,7 +237,7 @@ func (c *modelController) GetModelGatewayConfig(w http.ResponseWriter, r *http.R
 	httpx.WriteSuccessResponse(w, http.StatusOK, modelGatewayConfig(v, nil))
 }
 
-// UpdateModelGatewayConfig handles PUT /api/v1/models/{modelId}/gateway-config. The body replaces the policies;
+// UpdateModelGatewayConfig handles PUT /api/v2/models/{modelId}/gateway-config. The body replaces the policies;
 // gateways, when given, is the placement, and when omitted the gateways the Model is on are redeployed.
 func (c *modelController) UpdateModelGatewayConfig(w http.ResponseWriter, r *http.Request) {
 	const op = "UpdateModelGatewayConfig"
@@ -299,7 +299,7 @@ func modelEndpointGatewayConfig(v *gwsvc.ModelEndpointGatewayView, warnings []st
 	return out
 }
 
-// GetModelEndpointGatewayConfig handles GET /api/v1/model-endpoints/{endpointId}/gateway-config.
+// GetModelEndpointGatewayConfig handles GET /api/v2/model-endpoints/{endpointId}/gateway-config.
 func (c *modelController) GetModelEndpointGatewayConfig(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	v, err := c.svc.GetEndpointGateway(ctx, modkit.OrgID(ctx), r.PathValue(pathParamEndpointID))
@@ -310,7 +310,7 @@ func (c *modelController) GetModelEndpointGatewayConfig(w http.ResponseWriter, r
 	httpx.WriteSuccessResponse(w, http.StatusOK, modelEndpointGatewayConfig(v, nil))
 }
 
-// UpdateModelEndpointGatewayConfig handles PUT /api/v1/model-endpoints/{endpointId}/gateway-config. The body replaces
+// UpdateModelEndpointGatewayConfig handles PUT /api/v2/model-endpoints/{endpointId}/gateway-config. The body replaces
 // the security, transformers and policies; gateways works as on a Model.
 func (c *modelController) UpdateModelEndpointGatewayConfig(w http.ResponseWriter, r *http.Request) {
 	const op = "UpdateModelEndpointGatewayConfig"
@@ -392,7 +392,7 @@ func deref(s *string) string {
 	return *s
 }
 
-// ListModelEndpointAPIKeys handles GET /api/v1/model-endpoints/{endpointId}/api-keys.
+// ListModelEndpointAPIKeys handles GET /api/v2/model-endpoints/{endpointId}/api-keys.
 func (c *modelController) ListModelEndpointAPIKeys(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	resp, err := c.keys.ListAPIKeys(ctx, modkit.OrgID(ctx), r.PathValue(pathParamEndpointID))
@@ -403,7 +403,7 @@ func (c *modelController) ListModelEndpointAPIKeys(w http.ResponseWriter, r *htt
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// CreateModelEndpointAPIKey handles POST /api/v1/model-endpoints/{endpointId}/api-keys.
+// CreateModelEndpointAPIKey handles POST /api/v2/model-endpoints/{endpointId}/api-keys.
 func (c *modelController) CreateModelEndpointAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var req apiv2.CreateLLMAPIKeyRequest
@@ -424,7 +424,7 @@ func (c *modelController) CreateModelEndpointAPIKey(w http.ResponseWriter, r *ht
 	httpx.WriteSuccessResponse(w, http.StatusCreated, resp)
 }
 
-// RotateModelEndpointAPIKey handles PUT /api/v1/model-endpoints/{endpointId}/api-keys/{keyName}.
+// RotateModelEndpointAPIKey handles PUT /api/v2/model-endpoints/{endpointId}/api-keys/{keyName}.
 func (c *modelController) RotateModelEndpointAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var req apiv2.RotateLLMAPIKeyRequest
@@ -440,7 +440,7 @@ func (c *modelController) RotateModelEndpointAPIKey(w http.ResponseWriter, r *ht
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// RevokeModelEndpointAPIKey handles DELETE /api/v1/model-endpoints/{endpointId}/api-keys/{keyName}.
+// RevokeModelEndpointAPIKey handles DELETE /api/v2/model-endpoints/{endpointId}/api-keys/{keyName}.
 func (c *modelController) RevokeModelEndpointAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if err := c.keys.RevokeUserAPIKey(ctx, modkit.OrgID(ctx), r.PathValue(pathParamEndpointID), r.PathValue("keyName")); err != nil {
@@ -451,7 +451,7 @@ func (c *modelController) RevokeModelEndpointAPIKey(w http.ResponseWriter, r *ht
 }
 
 // [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
-// // ListModelConsumers handles GET /api/v1/models/{modelId}/consumers: the agent model configurations bound to it.
+// // ListModelConsumers handles GET /api/v2/models/{modelId}/consumers: the agent model configurations bound to it.
 // func (c *modelController) ListModelConsumers(w http.ResponseWriter, r *http.Request) {
 // 	ctx := r.Context()
 // 	consumers, err := c.svc.ListModelConsumers(ctx, modkit.OrgID(ctx), r.PathValue(pathParamModelID))

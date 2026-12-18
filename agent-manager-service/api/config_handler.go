@@ -31,7 +31,7 @@ import (
 
 // registerConfigRoutes registers the unauthenticated service-configuration
 // discovery endpoint. It is registered without a method in the pattern
-// (rather than "GET /api/v1/config") because the Go 1.22 ServeMux would
+// (rather than "GET /api/v2/config") because the Go 1.22 ServeMux would
 // otherwise auto-reject OPTIONS preflight requests with a 405 before the
 // CORS middleware ever runs, breaking cross-origin GETs from the console/CLI.
 // Method enforcement is done inside the handler instead.
@@ -43,7 +43,7 @@ func registerConfigRoutes(mux *http.ServeMux, modules func() []string) {
 	if v, err := strconv.ParseBool(strings.TrimSpace(config.Value(config.ModuleConfigKey("ai-gateway", "COST_MANAGEMENT_ENABLED")))); err == nil {
 		costOn = v
 	}
-	mux.Handle("/api/v1/config", corsWrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("/api/v2/config", corsWrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return

@@ -148,7 +148,7 @@ func TestGatewayRoutesAreAudited(t *testing.T) {
 	}
 }
 
-// TestAIHubRoutesAreAudited holds the AI Hub's routes to the same invariant: its plans API under /api/v1,
+// TestAIHubRoutesAreAudited holds the AI Hub's routes to the same invariant: its plans API under /api/v2,
 // and the developer portal's plan webhook on the internal server, recorded as ai_hub:portal:sync.
 func TestAIHubRoutesAreAudited(t *testing.T) {
 	m := aihub.Module()

@@ -51,7 +51,7 @@ func providersApp(t *testing.T) (http.Handler, string) {
 	return app, org
 }
 
-func providersPath(suffix string) string { return "/api/v1/llm-providers" + suffix }
+func providersPath(suffix string) string { return "/api/v2/llm-providers" + suffix }
 
 // providerDocument is an LLM provider document on template with the upstream
 // main (and sandbox, when not nil).
@@ -61,7 +61,7 @@ func providerDocument(handle, displayName, template string, main, sandbox map[st
 		upstream["sandbox"] = sandbox
 	}
 	return map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"apiVersion": "acp.choreolabs.com/v1alpha1",
 		"kind":       "LlmProvider",
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{

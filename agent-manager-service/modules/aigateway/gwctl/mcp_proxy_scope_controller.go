@@ -54,7 +54,7 @@ func NewMCPProxyScopeController(svc gwsvc.MCPProxyScopeService) MCPProxyScopeCon
 	return &mcpProxyScopeController{svc: svc}
 }
 
-// ListMCPProxyScopes handles GET /api/v1/mcp-proxies/{proxyId}/scopes.
+// ListMCPProxyScopes handles GET /api/v2/mcp-proxies/{proxyId}/scopes.
 func (c *mcpProxyScopeController) ListMCPProxyScopes(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -82,7 +82,7 @@ func (c *mcpProxyScopeController) ListMCPProxyScopes(w http.ResponseWriter, r *h
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
-// CreateMCPProxyScope handles POST /api/v1/mcp-proxies/{proxyId}/scopes.
+// CreateMCPProxyScope handles POST /api/v2/mcp-proxies/{proxyId}/scopes.
 func (c *mcpProxyScopeController) CreateMCPProxyScope(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -134,7 +134,7 @@ func (c *mcpProxyScopeController) CreateMCPProxyScope(w http.ResponseWriter, r *
 	httpx.WriteSuccessResponse(w, http.StatusCreated, gwconv.MCPProxyScopeDocument(result.ProxyHandle, result.Scope))
 }
 
-// UpdateMCPProxyScope handles PUT /api/v1/mcp-proxies/{proxyId}/scopes/{scopeAction}.
+// UpdateMCPProxyScope handles PUT /api/v2/mcp-proxies/{proxyId}/scopes/{scopeAction}.
 func (c *mcpProxyScopeController) UpdateMCPProxyScope(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -189,7 +189,7 @@ func (c *mcpProxyScopeController) UpdateMCPProxyScope(w http.ResponseWriter, r *
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.MCPProxyScopeDocument(result.ProxyHandle, result.Scope))
 }
 
-// DeleteMCPProxyScope handles DELETE /api/v1/mcp-proxies/{proxyId}/scopes/{scopeAction}.
+// DeleteMCPProxyScope handles DELETE /api/v2/mcp-proxies/{proxyId}/scopes/{scopeAction}.
 func (c *mcpProxyScopeController) DeleteMCPProxyScope(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)

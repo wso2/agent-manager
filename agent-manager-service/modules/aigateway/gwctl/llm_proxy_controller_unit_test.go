@@ -141,8 +141,8 @@ func (h *proxyHarness) call(
 }
 
 func proxyDocument(extraSpec string) string {
-	return `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProxy",` +
-		`"metadata":{"name":"px","annotations":{"ai-control-plane.choreolabs.com/project-id":"checkout"}},"spec":{"provider":"openai","version":"v1.0"` + extraSpec + `}}`
+	return `{"apiVersion":"acp.choreolabs.com/v1alpha1","kind":"LlmProxy",` +
+		`"metadata":{"name":"px","annotations":{"acp.choreolabs.com/project-id":"checkout"}},"spec":{"provider":"openai","version":"v1.0"` + extraSpec + `}}`
 }
 
 func TestGetLLMProxyFailures(t *testing.T) {
@@ -475,7 +475,7 @@ func allowAll() *gwsvc.Permissions {
 
 // Nothing may follow the budget in a request body.
 func TestDecodeBudgetKind_RefusesContentAfterTheBudget(t *testing.T) {
-	body := `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Budget","metadata":{"name":"team-cap"},` +
+	body := `{"apiVersion":"acp.choreolabs.com/v1alpha1","kind":"Budget","metadata":{"name":"team-cap"},` +
 		`"spec":{"displayName":"Team cap","limit":{"amount":"100","period":"month","action":"allow"}}}`
 	decode := func(body string) (bool, int) {
 		w := httptest.NewRecorder()
@@ -710,7 +710,7 @@ func (k *kindCapturingBudgets) Update(_ context.Context, _, _ string, kind apiv2
 	return &kind, nil
 }
 
-const budgetKindYAML = `apiVersion: ai-control-plane.choreolabs.com/v1
+const budgetKindYAML = `apiVersion: acp.choreolabs.com/v1alpha1
 kind: Budget
 metadata:
   name: api-platform-agents
@@ -727,7 +727,7 @@ status:
 `
 
 func TestBudgetController_TakesTheKindAsYAMLOrJSON(t *testing.T) {
-	json := `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Budget","metadata":{"name":"api-platform-agents"},` +
+	json := `{"apiVersion":"acp.choreolabs.com/v1alpha1","kind":"Budget","metadata":{"name":"api-platform-agents"},` +
 		`"spec":{"limit":{"amount":"100.00","period":"month","action":"block"}}}`
 	for _, tc := range []struct{ name, contentType, body string }{
 		{"yaml", "application/yaml", budgetKindYAML},

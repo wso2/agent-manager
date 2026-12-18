@@ -200,7 +200,7 @@ func TestAgentRoutesPublishStatus(t *testing.T) {
 		assert.Contains(t, body["viewUrl"], "/views/default/agent/triage")
 		if created {
 			require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-			assert.Equal(t, "/api/v1/ai-hubs/partners/agents/triage/publication?project=finance", w.Header().Get("Location"))
+			assert.Equal(t, "/api/v2/ai-hubs/partners/agents/triage/publication?project=finance", w.Header().Get("Location"))
 		} else {
 			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			assert.Empty(t, w.Header().Get("Location"))

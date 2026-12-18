@@ -53,7 +53,7 @@ func TestAPISurfaceResolvesOrgWithoutOrgNameInPattern(t *testing.T) {
 	rr := NewRouteRegistrar(http.NewServeMux(), stubResolver{}, nil)
 	claims := &jwtassertion.TokenClaims{Sub: "user-a", OuId: "01900000-0000-7000-8000-0000000000a1", OuHandle: "orga"}
 
-	status, ran, resolved, ok := orgResolutionProbe(t, rr, "GET /api/v1/agents", "/api/v1/agents", claims)
+	status, ran, resolved, ok := orgResolutionProbe(t, rr, "GET /api/v2/agents", "/api/v2/agents", claims)
 
 	if status != http.StatusOK || !ran {
 		t.Fatalf("want 200 and handler run, got %d ran=%v", status, ran)
@@ -71,7 +71,7 @@ func TestAPISurfaceRejectsMissingOrgWithoutOrgNameInPattern(t *testing.T) {
 	rr := NewRouteRegistrar(http.NewServeMux(), stubResolver{}, nil)
 	claims := &jwtassertion.TokenClaims{Sub: "user-a"}
 
-	status, ran, _, _ := orgResolutionProbe(t, rr, "GET /api/v1/agents", "/api/v1/agents", claims)
+	status, ran, _, _ := orgResolutionProbe(t, rr, "GET /api/v2/agents", "/api/v2/agents", claims)
 
 	if status != http.StatusForbidden {
 		t.Fatalf("a token with no org identity must be refused, got %d", status)

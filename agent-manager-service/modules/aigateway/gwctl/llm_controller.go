@@ -198,7 +198,7 @@ func writeTemplateConfigError(w http.ResponseWriter, r *http.Request, op string,
 	}
 }
 
-// GetLLMProviderTemplateGatewayConfig handles GET /api/v1/llm-provider-templates/{templateId}/gateway-config.
+// GetLLMProviderTemplateGatewayConfig handles GET /api/v2/llm-provider-templates/{templateId}/gateway-config.
 func (c *llmController) GetLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	cfg, err := c.templateConfigs.Get(ctx, modkit.OrgID(ctx), r.PathValue(gwutil.PathParamTemplateId))
@@ -209,7 +209,7 @@ func (c *llmController) GetLLMProviderTemplateGatewayConfig(w http.ResponseWrite
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateGatewayConfig(cfg))
 }
 
-// UpdateLLMProviderTemplateGatewayConfig handles PUT /api/v1/llm-provider-templates/{templateId}/gateway-config.
+// UpdateLLMProviderTemplateGatewayConfig handles PUT /api/v2/llm-provider-templates/{templateId}/gateway-config.
 func (c *llmController) UpdateLLMProviderTemplateGatewayConfig(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var body apiv2.LlmProviderTemplateGatewayConfig
@@ -261,7 +261,7 @@ func (c *llmController) placedGatewayHandles(ctx context.Context, ouID string, p
 	return handles, nil
 }
 
-// GetLLMProviderGatewayConfig handles GET /api/v1/llm-providers/{providerId}/gateway-config.
+// GetLLMProviderGatewayConfig handles GET /api/v2/llm-providers/{providerId}/gateway-config.
 func (c *llmController) GetLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
@@ -279,7 +279,7 @@ func (c *llmController) GetLLMProviderGatewayConfig(w http.ResponseWriter, r *ht
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderGatewayConfig(provider, gateways))
 }
 
-// UpdateLLMProviderGatewayConfig handles PUT /api/v1/llm-providers/{providerId}/gateway-config. The body replaces
+// UpdateLLMProviderGatewayConfig handles PUT /api/v2/llm-providers/{providerId}/gateway-config. The body replaces
 // the settings: an omitted or null one is cleared to its default. gateways, when given, is the placement; when
 // omitted the gateways the provider is placed on are redeployed with the new settings.
 func (c *llmController) UpdateLLMProviderGatewayConfig(w http.ResponseWriter, r *http.Request) {
@@ -392,7 +392,7 @@ func emitPlacementEvents(ctx context.Context, provider *gwmodels.LLMProvider, de
 	}
 }
 
-// ListAvailableLLMPolicies handles GET /api/v1/llm-providers/policies.
+// ListAvailableLLMPolicies handles GET /api/v2/llm-providers/policies.
 func (c *llmController) ListAvailableLLMPolicies(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -484,7 +484,7 @@ func listBounds(r *http.Request) (limit, offset int) {
 	return limit, offset
 }
 
-// ListLLMProviderConsumers handles GET /api/v1/llm-providers/{providerId}/consumers.
+// ListLLMProviderConsumers handles GET /api/v2/llm-providers/{providerId}/consumers.
 func (c *llmController) ListLLMProviderConsumers(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)

@@ -63,7 +63,7 @@ func TestCreateProject(t *testing.T) {
 		require.NoError(t, err)
 
 		// Send the create request
-		url := "/api/v1/projects"
+		url := "/api/v2/projects"
 		req := httptest.NewRequest(http.MethodPost, url, bytes.NewBuffer(body))
 		req.Header.Set("Content-Type", "application/json")
 
@@ -106,7 +106,7 @@ func TestCreateProject(t *testing.T) {
 			authMiddleware: authMiddleware,
 			wantStatus:     400,
 			wantErrMsg:     "Project name must contain only lowercase alphanumeric characters or '-'",
-			url:            "/api/v1/projects",
+			url:            "/api/v2/projects",
 			payload:        projectDocument("INVALID-PROJECT-NAME!", "Test Project", nil),
 			setupMock: func() *repomocks.PlatformRepositoryMock {
 				mock := apitestutils.CreateMockPlatformRepository()
@@ -121,7 +121,7 @@ func TestCreateProject(t *testing.T) {
 			authMiddleware: authMiddleware,
 			wantStatus:     409,
 			wantErrMsg:     "Project already exists",
-			url:            "/api/v1/projects",
+			url:            "/api/v2/projects",
 			payload:        projectDocument("existing-project", "Existing Project", stringPtr("")),
 			setupMock: func() *repomocks.PlatformRepositoryMock {
 				mock := apitestutils.CreateMockPlatformRepository()
@@ -142,7 +142,7 @@ func TestCreateProject(t *testing.T) {
 			},
 			wantStatus: 401,
 			wantErrMsg: "missing header: Authorization",
-			url:        "/api/v1/projects",
+			url:        "/api/v2/projects",
 			payload:    projectDocument("test-project", "Test Project", stringPtr("")),
 			setupMock: func() *repomocks.PlatformRepositoryMock {
 				mock := apitestutils.CreateMockPlatformRepository()
@@ -157,7 +157,7 @@ func TestCreateProject(t *testing.T) {
 			authMiddleware: authMiddleware,
 			wantStatus:     500,
 			wantErrMsg:     "Failed to create project",
-			url:            "/api/v1/projects",
+			url:            "/api/v2/projects",
 			payload:        projectDocument("failing-project", "Failing Project", stringPtr("")),
 			setupMock: func() *repomocks.PlatformRepositoryMock {
 				mock := apitestutils.CreateMockPlatformRepository()
