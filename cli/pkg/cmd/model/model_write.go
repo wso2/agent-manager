@@ -217,23 +217,38 @@ func applyModelFlags(o *ModelWriteOptions, spec *amsvc.ModelSpec, targets []amsv
 
 // keepAliases gives the new targets the aliases the kept routing may name: a
 // target whose provider and model the Model already has keeps that target's
-// alias, and a target whose model name is already used to route by gets an
-// alias made from its provider and name, as `amctl model init` makes one.
+// alias, or its bare name when it had none, and a target whose model name is
+// already used to route by gets an alias made from its provider and name, as
+// `amctl model init` makes one. Kept targets claim their names first, so a new
+// target never takes the bare name a kept one is routed by.
 func keepAliases(old, targets []amsvc.ModelTarget) []amsvc.ModelTarget {
 	aliasOf := map[[2]string]string{}
+	bare := map[[2]string]bool{}
 	for _, t := range old {
+		key := [2]string{t.Provider, t.Name}
 		if t.Alias != nil && *t.Alias != "" {
-			aliasOf[[2]string{t.Provider, t.Name}] = *t.Alias
+			aliasOf[key] = *t.Alias
+		} else {
+			bare[key] = true
 		}
 	}
 	out := make([]amsvc.ModelTarget, len(targets))
+	done := make([]bool, len(targets))
 	routed := map[string]bool{} // names the targets are routed by
 	for i, t := range targets {
-		if a, ok := aliasOf[[2]string{t.Provider, t.Name}]; ok {
+		key := [2]string{t.Provider, t.Name}
+		if a, ok := aliasOf[key]; ok {
 			t.Alias = &a
 			routed[a] = true
+			done[i] = true
 		}
 		out[i] = t
+	}
+	for i, t := range out {
+		if !done[i] && bare[[2]string{t.Provider, t.Name}] && !routed[t.Name] {
+			routed[t.Name] = true
+			done[i] = true
+		}
 	}
 	used := map[string]bool{}
 	for _, t := range out {
@@ -243,7 +258,7 @@ func keepAliases(old, targets []amsvc.ModelTarget) []amsvc.ModelTarget {
 		used[a] = true
 	}
 	for i := range out {
-		if out[i].Alias != nil {
+		if done[i] {
 			continue
 		}
 		if routed[out[i].Name] {

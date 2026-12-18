@@ -183,4 +183,12 @@ func TestKeepAliases(t *testing.T) {
 	if got := aliases(keepAliases(nil, []amsvc.ModelTarget{{Provider: "a", Name: "m"}, {Provider: "b.c", Name: "m"}})); !reflect.DeepEqual(got, []string{"a:m=", "b.c:m=b-c-m"}) {
 		t.Errorf("no old targets: %v", got)
 	}
+	// A kept target routed by its bare name keeps it, even when a new target
+	// with the same model name comes first: the new one gets the alias.
+	bareOld := []amsvc.ModelTarget{{Provider: "openai-main", Name: "gpt-4o"}, {Provider: "azure", Name: "gpt-4o", Alias: alias("backup")}}
+	newFirst := []amsvc.ModelTarget{{Provider: "vertex", Name: "gpt-4o"}, {Provider: "openai-main", Name: "gpt-4o"}, {Provider: "azure", Name: "gpt-4o"}}
+	if got := aliases(keepAliases(bareOld, newFirst)); !reflect.DeepEqual(got,
+		[]string{"vertex:gpt-4o=vertex-gpt-4o", "openai-main:gpt-4o=", "azure:gpt-4o=backup"}) {
+		t.Errorf("kept bare target: %v", got)
+	}
 }

@@ -395,11 +395,15 @@ func targetAliases(targets []ModelTarget) []string {
 
 // TargetAlias makes an alias for a target from its provider and model name,
 // with what the server refuses in an alias replaced by '-', and a -2, -3, ...
-// suffix while the alias is in used. The alias is added to used.
+// suffix while the alias is in used. A provider and name that leave nothing
+// make the alias "target". The alias is added to used.
 func TargetAlias(provider, name string, used map[string]bool) string {
 	base := strings.Trim(aliasUnsafe.ReplaceAllString(provider+"-"+name, "-"), "-")
 	if len(base) > 90 {
-		base = base[:90]
+		base = strings.TrimRight(base[:90], "-")
+	}
+	if base == "" {
+		base = "target"
 	}
 	alias := base
 	for n := 2; used[alias]; n++ {
