@@ -53,9 +53,27 @@ describe("markdownToPlainText", () => {
     );
   });
 
-  it("reads many unmatched \"<\" quickly", () => {
+  it("respects escapes, <...> destinations and quoted titles in a link", () => {
+    expect(markdownToPlainText("See [docs](a\\)b) now")).toBe("See docs now");
+    expect(markdownToPlainText('See [docs](https://x.test "a (title") now')).toBe("See docs now");
+    expect(markdownToPlainText("See [docs](<a b)c>) now")).toBe("See docs now");
+    expect(markdownToPlainText("[![logo](a.png)](https://x.test) and [a [b] c](u)")).toBe("logo and a [b] c");
+  });
+
+  it("keeps a code span inside an autolink, and an autolink inside code, as written", () => {
+    expect(markdownToPlainText("<https://x.test/`my_tool`>")).toBe("https://x.test/`my_tool`");
+    expect(markdownToPlainText("`<https://x.test>`")).toBe("<https://x.test>");
+  });
+
+  it.each([
+    ["unmatched \"<\"", "<a ".repeat(20000)],
+    ["unmatched \"[\"", "[".repeat(20000)],
+    ["an email autolink with no \">\"", `<ops@${".".repeat(20000)}`],
+    ["unclosed code spans", "``x ".repeat(20000)],
+    ["link openers with no close", "[a](b".repeat(5000)],
+  ])("reads %s quickly", (_, input) => {
     const started = performance.now();
-    markdownToPlainText("<a ".repeat(20000));
+    markdownToPlainText(input);
     expect(performance.now() - started).toBeLessThan(500);
   });
 

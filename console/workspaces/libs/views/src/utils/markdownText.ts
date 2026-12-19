@@ -44,24 +44,137 @@ function keepFencedCode(markdown: string, keep: (code: string) => string): strin
   return out.join("\n");
 }
 
-/** Links and images as their text, the destination dropped even when it holds parentheses. */
-function dropLinkDestinations(text: string): string {
-  const opener = /!?\[([^\]\n]*)\]\(/g;
+/** The longest link destination looked for: longer runs are left as written. */
+const MAX_DESTINATION = 1000;
+
+/**
+ * Where a link destination that starts at `start` (just after its "(") ends, just past its
+ * ")", or -1. Balanced parentheses, escaped characters, a <...> destination and a quoted title
+ * are all inside it.
+ */
+function destinationEnd(line: string, start: number): number {
+  const limit = Math.min(line.length, start + MAX_DESTINATION);
+  let i = start;
+  if (line[i] === "<") {
+    const close = line.indexOf(">", i);
+    if (close < 0 || close >= limit) return -1;
+    i = close + 1;
+  }
+  let depth = 1;
+  let quote = "";
+  for (; i < limit; i++) {
+    const c = line[i];
+    if (c === "\\") {
+      i++;
+    } else if (quote) {
+      if (c === quote) quote = "";
+    } else if ((c === '"' || c === "'") && /\s/.test(line[i - 1] ?? "")) {
+      quote = c;
+    } else if (c === "(") {
+      depth++;
+    } else if (c === ")" && --depth === 0) {
+      return i + 1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * One line's links and images as their text, in one pass: each "]" closes the latest open "[",
+ * so a run of unmatched brackets is read once. A link around others keeps them in its text.
+ */
+function dropLineLinks(line: string): string {
+  const opens: number[] = [];
+  const links: { start: number; end: number; text: string }[] = [];
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === "\\") {
+      i++;
+    } else if (c === "[") {
+      opens.push(i);
+    } else if (c === "]" && opens.length > 0) {
+      const open = opens.pop() as number;
+      const end = line[i + 1] === "(" ? destinationEnd(line, i + 2) : -1;
+      if (end < 0) continue;
+      const start = line[open - 1] === "!" ? open - 1 : open;
+      while (links.length > 0 && links[links.length - 1].start >= start) links.pop();
+      links.push({ start, end, text: dropLineLinks(line.slice(open + 1, i)) });
+      i = end - 1;
+    }
+  }
   let out = "";
   let from = 0;
-  for (let m = opener.exec(text); m; m = opener.exec(text)) {
-    let i = opener.lastIndex;
-    let depth = 1;
-    for (; i < text.length && depth > 0 && text[i] !== "\n"; i++) {
-      if (text[i] === "(") depth++;
-      else if (text[i] === ")") depth--;
-    }
-    if (depth !== 0) continue;
-    out += text.slice(from, m.index) + m[1];
-    from = i;
-    opener.lastIndex = i;
+  for (const link of links) {
+    out += line.slice(from, link.start) + link.text;
+    from = link.end;
   }
-  return out + text.slice(from);
+  return out + line.slice(from);
+}
+
+/** Links and images as their text, the destination dropped. */
+function dropLinkDestinations(text: string): string {
+  return text.split("\n").map(dropLineLinks).join("\n");
+}
+
+/** An autolink's address: a URL with a scheme, or an email address. */
+function isAutolink(address: string): boolean {
+  return /^(?:https?|mailto|ftp):\S*$/i.test(address) ||
+    /^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$/.test(address);
+}
+
+/**
+ * Code spans and autolinks swapped for placeholders, in one left-to-right pass, so whichever
+ * starts first wins and neither is read again inside the other. A code span closes on a run of
+ * as many backticks as opened it; an autolink is the text up to the next ">", with no space
+ * or "<" before it.
+ */
+function keepCodeAndAutolinks(text: string, keep: (kept: string) => string): string {
+  let out = "";
+  // Backtick run lengths with no closing run left: looking again would scan to the end again.
+  const unclosed = new Set<number>();
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === "`") {
+      let n = 1;
+      while (text[i + n] === "`") n++;
+      let close = -1;
+      if (!unclosed.has(n)) {
+        for (let j = text.indexOf("`", i + n); j >= 0; j = text.indexOf("`", j)) {
+          let m = 1;
+          while (text[j + m] === "`") m++;
+          if (m === n) {
+            close = j;
+            break;
+          }
+          j += m;
+        }
+        if (close < 0) unclosed.add(n);
+      }
+      if (close >= 0) {
+        out += keep(text.slice(i + n, close));
+        i = close + n;
+      } else {
+        out += text.slice(i, i + n);
+        i += n;
+      }
+    } else if (c === "<") {
+      let end = i + 1;
+      while (end < text.length && !/[\s<>]/.test(text[end])) end++;
+      const address = text.slice(i + 1, end);
+      if (text[end] === ">" && isAutolink(address)) {
+        out += keep(address);
+        i = end + 1;
+      } else {
+        out += c;
+        i++;
+      }
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
 }
 
 /**
@@ -73,14 +186,8 @@ function dropLinkDestinations(text: string): string {
 export function markdownToPlainText(markdown: string, { oneLine = false } = {}): string {
   const kept: string[] = [];
   const keep = (code: string) => `${KEEP}${kept.push(code) - 1}${KEEP}`;
-  let text = keepFencedCode(markdown.replace(/\uE000/g, ""), keep)
-    // A code span: as many backticks close it as opened it.
-    .replace(/(?<!`)(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g, (_, _ticks, code: string) => keep(code))
-    // An autolink keeps its address; a tag goes. Neither scans past the next "<".
-    .replace(
-      /<((?:https?|mailto|ftp):[^\s<>]*|[^\s<>@]+@[^\s<>@]+\.[^\s<>]+)>/gi,
-      (_, link: string) => keep(link),
-    )
+  let text = keepCodeAndAutolinks(keepFencedCode(markdown.replace(/\uE000/g, ""), keep), keep)
+    // A tag goes; its scan stops at the next "<".
     .replace(/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>|<!--[^<>]*-->/g, "");
   text = dropLinkDestinations(text)
     .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "")
