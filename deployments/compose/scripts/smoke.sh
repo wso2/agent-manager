@@ -36,6 +36,7 @@ setting() { # NAME DEFAULT: the environment, else .env, else DEFAULT
     v=$(grep -E "^[[:space:]]*(export[[:space:]]+)?$1=" "$ENV_FILE" | tail -1 | cut -d= -f2-)
     # As Compose reads it: a quoted value is taken inside its quotes; an unquoted one ends
     # at " #" and loses surrounding space.
+    v=$(printf '%s' "$v" | sed 's/^[[:space:]]*//')
     case "$v" in
       \"*) v=${v#\"}; v=${v%%\"*} ;;
       \'*) v=${v#\'}; v=${v%%\'*} ;;
@@ -87,7 +88,8 @@ pick() { if [ "$DIST" = acp ]; then echo "$1"; else echo "$2"; fi; }
 # as docker-compose.yml has it, the AI Gateway and the optional modules COMPOSE_PROFILES names.
 MODULES=""
 if [ "$DIST" != acp-core ]; then
-  MODULES=$(setting ACP_MODULES "")
+  # Separators alone (",") name no module, which the server reads as no list at all.
+  MODULES=$(setting ACP_MODULES "" | tr ',' '\n' | sed 's/[[:space:]]//g; /^$/d' | paste -sd, -)
   # Only from the container that serves the API under test: another project may run beside it.
   if [ -z "$MODULES" ] && [ -n "$API_C" ] && docker port "$API_C" | grep -q ":$API_PORT\$"; then
     MODULES=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$API_C" |
