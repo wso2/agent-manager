@@ -53,19 +53,29 @@ const MaxIOValueBytes = 256 << 10
 // IOKeys are the root's and chain child's attributes TraceIO reads besides CrewAIPrefix's.
 var IOKeys = []string{
 	AttrEntityInput, AttrEntityOutput, AttrCrewTasksOutput, AttrCrewResult, AttrGenAISystem, AttrGenAIProvider,
+	AttrInputMessages, AttrOutputMessages,
 }
 
-// TraceIO is a trace's input and output: the root's, then its chain child's,
-// then, among the first MaxIOLeaves LLM leaves, the user message of the first
-// with input messages and the last one's answer. leaves are the trace's LLM
-// leaves in start order; only their AttrInputMessages and AttrOutputMessages are read.
-// A value over MaxIOValueBytes reads as empty.
+// TraceIO is a trace's input and output: the root's (its Traceloop entity, then
+// its own messages, as an agent span of the manual instrumentation contract
+// carries them), then its chain child's, then, among the first MaxIOLeaves LLM
+// leaves, the user message of the first with input messages and the last one's
+// answer. Messages a span carries are read even when they have no text, so a
+// failed run's empty answer isn't replaced by a later span's. leaves are the
+// trace's LLM leaves in start order; only their AttrInputMessages and
+// AttrOutputMessages are read. A value over MaxIOValueBytes reads as empty.
 func TraceIO(root, child Attrs, leaves []Attrs, spanCount int) (input, output string) {
 	var in, out *string
 	if root.IsCrewAI() {
 		in, out = root.str(AttrCrewTasksOutput), root.str(AttrCrewResult)
 	} else {
 		in, out = root.entityIO()
+	}
+	if in == nil {
+		in = root.messages(AttrInputMessages, "user", false)
+	}
+	if out == nil {
+		out = root.messages(AttrOutputMessages, "assistant", true)
 	}
 	if in == nil || out == nil {
 		ci, co := child.entityIO()
@@ -204,6 +214,19 @@ func marshal(v any) *string {
 	}
 	s := string(b)
 	return &s
+}
+
+// messages is messagePreview of key when the span carries it, "" when none of
+// its messages has text, and nil when it doesn't carry key.
+func (a Attrs) messages(key, role string, last bool) *string {
+	if _, ok := a[key]; !ok {
+		return nil
+	}
+	if v := a.messagePreview(key, role, last); v != nil {
+		return v
+	}
+	empty := ""
+	return &empty
 }
 
 // message is one OTel GenAI message's role and text.

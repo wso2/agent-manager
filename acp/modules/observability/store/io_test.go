@@ -55,6 +55,32 @@ func TestTraceIO(t *testing.T) {
 			input: "q", output: "child a",
 		},
 		{
+			name: "the root's own messages before its chain child's entity",
+			root: Attrs{
+				AttrInputMessages:  `[{"role":"system","content":"s"},{"role":"user","content":"root q"}]`,
+				AttrOutputMessages: `[{"role":"assistant","content":"root a"}]`,
+			},
+			child:  Attrs{AttrEntityInput: `{"query":"tool q"}`, AttrEntityOutput: `{"result":"tool a"}`},
+			leaves: []Attrs{leaf("leaf q", "leaf a")}, spanCount: 4,
+			input: "root q", output: "root a",
+		},
+		{
+			name: "a root's empty answer is not replaced by its child's",
+			root: Attrs{
+				AttrInputMessages:  `[{"role":"user","content":"root q"}]`,
+				AttrOutputMessages: `[{"role":"assistant","content":""}]`,
+			},
+			child:  Attrs{AttrEntityOutput: `{"result":"tool a"}`},
+			leaves: []Attrs{leaf("", "leaf a")}, spanCount: 3,
+			input: "root q",
+		},
+		{
+			name:  "the root's entity before its messages",
+			root:  Attrs{AttrEntityInput: "entity q", AttrInputMessages: `[{"role":"user","content":"root q"}]`},
+			child: Attrs{AttrEntityOutput: "child a"},
+			input: "entity q", output: "child a",
+		},
+		{
 			name:  "input_str with no metadata",
 			root:  Attrs{AttrEntityInput: `{"input_str":"hey"}`, AttrEntityOutput: `{"outputs":{"answer":"42"}}`},
 			input: `"hey"`, output: `{"answer":"42"}`,
