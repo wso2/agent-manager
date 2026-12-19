@@ -189,7 +189,13 @@ describe("ViewGateway hosting", () => {
     expect(screen.queryByText("setup steps")).not.toBeInTheDocument();
     expect(screen.queryByText("tokens card")).not.toBeInTheDocument();
     // The platform runs a managed gateway's config, so it has no entry to add.
-    expect(screen.queryByText(/identity providers card/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/identity providers card/)).not.toBeInTheDocument();    // It says why there is nothing to set up instead of leaving the page blank.
+    expect(screen.getByText(/The platform runs and configures this gateway/)).toBeInTheDocument();
+  });
+
+  it("shows a self-hosted gateway no managed-gateway notice", () => {
+    renderGateway("SELF_HOSTED");
+    expect(screen.queryByText(/The platform runs and configures this gateway/)).not.toBeInTheDocument();
   });
 });
 
