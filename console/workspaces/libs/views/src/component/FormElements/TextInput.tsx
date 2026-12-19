@@ -62,6 +62,8 @@ export const TextInput = ({
   helperText,
   error,
   id,
+  InputProps,
+  inputProps,
   ...props
 }: TextInputProps) => {
   const [copied, setCopied] = useState(false);
@@ -121,18 +123,21 @@ export const TextInput = ({
     </InputAdornment>
   ) : undefined;
 
+  // TextField lets slotProps.input and slotProps.htmlInput replace InputProps and
+  // inputProps outright, so fold those in: Autocomplete's renderInput passes its
+  // list anchor, chips and popup button in InputProps.
   const mergedSlotProps = {
     ...slotProps,
     input: {
-      ...slotProps?.input,
+      ...InputProps,
+      ...(slotProps?.input as object | undefined),
       ...(endAdornment && { endAdornment }),
     },
-    ...(maxLength != null && {
-      htmlInput: {
-        ...(slotProps?.htmlInput as object | undefined),
-        maxLength,
-      },
-    }),
+    htmlInput: {
+      ...inputProps,
+      ...(slotProps?.htmlInput as object | undefined),
+      ...(maxLength != null && { maxLength }),
+    },
   };
 
   // The counter sits on the right of the helper row so an existing helper

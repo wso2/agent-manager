@@ -246,7 +246,15 @@ export function SubscriptionEditor({
     });
   };
 
-  const options = useMemo(() => [ALL_EVENTS_OPTION, ...(catalog?.eventTypes ?? [])], [catalog]);
+  // groupBy draws one header per run of a category, so the catalog (ordered by scope) is
+  // sorted by category first; the sort is stable, keeping the catalog's order within one.
+  const options = useMemo(
+    () => [
+      ALL_EVENTS_OPTION,
+      ...[...(catalog?.eventTypes ?? [])].sort((a, b) => a.category.localeCompare(b.category)),
+    ],
+    [catalog],
+  );
   const selectedOptions = useMemo(
     () =>
       eventTypes.map(
@@ -456,6 +464,7 @@ export function SubscriptionEditor({
                     placeholder={eventTypes.length ? "" : "e.g. agent.deployed"}
                     error={!!eventsError}
                     helperText={eventsError}
+                    slotProps={{ htmlInput: { "aria-label": "Events" } }}
                   />
                 )}
               />
