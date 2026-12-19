@@ -83,23 +83,29 @@ code() { curl -s -o "$BODY" -w '%{http_code}' "$@"; }
 # The value for acp, or for acp-core (and acp-off).
 pick() { if [ "$DIST" = acp ]; then echo "$1"; else echo "$2"; fi; }
 # The modules this stack turns on, sorted. acp-core links none, whatever the settings name.
-# Otherwise ACP_MODULES ("none", in any case, for none); else the list the running acp
-# started with, which COMPOSE_PROFILES on make up's command line leaves only there; else,
-# as docker-compose.yml has it, the AI Gateway and the optional modules COMPOSE_PROFILES names.
+# Otherwise the ACP_MODULES setting, else the one the running acp started with (which
+# COMPOSE_PROFILES on make up's command line leaves only there), read as the server reads it:
+# "none" in any case is no modules, and separators alone are no list, so the server starts
+# its default, the AI Gateway. With neither, as docker-compose.yml has it: the AI Gateway and
+# the optional modules COMPOSE_PROFILES names.
+names() { printf '%s' "$1" | tr ',' '\n' | sed 's/[[:space:]]//g; /^$/d' | sort -u | paste -sd, -; }
 MODULES=""
 if [ "$DIST" != acp-core ]; then
-  # Separators alone (",") name no module, which the server reads as no list at all.
-  MODULES=$(setting ACP_MODULES "" | tr ',' '\n' | sed 's/[[:space:]]//g; /^$/d' | paste -sd, -)
+  RAW=$(setting ACP_MODULES "")
   # Only from the container that serves the API under test: another project may run beside it.
-  if [ -z "$MODULES" ] && [ -n "$API_C" ] && docker port "$API_C" | grep -q ":$API_PORT\$"; then
-    MODULES=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$API_C" |
+  if [ -z "$RAW" ] && [ -n "$API_C" ] && docker port "$API_C" | grep -q ":$API_PORT\$"; then
+    RAW=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$API_C" |
       sed -n 's/^ACP_MODULES=//p')
   fi
-  [ -z "$MODULES" ] && MODULES=$(pick "ai-gateway,$(setting COMPOSE_PROFILES "")" "")
+  if [ -z "$RAW" ]; then
+    MODULES=$(pick "ai-gateway,$(setting COMPOSE_PROFILES "")" "")
+  elif [ "$(printf '%s' "$RAW" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' |
+    tr '[:upper:]' '[:lower:]')" != none ]; then
+    MODULES=$(names "$RAW")
+    [ -z "$MODULES" ] && MODULES=ai-gateway
+  fi
 fi
-MODULES=$(printf '%s' "$MODULES" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-[ "$(printf '%s' "$MODULES" | tr '[:upper:]' '[:lower:]')" = none ] && MODULES=""
-MODULES=$(printf '%s' "$MODULES" | tr ',' '\n' | sed 's/[[:space:]]//g; /^$/d' | sort -u | paste -sd, -)
+MODULES=$(names "$MODULES")
 module_on() { case ",$MODULES," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 has() { if grep -q "$1" "$BODY"; then echo yes; else echo no; fi; }
 
