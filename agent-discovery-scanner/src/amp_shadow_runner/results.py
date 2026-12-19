@@ -17,7 +17,7 @@
 """The results file, ``/out/results-<scanId>.json``: what Agent Manager receives, saved for upload.
 
 Every scan writes it next to the report, also when no agent was found. The user uploads it in the Agent
-Manager console (Shadow AI Discovery, Scans, Upload results), which sends ``results`` to the scan.
+Manager console (Agent discovery, Scans, Upload results), which sends ``results`` to the scan.
 ``results`` is ``results_body.build_body``: confirmed agents and the repository lists, no Not-sure
 findings, review reasons, code or secrets. ``summary`` is for display only; Agent Manager never trusts it::
 
@@ -38,7 +38,7 @@ from amp_shadow_runner.report import Report, write_text_atomically
 
 RESULTS_FORMAT = "amp-shadow-scan-results"
 RESULTS_VERSION = 1
-CONSOLE_PLACE = "Shadow AI Discovery, Scans, Upload results"
+CONSOLE_PLACE = "Agent discovery, Scans, Upload results"
 """Where the console takes a results file."""
 
 

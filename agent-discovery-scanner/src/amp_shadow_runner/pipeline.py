@@ -98,8 +98,8 @@ EXPORT_IGNORE_HINT = "Files marked export-ignore in .gitattributes were not scan
 LIST_LIMIT = 20
 """The most repositories listed in each group before the confirm question; the rest are counted."""
 DECLINED_NOTE = (
-    "Nothing was scanned. The scan waits for results in Agent Manager until you cancel it "
-    "(Shadow AI Discovery, Scans, Cancel scan)."
+    "Nothing was scanned. The scan waits for results in the console until you cancel it "
+    "(Agent discovery, Scans, Cancel scan)."
 )
 _EMPTY = ScanResult((), 0, 0, 0)
 
@@ -592,10 +592,10 @@ def _print_saved(ui: Ui, report_path: Path, report_error: ReportError | None, sa
 
 
 def _next_step(ui: Ui, path: Path) -> None:
-    """The ``Next`` row: ``Upload results-<id>.json`` / ``in Agent Manager: Shadow AI Discovery, Scans,
+    """The ``Next`` row: ``Upload results-<id>.json`` / ``in the console: Agent discovery, Scans,
     Upload results.``"""
     ui.row("Next", f"Upload {shown_path(path)}")
-    ui.say(f"{INDENT}{' ' * LABEL_WIDTH}in Agent Manager: {CONSOLE_PLACE}.")
+    ui.say(f"{INDENT}{' ' * LABEL_WIDTH}in the console: {CONSOLE_PLACE}.")
 
 
 def _agents(proven: int, not_sure: int, report: Report, *, ai_review: bool) -> str:

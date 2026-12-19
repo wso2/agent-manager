@@ -163,8 +163,8 @@ def test_scan_of_another_provider_is_a_usage_error(
         (KeyboardInterrupt(), "Cancelled. Nothing was saved.\n"),
         (
             CancelledAfterSaving("results-x.json"),
-            "Cancelled. Upload results-x.json in Agent Manager when you are ready "
-            "(Shadow AI Discovery, Scans, Upload results).\n",
+            "Cancelled. Upload results-x.json in the console when you are ready "
+            "(Agent discovery, Scans, Upload results).\n",
         ),
     ],
 )
