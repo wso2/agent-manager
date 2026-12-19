@@ -198,7 +198,12 @@ export function markdownToPlainText(markdown: string, { oneLine = false } = {}):
     .replace(/(^|[^\w*])([*_])(?!\s)([^*_\n]+?)(?<!\s)\2(?=[^\w*]|$)/g, "$1$3")
     .replace(/~~(.+?)~~/g, "$1")
     .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .replace(KEPT, (_, i: string) => kept[Number(i)]);
+    .trim();
+  // A kept piece may hold one kept before it (a code span around a fenced block), so restore
+  // until none is left; each pass only puts back earlier pieces, so it ends.
+  for (let before = ""; before !== text; ) {
+    before = text;
+    text = text.replace(KEPT, (_, i: string) => kept[Number(i)]);
+  }
   return oneLine ? text.replace(/\s+/g, " ").trim() : text;
 }

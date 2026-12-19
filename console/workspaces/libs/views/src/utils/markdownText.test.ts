@@ -60,6 +60,12 @@ describe("markdownToPlainText", () => {
     expect(markdownToPlainText("[![logo](a.png)](https://x.test) and [a [b] c](u)")).toBe("logo and a [b] c");
   });
 
+  it("leaves no placeholder when a code span runs around a fenced block", () => {
+    const text = markdownToPlainText("`before\n```\nmy_tool\n```\nafter`");
+    expect(text).toBe("before\nmy_tool\nafter");
+    expect(text).not.toMatch(/\uE000/);
+  });
+
   it("keeps a code span inside an autolink, and an autolink inside code, as written", () => {
     expect(markdownToPlainText("<https://x.test/`my_tool`>")).toBe("https://x.test/`my_tool`");
     expect(markdownToPlainText("`<https://x.test>`")).toBe("<https://x.test>");
