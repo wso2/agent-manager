@@ -163,8 +163,7 @@ def test_scan_of_another_provider_is_a_usage_error(
         (KeyboardInterrupt(), "Cancelled. Nothing was saved.\n"),
         (
             CancelledAfterSaving("results-x.json"),
-            "Cancelled. Upload results-x.json in ACP when you are ready "
-            "(Agent discovery, Scans, Upload results).\n",
+            "Cancelled. Upload results-x.json in ACP when you are ready (Agent discovery, Scans, Upload results).\n",
         ),
     ],
 )

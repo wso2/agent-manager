@@ -98,8 +98,7 @@ EXPORT_IGNORE_HINT = "Files marked export-ignore in .gitattributes were not scan
 LIST_LIMIT = 20
 """The most repositories listed in each group before the confirm question; the rest are counted."""
 DECLINED_NOTE = (
-    "Nothing was scanned. The scan waits for results in ACP until you cancel it "
-    "(Agent discovery, Scans, Cancel scan)."
+    "Nothing was scanned. The scan waits for results in ACP until you cancel it (Agent discovery, Scans, Cancel scan)."
 )
 _EMPTY = ScanResult((), 0, 0, 0)
 
