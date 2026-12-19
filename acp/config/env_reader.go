@@ -27,10 +27,18 @@ import (
 type configReader struct {
 	errors []error
 	// warnings are logged once loading ends, unless it is the early load.
-	warnings []string
+	warnings []configWarning
 }
 
-func (c *configReader) warn(msg string) { c.warnings = append(c.warnings, msg) }
+// configWarning is a warning and its slog attributes, logged when loading ends.
+type configWarning struct {
+	msg  string
+	args []any
+}
+
+func (c *configReader) warn(msg string, args ...any) {
+	c.warnings = append(c.warnings, configWarning{msg: msg, args: args})
+}
 
 func (c *configReader) logAndExitIfErrorsFound() {
 	if len(c.errors) > 0 {

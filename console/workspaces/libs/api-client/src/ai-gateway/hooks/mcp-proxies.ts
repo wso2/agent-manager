@@ -128,7 +128,7 @@ export function useCreateMCPProxy() {
     unknown,
     { params: CreateMCPProxyPathParams; body: MCPProxy }
   >({
-    action: { verb: "create", target: "MCP proxy" },
+    action: { verb: "create", target: "mcp proxy" },
     mutationFn: ({ params, body }) =>
       createMCPProxy(params, documentFromProxy(body), getToken).then(proxyFromDocument),
     onSuccess: () => {
@@ -195,7 +195,7 @@ export function useUpdateMCPProxy() {
     unknown,
     { params: UpdateMCPProxyPathParams; body: MCPProxy }
   >({
-    action: { verb: "update", target: "MCP proxy" },
+    action: { verb: "update", target: "mcp proxy" },
     mutationFn: ({ params, body }) =>
       updateMCPProxy(params, updateDocumentFromProxy(params.proxyId, body), getToken)
         .then(proxyFromDocument),
@@ -210,7 +210,7 @@ export function useDeleteMCPProxy() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, DeleteMCPProxyPathParams>({
-    action: { verb: "delete", target: "MCP proxy" },
+    action: { verb: "delete", target: "mcp proxy" },
     // The server's reason is too long for the one-line snackbar, so say what to do instead.
     errorMessage: (error) =>
       (error as { body?: { code?: unknown } } | null)?.body?.code === ARTIFACT_DEPLOYED

@@ -407,14 +407,14 @@ func loadSettings(strict bool) {
 	validateOAuthAuthorizationServers(config, r)
 	validateServerPublicURL(config, r)
 	validatePublicURL("INTERNAL_SERVER_PUBLIC_URL", config.InternalServerPublicURL, r)
-	validateGrowthAnalyticsConfig(config)
+	validateGrowthAnalyticsConfig(config, r)
 	validateDatabaseConfig(config, r)
 	validateDBTLSConfig(config, r)
 	validateSecretManagerConfig(config, r)
 
 	if !earlyLoad {
 		for _, w := range r.warnings {
-			slog.Warn(w)
+			slog.Warn(w.msg, w.args...)
 		}
 	}
 
@@ -688,10 +688,10 @@ func validatePublicURL(key, value string, r *configReader) {
 // no events and no log entries at all, and "why is Moesif empty" can only be
 // answered by reading the pod's environment. One INFO line at boot answers it
 // from the logs instead.
-func validateGrowthAnalyticsConfig(cfg *Config) {
+func validateGrowthAnalyticsConfig(cfg *Config, r *configReader) {
 	warned := false
 	disable := func(msg string, args ...any) {
-		slog.Warn("configReader: "+msg+"; feature-usage tracking is disabled, the service is unaffected", args...)
+		r.warn("configReader: "+msg+"; feature-usage tracking is disabled, the service is unaffected", args...)
 		cfg.GrowthAnalytics.MoesifCollectorBaseURL = ""
 		warned = true
 	}
@@ -751,7 +751,8 @@ func isLoopbackHost(host string) bool {
 // before it wraps a route. alreadyWarned suppresses the redundant "disabled"
 // line when a WARN above has already said so and given the real reason.
 func logGrowthAnalyticsState(ga GrowthAnalyticsConfig, alreadyWarned bool) {
-	if alreadyWarned {
+	// The early load hasn't read the configuration file, so its state may not be the real one.
+	if alreadyWarned || earlyLoad {
 		return
 	}
 	switch {

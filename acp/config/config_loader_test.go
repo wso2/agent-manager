@@ -570,7 +570,7 @@ func TestValidateGrowthAnalyticsConfig(t *testing.T) {
 				MoesifApplicationID:       tc.appID,
 			}}
 
-			validateGrowthAnalyticsConfig(cfg)
+			validateGrowthAnalyticsConfig(cfg, &configReader{})
 
 			if got := cfg.GrowthAnalytics.MoesifCollectorBaseURL; got != tc.wantBaseURL {
 				t.Errorf("MoesifCollectorBaseURL = %q, want %q", got, tc.wantBaseURL)
@@ -596,7 +596,7 @@ func TestValidateGrowthAnalyticsConfig_NeverFailsConfigLoad(t *testing.T) {
 		}}
 		r := &configReader{}
 
-		validateGrowthAnalyticsConfig(cfg)
+		validateGrowthAnalyticsConfig(cfg, r)
 
 		if len(r.errors) != 0 {
 			t.Errorf("baseURL=%q hostHeader=%q produced config errors %v, want none — "+
@@ -883,21 +883,27 @@ func TestEarlyLoadKeepsWarningsBack(t *testing.T) {
 	t.Setenv("IDP_ISSUER", "")
 	t.Setenv("THUNDER_BASE_URL", "")
 	t.Setenv("KEY_MANAGER_JWKS_URL", "")
+	// Set alone, the host header is a growth-analytics misconfiguration, which warns too.
+	t.Setenv("MOESIF_COLLECTOR_HOST_HEADER", "collector.example")
+	t.Setenv("MOESIF_COLLECTOR_BASE_URL", "")
+	t.Setenv("MOESIF_APPLICATION_ID", "")
 	var logs bytes.Buffer
 	orig := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(orig) })
-	const warning = "AUTH_MODE is idp but none of IDP_ISSUER"
+	warnings := []string{"AUTH_MODE is idp but none of IDP_ISSUER", "MOESIF_COLLECTOR_HOST_HEADER is set"}
 
 	earlyLoad = true
 	loadSettings(false)
 	earlyLoad = false
-	if strings.Contains(logs.String(), warning) {
-		t.Fatalf("the early load warned about a configuration not read yet; logs:\n%s", logs.String())
+	if logs.Len() > 0 {
+		t.Fatalf("the early load logged about a configuration not read yet; logs:\n%s", logs.String())
 	}
 
 	loadSettings(false)
-	if !strings.Contains(logs.String(), warning) {
-		t.Errorf("the load that reads the configuration did not warn; logs:\n%s", logs.String())
+	for _, w := range warnings {
+		if !strings.Contains(logs.String(), w) {
+			t.Errorf("the load that reads the configuration did not warn %q; logs:\n%s", w, logs.String())
+		}
 	}
 }

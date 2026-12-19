@@ -105,7 +105,7 @@ export function useCreateMCPServer() {
     unknown,
     { params: CreateMCPServerPathParams; body: MCPServer }
   >({
-    action: { verb: "create", target: "MCP server" },
+    action: { verb: "create", target: "mcp server" },
     mutationFn: ({ params, body }) =>
       createMCPServer(params, documentFromMCPServer(body), getToken).then(mcpServerFromDocument),
     onSuccess: () => {
@@ -122,7 +122,7 @@ export function useUpdateMCPServer() {
     unknown,
     { params: UpdateMCPServerPathParams; body: MCPServer }
   >({
-    action: { verb: "update", target: "MCP server" },
+    action: { verb: "update", target: "mcp server" },
     mutationFn: ({ params, body }) =>
       updateMCPServer(params, documentFromMCPServer(body), getToken).then(mcpServerFromDocument),
     onSuccess: () => {
@@ -138,7 +138,7 @@ export function useDeleteMCPServer() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, DeleteMCPServerPathParams>({
-    action: { verb: "delete", target: "MCP server" },
+    action: { verb: "delete", target: "mcp server" },
     mutationFn: (params) => deleteMCPServer(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp-servers"] });
@@ -151,7 +151,7 @@ export function useDetachMCPServer() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<MCPServer, unknown, DeleteMCPServerPathParams>({
-    action: { verb: "detach", target: "MCP server" },
+    action: { verb: "detach", target: "mcp server" },
     mutationFn: (params) => detachMCPServer(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp-servers"] });
