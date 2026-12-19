@@ -16,7 +16,10 @@
 
 package store
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestTraceIO(t *testing.T) {
 	leaf := func(in, out string) Attrs {
@@ -105,6 +108,21 @@ func TestTraceIO(t *testing.T) {
 			root:   Attrs{AttrInputMessages: `[{"role":"system","content":"s"}]`, AttrOutputMessages: `[{"role":"tool","content":"t"}]`},
 			input:  "s",
 			output: "t",
+		},
+		{
+			name:   "root messages that aren't a message list read as absent",
+			root:   Attrs{AttrInputMessages: "not json", AttrOutputMessages: `{"oops"`},
+			child:  Attrs{AttrEntityInput: "child q", AttrEntityOutput: "child a"},
+			input:  "child q",
+			output: "child a",
+		},
+		{
+			name: "root messages over the cap read as empty, with nothing read in their place",
+			root: Attrs{
+				AttrInputMessages:  `[{"role":"user","content":"` + strings.Repeat("q", MaxIOValueBytes) + `"}]`,
+				AttrOutputMessages: `[]`,
+			},
+			child: Attrs{AttrEntityInput: "child q", AttrEntityOutput: "child a"},
 		},
 		{
 			name:  "the root's entity before its messages",

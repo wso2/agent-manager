@@ -218,14 +218,24 @@ func marshal(v any) *string {
 
 // messages is the content of the span's first message of role in key (with last, its last
 // one), even when empty; with no message of role, messagePreview of key, or "" when none of
-// its messages has text. nil when the span doesn't carry key.
+// its messages has text. nil when the span doesn't carry key or its value isn't messages;
+// "" when the value is over MaxIOValueBytes.
 func (a Attrs) messages(key, role string, last bool) *string {
 	if _, ok := a[key]; !ok {
 		return nil
 	}
+	// A value over MaxIOValueBytes reads as empty, as everywhere, so nothing is read in its
+	// place; one that isn't a message list reads as absent.
+	empty := ""
+	if a[key] != ioValue(a[key]) {
+		return &empty
+	}
+	msgs := parseMessages(a[key])
+	if msgs == nil {
+		return nil
+	}
 	// The first message of role (or, with last, the last one) is the span's, even when it
 	// has no text: a later draft or tool message doesn't stand in for an empty answer.
-	msgs := parseMessages(ioValue(a[key]))
 	if last {
 		slices.Reverse(msgs)
 	}
@@ -238,7 +248,6 @@ func (a Attrs) messages(key, role string, last bool) *string {
 	if v := a.messagePreview(key, role, last); v != nil {
 		return v
 	}
-	empty := ""
 	return &empty
 }
 
