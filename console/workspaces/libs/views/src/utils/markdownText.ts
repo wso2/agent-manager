@@ -46,37 +46,46 @@ function keepFencedCode(markdown: string, keep: (code: string) => string): strin
 
 /** The longest link destination looked for: longer runs are left as written. */
 const MAX_DESTINATION = 1000;
+/** How deep a destination may nest parentheses, as in CommonMark: deeper is not a link. */
+const MAX_PAREN_DEPTH = 32;
 
 /**
- * Where a link destination that starts at `start` (just after its "(") ends, just past its
- * ")", or -1. Balanced parentheses, escaped characters, a <...> destination and a quoted title
- * are all inside it.
+ * Where a link's "(...)" that starts at `start` (just after its "(") ends, just past its ")",
+ * or -1. As in CommonMark: a destination is a <...> run, or a run with no unescaped space
+ * whose parentheses balance, nested at most 32 deep; a quoted or parenthesised title may
+ * follow it after a space.
  */
 function destinationEnd(line: string, start: number): number {
   const limit = Math.min(line.length, start + MAX_DESTINATION);
+  const isSpace = (c: string | undefined) => c === " " || c === "\t";
   let i = start;
+  while (i < limit && isSpace(line[i])) i++;
   if (line[i] === "<") {
-    const close = line.indexOf(">", i);
-    if (close < 0 || close >= limit) return -1;
-    i = close + 1;
-  }
-  let depth = 1;
-  let quote = "";
-  for (; i < limit; i++) {
-    const c = line[i];
-    if (c === "\\") {
-      i++;
-    } else if (quote) {
-      if (c === quote) quote = "";
-    } else if ((c === '"' || c === "'") && /\s/.test(line[i - 1] ?? "")) {
-      quote = c;
-    } else if (c === "(") {
-      depth++;
-    } else if (c === ")" && --depth === 0) {
-      return i + 1;
+    while (++i < limit && line[i] !== ">" && line[i] !== "<") if (line[i] === "\\") i++;
+    if (line[i] !== ">") return -1;
+    i++;
+  } else {
+    for (let depth = 0; i < limit && !isSpace(line[i]); i++) {
+      const c = line[i];
+      if (c === "\\") {
+        i++;
+      } else if (c === "(") {
+        if (++depth > MAX_PAREN_DEPTH) return -1;
+      } else if (c === ")") {
+        if (depth === 0) break;
+        depth--;
+      }
     }
   }
-  return -1;
+  while (i < limit && isSpace(line[i])) i++;
+  const close = { '"': '"', "'": "'", "(": ")" }[line[i] ?? ""];
+  if (close && isSpace(line[i - 1])) {
+    while (++i < limit && line[i] !== close) if (line[i] === "\\") i++;
+    if (line[i] !== close) return -1;
+    i++;
+    while (i < limit && isSpace(line[i])) i++;
+  }
+  return line[i] === ")" ? i + 1 : -1;
 }
 
 /**
