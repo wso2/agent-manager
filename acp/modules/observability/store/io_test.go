@@ -75,6 +75,38 @@ func TestTraceIO(t *testing.T) {
 			input: "root q",
 		},
 		{
+			name: "the root's last answer is read even when empty, not an earlier draft",
+			root: Attrs{
+				AttrInputMessages:  `[{"role":"user","content":"root q"}]`,
+				AttrOutputMessages: `[{"role":"assistant","content":"draft"},{"role":"assistant","content":""}]`,
+			},
+			child: Attrs{AttrEntityOutput: "child a"},
+			input: "root q",
+		},
+		{
+			name: "an empty root answer beside a tool message stays empty",
+			root: Attrs{
+				AttrInputMessages:  `[{"role":"user","content":"root q"}]`,
+				AttrOutputMessages: `[{"role":"assistant","content":""},{"role":"tool","content":"tool result"}]`,
+			},
+			input: "root q",
+		},
+		{
+			name: "the root's first user message is read even when empty",
+			root: Attrs{
+				AttrInputMessages:  `[{"role":"system","content":"s"},{"role":"user","content":""},{"role":"user","content":"later"}]`,
+				AttrOutputMessages: `[{"role":"assistant","content":"root a"}]`,
+			},
+			child:  Attrs{AttrEntityInput: "child q"},
+			output: "root a",
+		},
+		{
+			name:   "a root without a message of the role reads the one with text",
+			root:   Attrs{AttrInputMessages: `[{"role":"system","content":"s"}]`, AttrOutputMessages: `[{"role":"tool","content":"t"}]`},
+			input:  "s",
+			output: "t",
+		},
+		{
 			name:  "the root's entity before its messages",
 			root:  Attrs{AttrEntityInput: "entity q", AttrInputMessages: `[{"role":"user","content":"root q"}]`},
 			child: Attrs{AttrEntityOutput: "child a"},

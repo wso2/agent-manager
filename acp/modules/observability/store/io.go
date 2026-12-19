@@ -216,11 +216,24 @@ func marshal(v any) *string {
 	return &s
 }
 
-// messages is messagePreview of key when the span carries it, "" when none of
-// its messages has text, and nil when it doesn't carry key.
+// messages is the content of the span's first message of role in key (with last, its last
+// one), even when empty; with no message of role, messagePreview of key, or "" when none of
+// its messages has text. nil when the span doesn't carry key.
 func (a Attrs) messages(key, role string, last bool) *string {
 	if _, ok := a[key]; !ok {
 		return nil
+	}
+	// The first message of role (or, with last, the last one) is the span's, even when it
+	// has no text: a later draft or tool message doesn't stand in for an empty answer.
+	msgs := parseMessages(ioValue(a[key]))
+	if last {
+		slices.Reverse(msgs)
+	}
+	for _, m := range msgs {
+		if strings.EqualFold(strings.TrimSpace(m.role), role) {
+			content := m.content
+			return &content
+		}
 	}
 	if v := a.messagePreview(key, role, last); v != nil {
 		return v
