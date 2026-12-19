@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke-test a built acp-agent-discovery-scanner image with no network and a
+# Smoke-test a built agent-discovery-scanner image with no network and a
 # read-only root file system. Used by `make docker-smoke` and the PR workflow.
 # It never contacts GitHub: the scan checks it runs stop before any request.
 # Usage: scripts/smoke-image.sh <image> <expected-version>

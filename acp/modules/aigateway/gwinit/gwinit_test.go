@@ -58,7 +58,7 @@ func TestWriteGatewayKeepsGeneratedToken(t *testing.T) {
 	}
 }
 
-// TestWriteGatewayKeepsTheKeyFolderFromOthers: only acp-api and its group
+// TestWriteGatewayKeepsTheKeyFolderFromOthers: only acp and its group
 // reach the bundled gateway's key.
 func TestWriteGatewayKeepsTheKeyFolderFromOthers(t *testing.T) {
 	dir := t.TempDir()

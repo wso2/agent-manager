@@ -258,7 +258,7 @@ func refuse(w http.ResponseWriter, err error, needs permission, challenge string
 	case errors.Is(err, errNoKeys):
 		writeError(w, http.StatusServiceUnavailable, "the public keys that check sign-in tokens could not be downloaded yet")
 	case errors.Is(err, errOrgsUnknown):
-		writeError(w, http.StatusServiceUnavailable, "this plane doesn't know yet which organizations it serves: it learns that when it connects to acp-api")
+		writeError(w, http.StatusServiceUnavailable, "this plane doesn't know yet which organizations it serves: it learns that when it connects to acp")
 	case errors.Is(err, errNotServed):
 		writeError(w, http.StatusForbidden, "this observability plane doesn't serve your organization")
 	default:

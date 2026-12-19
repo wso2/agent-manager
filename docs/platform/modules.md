@@ -164,7 +164,7 @@ tables:
 
 ### Stores outside the core database
 
-ACP's migrations change only the core database; the core applies no schema to a store outside it. The observability module keeps its spans in ClickHouse and chose to apply that store's schema from its own data plane (`acp-observability migrate`), which holds the store's logins and reaches acp only as a [workload](#workloads), so acp never opens the store.
+ACP's migrations change only the core database; the core applies no schema to a store outside it. The observability module keeps its spans in ClickHouse and chose to apply that store's schema from its own data plane (`observability-controller migrate`), which holds the store's logins and reaches acp only as a [workload](#workloads), so acp never opens the store.
 
 ## Start and the Runtime
 
@@ -183,7 +183,7 @@ With file sign-in, the trial organization (`DEFAULT_ORG_OU_ID`) has its default 
   - `ApplySubscriptionPlanSourceChange(ctx, change)` and `DeprecateSubscriptionPlanFromSource(ctx, orgID, handle, at)` copy in a plan created, changed or deprecated where it was made (a developer portal), and `DeleteSubscriptionPlanFromSource(ctx, orgID, handle, at)` one deleted there, as of when it happened there, with the plan rules of the core's own API: an older change than the plan's last one there changes nothing, a deletion deletes a plan nothing here uses and deprecates one with subscriptions or MCP proxy offers (or while those can't be counted), and a creation with the handle of a plan made elsewhere, or of one deprecated since, is refused (`modkit.ErrSubscriptionPlanOriginConflict`, `modkit.ErrSubscriptionPlanDeprecated`). The AI Hub calls them from its webhook.
 - `rt.Secrets()` keeps secret values in the core's `secrets` table, sealed by the core's configured vault (see [Modules and vaults](#modules-and-vaults)): `Put(ctx, orgID, path, value)`, `Get` (`modkit.ErrNotFound` when there is none) and `Delete`. Paths are the module's own (`providers/<id>/api-key`: segments of letters, digits, `.`, `_` and `-`), so a module never reaches another module's secrets or the core's. With a hook's `ctx` they go through the hook's transaction; `rt.Secrets().In(tx)` writes through your own.
 - `rt.Config(key)` returns the module's own setting, from the `config:` block of its `modules:` entry in `config.yaml`, where a value may be an `${env:...}` or `${file:...}` reference; `MODULE_<NAME>_<KEY>` in the environment overrides it. It is the only way a module reads settings: never the environment or a file of its own.
-  The observability data plane's settings (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` and the rest in [Traces](observability.md#data-plane-settings)) share the prefix but are not module settings: `acp-observability` reads them from its own environment and settings files (`observability.yaml` in the Compose stack), and acp-api doesn't read them.
+  The observability data plane's settings (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` and the rest in [Traces](observability.md#data-plane-settings)) share the prefix but are not module settings: `observability-controller` reads them from its own environment and settings files (`observability.yaml` in the Compose stack), and acp doesn't read them.
 - `rt.Logger()` is a logger tagged with the module.
 
 ### Routes
@@ -422,8 +422,8 @@ POST /api/internal/v1/workloads/heartbeat
   "module": "ai-gateway",
   "workload": "gateway-controller",
   "endpoints": {
-    "rest": "https://acp-api:9243/m/ai-gateway/internal",
-    "websocket": "wss://acp-api:9243/m/ai-gateway/internal/ws/gateways/connect"
+    "rest": "https://acp:9243/m/ai-gateway/internal",
+    "websocket": "wss://acp:9243/m/ai-gateway/internal/ws/gateways/connect"
   }
 }
 ```
@@ -482,11 +482,11 @@ It imports the core resources a gateway created on its own, as managed rows: LLM
 
 ### The observability module
 
-The `observability` module is split as the AI Gateway is: the binary holds only its control part, and its data plane, `acp-observability`, runs outside it and links only `pkg/` and the module's own data-plane packages, never the core or the control part ([Traces](observability.md)). The control part:
+The `observability` module is split as the AI Gateway is: the binary holds only its control part, and its data plane, `observability-controller`, runs outside it and links only `pkg/` and the module's own data-plane packages, never the core or the control part ([Traces](observability.md)). The control part:
 
 - serves `GET /setup` (where agents send spans and where observability-controller is);
 - declares observability-controller as a required service workload with the scope `channel`; the collector opens no channel, so it isn't declared, and its Health names it from observability-controller's report;
-- keeps one WebSocket per observability-controller instance, which observability-controller opens with its credential at `/api/internal/v1/ws/observability/connect` ([The channel to acp-api](observability.md#the-channel-to-acp-api)); each message for the data plane waits in the module's own table until it is confirmed;
+- keeps one WebSocket per observability-controller instance, which observability-controller opens with its credential at `/api/internal/v1/ws/observability/connect` ([The channel to acp](observability.md#the-channel-to-acp)); each message for the data plane waits in the module's own table until it is confirmed;
 - writes an `agent.deleted` message on `agent.deleted`, which observability-controller handles as the store's cleaner login;
 - serves `POST /observability/agents/{agentName}/span-key` and provides `observability.span-keys/v1` and `observability.gateway-keys/v1`: each key writes a row for the waiting call in its own table and asks observability-controller, which alone signs span keys and gateway keys, with a `key.sign` message; observability-controller signs the key and answers with it sealed to the waiting call (`key.signed`); a gateway key cancel is a `key.cancel` message, which waits in the module's table, also while observability-controller is away, until observability-controller confirms it;
 - keeps observability-controller's last report, a `health.report` message on the channel, and shows the newest in its Health, with whether the channel is open;
@@ -494,7 +494,7 @@ The `observability` module is split as the AI Gateway is: the binary holds only 
 - keeps the newest `run.report` of each monitor, which observability-controller sends when a run ends, and shows it as the monitor's `latestRun`;
 - serves a monitor run's rerun, audited as `monitor:rerun`, and passes it to observability-controller as a `run.rerun` message.
 
-It opens no store and holds no store setting or password: its settings are `otlp_endpoint`, `controller_url` and `gateway_otlp_endpoint`. A test fails the build if `cmd/acp` or `cmd/acp-core` links the trace store, observability-controller or the data plane's init, or if `cmd/acp-observability` links the control part or the core.
+It opens no store and holds no store setting or password: its settings are `otlp_endpoint`, `controller_url` and `gateway_otlp_endpoint`. A test fails the build if `cmd/acp` or `cmd/acp-core` links the trace store, observability-controller or the data plane's init, or if `cmd/observability-controller` links the control part or the core.
 
 No other module reads traces. Evaluation is part of this module: observability-controller reads the traces a monitor run scores itself and hands them to the evaluation runners. observability-controller accepts only user tokens on its read API, and no `traces.read/v1` capability is built.
 
@@ -628,7 +628,7 @@ acp module credential <name> <workload> [--subject S] [--out FILE]
 acp module health [<name>]
 ```
 
-In the Compose stack, run them in the API container (for example `docker compose exec acp-api acp module list`). They read the same `config.yaml`, which may differ from a running server's until it restarts.
+In the Compose stack, run them in the API container (for example `docker compose exec acp acp module list`). They read the same `config.yaml`, which may differ from a running server's until it restarts.
 
 When a module is off:
 
@@ -680,7 +680,7 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`WorkloadSpec.Endpoints`](#workloads) and endpoints in the heartbeat response | A workload learns every URL from its heartbeat, so it holds no module paths and follows a module's internal API when it moves. |
 | [`modkit.InitComponent`](#optional-interfaces) | A module writes its own `acp init` files (the gateway's registration token). |
 | [A workload checks core-signed tokens itself, offline](observability.md#rotating-agent-managers-signing-key), against the core's public keys (`/auth/external/jwks.json`), which it downloads every 5 minutes and keeps in memory; it refuses an unknown key without fetching | observability-controller checks a user token on every request without calling acp, and no request makes it fetch keys. |
-| [A module's data plane as its own binary under `cmd/`](#the-observability-module) (`cmd/acp-observability`), linking only `pkg/` and the module's data-plane packages, kept out of `cmd/acp` and `cmd/acp-core` by a test | Span content never passes through acp-api, so a data plane can run in the customer's network. The PoC's precedent: `cmd/amp-eval-worker`, a workload binary outside the core. |
+| [A module's data plane as its own binary under `cmd/`](#the-observability-module) (`cmd/observability-controller`), linking only `pkg/` and the module's data-plane packages, kept out of `cmd/acp` and `cmd/acp-core` by a test | Span content never passes through acp, so a data plane can run in the customer's network. The PoC's precedent: `cmd/amp-eval-worker`, a workload binary outside the core. |
 | [The trial organization exists at `Start`](#start-and-the-runtime) | ACP is multi-organization and sets organizations up on first use; a module that seeds rows for the trial organization (the gateway's bundled gateway) needs it to exist before its routes are mounted. |
 | [Distribution default modules](#what-a-module-is) | A full install runs the AI Gateway without an operator step; an install's own modules list replaces the defaults. |
 | [Document metadata helpers](#document-metadata): `AnnotationProjectID`, `AnnotationAgent`, `ProjectOf`, `AgentOf`, `ProjectAnnotations`, `AgentAnnotations`, `CheckAnnotations`, `CheckAgentAnnotations` | The core and the modules share one document shape. The contract owns which annotations a document may carry and how an agent-scoped one is checked, so every module refuses the same keys and reports the same errors. |
@@ -708,4 +708,4 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | Module secrets use owner kind `mod:<module>` in the core's `secrets` table | No schema change is needed. |
 | Internal routes answer 404 for a wrong method, not 405 | Module internal routes are mounted per path and method, and only while the module is on. |
 | No REST endpoint mints workload credentials | Credentials come from `acp module credential` (operators) or `rt.IssueCredential` (the module itself); nothing else needs one yet. |
-| [observability-controller](#the-observability-module) runs only as its own container, also in ACP | Running it inside acp would link the trace store into acp, which this design keeps out (the boundary test). Later, ACP could colocate it with a binary that links both and starts observability-controller, as `acp-observability serve` does, with `rt.Go`; the test covers only `cmd/acp` and `cmd/acp-core`. |
+| [observability-controller](#the-observability-module) runs only as its own container, also in ACP | Running it inside acp would link the trace store into acp, which this design keeps out (the boundary test). Later, ACP could colocate it with a binary that links both and starts observability-controller, as `observability-controller serve` does, with `rt.Go`; the test covers only `cmd/acp` and `cmd/acp-core`. |

@@ -85,7 +85,7 @@ jobs:
           reports="$RUNNER_TEMP/insurance-support-platform"
           mkdir -p "$reports"
           docker compose ps -a > "$reports/services.txt" 2>&1 || true
-          for service in acp-api gateway-config gateway-controller gateway-runtime; do
+          for service in acp gateway-config gateway-controller gateway-runtime; do
             docker compose logs --no-color --tail 300 "$service" > "$reports/$service.log" 2>&1 || true
           done
       - uses: actions/upload-artifact@v7

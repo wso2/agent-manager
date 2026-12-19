@@ -7,7 +7,7 @@
 # collector refuses bad agent keys and takes a span's identity from its key,
 # and that observability-controller serves traces to user tokens alone.
 # Weekly, and when run by hand with key_checks, it adds --key-checks (about
-# 3 minutes): the keys with acp-api down and through a signing key rotation.
+# 3 minutes): the keys with acp down and through a signing key rotation.
 # GitHub runs the schedule from the default branch's copy of this file.
 name: Compose smoke
 

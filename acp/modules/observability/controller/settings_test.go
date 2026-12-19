@@ -35,7 +35,7 @@ import (
 	"github.com/wso2/agent-manager/acp/modules/observability/planedb"
 )
 
-// Organizations as acp-api names them.
+// Organizations as acp names them.
 var (
 	orgOne   = "01000000-0000-4000-8000-000000000000"
 	orgTwo   = "02000000-0000-4000-8000-000000000000"
@@ -188,7 +188,7 @@ func fullCopyReplaces(t *testing.T, db *gorm.DB) {
 	assert.True(t, kept.NextRunAt.Equal(testNow), "a monitor that stays keeps when it runs next")
 	var ev evaluatorCopy
 	require.NoError(t, ts.db.Take(&ev).Error)
-	assert.Equal(t, replaced.ID, ev.ID, "an identifier free in acp-api is free here")
+	assert.Equal(t, replaced.ID, ev.ID, "an identifier free in acp is free here")
 	judge, err := ts.Judge(context.Background(), orgTwo)
 	require.NoError(t, err)
 	assert.Equal(t, "large", judge.Model)
@@ -244,7 +244,7 @@ func fullCopyInPieces(t *testing.T, db *gorm.DB) {
 	require.Error(t, ts.CopyPiece(ctx, piece(obsproto.Settings{})), "a piece outside a full copy is refused")
 }
 
-// TestUnreadJudgeConnectionIsKept: a full copy or a change that says acp-api could not read an organization's judge
+// TestUnreadJudgeConnectionIsKept: a full copy or a change that says acp could not read an organization's judge
 // connection leaves the one the plane holds, with its key.
 func TestUnreadJudgeConnectionIsKept(t *testing.T) {
 	ts := newTestSettings(t, planeDB(t))
@@ -339,7 +339,7 @@ func TestSettingChangeThatCannotBeKeptAsksForAFullCopy(t *testing.T) {
 }
 
 // TestOlderFullCopyIsAskedForAgainOnce: a full copy read before changes the plane already holds is refused, so the
-// channel opens again; the next one is kept whatever its number, as after acp-api's database was restored.
+// channel opens again; the next one is kept whatever its number, as after acp's database was restored.
 func TestOlderFullCopyIsAskedForAgainOnce(t *testing.T) { eachDB(t, olderFullCopy) }
 
 func olderFullCopy(t *testing.T, db *gorm.DB) {

@@ -3,13 +3,13 @@
 # bundled ClickHouse. It runs on its own, in another namespace or another
 # cluster than ACP, as deployments/compose/observability runs it on
 # a host of its own. README.md describes every setting below. Every name
-# follows the release: release acp-observability runs the Services
-# acp-observability-controller and acp-observability-collector.
+# follows the release: release observability-plane runs the Services
+# observability-plane-controller and observability-plane-collector.
 
-# The acp-observability image: init, the schema Job and
+# The observability-controller image: init, the schema Job and
 # observability-controller. A release pins it to its own published image.
 image:
-  repository: acp-observability
+  repository: observability-controller
   tag: dev
   pullPolicy: IfNotPresent
 
@@ -139,7 +139,7 @@ controller:
 runner:
   enabled: false
   image:
-    repository: amp-evaluation-runner
+    repository: evaluation-runner
     tag: dev
     pullPolicy: IfNotPresent
   # A runner scores one batch at a time: more copies score more at once.
@@ -189,7 +189,7 @@ collector:
       memory: 1Gi
 
 # Writes the data plane's Secrets before every install, upgrade and rollback:
-# runs acp-observability init (image), then kubectl (initJob.image).
+# runs observability-controller init (image), then kubectl (initJob.image).
 initJob:
   image:
     repository: docker.io/alpine/k8s

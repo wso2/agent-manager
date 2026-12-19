@@ -4,7 +4,7 @@ ACP records who did what, to which resource, with what outcome. This document co
 
 ## What gets recorded
 
-Every state-changing API call, every authorization denial, and every rejected token *attempts* one record. Records are written to **stdout as structured JSON** tagged `log_type=audit`, for a log pipeline to collect from the `acp-api` container.
+Every state-changing API call, every authorization denial, and every rejected token *attempts* one record. Records are written to **stdout as structured JSON** tagged `log_type=audit`, for a log pipeline to collect from the `acp` container.
 
 "Attempts" rather than "produces", because two paths deliberately emit less than one record per event: authentication and internal-surface denials are rate-limited per source (see [Denials](#denials)), and ordinary buffered records are dropped rather than allowed to block a request when the buffer fills. The two end up in different places. Suppressed JWT authentication failures are reported in the trail: their count rides on the next emitted `authn:failure` record as `suppressedCount` (repeats on the internal surface are suppressed without a count). Buffer drops are counted and logged only to the application log (`audit buffer full; event dropped`, with a running `droppedTotal`) — they do **not** reach the audit trail, because `system:audit-dropped` is registered but nothing emits it (see [Not yet covered](#not-yet-covered)). Either way, the record count is a floor, not an exact tally. The one path with no such allowance is `audit.Begin`, which refuses the operation rather than losing the record (see [Reliability](#reliability)).
 
@@ -281,7 +281,7 @@ The buffer is flushed on shutdown **after both HTTP servers stop**, so in-flight
 | `AUDIT_BATCH_SIZE` | `200` | Events written per sink call. |
 | `AUDIT_FLUSH_INTERVAL_MS` | `1000` | Maximum time an event waits before being written. |
 
-Docker Compose: the stack (`deployments/compose/docker-compose.yml`) sets none of these, so the defaults apply. To change one, add it to the `environment` of the `acp-api` service.
+Docker Compose: the stack (`deployments/compose/docker-compose.yml`) sets none of these, so the defaults apply. To change one, add it to the `environment` of the `acp` service.
 
 ## Adding a semantic event
 

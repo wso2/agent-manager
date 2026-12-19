@@ -28,7 +28,7 @@ import (
 	"github.com/wso2/agent-manager/acp/modules/observability/obsproto"
 )
 
-// fakeLookups answers names lookups as acp-api does for the test server's
+// fakeLookups answers names lookups as acp does for the test server's
 // organizations, acme and other: each has project shop with agents bot and pal.
 type fakeLookups struct {
 	mu     sync.Mutex
@@ -97,7 +97,7 @@ func TestNamesLookupAsksAcpOnceAMinute(t *testing.T) {
 	}
 	now = now.Add(keepFound)
 	if _, _, err := acp.names.lookup(ctx, "acme-id", "shop", "bot"); err != nil || acp.lookups() != 3 {
-		t.Errorf("a lookup a minute on = %v after %d sent, want acp-api asked again", err, acp.lookups())
+		t.Errorf("a lookup a minute on = %v after %d sent, want acp asked again", err, acp.lookups())
 	}
 
 	for range 2 {
@@ -114,8 +114,8 @@ func TestNamesLookupAsksAcpOnceAMinute(t *testing.T) {
 	}
 }
 
-// TestNamesLookupSendsNoBadName: a name acp-api never gives, or no
-// organization, is not found without asking acp-api.
+// TestNamesLookupSendsNoBadName: a name acp never gives, or no
+// organization, is not found without asking acp.
 func TestNamesLookupSendsNoBadName(t *testing.T) {
 	acp := newFakeLookups()
 	for _, c := range []struct{ org, project, agent string }{

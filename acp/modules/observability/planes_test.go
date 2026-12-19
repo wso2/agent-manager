@@ -145,7 +145,7 @@ func (a *auditRecord) AuditEnvironment(string)                                  
 func (a *auditRecord) AuditProject(string)                                        {}
 func (a *auditRecord) AuditInternalCaller(context.Context, modkit.InternalCaller) {}
 
-// planeAPI is one acp-api copy serving the plane routes, its hub, and what it told of moves.
+// planeAPI is one acp copy serving the plane routes, its hub, and what it told of moves.
 type planeAPI struct {
 	*testHub
 	p    planes
@@ -158,7 +158,7 @@ type planeAPI struct {
 	failMoves bool
 }
 
-// planesOn is an acp-api copy on db, with a shared plane when shared is true.
+// planesOn is an acp copy on db, with a shared plane when shared is true.
 func planesOn(t *testing.T, db *gorm.DB, core *fakeCore, shared bool) *planeAPI {
 	t.Helper()
 	a := &planeAPI{host: &fakeHost{core: core, secrets: map[string]string{}}, core: core}
@@ -1020,7 +1020,7 @@ func TestASettingChangedWhileItsOrganizationMovesReachesTheNewPlane(t *testing.T
 }
 
 // TestACopyOfAPlaneThatConnectsLaterGetsItsNewestOrganizations: a list one copy of the plane confirmed still reaches a
-// copy that connects afterwards, through another acp-api copy.
+// copy that connects afterwards, through another acp copy.
 func TestACopyOfAPlaneThatConnectsLaterGetsItsNewestOrganizations(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}

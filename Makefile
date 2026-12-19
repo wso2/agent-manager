@@ -22,7 +22,7 @@ help:
 	@echo "  make down-core / reset-core  - Stop / delete the acp-core stack"
 	@echo "  COMPOSE_PROFILES=observability,ai-hub,shadow-ai-discovery make up - also the optional modules (or set it in deployments/compose/.env)"
 	@echo "  make smoke / smoke-core      - Smoke-test the running acp / acp-core stack"
-	@echo "  make smoke-observability     - Smoke-test the observability module (KEY_CHECKS=1: also acp-api down and a key rotation, ~3 min)"
+	@echo "  make smoke-observability     - Smoke-test the observability module (KEY_CHECKS=1: also acp down and a key rotation, ~3 min)"
 	@echo "  make observability-store-setup - Print the SQL that creates the observability logins on your own ClickHouse"
 	@echo "  make helm-deps               - Refresh the product chart's copy of the gateway chart"
 	@echo ""
@@ -152,8 +152,8 @@ smoke-core:
 	@$(STACK_DIR)/scripts/smoke.sh acp-core
 
 # Against a stack started with COMPOSE_PROFILES=observability; KEY_CHECKS=1 also checks the keys with
-# acp-api down and through a signing key rotation (about 3 minutes; it stops
-# and recreates acp-api).
+# acp down and through a signing key rotation (about 3 minutes; it stops
+# and recreates acp).
 smoke-observability:
 	@$(STACK_DIR)/scripts/smoke-observability.sh $(if $(KEY_CHECKS),--key-checks)
 
@@ -246,14 +246,14 @@ stop-console:
 
 # Database commands
 db-connect:
-	@$(COMPOSE) exec acp-api sqlite3 /var/lib/agent-manager/agent-manager.db
+	@$(COMPOSE) exec acp sqlite3 /var/lib/agent-manager/agent-manager.db
 
 # Service debugging
 service-logs:
-	@$(COMPOSE) logs -f acp-api
+	@$(COMPOSE) logs -f acp
 
 service-shell:
-	@$(COMPOSE) exec acp-api sh
+	@$(COMPOSE) exec acp sh
 
 console-logs:
 	@test -f .make/console.log || { echo "ℹ️  No console log: logs are only written by 'make console BACKGROUND=true'"; exit 1; }
@@ -329,7 +329,7 @@ check-contract-drift:
 GINKGO_PROCS := $(if $(FOCUS),--procs=1,-p)
 # The running stack's generated client secrets, for the suites unless
 # test/e2e/.env sets them.
-STACK_SECRETS = api=$$(docker ps -q --filter label=com.docker.compose.service=acp-api | head -1); \
+STACK_SECRETS = api=$$(docker ps -q --filter label=com.docker.compose.service=acp | head -1); \
 	secret() { [ -n "$$api" ] && docker exec "$$api" cat /var/lib/agent-manager/secrets/$$1 2>/dev/null; }; \
 	: "$${IDP_CLIENT_SECRET:=$$(secret acp-api-client-secret)}" "$${THUNDER_SYSTEM_CLIENT_SECRET:=$$(secret acp-system-client-secret)}"; \
 	export IDP_CLIENT_SECRET THUNDER_SYSTEM_CLIENT_SECRET

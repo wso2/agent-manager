@@ -34,7 +34,7 @@ spec:
           command: ["/bin/sh", "-c"]
           args:
             - |
-              until acp-observability migrate --config /acp/migrate/settings.yaml; do
+              until observability-controller migrate --config /acp/migrate/settings.yaml; do
                 echo "observability: the schema is not applied yet; trying again in 10 seconds" >&2
                 sleep 10
               done

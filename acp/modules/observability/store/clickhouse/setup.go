@@ -24,7 +24,7 @@ import (
 	"strings"
 )
 
-const setupSQLHeader = `-- Written by ` + "`acp-observability init`" + ` from users.xml, for your own ClickHouse:
+const setupSQLHeader = `-- Written by ` + "`observability-controller init`" + ` from users.xml, for your own ClickHouse:
 -- the logins, hosts, profile and grants of the bundled users file, with each
 -- password as its SHA-256 hash. Apply it as an admin; it is safe to rerun.
 -- Each login is left on no quota, as users.xml's default quota limits nothing.

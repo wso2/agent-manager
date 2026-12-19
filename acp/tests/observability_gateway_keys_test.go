@@ -287,7 +287,7 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	assert.ElementsMatch(t, []string{"id", "org_id", "gateway_id", "created_at", "sent"}, cols, "the list holds no key")
 }
 
-// gatewayController records what acp-api sends one gateway controller.
+// gatewayController records what acp sends one gateway controller.
 type gatewayController struct {
 	mu   sync.Mutex
 	sent [][]byte

@@ -43,7 +43,7 @@ const (
 	connectsPerMinute = 30
 	// maxCountedCredentials is how many credentials' tries the hub counts before it forgets the idle ones.
 	maxCountedCredentials = 10000
-	// connsPerPlane caps a plane's open connections to one acp-api copy, so one plane can't fill the hub.
+	// connsPerPlane caps a plane's open connections to one acp copy, so one plane can't fill the hub.
 	connsPerPlane = 8
 	// WebSocket close codes the hub uses.
 	closeNormal    = websocket.CloseNormalClosure
@@ -57,7 +57,7 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin:      func(*http.Request) bool { return true },
 }
 
-// planeConn is one open channel: a plane's instance connected to this acp-api copy.
+// planeConn is one open channel: a plane's instance connected to this acp copy.
 type planeConn struct {
 	plane    string
 	instance string
@@ -139,7 +139,7 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnauthorized, obsproto.CredentialRefused, "the credential opens no observability plane's channel")
 		return
 	case errors.Is(err, modkit.ErrUnsupportedProtocol):
-		refuse(w, http.StatusConflict, obsproto.ProtocolRefused, "acp-api speaks "+obsproto.Protocol)
+		refuse(w, http.StatusConflict, obsproto.ProtocolRefused, "acp speaks "+obsproto.Protocol)
 		return
 	case errors.Is(err, modkit.ErrInvalidCheckIn):
 		refuse(w, http.StatusBadRequest, "invalid_request", "the instance, protocol and version headers hold no spaces")

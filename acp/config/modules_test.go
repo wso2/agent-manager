@@ -143,7 +143,7 @@ func TestOffModuleConfigIsIgnored(t *testing.T) {
 // composeFile is the config.yaml the Compose stack ships.
 const composeFile = "../../deployments/compose/config.yaml"
 
-// composeStack is what docker-compose.yml works out from .env for acp-api,
+// composeStack is what docker-compose.yml works out from .env for acp,
 // and the config.yaml setting each one fills, with its default.
 var composeStack = []struct{ env, key, def, set string }{
 	// Empty unless .github/compose/thunder.yml adds ThunderID.
@@ -156,7 +156,7 @@ var composeStack = []struct{ env, key, def, set string }{
 	{"STACK_OTLP_URL", ModuleConfigKey("observability", "otlp_endpoint"), "http://localhost:4318", "http://localhost:4319"},
 	{"STACK_CONTROLLER_URL", ModuleConfigKey("observability", "controller_url"), "http://localhost:9098", "http://localhost:9099"},
 	{"STACK_GATEWAY_KEY_FILE", ModuleConfigKey("ai-gateway", "default_gateway_key_file"), "", "/acp/gateway-key/key"},
-	{"STACK_SHADOW_SCANNER_IMAGE", ModuleConfigKey("shadow-ai-discovery", "scanner_image"), "acp-agent-discovery-scanner:dev", "registry.example.com/scanner:1.0.0"},
+	{"STACK_SHADOW_SCANNER_IMAGE", ModuleConfigKey("shadow-ai-discovery", "scanner_image"), "agent-discovery-scanner:dev", "registry.example.com/scanner:1.0.0"},
 }
 
 // loadComposeFile loads the shipped config.yaml with stack as the STACK_*
@@ -181,7 +181,7 @@ func loadComposeFile(t *testing.T, want map[string]string, stack map[string]stri
 	require.NoError(t, Load(composeFile))
 }
 
-// The Compose stack's acp-api is configured by its config.yaml: it holds what
+// The Compose stack's acp is configured by its config.yaml: it holds what
 // the service's environment used to set, reading what Compose works out
 // from .env from the STACK_* variables, and serves every distribution.
 func TestComposeConfigFile(t *testing.T) {

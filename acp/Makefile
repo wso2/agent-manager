@@ -126,12 +126,12 @@ build: ## Build bin/acp and bin/acp-core, with the console when `make console-em
 	echo "built bin/acp and bin/acp-core (tags: $${tags:-none})"
 
 .PHONY: build-observability
-build-observability: ## Build bin/acp-observability, the observability data plane.
-	go build -o bin/acp-observability ./cmd/acp-observability
+build-observability: ## Build bin/observability-controller, the observability data plane.
+	go build -o bin/observability-controller ./cmd/observability-controller
 
 .PHONY: image-observability
-image-observability: ## Build the observability data plane's image, acp-observability:dev.
-	docker build -f cmd/acp-observability/Dockerfile -t acp-observability:dev .
+image-observability: ## Build the observability data plane's image, observability-controller:dev.
+	docker build -f cmd/observability-controller/Dockerfile -t observability-controller:dev .
 
 .PHONY: lint
 lint: ## Lint code.

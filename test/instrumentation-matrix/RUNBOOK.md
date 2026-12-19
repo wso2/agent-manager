@@ -277,12 +277,12 @@ plus a `DEPLOYABLE_SAMPLES` entry is what brings a framework into the heavy axis
 
 The CI heavy job stands up ACP with Docker Compose from the
 **working tree** through the `.github/actions/acp-dev-stack` composite
-(`deployments/compose`, building `acp-api`), with file sign-in and the
+(`deployments/compose`, building `acp`), with file sign-in and the
 observability profile (`auth_mode: file`, `observability: "true"`), and
 installs Python 3.10–3.13 for the cell agents. Locally,
 `COMPOSE_PROFILES=observability make up` does the same (file sign-in is the
 stack's default); set `ACP_ADMIN_PASSWORD` to the admin password it generated
-(`/var/lib/agent-manager/secrets/admin-password` in the `acp-api` container).
+(`/var/lib/agent-manager/secrets/admin-password` in the `acp` container).
 
 The matrix's job is to catch regressions in the PR's collector, observability
 module and instrumentation code, so it runs the PR's images, not a release.

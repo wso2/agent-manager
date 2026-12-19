@@ -1,8 +1,8 @@
-# Third-Party Licenses for shadow-agent-runner
+# Third-Party Licenses for agent-discovery-scanner
 
 <!-- Generated from locks/requirements-linux-py312.txt by `make licenses` (scripts/check_deps.py --write). Do not edit. -->
 
-Runtime dependencies shipped in the `acp-agent-discovery-scanner` image.
+Runtime dependencies shipped in the `agent-discovery-scanner` image.
 Development tools are not shipped and are not listed.
 
 | Library | Version | License | Project |

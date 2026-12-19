@@ -27,11 +27,11 @@ const Protocol = "acp-observability/v1"
 // Module is the module's name, as tokens name it.
 const Module = "observability"
 
-// CredentialRefused is acp-api's error for a credential that opens no
+// CredentialRefused is acp's error for a credential that opens no
 // channel: unknown, revoked, or for a workload no longer declared.
 const CredentialRefused = "invalid_credential"
 
-// ProtocolRefused is acp-api's error for a protocol it doesn't speak.
+// ProtocolRefused is acp's error for a protocol it doesn't speak.
 const ProtocolRefused = "unsupported_protocol"
 
 // UserTracesScope is the scope a user token needs to read traces.
@@ -40,7 +40,7 @@ const UserTracesScope = "acp:" + Module + ":trace:read"
 // UserScoresScope is the scope a user token needs, besides UserTracesScope, to read scores.
 const UserScoresScope = "acp:" + Module + ":score:read"
 
-// UserMonitorReadScope is the scope a user token needs to read a monitor's runs: the permission acp-api checks to
+// UserMonitorReadScope is the scope a user token needs to read a monitor's runs: the permission acp checks to
 // read monitors.
 const UserMonitorReadScope = "acp:" + Module + ":monitor:read"
 
@@ -79,7 +79,7 @@ type Report struct {
 	// store reports it and has one.
 	NewestSpan *time.Time `json:"newestSpan,omitempty"`
 	// KeysAgeSeconds is how long ago the public keys that check user
-	// tokens, acp-api's or the identity provider's, were last fetched good;
+	// tokens, acp's or the identity provider's, were last fetched good;
 	// before the first good fetch, how long ago observability-controller started.
 	KeysAgeSeconds int64 `json:"keysAgeSeconds"`
 	// Error is a code when the store didn't answer: ErrorUnreachable or

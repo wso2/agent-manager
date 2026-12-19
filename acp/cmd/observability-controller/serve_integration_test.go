@@ -95,7 +95,7 @@ func serveEnv(t *testing.T, core controllertest.Signer) string {
 // testCredential is the workload credential serve presents.
 const testCredential = "cred-id.s3cret-credential"
 
-// coreFake is acp-api's end of the channel, over TLS with a self-signed certificate, which serve is told not to check, as in Compose.
+// coreFake is acp's end of the channel, over TLS with a self-signed certificate, which serve is told not to check, as in Compose.
 type coreFake struct {
 	mu      sync.Mutex
 	opens   []http.Header
@@ -304,7 +304,7 @@ func TestServeRefusesASchemaBehindItsBuild(t *testing.T) {
 	startCore(t)
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE", "otel_never_migrated")
 	err := run(context.Background(), []string{"serve"}, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "run acp-observability migrate") {
+	if err == nil || !strings.Contains(err.Error(), "run observability-controller migrate") {
 		t.Fatalf("serve = %v, want a refusal saying to migrate", err)
 	}
 }

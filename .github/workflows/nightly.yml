@@ -132,7 +132,7 @@ jobs:
           service-dir: ${{ matrix.image.service-dir }}
           image-name: ${{ matrix.image.name }}
           registry: ${{ env.REGISTRY }}
-          registry-org: ${{ env.REGISTRY_ORG }}
+          registry-org: ${{ env.REGISTRY_ORG }}/agent-manager
           tag: ${{ needs.compute-version.outputs.dev-version }}
           context: ${{ matrix.image.context }}
           build-contexts: ${{ matrix.image.build-contexts }}
@@ -320,9 +320,9 @@ jobs:
 
       - name: Delete previous nightly git tags
         env:
-          TODAY_TAG: amp/v${{ needs.compute-version.outputs.dev-version }}
+          TODAY_TAG: acp/v${{ needs.compute-version.outputs.dev-version }}
         run: |
-          git ls-remote --tags origin 'refs/tags/amp/v0.0.0-dev-*' \
+          git ls-remote --tags origin 'refs/tags/acp/v0.0.0-dev-*' \
             | awk '{print $2}' \
             | sed 's|refs/tags/||' \
             | grep -v "^${TODAY_TAG}$" \
@@ -336,7 +336,7 @@ jobs:
         env:
           DEV_VERSION: ${{ needs.compute-version.outputs.dev-version }}
         run: |
-          TAG="amp/v${DEV_VERSION}"
+          TAG="acp/v${DEV_VERSION}"
           COMMIT_SHA=$(git rev-parse HEAD)
           # Replace the tag if it already exists.
           if git rev-parse "$TAG" >/dev/null 2>&1; then
@@ -369,11 +369,11 @@ jobs:
       fail-fast: false
       matrix:
         package:
-          - acp-api
+          - agent-manager/acp
           - acp-console
-          - acp-observability
-          - amp-evaluation-runner
-          - acp-agent-discovery-scanner
+          - agent-manager/observability-controller
+          - agent-manager/evaluation-runner
+          - agent-manager/agent-discovery-scanner
     steps:
       # Skip packages that do not exist yet.
       - name: Check if package ${{ matrix.package }} exists
@@ -384,6 +384,8 @@ jobs:
           DRY_RUN: ${{ needs.compute-version.outputs.dry-run }}
         run: |
           err=$(mktemp)
+          # A package under a path (agent-manager/acp) is one URL segment.
+          PACKAGE="${PACKAGE//\//%2F}"
           if gh api "orgs/${REGISTRY_ORG}/packages/container/${PACKAGE}" >/dev/null 2>"$err"; then
             # GHCR refuses to delete a package's last tagged version. A dry
             # run's image is the only one in a package nothing was released

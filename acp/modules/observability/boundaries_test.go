@@ -34,7 +34,7 @@ const (
 	moduleDir   = "modules/observability"
 )
 
-// Packages under moduleDir: the data plane's, which only acp-observability
+// Packages under moduleDir: the data plane's, which only observability-controller
 // links, and the test-only ones, which only tests link.
 var (
 	dataPlane = []string{"controller", "store", "obsinit", "planedb"}
@@ -77,37 +77,37 @@ func TestAcpLinksNoDataPlane(t *testing.T) {
 	}
 }
 
-// TestDataPlaneLinksNoAcp: acp-observability links only its own packages,
+// TestDataPlaneLinksNoAcp: observability-controller links only its own packages,
 // pkg/ and the connection pool pkg/dbx names an error of: not the control
 // part, nothing of acp's server, and no test-only package.
 func TestDataPlaneLinksNoAcp(t *testing.T) {
-	for _, p := range deps(t, "./cmd/acp-observability") {
+	for _, p := range deps(t, "./cmd/observability-controller") {
 		switch {
 		case !strings.HasPrefix(p, modulePath):
-		case under(p, "pkg"), under(p, "cmd/acp-observability"), under(p, "db/connpool"):
+		case under(p, "pkg"), under(p, "cmd/observability-controller"), under(p, "db/connpool"):
 		case p == modulePath+moduleDir:
-			t.Errorf("acp-observability links the control part")
+			t.Errorf("observability-controller links the control part")
 		case slices.ContainsFunc(testOnly, func(dir string) bool { return under(p, moduleDir+"/"+dir) }):
-			t.Errorf("acp-observability links the test-only %s", p)
+			t.Errorf("observability-controller links the test-only %s", p)
 		case under(p, moduleDir):
 		default:
-			t.Errorf("acp-observability links %s", p)
+			t.Errorf("observability-controller links %s", p)
 		}
 	}
 }
 
 // TestOnlyBackendFilesNameClickHouse: outside the backend list, the
 // ClickHouse backend's file and store/clickhouse/, no file of the module or
-// of acp-observability names ClickHouse, so a new backend is its own file,
+// of observability-controller names ClickHouse, so a new backend is its own file,
 // its store package and one line in the list. Tests may name it, and so may
-// the control part's warning about store settings set for acp-api.
+// the control part's warning about store settings set for acp.
 func TestOnlyBackendFilesNameClickHouse(t *testing.T) {
 	allowed := map[string]bool{
 		filepath.Join("store", "backends", "backends.go"):   true,
 		filepath.Join("store", "backends", "clickhouse.go"): true,
 		"storesettings.go": true,
 	}
-	for _, root := range []string{".", filepath.Join(serviceRoot, "cmd", "acp-observability")} {
+	for _, root := range []string{".", filepath.Join(serviceRoot, "cmd", "observability-controller")} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			switch {
 			case err != nil:

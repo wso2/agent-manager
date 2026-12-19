@@ -27,35 +27,35 @@ import (
 	"time"
 )
 
-// Some journeys check what only the server sees: the audit trail, which acp-api
+// Some journeys check what only the server sees: the audit trail, which acp
 // writes to stdout, and module state, which the `acp` CLI inside the container
-// changes. Both go through docker, against the stack's acp-api container
-// (ACP_API_CONTAINER, else the one Compose labels acp-api). Specs that need
+// changes. Both go through docker, against the stack's acp container
+// (ACP_API_CONTAINER, else the one Compose labels acp). Specs that need
 // them skip when there is no such container, e.g. against a remote deployment.
 
-// APIContainer returns the acp-api container, or "" when docker can't find one.
+// APIContainer returns the acp container, or "" when docker can't find one.
 func APIContainer() string {
 	if c := os.Getenv("ACP_API_CONTAINER"); c != "" {
 		return c
 	}
-	out, err := exec.Command("docker", "ps", "-q", "--filter", "label=com.docker.compose.service=acp-api").Output()
+	out, err := exec.Command("docker", "ps", "-q", "--filter", "label=com.docker.compose.service=acp").Output()
 	if err != nil {
 		return ""
 	}
 	return strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
 }
 
-// RunACP runs the acp CLI inside the acp-api container and returns its output.
+// RunACP runs the acp CLI inside the acp container and returns its output.
 func RunACP(args ...string) (string, error) {
 	container := APIContainer()
 	if container == "" {
-		return "", fmt.Errorf("no acp-api container")
+		return "", fmt.Errorf("no acp container")
 	}
 	out, err := exec.Command("docker", append([]string{"exec", container, "acp"}, args...)...).CombinedOutput()
 	return string(out), err
 }
 
-// AuditRecord is one audit event as acp-api's stdout sink writes it.
+// AuditRecord is one audit event as acp's stdout sink writes it.
 type AuditRecord struct {
 	Action       string         `json:"action"`
 	Outcome      string         `json:"outcome"`
@@ -71,11 +71,11 @@ type AuditRecord struct {
 	Raw string `json:"-"`
 }
 
-// AuditRecordsSince returns the audit records acp-api wrote since t.
+// AuditRecordsSince returns the audit records acp wrote since t.
 func AuditRecordsSince(t time.Time) ([]AuditRecord, error) {
 	container := APIContainer()
 	if container == "" {
-		return nil, fmt.Errorf("no acp-api container")
+		return nil, fmt.Errorf("no acp container")
 	}
 	// docker logs --since has second precision; step back one so nothing is lost.
 	since := t.Add(-time.Second).UTC().Format(time.RFC3339)

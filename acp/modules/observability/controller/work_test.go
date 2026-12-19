@@ -148,13 +148,13 @@ func TestMessageWithNoHandlerWaitsInAcpAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.silent(t, "a message with no handler is not confirmed")
-	if !strings.Contains(logs.String(), "it waits in acp-api") {
+	if !strings.Contains(logs.String(), "it waits in acp") {
 		t.Errorf("the unhandled message was not logged:\n%s", logs.String())
 	}
 }
 
 // TestAgentDeleteWithNoCleanerDropsTheMonitorsAndWaits: with no cleaner login, agent.deleted still drops the agent's
-// monitors, but is not confirmed, so it waits in acp-api for a cleaner login. Nothing is logged for it, and the next
+// monitors, but is not confirmed, so it waits in acp for a cleaner login. Nothing is logged for it, and the next
 // connection handles it again.
 func TestAgentDeleteWithNoCleanerDropsTheMonitorsAndWaits(t *testing.T) {
 	ts := newTestSettings(t, planeDB(t))
@@ -184,8 +184,8 @@ func TestAgentDeleteWithNoCleanerDropsTheMonitorsAndWaits(t *testing.T) {
 	require.NoError(t, ws.WriteJSON(msg))
 	require.Eventually(t, gone(again.ID), 5*time.Second, 10*time.Millisecond, "the next connection handles it again")
 	f.silent(t, "still not confirmed")
-	assert.NotContains(t, logs.String(), "handling a message from acp-api failed")
-	assert.NotContains(t, logs.String(), "it waits in acp-api")
+	assert.NotContains(t, logs.String(), "handling a message from acp failed")
+	assert.NotContains(t, logs.String(), "it waits in acp")
 }
 
 // TestDeleterOverTheChannel: an agent.deleted message deletes the agent's spans and is confirmed, a failed delete is tried again, and a repeat deletes nothing twice.

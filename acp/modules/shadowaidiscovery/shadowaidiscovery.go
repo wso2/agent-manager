@@ -156,7 +156,7 @@ func (module) Manifest() modkit.Manifest {
 		AuditActions: auditActions(),
 		Settings: []modkit.Setting{
 			{Key: settingAllowPrivateEndpoints, Default: "false", Description: "true lets AI platform connections reach private, loopback or link-local addresses and use plain http://. Leave it off unless the platforms run on this network.", Advanced: true},
-			{Key: services.SettingScannerImage, Description: "The container image of the source code scan command (GitHub), which runs on the customer's machine; for example, an image built from shadow-agent-runner. Unset, source code scans are refused."},
+			{Key: services.SettingScannerImage, Description: "The container image of the source code scan command (GitHub), which runs on the customer's machine; for example, an image built from agent-discovery-scanner. Unset, source code scans are refused."},
 		},
 	}
 }

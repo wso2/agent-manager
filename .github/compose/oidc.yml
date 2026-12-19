@@ -24,11 +24,11 @@
 #   docker compose -f docker-compose.yml -f ../../.github/compose/oidc.yml \
 #     -f ci-settings.yml up -d --wait
 #
-# compose-ci-settings.sh oidc points acp-api at it. Relative paths below
+# compose-ci-settings.sh oidc points acp at it. Relative paths below
 # resolve against deployments/compose, the project directory.
 #
 # Its issuer is http://oidc.acp.localhost:OIDC_PORT/acp (OIDC_PORT 8090). The
-# mock builds the issuer from the host a request uses, so browsers and acp-api
+# mock builds the issuer from the host a request uses, so browsers and acp
 # reach it by the same name: published on this machine, and the alias on
 # acp's network. oidc/config.json, beside this file, sets the claims of the
 # tokens it issues (the organization, the audience acp and every scope the
@@ -53,7 +53,7 @@ services:
         aliases: ["oidc.acp.localhost"]
     restart: unless-stopped
 
-  acp-api:
+  acp:
     depends_on:
       oidc:
         condition: service_healthy

@@ -31,8 +31,8 @@ import (
 	"github.com/wso2/agent-manager/acp/modules/observability/obsproto"
 )
 
-// Orgs are the organizations this plane serves, as acp-api last said: every one for the shared plane, a list for a
-// plane an organization connected. Until acp-api has said, or a kept list is read, it serves none.
+// Orgs are the organizations this plane serves, as acp last said: every one for the shared plane, a list for a
+// plane an organization connected. Until acp has said, or a kept list is read, it serves none.
 type Orgs struct {
 	file string
 	log  *slog.Logger
@@ -95,7 +95,7 @@ func (o *Orgs) BeginCopy(_ context.Context, seq int64) error {
 	return nil
 }
 
-// CopyPiece takes the list from acp-api's full copy and keeps it at once, so the settings after it see it.
+// CopyPiece takes the list from acp's full copy and keeps it at once, so the settings after it see it.
 func (o *Orgs) CopyPiece(_ context.Context, piece json.RawMessage) error {
 	var list obsproto.PlaneOrgs
 	if len(piece) == 0 || json.Unmarshal(piece, &list) != nil {
@@ -144,7 +144,7 @@ func (o *Orgs) keep(seq int64, list obsproto.PlaneOrgs) error {
 		return err
 	}
 	if err := replaceFile(o.file, b); err != nil {
-		o.log.Warn("observability-controller: the organizations the plane serves can't be kept on disk; they are held in memory, and after a restart reads wait for acp-api",
+		o.log.Warn("observability-controller: the organizations the plane serves can't be kept on disk; they are held in memory, and after a restart reads wait for acp",
 			"file", o.file, "error", err)
 	}
 	o.set(seq, list)

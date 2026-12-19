@@ -61,7 +61,7 @@ const retryInterval = 3 * time.Second
 // cleanupTimeout bounds cancelling a key after its caller has gone.
 const cleanupTimeout = 10 * time.Second
 
-// keyFileMode keeps the bundled gateway's key to its owner, acp-api, and its group, which gateway-runtime joins.
+// keyFileMode keeps the bundled gateway's key to its owner, acp, and its group, which gateway-runtime joins.
 const keyFileMode = 0o640
 
 // errNoFolder is a key file whose folder does not exist.
@@ -104,12 +104,12 @@ func NewService(db *gorm.DB, settings gwconfig.Settings, core DefaultOrg, log *s
 func (s *Service) Use(lookup func() (spankeyv1.GatewayIssuer, bool)) { s.issuer.Store(&lookup) }
 
 // UseChanged sets how the cancel of a gateway's sent key is told to the
-// acp-api holding the gateway's connection, in tx when it isn't nil.
+// acp holding the gateway's connection, in tx when it isn't nil.
 func (s *Service) UseChanged(fn func(ctx context.Context, tx *gorm.DB, gatewayID string) error) {
 	s.changed.Store(&fn)
 }
 
-// tellChanged tells the acp-api holding the gateway's connection that its sent key was cancelled.
+// tellChanged tells the acp holding the gateway's connection that its sent key was cancelled.
 func (s *Service) tellChanged(ctx context.Context, tx *gorm.DB, gatewayID string) error {
 	if fn := s.changed.Load(); fn != nil {
 		return (*fn)(ctx, tx, gatewayID)
@@ -471,7 +471,7 @@ func fileKeyID(file string) (string, bool, error) {
 
 // Start runs a round now and then every roundInterval until ctx ends, in the
 // background, or every retryInterval while the data plane doesn't answer: a
-// data plane that doesn't answer never holds up acp-api.
+// data plane that doesn't answer never holds up acp.
 func (s *Service) Start(ctx context.Context) error {
 	s.done = make(chan struct{})
 	go func() {

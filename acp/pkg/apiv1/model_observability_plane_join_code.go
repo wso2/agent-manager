@@ -20,7 +20,7 @@ var _ MappedNullable = &ObservabilityPlaneJoinCode{}
 
 // ObservabilityPlaneJoinCode struct for ObservabilityPlaneJoinCode
 type ObservabilityPlaneJoinCode struct {
-	// The join code. Shown only now; acp-api keeps only its hash.
+	// The join code. Shown only now; acp keeps only its hash.
 	Code      string    `json:"code"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }

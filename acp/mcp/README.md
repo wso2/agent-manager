@@ -167,7 +167,7 @@ The `observability` module adds these while it is active. Traces and scores are 
 
 ### docker-compose (local dev)
 
-With the ThunderID overlay (`make up THUNDER=1`, `.github/compose/thunder.yml`) and `auth.mode: idp`, `acp-api` resolves these settings to:
+With the ThunderID overlay (`make up THUNDER=1`, `.github/compose/thunder.yml`) and `auth.mode: idp`, `acp` resolves these settings to:
 
 ```yaml
 - SERVER_PUBLIC_URL=http://localhost:9000

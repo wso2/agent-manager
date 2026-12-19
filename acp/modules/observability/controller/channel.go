@@ -39,7 +39,7 @@ const (
 	// minRetry and maxRetry bound the wait before the channel is opened again.
 	minRetry = 2 * time.Second
 	maxRetry = time.Minute
-	// offRetry is the longest wait while acp-api refuses the channel, so turning the module on is seen soon.
+	// offRetry is the longest wait while acp refuses the channel, so turning the module on is seen soon.
 	offRetry = 10 * time.Second
 	// steadyAfter is how long a connection must last for the next wait to start over.
 	steadyAfter = 30 * time.Second
@@ -47,11 +47,11 @@ const (
 	refusalsToTurnOff = 2
 	// dialTimeout bounds opening the channel.
 	dialTimeout = 15 * time.Second
-	// silentFor is how long acp-api, which pings every 20 seconds, may stay silent before the connection is dropped.
+	// silentFor is how long acp, which pings every 20 seconds, may stay silent before the connection is dropped.
 	silentFor = 45 * time.Second
-	// writeWait bounds one write to acp-api.
+	// writeWait bounds one write to acp.
 	writeWait = 10 * time.Second
-	// maxMessageBytes caps a message from acp-api; a piece of the full copy, about 1 MiB, is the largest.
+	// maxMessageBytes caps a message from acp; a piece of the full copy, about 1 MiB, is the largest.
 	maxMessageBytes = 32 << 20
 	// keepHandled is how long a handled message's ID is remembered, to confirm a repeat without doing it again.
 	keepHandled = 30 * time.Minute
@@ -62,17 +62,17 @@ const (
 
 var (
 	// errNotConnected is a message that couldn't be sent because the channel is closed.
-	errNotConnected = errors.New("not connected to acp-api")
+	errNotConnected = errors.New("not connected to acp")
 	// errLeaveWaiting is a handler's answer for a message this observability-controller can't do yet: it is neither
-	// confirmed nor tried again, so it waits in acp-api and comes again on the next connection.
-	errLeaveWaiting = errors.New("the message is left waiting in acp-api")
+	// confirmed nor tried again, so it waits in acp and comes again on the next connection.
+	errLeaveWaiting = errors.New("the message is left waiting in acp")
 )
 
-// Handler does what a message from acp-api asks; nil confirms the message, an error has it tried again later, and
-// errLeaveWaiting leaves it to acp-api to send again on the next connection.
+// Handler does what a message from acp asks; nil confirms the message, an error has it tried again later, and
+// errLeaveWaiting leaves it to acp to send again on the next connection.
 type Handler func(ctx context.Context, msg obsproto.Message) error
 
-// CopyHandler replaces what the plane holds of one part of the full copy, which acp-api sends in pieces.
+// CopyHandler replaces what the plane holds of one part of the full copy, which acp sends in pieces.
 type CopyHandler interface {
 	// BeginCopy starts a full copy read at message number seq; the pieces of one that never ended are forgotten.
 	BeginCopy(ctx context.Context, seq int64) error
@@ -82,7 +82,7 @@ type CopyHandler interface {
 	EndCopy(ctx context.Context) error
 }
 
-// Channel is observability-controller's end of the one WebSocket to acp-api: it keeps it open and handles each message once.
+// Channel is observability-controller's end of the one WebSocket to acp: it keeps it open and handles each message once.
 type Channel struct {
 	url        string
 	credential string
@@ -119,7 +119,7 @@ type Channel struct {
 	handled map[string]time.Time
 }
 
-// NewChannel opens channelURL with credential, checking acp-api's certificate as tlsConfig says.
+// NewChannel opens channelURL with credential, checking acp's certificate as tlsConfig says.
 func NewChannel(channelURL, credential, instance, version string, tlsConfig *tls.Config, log *slog.Logger) *Channel {
 	c := &Channel{
 		url: channelURL, credential: credential, instance: instance, version: version, log: log,
@@ -152,7 +152,7 @@ func (c *Channel) HandleNow(kind string, h Handler) { c.inline[kind] = h }
 // HandleCopy sets the handler of one part of the full copy.
 func (c *Channel) HandleCopy(part string, h CopyHandler) { c.copies[part] = h }
 
-// Off reports whether acp-api refused the channel twice in a row: it doesn't know the credential, or the channel URL answers 404.
+// Off reports whether acp refused the channel twice in a row: it doesn't know the credential, or the channel URL answers 404.
 func (c *Channel) Off() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -162,7 +162,7 @@ func (c *Channel) Off() bool {
 // Changed is signalled each time Off changes.
 func (c *Channel) Changed() <-chan struct{} { return c.changed }
 
-// Reopen closes the open connection, if any; Run opens it again, and acp-api sends a new full copy first.
+// Reopen closes the open connection, if any; Run opens it again, and acp sends a new full copy first.
 func (c *Channel) Reopen() {
 	c.mu.Lock()
 	ws := c.conn
@@ -223,7 +223,7 @@ func backoff(n int) time.Duration {
 	return d/2 + rand.N(d/2+1) //nolint:gosec // jitter, not a secret
 }
 
-// open dials acp-api with the credential in a header and notes how acp-api answered.
+// open dials acp with the credential in a header and notes how acp answered.
 func (c *Channel) open(ctx context.Context) (*websocket.Conn, error) {
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+c.credential)
@@ -243,9 +243,9 @@ func (c *Channel) open(ctx context.Context) (*websocket.Conn, error) {
 		_ = resp.Body.Close()
 	}
 	if err != nil && status != 0 {
-		err = fmt.Errorf("acp-api answered %d %s", status, code)
+		err = fmt.Errorf("acp answered %d %s", status, code)
 	} else if err != nil {
-		err = fmt.Errorf("reaching acp-api: %w", redact(err))
+		err = fmt.Errorf("reaching acp: %w", redact(err))
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -255,13 +255,13 @@ func (c *Channel) open(ctx context.Context) (*websocket.Conn, error) {
 		switch {
 		case ctx.Err() != nil:
 		case credential && !c.refused:
-			c.log.Warn("observability-controller: acp-api doesn't accept observability-controller's credential; rerun observability-credential")
+			c.log.Warn("observability-controller: acp doesn't accept observability-controller's credential; rerun observability-credential")
 			c.refused = true
 		case notFound && !c.missing:
-			c.log.Warn("observability-controller: the channel URL answered 404: the observability module is off in acp-api, or controller.channel_url is wrong")
+			c.log.Warn("observability-controller: the channel URL answered 404: the observability module is off in acp, or controller.channel_url is wrong")
 			c.missing = true
 		case !credential && !notFound && c.refusals == 0 && !c.off:
-			c.log.Warn("observability-controller: opening the channel to acp-api failed; trying again", "error", err)
+			c.log.Warn("observability-controller: opening the channel to acp failed; trying again", "error", err)
 		}
 		c.tally(credential || notFound)
 		return nil, err
@@ -269,7 +269,7 @@ func (c *Channel) open(ctx context.Context) (*websocket.Conn, error) {
 	c.log.Info("observability-controller: connected to the core", "instance", c.instance)
 	c.conn, c.refused, c.missing, c.refusals = ws, false, false, 0
 	if c.off {
-		c.log.Info("observability-controller: acp-api accepts observability-controller again; accepting agent keys and reads")
+		c.log.Info("observability-controller: acp accepts observability-controller again; accepting agent keys and reads")
 		c.setOff(false)
 	}
 	return ws, nil
@@ -283,7 +283,7 @@ func (c *Channel) tally(off bool) {
 	}
 	c.refusals++
 	if c.refusals >= refusalsToTurnOff && !c.off {
-		c.log.Warn("observability-controller: acp-api refused the channel twice in a row; refusing agent keys and reads until it opens the channel")
+		c.log.Warn("observability-controller: acp refused the channel twice in a row; refusing agent keys and reads until it opens the channel")
 		c.setOff(true)
 	}
 }
@@ -325,7 +325,7 @@ func (c *Channel) serve(ctx context.Context, ws *websocket.Conn) {
 		alive()
 		var msg obsproto.Message
 		if err := json.Unmarshal(data, &msg); err != nil || msg.Kind == "" {
-			c.log.Warn("observability-controller: acp-api sent a frame that is no message")
+			c.log.Warn("observability-controller: acp sent a frame that is no message")
 			continue
 		}
 		if !c.take(ctx, msg) {
@@ -336,7 +336,7 @@ func (c *Channel) serve(ctx context.Context, ws *websocket.Conn) {
 	c.conn = nil
 	c.mu.Unlock()
 	if ctx.Err() == nil {
-		c.log.Warn("observability-controller: the channel to acp-api closed; opening it again")
+		c.log.Warn("observability-controller: the channel to acp closed; opening it again")
 	}
 }
 
@@ -347,7 +347,7 @@ func (c *Channel) take(ctx context.Context, msg obsproto.Message) bool {
 	}
 	if h := c.inline[msg.Kind]; h != nil {
 		if err := h(ctx, msg); err != nil {
-			c.log.Warn("observability-controller: handling a message from acp-api failed; opening the channel again", "kind", msg.Kind, "error", err)
+			c.log.Warn("observability-controller: handling a message from acp failed; opening the channel again", "kind", msg.Kind, "error", err)
 			return false
 		}
 		if msg.ID != "" {
@@ -360,7 +360,7 @@ func (c *Channel) take(ctx context.Context, msg obsproto.Message) bool {
 		return true
 	}
 	if w == nil {
-		c.log.Warn("observability-controller: acp-api sent a message this observability-controller handles no kind of; it waits in acp-api", "kind", msg.Kind)
+		c.log.Warn("observability-controller: acp sent a message this observability-controller handles no kind of; it waits in acp", "kind", msg.Kind)
 		return true
 	}
 	if msg.ID != "" && msg.Kind != obsproto.KindConfirm {
@@ -385,11 +385,11 @@ func (c *Channel) take(ctx context.Context, msg obsproto.Message) bool {
 func (c *Channel) applyCopy(ctx context.Context, msg obsproto.Message) bool {
 	var full obsproto.Copy
 	if err := json.Unmarshal(msg.Body, &full); err != nil {
-		c.log.Warn("observability-controller: acp-api's full copy is not readable")
+		c.log.Warn("observability-controller: acp's full copy is not readable")
 		return false
 	}
 	if err := c.keepCopy(ctx, full); err != nil {
-		c.log.Warn("observability-controller: keeping acp-api's full copy failed; opening the channel again", "error", err)
+		c.log.Warn("observability-controller: keeping acp's full copy failed; opening the channel again", "error", err)
 		return false
 	}
 	return true
@@ -440,14 +440,14 @@ func (c *Channel) finished(id string) {
 	_ = c.send(context.Background(), obsproto.Message{ID: id, Kind: obsproto.KindConfirm})
 }
 
-// forget drops a message's ID unconfirmed, so it is handled again when acp-api sends it again.
+// forget drops a message's ID unconfirmed, so it is handled again when acp sends it again.
 func (c *Channel) forget(id string) {
 	c.mu.Lock()
 	delete(c.handled, id)
 	c.mu.Unlock()
 }
 
-// Send sends acp-api a message that asks for no confirmation.
+// Send sends acp a message that asks for no confirmation.
 func (c *Channel) Send(kind string, body any) error {
 	return c.SendContext(context.Background(), kind, body)
 }
@@ -461,7 +461,7 @@ func (c *Channel) SendContext(ctx context.Context, kind string, body any) error 
 	return c.send(ctx, obsproto.Message{Kind: kind, Body: raw})
 }
 
-// SendForConfirm sends acp-api a message it answers with a confirm of the same ID once it handled it, giving up if ctx
+// SendForConfirm sends acp a message it answers with a confirm of the same ID once it handled it, giving up if ctx
 // ends while the message waits its turn.
 func (c *Channel) SendForConfirm(ctx context.Context, id, kind string, body any) error {
 	raw, err := json.Marshal(body)
@@ -494,7 +494,7 @@ func (c *Channel) send(ctx context.Context, msg obsproto.Message) error {
 	defer func() { <-c.write }()
 	_ = ws.SetWriteDeadline(time.Now().Add(writeWait))
 	if err := ws.WriteMessage(websocket.TextMessage, b); err != nil {
-		return fmt.Errorf("writing to acp-api: %w", redact(err))
+		return fmt.Errorf("writing to acp: %w", redact(err))
 	}
 	return nil
 }
@@ -558,7 +558,7 @@ func (w *worker) run(ctx context.Context, c *Channel) {
 		case err != nil:
 			j.failures++
 			wait := c.workRetry(j.failures)
-			c.log.Warn("observability-controller: handling a message from acp-api failed; trying it again later",
+			c.log.Warn("observability-controller: handling a message from acp failed; trying it again later",
 				"kind", j.msg.Kind, "message", j.msg.ID, "attempt", j.failures, "retryIn", wait.String(), "error", err)
 			time.AfterFunc(wait, func() { w.add(j) })
 		case j.msg.ID != "" && j.msg.Kind != obsproto.KindConfirm:
@@ -581,11 +581,11 @@ func redact(err error) error {
 	return err
 }
 
-// CoreTLS checks channelURL is wss with no login and says how acp-api's certificate is checked: fully, unless skipVerify.
+// CoreTLS checks channelURL is wss with no login and says how acp's certificate is checked: fully, unless skipVerify.
 func CoreTLS(channelURL string, skipVerify bool) (*tls.Config, error) {
 	u, err := url.Parse(channelURL)
 	if err != nil || u.Scheme != "wss" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("acp-api's channel URL must be wss://host[:port]/path with no login or query")
+		return nil, errors.New("acp's channel URL must be wss://host[:port]/path with no login or query")
 	}
 	return &tls.Config{
 		MinVersion:         tls.VersionTLS12,

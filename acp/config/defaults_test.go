@@ -160,19 +160,19 @@ thunder: {base_url: "http://thunder.acp.localhost:8080"}
 auth: {mode: idp}
 `
 
-	require.NoError(t, loadWith(t, base+`idp: {issuer: "https://idp.example.com/", audience: "acp-api,acp-console"}`+"\n"))
+	require.NoError(t, loadWith(t, base+`idp: {issuer: "https://idp.example.com/", audience: "acp,acp-console"}`+"\n"))
 	c := GetConfig()
 	assert.Equal(t, IdentityProviderConfig{Issuer: "https://idp.example.com/", Bundled: false, Provider: IdentityProviderThunderID}, c.IdentityProvider)
 	assert.Equal(t, []string{"https://idp.example.com/"}, c.KeyManagerConfigurations.Issuer,
 		"the issuer is kept exactly as given")
-	assert.Equal(t, []string{"acp-api", "acp-console", "http://localhost:9000/mcp"}, c.KeyManagerConfigurations.Audience)
+	assert.Equal(t, []string{"acp", "acp-console", "http://localhost:9000/mcp"}, c.KeyManagerConfigurations.Audience)
 	assert.Empty(t, c.KeyManagerConfigurations.JWKSUrl)
 	assert.Equal(t, "https://idp.example.com/", c.KeyManagerConfigurations.DiscoveryIssuer)
 	assert.Equal(t, []string{"https://idp.example.com/"}, c.OAuthAuthorizationServers)
 	assert.Empty(t, c.PlatformAdminOUID, "another provider's platform organization is not known")
 
 	t.Setenv("KEY_MANAGER_JWKS_URL", "https://idp.example.com/keys")
-	require.NoError(t, loadWith(t, base+`idp: {issuer: "https://idp.example.com/", audience: acp-api}`+"\n"))
+	require.NoError(t, loadWith(t, base+`idp: {issuer: "https://idp.example.com/", audience: acp}`+"\n"))
 	assert.Equal(t, "https://idp.example.com/keys", GetConfig().KeyManagerConfigurations.JWKSUrl)
 	assert.Empty(t, GetConfig().KeyManagerConfigurations.DiscoveryIssuer, "an explicit key set needs no discovery")
 	unset(t, "KEY_MANAGER_JWKS_URL")
@@ -192,8 +192,8 @@ func TestValidateIdentityProviderAudience(t *testing.T) {
 		wantErr                               string
 	}{
 		{"neither set", "", " ", nil, "IDP_AUDIENCE is required"},
-		{"IDP_AUDIENCE set", "acp-api", "", []string{"acp-api"}, ""},
-		{"KEY_MANAGER_AUDIENCE set", "", "acp-api", []string{"acp-api"}, ""},
+		{"IDP_AUDIENCE set", "acp", "", []string{"acp"}, ""},
+		{"KEY_MANAGER_AUDIENCE set", "", "acp", []string{"acp"}, ""},
 		{"only separators", ",", "", nil, "name no audience"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

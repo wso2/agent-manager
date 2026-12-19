@@ -14,7 +14,7 @@ export const authMode = process.env.ACP_AUTH_MODE ?? 'file';
 export const adminUser = process.env.ACP_ADMIN_USER ?? 'admin';
 
 // The admin password: ACP_ADMIN_PASSWORD if set, else the one acp-init
-// generated, read from the running acp-api container the way
+// generated, read from the running acp container the way
 // deployments/compose/scripts/smoke.sh does.
 export function resolveAdminPassword(): string {
   if (process.env.ACP_ADMIN_PASSWORD) return process.env.ACP_ADMIN_PASSWORD;
@@ -24,7 +24,7 @@ export function resolveAdminPassword(): string {
       const id = execFileSync('docker', [
         'ps', '-q',
         '--filter', `label=com.docker.compose.project=${project}`,
-        '--filter', 'label=com.docker.compose.service=acp-api',
+        '--filter', 'label=com.docker.compose.service=acp',
       ], { encoding: 'utf8' }).split('\n')[0].trim();
       if (!id) continue;
       const pw = execFileSync('docker', [
@@ -35,7 +35,7 @@ export function resolveAdminPassword(): string {
       // try the next project
     }
   }
-  throw new Error('ACP_ADMIN_PASSWORD is not set and the generated one could not be read from acp-api');
+  throw new Error('ACP_ADMIN_PASSWORD is not set and the generated one could not be read from acp');
 }
 
 export function adminPassword(): string {

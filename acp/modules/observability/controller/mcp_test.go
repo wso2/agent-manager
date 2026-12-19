@@ -49,7 +49,7 @@ const (
 )
 
 // mcpTestServer is the test server with its MCP tools, whose names a fake
-// acp-api finds, served over HTTP.
+// acp finds, served over HTTP.
 func mcpTestServer(t *testing.T, authorizationServer string) (*Server, string, controllertest.Signer, *fakeLookups, *bytes.Buffer) {
 	t.Helper()
 	srv, core, logs := testServer(t)

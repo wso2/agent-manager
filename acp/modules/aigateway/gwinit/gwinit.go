@@ -33,12 +33,12 @@ import (
 // with; ACP reads it to register the default gateway.
 const RegistrationTokenFile = "registration-token"
 
-// KeyDir is the folder acp-api writes the bundled gateway's key in, which gateway-runtime reads.
+// KeyDir is the folder acp writes the bundled gateway's key in, which gateway-runtime reads.
 const KeyDir = "gateway-key"
 
 // WriteGateway writes the gateway's registration token into dir: the configured one, or one
 // generated on the first run and kept afterwards. A configured token replaces a kept one. It gives
-// the gateway key folder to acp-api.
+// the gateway key folder to acp.
 func WriteGateway(cfg *GatewayConfig, dir string) error {
 	owner, err := initfiles.ParseOwner(cfg.CoreOwner)
 	if err != nil {
@@ -49,7 +49,7 @@ func WriteGateway(cfg *GatewayConfig, dir string) error {
 			return err
 		}
 	}
-	// gateway-runtime reaches the bundled gateway's key through acp-api's group; others cannot list it.
+	// gateway-runtime reaches the bundled gateway's key through acp's group; others cannot list it.
 	if err := os.Chmod(filepath.Join(dir, KeyDir), 0o750); err != nil {
 		return fmt.Errorf("gateway key folder: %w", err)
 	}

@@ -240,11 +240,11 @@ def evaluate(
 def render_notice(rows: Sequence[PackageInfo], lock_name: str) -> str:
     """Render THIRD_PARTY_LICENSES.md, in the table shape of agent-manager-service's notice file."""
     lines = [
-        "# Third-Party Licenses for shadow-agent-runner",
+        "# Third-Party Licenses for agent-discovery-scanner",
         "",
         f"<!-- Generated from locks/{lock_name} by `make licenses` (scripts/check_deps.py --write). Do not edit. -->",
         "",
-        "Runtime dependencies shipped in the `acp-agent-discovery-scanner` image.",
+        "Runtime dependencies shipped in the `agent-discovery-scanner` image.",
         "Development tools are not shipped and are not listed.",
         "",
         "| Library | Version | License | Project |",

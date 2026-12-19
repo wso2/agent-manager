@@ -46,7 +46,7 @@ const (
 	storeCheckTimeout = 4 * time.Second
 )
 
-// Deleter deletes the scores and spans of the deleted agents acp-api names on the channel, as the cleaner login.
+// Deleter deletes the scores and spans of the deleted agents acp names on the channel, as the cleaner login.
 type Deleter struct {
 	cleaner store.Cleaner
 	log     *slog.Logger
@@ -58,7 +58,7 @@ func NewDeleter(cleaner store.Cleaner, log *slog.Logger) *Deleter {
 }
 
 // AgentDeletes handles agent.deleted: settings drops the agent's monitors, then deleter, when there is a cleaner login,
-// deletes its scores and spans. With none the message stays waiting in acp-api, unconfirmed, until a cleaner login is set.
+// deletes its scores and spans. With none the message stays waiting in acp, unconfirmed, until a cleaner login is set.
 func AgentDeletes(settings *Settings, deleter *Deleter) Handler {
 	return func(ctx context.Context, msg obsproto.Message) error {
 		if err := settings.AgentDeleted(ctx, msg); err != nil {
@@ -91,7 +91,7 @@ func (d *Deleter) AgentDeleted(ctx context.Context, msg obsproto.Message) error 
 	return nil
 }
 
-// Reporter reports the store's health to acp-api: whether it answers, its
+// Reporter reports the store's health to acp: whether it answers, its
 // newest span of the last day, and how long ago the public keys that check
 // user tokens were last fetched good.
 type Reporter struct {

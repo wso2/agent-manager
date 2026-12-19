@@ -18,7 +18,7 @@ product: ai-gateway
 # The acp image: the API, the console and `acp init`. A release pins it to
 # its own published image.
 image:
-  repository: acp-api
+  repository: acp
   tag: dev
   pullPolicy: IfNotPresent
 

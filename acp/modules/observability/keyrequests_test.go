@@ -97,7 +97,7 @@ func newKeyRequests(db *gorm.DB, wait time.Duration, log *slog.Logger) keyReques
 	return keyRequests{db: func() *gorm.DB { return db }, core: keysCore{}, log: log, wait: wait, poll: 10 * time.Millisecond}
 }
 
-// keysOn is one acp-api copy on db: its hub, served, and its key requests, waiting up to wait.
+// keysOn is one acp copy on db: its hub, served, and its key requests, waiting up to wait.
 func keysOn(t *testing.T, db *gorm.DB, core *fakeCore, wait time.Duration, log *slog.Logger) (keyRequests, *testHub) {
 	t.Helper()
 	k := newKeyRequests(db, wait, log)
@@ -254,7 +254,7 @@ func nothingLeft(t *testing.T, db *gorm.DB) {
 	assert.Empty(t, waiting(t, db, obsproto.SharedPlane), "a message is left")
 }
 
-// TestSpanKeyComesBackThroughAnotherCopy: one acp-api copy writes the request and waits; the plane, connected to another copy on the same database, gets it over the channel and answers there; the waiting call gets the key, which names its agent, and nothing is left.
+// TestSpanKeyComesBackThroughAnotherCopy: one acp copy writes the request and waits; the plane, connected to another copy on the same database, gets it over the channel and answers there; the waiting call gets the key, which names its agent, and nothing is left.
 func TestSpanKeyComesBackThroughAnotherCopy(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
@@ -409,7 +409,7 @@ func TestWaitingRequestsAreCapped(t *testing.T) {
 	assert.Empty(t, waiting(t, db, obsproto.SharedPlane), "a refused or unanswered request left its message")
 }
 
-// TestWaitingRequestsAreCappedUnderLoad: 100 calls at once, through two copies of acp-api on one database, each opened as acp-api opens it, write no more than the cap.
+// TestWaitingRequestsAreCappedUnderLoad: 100 calls at once, through two copies of acp on one database, each opened as acp opens it, write no more than the cap.
 func TestWaitingRequestsAreCappedUnderLoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "acp.db")
 	var copies []keyRequests

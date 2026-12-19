@@ -7,12 +7,18 @@
 #
 #   version, base (X.Y.Z), label (m, alpha, beta, rc; empty for a release),
 #   number (1 for an unnumbered alpha, beta or rc; empty for a release),
-#   prerelease (true/false), major, tag (amp/v<version>)
+#   prerelease (true/false), major, and the product's names for it: tag
+#   (<dist>/v<version>), major_tag (<dist>/v<major>), branch (<dist>-<version>),
+#   patch_branch (<dist>-patch-X.Y.x) and image_tag (<dist>-<version>).
+#
+# <dist> is the product's dist name (acp/config/products.yaml), so each product
+# has tags, branches and image tags of its own and two products can both be
+# at 2.0.0.
 #
 # --check-tag also fails when origin already has the tag, so a re-run with the
 # same version stops before it builds anything.
 #
-# Usage: release-version.sh [--check-tag] <version>
+# Usage: release-version.sh [--check-tag] <dist> <version>
 set -euo pipefail
 
 CHECK_TAG=false
@@ -20,7 +26,13 @@ if [ "${1:-}" = --check-tag ]; then
 	CHECK_TAG=true
 	shift
 fi
-VERSION="${1-}"
+DIST="${1-}"
+VERSION="${2-}"
+
+if [[ ! "$DIST" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+	echo "invalid dist '$DIST': expected a product's dist name, such as choreo-ai-gateway" >&2
+	exit 1
+fi
 
 PATTERN='^([0-9]+)\.([0-9]+)\.([0-9]+)(-(m[1-9][0-9]*|(alpha|beta|rc)([2-9]|[1-9][0-9]+)?))?$'
 if [[ ! "$VERSION" =~ $PATTERN ]]; then
@@ -46,7 +58,8 @@ if [ -n "$PRE" ]; then
 		NUMBER="${PRE_NUMBER:-1}"
 	fi
 fi
-TAG="amp/v${VERSION}"
+TAG="${DIST}/v${VERSION}"
+BRANCH="${DIST}-${VERSION}"
 
 if [ "$CHECK_TAG" = true ]; then
 	# --exit-code: 0 when the tag exists, 2 when it doesn't; anything else
@@ -55,7 +68,7 @@ if [ "$CHECK_TAG" = true ]; then
 	git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1 || rc=$?
 	case "$rc" in
 	0)
-		echo "tag ${TAG} already exists on origin; delete it, the acp-${VERSION} branch and the draft release before re-running" >&2
+		echo "tag ${TAG} already exists on origin; delete it, the ${BRANCH} branch and the draft release before re-running" >&2
 		exit 1
 		;;
 	2) ;;
@@ -74,4 +87,8 @@ number=${NUMBER}
 prerelease=${PRERELEASE}
 major=${MAJOR}
 tag=${TAG}
+major_tag=${DIST}/v${MAJOR}
+branch=${BRANCH}
+patch_branch=${DIST}-patch-${BASE%.*}.x
+image_tag=${DIST}-${VERSION}
 OUT

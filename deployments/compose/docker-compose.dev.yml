@@ -4,8 +4,8 @@
 # `make console` (vite on :3000, hot reload) against it.
 
 services:
-  acp-api:
-    image: acp-api:dev
+  acp:
+    image: acp:dev
     build:
       context: ../../acp
       dockerfile: Dockerfile.dev
@@ -38,7 +38,7 @@ services:
       # air compiles before serving; the first start takes a minute or two.
       start_period: 300s
 
-  # acp-api above has no release binary, so acp-init gets its own build of
+  # acp above has no release binary, so acp-init gets its own build of
   # the release image, without the console (it only writes configuration).
   acp-init:
     image: acp-init:dev
@@ -46,7 +46,7 @@ services:
       context: ../../acp
       args: { CONSOLE: none }
 
-  # The observability credential step runs the acp CLI, which acp-api above
+  # The observability credential step runs the acp CLI, which acp above
   # doesn't have, so it uses acp-init's image.
   observability-credential:
     image: acp-init:dev

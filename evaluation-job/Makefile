@@ -2,7 +2,7 @@
 
 # Variables
 TAG ?= 0.0.0-dev
-APP_NAME = amp-evaluation-runner
+APP_NAME = evaluation-runner
 DOCKER_IMAGE = $(APP_NAME):$(TAG)
 
 # The image builds from the repository root, to include libs/amp-evaluation

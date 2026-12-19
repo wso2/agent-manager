@@ -228,7 +228,7 @@ jobs:
             -e ACP_CLICKHOUSE_READER_PASSWORD=reader \
             -e ACP_CLICKHOUSE_CLEANER_PASSWORD=cleaner \
             -e ACP_CLICKHOUSE_SCORER_PASSWORD=scorer \
-            -v "$PWD/acp/modules/observability/store/clickhouse/users.xml:/etc/clickhouse-server/users.d/acp-observability.xml:ro" \
+            -v "$PWD/acp/modules/observability/store/clickhouse/users.xml:/etc/clickhouse-server/users.d/observability-controller.xml:ro" \
             clickhouse/clickhouse-server:25.8.33.6
 
       - name: Wait for ClickHouse

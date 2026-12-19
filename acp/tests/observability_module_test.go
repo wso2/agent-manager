@@ -391,7 +391,7 @@ func (w obsWorld) credential(t *testing.T) string {
 	return cred.Secret
 }
 
-// channelServer serves the world's internal handler over TLS, as acp-api's internal port does, and returns the channel's URL and how to trust it.
+// channelServer serves the world's internal handler over TLS, as acp's internal port does, and returns the channel's URL and how to trust it.
 func (w obsWorld) channelServer(t *testing.T) (string, *tls.Config) {
 	t.Helper()
 	srv := httptest.NewTLSServer(w.internal)
@@ -425,7 +425,7 @@ func (w obsWorld) connect(t *testing.T, credential, instance string, setup func(
 	return c
 }
 
-// channelStatus opens the channel once with an Authorization header and returns acp-api's status: 101 when it opened.
+// channelStatus opens the channel once with an Authorization header and returns acp's status: 101 when it opened.
 func (w obsWorld) channelStatus(t *testing.T, authorization string) int {
 	t.Helper()
 	target, cfg := w.channelServer(t)
@@ -698,7 +698,7 @@ func verifiesAt(t *testing.T, signer *controller.Signer, token string) bool {
 	return false
 }
 
-// TestObservabilitySpanKeys: a user with the agent key permission gets a span key for an agent of their own organization through acp-api, which observability-controller signs when asked over the channel; it verifies at the keys URL and names the agent as the core's agent key does, with the plane's issuer. Nothing is left afterwards. With no plane connected the route answers 503 and leaves nothing, and it answers 501 while the module is off, when no span key capability is offered either.
+// TestObservabilitySpanKeys: a user with the agent key permission gets a span key for an agent of their own organization through acp, which observability-controller signs when asked over the channel; it verifies at the keys URL and names the agent as the core's agent key does, with the plane's issuer. Nothing is left afterwards. With no plane connected the route answers 503 and leaves nothing, and it answers 501 while the module is off, when no span key capability is offered either.
 func TestObservabilitySpanKeys(t *testing.T) {
 	w := newObsWorld(t)
 	_, on := coreext.Lookup[spankeyv1.Issuer](spankeyv1.ID.ID())

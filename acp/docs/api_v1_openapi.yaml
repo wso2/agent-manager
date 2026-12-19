@@ -4588,7 +4588,7 @@ paths:
         - Gateway Keys
       summary: Cancel a gateway key
       description: >-
-        Cancels a gateway key. The cancel waits in acp-api until the observability data plane takes
+        Cancels a gateway key. The cancel waits in acp until the observability data plane takes
         it over its connection, also while the data plane is away; the data plane then stops serving
         the key's public key, and the collector refuses spans sent with it within 5 minutes. 501 names
         the observability module while it is off.
@@ -13952,7 +13952,7 @@ paths:
         A span key for one agent of the caller's organization: the key the agent sends its
         spans to the OTel collector with, as `Authorization: Bearer`. observability-controller
         signs it, with the issuer `acp-obs-plane` and the audience `acp-agent-spans`, which
-        the collector checks; acp-api passes the request on and waits up to 10 seconds. The
+        the collector checks; acp passes the request on and waits up to 10 seconds. The
         key is returned once and stored nowhere. The organization is the caller's; the body
         names only the lifetime, 90 days when not given. Needs `agent:token_manage`.
       operationId: createSpanKey
@@ -14064,9 +14064,9 @@ paths:
       summary: Connect an observability plane
       description: |
         Records a plane the organization runs and makes its credential, which is returned once
-        and stored only as a hash. The plane's observability-controller opens its channel to acp-api
+        and stored only as a hash. The plane's observability-controller opens its channel to acp
         with it. Nothing moves until then: when the plane first opens its channel, the
-        organization's traces, keys and deletes go to it. acp-api never calls the addresses;
+        organization's traces, keys and deletes go to it. acp never calls the addresses;
         agents, gateways and browsers do. Needs `observability:plane:manage`.
       operationId: connectObservabilityPlane
       requestBody:
@@ -20372,7 +20372,7 @@ components:
           example: "2026-12-09T10:30:00Z"
         sentOverConnection:
           type: boolean
-          description: True for a key acp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
+          description: True for a key acp made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
     GatewayKeyListResponse:
       type: object
       required:
@@ -24040,14 +24040,14 @@ components:
           type: string
           description: |
             The credential the plane's observability-controller opens its channel with. Shown only
-            now; acp-api keeps only its hash.
+            now; acp keeps only its hash.
     ObservabilityPlaneJoinCode:
       type: object
       required: [code, expiresAt]
       properties:
         code:
           type: string
-          description: The join code. Shown only now; acp-api keeps only its hash.
+          description: The join code. Shown only now; acp keeps only its hash.
         expiresAt:
           type: string
           format: date-time

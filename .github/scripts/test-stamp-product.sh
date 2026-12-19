@@ -47,6 +47,8 @@ if command -v helm >/dev/null 2>&1; then
 	chart=deployments/helm/acp
 	check "chart name" test "$(helm show chart "$chart" | sed -n 's/^name: //p')" = choreo-ai-gateway
 	check "chart description" grep -qx 'description: Choreo AI Gateway, part of Choreo AI and Agent Management, on Kubernetes' "$chart/Chart.yaml"
+	check "observability plane chart name" \
+		test "$(sed -n 's/^name: //p' deployments/helm/observability-plane/Chart.yaml)" = choreo-ai-gateway-observability-plane
 	helm dependency build "$chart" >/dev/null
 	chart_modules() { # chart_modules [helm args]: the Deployment's ACP_MODULES
 		helm template acp "$chart" "$@" | grep -A1 'name: ACP_MODULES' | sed -n 's/^ *value: "\(.*\)"$/\1/p'
@@ -60,9 +62,9 @@ else
 fi
 
 if docker compose version >/dev/null 2>&1; then
-	modules() { # modules [COMPOSE_PROFILES]: acp-api's ACP_MODULES
+	modules() { # modules [COMPOSE_PROFILES]: acp's ACP_MODULES
 		(cd deployments/compose && env -u ACP_MODULES COMPOSE_PROFILES="${1:-}" docker compose config --format json 2>/dev/null) |
-			python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["acp-api"]["environment"]["ACP_MODULES"])'
+			python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["acp"]["environment"]["ACP_MODULES"])'
 	}
 	check "modules with no .env" test "$(modules)" = "ai-gateway,"
 	check "modules with observability" test "$(modules observability)" = "ai-gateway,observability"
@@ -96,7 +98,7 @@ ln -s "$REPO_ROOT/acp" "$work/nochart/acp"
 rm -rf "$work/nochart/deployments/helm" "$work/nochart/deployments/compose/.env"
 if out="$(cd "$work/nochart" && bash .github/scripts/stamp-product.sh ai-gateway 2>&1)"; then
 	check "no-chart release-product" test "$(cat "$work/nochart/.github/release-product")" = ai-gateway
-	check "no-chart message" grep -q 'chart none' <<<"$out"
+	check "no-chart message" grep -q 'charts none' <<<"$out"
 else
 	echo "FAIL stamp-product.sh failed on a tree with no chart: $out" >&2
 	fail=1

@@ -27,7 +27,7 @@
 #
 # acp-init also writes ACP's ThunderID bootstrap resources (its
 # clients, users, roles and resource servers), thunder-setup applies them with
-# ThunderID's own, and acp-api starts once ThunderID is up.
+# ThunderID's own, and acp starts once ThunderID is up.
 #
 # ThunderID's settings, in deployments/compose/.env; thunder/entrypoint.sh
 # (beside this file) renders its
@@ -36,7 +36,7 @@
 # - THUNDER_PORT (8080), inside and outside Docker, and THUNDER_HOST
 #   (thunder.acp.localhost), the name browsers reach it by.
 # - THUNDER_PUBLIC_URL (http://THUNDER_HOST:THUNDER_PORT), the issuer of its
-#   tokens: acp-api, ThunderID and the bundled gateway (which trusts agent
+#   tokens: acp, ThunderID and the bundled gateway (which trusts agent
 #   identities from it) all use this one value. Behind a proxy, the proxied
 #   URL.
 # - CONSOLE_ORIGINS, the origins browsers may call it from (as for traces).
@@ -55,7 +55,7 @@ services:
     environment:
       # The admin password, for thunder-setup.
       ACP_SHARED_SECRETS_DIR: /out/shared-secrets
-      # The console acp-api serves (server.public_url) may always sign in; the
+      # The console acp serves (server.public_url) may always sign in; the
       # dev console (`make console`, Vite on CONSOLE_PORT) may too.
       CONSOLE_REDIRECT_URIS: http://localhost:${CONSOLE_PORT:-3000}/login
     volumes:
@@ -70,7 +70,7 @@ services:
     command: ["--setup"]
     environment:
       <<: *thunder-env
-      # The console acp-api serves (server.public_url) and the dev console.
+      # The console acp serves (server.public_url) and the dev console.
       THUNDER_CORS_ORIGINS: ${CONSOLE_ORIGINS:-http://localhost:${ACP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}}
       THUNDER_ADMIN_USERNAME: admin
       # ACP's admin password, not one of ThunderID's own: the same
@@ -108,7 +108,7 @@ services:
         aliases: ["${THUNDER_HOST:-thunder.acp.localhost}"]
     restart: unless-stopped
 
-  acp-api:
+  acp:
     environment:
       # What config.yaml's thunder block reads (${env:STACK_...}).
       STACK_THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.acp.localhost}:${THUNDER_PORT:-8080}}
@@ -118,7 +118,7 @@ services:
         condition: service_healthy
 
   # observability-controller lets users who sign in through ThunderID read
-  # traces: ThunderID's issuer, the audiences acp-api accepts from it, and its
+  # traces: ThunderID's issuer, the audiences acp accepts from it, and its
   # keys, which it fetches over the acp network.
   observability-controller:
     environment:

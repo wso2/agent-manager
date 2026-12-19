@@ -49,7 +49,7 @@ const (
 	monitorPast   = "past"
 )
 
-// copyStateRow is the number of the newest message from acp-api the copy of the settings holds.
+// copyStateRow is the number of the newest message from acp the copy of the settings holds.
 type copyStateRow struct {
 	Part string `gorm:"column:part;primaryKey"`
 	Seq  int64  `gorm:"column:seq"`
@@ -112,7 +112,7 @@ type orgSettings struct {
 	evaluators []obsproto.Evaluator
 	monitors   []obsproto.Monitor
 	judge      *obsproto.JudgeConnection
-	// keepJudge is set when acp-api could not read the judge connection: the one held stays.
+	// keepJudge is set when acp could not read the judge connection: the one held stays.
 	keepJudge bool
 }
 
@@ -126,7 +126,7 @@ type fullCopy struct {
 	whole   map[string]bool
 }
 
-// Settings keeps observability-controller's copy of the evaluation settings acp-api owns, in the plane's own database.
+// Settings keeps observability-controller's copy of the evaluation settings acp owns, in the plane's own database.
 type Settings struct {
 	db     *gorm.DB
 	sealer *Sealer
@@ -204,7 +204,7 @@ func lockCopyFor(tx *gorm.DB, c *fullCopy) error {
 func (s *Settings) CopyPiece(ctx context.Context, piece json.RawMessage) error {
 	var p obsproto.Settings
 	if err := json.Unmarshal(piece, &p); err != nil {
-		return errors.New("acp-api's full copy holds no readable settings")
+		return errors.New("acp's full copy holds no readable settings")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -266,9 +266,9 @@ func (s *Settings) EndCopy(ctx context.Context) error {
 	s.copying = nil
 	switch {
 	case c == nil || c.pieces == 0:
-		return errors.New("acp-api's full copy holds no settings")
+		return errors.New("acp's full copy holds no settings")
 	case len(c.waiting) > 0:
-		return errors.New("acp-api's full copy ended before an organization's settings were whole")
+		return errors.New("acp's full copy ended before an organization's settings were whole")
 	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockCopyFor(tx, c); err != nil {
@@ -289,7 +289,7 @@ func (s *Settings) EndCopy(ctx context.Context) error {
 		return setCopySeq(tx, c.seq)
 	})
 	if err == nil {
-		s.log.InfoContext(ctx, "observability-controller: kept acp-api's full copy of the evaluation settings", "organizations", len(c.whole))
+		s.log.InfoContext(ctx, "observability-controller: kept acp's full copy of the evaluation settings", "organizations", len(c.whole))
 	}
 	return err
 }
@@ -342,14 +342,14 @@ func (s *Settings) replaceOrg(tx *gorm.DB, orgID string, o orgSettings, now time
 	return nil
 }
 
-// Changed keeps one setting as acp-api sent it, or drops it when it was deleted. A change numbered at or before the
+// Changed keeps one setting as acp sent it, or drops it when it was deleted. A change numbered at or before the
 // one the database holds is skipped, and so is one at or before a full copy this observability-controller is taking: the
 // copy has it. When keeping it fails the channel is opened again, so a new full copy brings it and no later change is
 // kept before it.
 func (s *Settings) Changed(ctx context.Context, msg obsproto.Message) error {
 	var c obsproto.SettingChanged
 	if !readBody(msg, &c) || !isUUID(c.OrgID) {
-		s.log.WarnContext(ctx, "observability-controller: acp-api sent a setting change that is not readable; dropping it", "message", msg.ID)
+		s.log.WarnContext(ctx, "observability-controller: acp sent a setting change that is not readable; dropping it", "message", msg.ID)
 		return nil
 	}
 	// Held to the end, so no full copy begins between this check and the write.
@@ -370,7 +370,7 @@ func (s *Settings) Changed(ctx context.Context, msg obsproto.Message) error {
 		return setCopySeq(tx, msg.Seq)
 	})
 	if err != nil {
-		s.log.WarnContext(ctx, "observability-controller: keeping a setting change failed; asking acp-api for a full copy",
+		s.log.WarnContext(ctx, "observability-controller: keeping a setting change failed; asking acp for a full copy",
 			"setting", c.Setting, "org", c.OrgID, "error", err)
 		s.resync()
 	}
@@ -384,7 +384,7 @@ func (s *Settings) apply(tx *gorm.DB, c obsproto.SettingChanged, now time.Time) 
 		return tx.Where("org_id = ? AND id = ?", c.OrgID, c.ID).Delete(&evaluatorCopy{}).Error
 	case c.Setting == obsproto.SettingEvaluator && c.Evaluator != nil && c.Evaluator.OrgID == c.OrgID:
 		row := evaluatorCopyOf(*c.Evaluator)
-		// Its identifier is free: another evaluator that had it is gone in acp-api.
+		// Its identifier is free: another evaluator that had it is gone in acp.
 		if err := tx.Where("org_id = ? AND identifier = ? AND id <> ?", row.OrgID, row.Identifier, row.ID).Delete(&evaluatorCopy{}).Error; err != nil {
 			return err
 		}
@@ -507,7 +507,7 @@ func (s *Settings) Judge(ctx context.Context, orgID string) (*obsproto.JudgeConn
 	return conn, nil
 }
 
-// isUUID reports whether s is a UUID, as every ID acp-api sends is.
+// isUUID reports whether s is a UUID, as every ID acp sends is.
 func isUUID(s string) bool { return uuid.Validate(s) == nil }
 
 // readBody reads a message's body into v; false when it is not readable.

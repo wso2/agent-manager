@@ -36,7 +36,7 @@ jobs:
       VERSION: 0.0.0-ci
       ARCHIVES: /tmp/acp-archives
       COMPOSE_PROJECT_NAME: acp-image-smoke
-      ACP_API_IMAGE: acp-custom:ci
+      ACP_IMAGE: acp-custom:ci
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -56,7 +56,7 @@ jobs:
         run: |
           args=(--build-arg "VERSION=$VERSION")
           [ -n "$BASE" ] && args+=(--build-arg "BASE_IMAGE=$BASE")
-          docker build "${args[@]}" -f deployments/compose/image/Dockerfile -t "$ACP_API_IMAGE" "$ARCHIVES"
+          docker build "${args[@]}" -f deployments/compose/image/Dockerfile -t "$ACP_IMAGE" "$ARCHIVES"
         env:
           BASE: ${{ matrix.base }}
         shell: bash

@@ -144,7 +144,7 @@ type ShadowAgentService interface {
 // SettingScannerImage is the module setting that names the source code scan
 // command's container image. There is no default: the scanner image is not
 // released with amp-2.x, so a deployment that offers source code scans sets
-// it, such as to an image built from shadow-agent-runner.
+// it, such as to an image built from agent-discovery-scanner.
 const SettingScannerImage = "scanner_image"
 
 // AgentDirectory is the part of the core's read API the service uses to find

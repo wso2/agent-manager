@@ -22,7 +22,7 @@ The platform smoke uses `external_agent.py`:
 
 The smoke signs in with client credentials against ThunderID, so the stack
 must run in idp mode with ThunderID. Set idp sign-in in
-`deployments/compose/config.yaml` (`.env` doesn't reach `acp-api`) before
+`deployments/compose/config.yaml` (`.env` doesn't reach `acp`) before
 `make up THUNDER=1` or `make dev-up THUNDER=1`, as
 [docs/testing.md](../../docs/testing.md#running-the-suites-that-need-a-stack)
 shows:

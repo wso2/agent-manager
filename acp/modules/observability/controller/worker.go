@@ -74,7 +74,7 @@ var (
 	errTraceStore  = errors.New("the trace store could not be read")
 	errScoreSave   = errors.New("did not save the run's scores")
 	errRunDeadline = errors.New("the run reached its deadline")
-	errModuleOff   = errors.New("acp-api refuses this plane")
+	errModuleOff   = errors.New("acp refuses this plane")
 )
 
 // runFailure is why a run can't be scored at all; its text is the run's error.
@@ -126,7 +126,7 @@ func judgeHost(baseURL string) string {
 
 // RunWorker scores the waiting runs: it reads a run's traces, keeps batches of them ready for the runners that ask,
 // checks each answer, saves its scores in the score store and the run's totals when it ends. It takes a run only
-// while a runner waits for work, and needs no acp-api.
+// while a runner waits for work, and needs no acp.
 type RunWorker struct {
 	db     *gorm.DB
 	scores store.ScoreStore
@@ -136,9 +136,9 @@ type RunWorker struct {
 	settings  *Settings
 	traces    store.TraceStore
 	runners   *Runners
-	// report sends acp-api the reports of ended runs.
+	// report sends acp the reports of ended runs.
 	report func(context.Context) error
-	// off reports whether acp-api refuses this plane: while it does, nothing is scored.
+	// off reports whether acp refuses this plane: while it does, nothing is scored.
 	off func() bool
 	cfg WorkerSettings
 	log *slog.Logger
@@ -204,7 +204,7 @@ func (w *RunWorker) Run(ctx context.Context) {
 	}
 }
 
-// take takes the next waiting run, when a runner waits for work and acp-api doesn't refuse this plane; a past
+// take takes the next waiting run, when a runner waits for work and acp doesn't refuse this plane; a past
 // monitor's run only while fewer than maxPastRuns are in hand. nil when none.
 func (w *RunWorker) take(ctx context.Context) *runRow {
 	// A runner that waits is first given the batch of a run already taken.
@@ -413,7 +413,7 @@ func (w *RunWorker) work(ctx context.Context, run runRow) {
 		log.WarnContext(ctx, "observability-controller: a run's lease was lost; the run is left to the queue")
 		return
 	case errors.Is(err, errModuleOff):
-		log.WarnContext(ctx, "observability-controller: acp-api refused this plane during a run; the run is left to the queue")
+		log.WarnContext(ctx, "observability-controller: acp refused this plane during a run; the run is left to the queue")
 		return
 	case errors.Is(err, errRunDeadline):
 		// Its saved scores stay and replace older ones of their traces; as it fails, its totals never count.
@@ -433,7 +433,7 @@ func (w *RunWorker) work(ctx context.Context, run runRow) {
 	w.end(ctx, run, lease, state, message, totals, log)
 }
 
-// end saves how a run ended and has its report sent; the report goes later when acp-api is away.
+// end saves how a run ended and has its report sent; the report goes later when acp is away.
 func (w *RunWorker) end(ctx context.Context, run runRow, lease, state, message string, totals []runTotalRow, log *slog.Logger) {
 	// A run scored as the process stops is still saved.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)

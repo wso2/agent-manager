@@ -15,7 +15,7 @@
 # under the License.
 
 # Shadow agent runner image (linux/amd64 and linux/arm64).
-# Build context: shadow-agent-runner/ (the build action's default context).
+# Build context: agent-discovery-scanner/ (the build action's default context).
 # Debian slim, not Alpine: tree-sitter publishes no musllinux arm64 wheels.
 
 ############### STAGE 1: BUILD THE VENV ###############
@@ -49,7 +49,7 @@ FROM public.ecr.aws/docker/library/python:3.12-slim
 ARG VERSION=0.0.0-dev
 
 LABEL org.opencontainers.image.source="https://github.com/wso2/agent-manager"
-LABEL org.opencontainers.image.title="acp-agent-discovery-scanner"
+LABEL org.opencontainers.image.title="agent-discovery-scanner"
 LABEL org.opencontainers.image.description="WSO2 Agent Manager shadow agent runner: finds AI agents in source code repositories"
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 LABEL org.opencontainers.image.version="${VERSION}"

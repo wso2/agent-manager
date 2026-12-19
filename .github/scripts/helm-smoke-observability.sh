@@ -22,7 +22,7 @@
 # Installs the acp chart with the observability module on, its internal
 # server serving a certificate from a test CA. Mints observability-controller's
 # workload credential in the acp pod into a Secret in the data plane's
-# namespace, then installs deployments/helm/acp-observability with its
+# namespace, then installs deployments/helm/observability-plane with its
 # ci/default-values.yaml. Port-forwards the API, the collector and
 # observability-controller, and runs deployments/compose/scripts/
 # smoke-observability.sh --kubernetes: a span sent through the collector with
@@ -34,7 +34,7 @@
 #
 # Usage: helm-smoke-observability.sh [<acp chart> [<observability chart>]]
 # (run from the repo root). The charts default to deployments/helm/acp and
-# deployments/helm/acp-observability; the release passes its packaged ones.
+# deployments/helm/observability-plane; the release passes its packaged ones.
 #
 # Settings: CLUSTER (k3d cluster, acp-obs-smoke; created unless it exists,
 # deleted afterwards unless KEEP_CLUSTER=1), IMPORT_IMAGES (local images to
@@ -47,10 +47,10 @@ CLUSTER="${CLUSTER:-acp-obs-smoke}"
 ACP_NS=acp
 ACP_RELEASE=acp
 OBS_NS=observability
-OBS_RELEASE=acp-observability
+OBS_RELEASE=observability-plane
 ACP_CHART="${1:-deployments/helm/acp}"
-OBS_CHART="${2:-deployments/helm/acp-observability}"
-OBS_VALUES="${OBS_VALUES:-deployments/helm/acp-observability/ci/default-values.yaml}"
+OBS_CHART="${2:-deployments/helm/observability-plane}"
+OBS_VALUES="${OBS_VALUES:-deployments/helm/observability-plane/ci/default-values.yaml}"
 # Helm's wait for each release, in seconds: both charts' init Jobs have the same deadline.
 HELM_TIMEOUT=600
 API_PORT="${API_PORT:-9000}"

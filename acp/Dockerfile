@@ -92,7 +92,7 @@ ENV GODEBUG=x509negativeserial=1
 # State: the SQLite database, certificates, and the secrets acp serve and
 # acp init generate (encryption key, JWT signing keys, client secrets).
 ENV ACP_DATA_DIR=/var/lib/agent-manager
-# `acp` on the PATH, for `docker compose exec acp-api acp ...`.
+# `acp` on the PATH, for `docker compose exec acp acp ...`.
 ENV PATH=/go/bin:$PATH
 
 # Expose application port

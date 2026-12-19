@@ -1,6 +1,6 @@
 # Console browser journeys (Playwright)
 
-Browser end-to-end tests for the ACP console, run with Playwright in Chromium against the Docker Compose stack (`deployments/compose`), where `acp-api` serves the console on the API's port. Each journey asserts what the user ends up seeing, and reads the result back through the API where the UI's word alone would not prove it.
+Browser end-to-end tests for the ACP console, run with Playwright in Chromium against the Docker Compose stack (`deployments/compose`), where `acp` serves the console on the API's port. Each journey asserts what the user ends up seeing, and reads the result back through the API where the UI's word alone would not prove it.
 
 This package has its own `package.json` and lockfile; it is not part of the console's pnpm workspace.
 
@@ -58,8 +58,8 @@ With an identity provider, global setup signs the admin in through the console's
 |---|---|---|
 | `ACP_BASE_URL` | `http://localhost:$ACP_API_PORT` | Where the console and API are served |
 | `ACP_API_PORT` | `9000` | Used when `ACP_BASE_URL` is unset |
-| `ACP_ADMIN_PASSWORD` | read from the running `acp-api` container | The admin's password, found the way `deployments/compose/scripts/smoke.sh` finds it |
-| `COMPOSE_PROJECT_NAME` | `acp` | The Compose project whose `acp-api` holds the generated password |
+| `ACP_ADMIN_PASSWORD` | read from the running `acp` container | The admin's password, found the way `deployments/compose/scripts/smoke.sh` finds it |
+| `COMPOSE_PROJECT_NAME` | `acp` | The Compose project whose `acp` holds the generated password |
 | `ACP_ORG` | `default` | The organization the journeys run in |
 | `ACP_AUTH_MODE` | `file` | How the stack signs people in: `file`, `idp` or `oidc` |
 | `ACP_THUNDER_URL` | `http://thunder.acp.localhost:8080` | ThunderID, with `idp` |

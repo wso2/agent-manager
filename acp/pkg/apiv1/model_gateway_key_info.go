@@ -24,7 +24,7 @@ type GatewayKeyInfo struct {
 	Id string `json:"id"`
 	// When the key was made
 	CreatedAt time.Time `json:"createdAt"`
-	// True for a key acp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
+	// True for a key acp made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
 	SentOverConnection bool `json:"sentOverConnection"`
 }
 

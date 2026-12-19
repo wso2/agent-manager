@@ -1,11 +1,11 @@
-name: Shadow Agent Runner
+name: Agent Discovery Scanner
 
 on:
   pull_request:
     branches: ["main", "amp-2.x"]
     paths:
-      - "shadow-agent-runner/**"
-      - ".github/workflows/shadow-agent-runner-pr-checks.yaml"
+      - "agent-discovery-scanner/**"
+      - ".github/workflows/agent-discovery-scanner-pr-checks.yaml"
 
 # Default token scope is read-only; jobs that publish, push or deploy
 # request the extra scopes they need at job level.
@@ -19,7 +19,7 @@ jobs:
       - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
     defaults:
       run:
-        working-directory: shadow-agent-runner
+        working-directory: agent-discovery-scanner
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -48,7 +48,7 @@ jobs:
       - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
     defaults:
       run:
-        working-directory: shadow-agent-runner
+        working-directory: agent-discovery-scanner
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -75,7 +75,7 @@ jobs:
       - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
     defaults:
       run:
-        working-directory: shadow-agent-runner
+        working-directory: agent-discovery-scanner
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -100,7 +100,7 @@ jobs:
       - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
     defaults:
       run:
-        working-directory: shadow-agent-runner
+        working-directory: agent-discovery-scanner
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -130,7 +130,7 @@ jobs:
     runs-on:
       - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
     env:
-      IMAGE: acp-agent-discovery-scanner:pr
+      IMAGE: agent-discovery-scanner:pr
       VERSION: 0.0.0-pr
     steps:
       - name: Checkout code
@@ -138,7 +138,7 @@ jobs:
 
       # amd64 only, to keep PRs fast. `make docker-buildx` builds both architectures.
       - name: Build image
-        run: docker build --platform linux/amd64 --build-arg VERSION="$VERSION" -t "$IMAGE" shadow-agent-runner
+        run: docker build --platform linux/amd64 --build-arg VERSION="$VERSION" -t "$IMAGE" agent-discovery-scanner
 
       - name: Smoke-test image
-        run: bash shadow-agent-runner/scripts/smoke-image.sh "$IMAGE" "$VERSION"
+        run: bash agent-discovery-scanner/scripts/smoke-image.sh "$IMAGE" "$VERSION"

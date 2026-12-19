@@ -46,7 +46,7 @@ var leadingComment = regexp.MustCompile(`(?s)\A<!--.*?-->\n`)
 // its group is the grant up to the database.
 var grantTarget = regexp.MustCompile(`(<query>GRANT [^<]* ON )` + DefaultDatabase + `\.`)
 
-const usersFileHeader = "<!-- Written by `acp-observability init` from users.xml: each login's password is its SHA-256 hash, and each grant is on the configured database. -->\n"
+const usersFileHeader = "<!-- Written by `observability-controller init` from users.xml: each login's password is its SHA-256 hash, and each grant is on the configured database. -->\n"
 
 // UsersFile is users.xml with each login's password as its SHA-256 hash,
 // from passwords by login name (migrator, writer, reader, scorer, cleaner), and each

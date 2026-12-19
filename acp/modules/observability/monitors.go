@@ -394,7 +394,7 @@ func (e evaluation) updateMonitor(w http.ResponseWriter, r *http.Request) {
 		if err := changeSchedule(&row, req, now, fields); err != nil {
 			return err
 		}
-		// The next run time acp-api shows is the last report's, made with the old interval.
+		// The next run time acp shows is the last report's, made with the old interval.
 		intervalChanged := row.Kind == monitorFuture && !sameInt(oldInterval, row.IntervalMinutes)
 		evals, err := savedEvaluators(tx, row)
 		if err != nil {

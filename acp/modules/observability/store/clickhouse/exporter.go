@@ -35,7 +35,7 @@ type exporterConfig struct {
 
 // ExporterConfig is the OTel collector's clickhouse exporter settings: it
 // inserts into the span table at url as WriterUser, reading the password
-// from passwordFile. acp-observability migrate creates the table, so the
+// from passwordFile. observability-controller migrate creates the table, so the
 // exporter never does.
 func ExporterConfig(url, database, passwordFile string) (string, error) {
 	database = databaseOr(database)

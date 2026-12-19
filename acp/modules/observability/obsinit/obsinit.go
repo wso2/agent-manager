@@ -15,7 +15,7 @@
 // under the License.
 
 // Package obsinit writes the observability data plane's files at
-// "acp-observability init".
+// "observability-controller init".
 package obsinit
 
 import (
@@ -97,7 +97,7 @@ const CollectorConfigFile = "config.yaml"
 var collectorTemplate string
 
 // SettingsFile is a command's settings in its folder, read with
-// `acp-observability <command> --config <folder>/settings.yaml`.
+// `observability-controller <command> --config <folder>/settings.yaml`.
 const SettingsFile = "settings.yaml"
 
 // Login is a store login whose password Write generates once and keeps.
@@ -332,7 +332,7 @@ func renderSettings(settings map[string]string) ([]byte, error) {
 		names[name] = v
 	}
 	var body bytes.Buffer
-	body.WriteString("# Written by acp-observability init. No passwords.\n")
+	body.WriteString("# Written by observability-controller init. No passwords.\n")
 	enc := yaml.NewEncoder(&body)
 	enc.SetIndent(2)
 	if err := enc.Encode(nested); err != nil {

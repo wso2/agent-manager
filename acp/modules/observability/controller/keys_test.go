@@ -56,7 +56,7 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// keyServer serves a key set, as acp-api serves its public keys.
+// keyServer serves a key set, as acp serves its public keys.
 type keyServer struct {
 	*httptest.Server
 	downloads atomic.Int32
@@ -114,7 +114,7 @@ func TestKeyFetchReplacesTheKeys(t *testing.T) {
 	log, _ := jsonLog()
 	keys := loadKeys(t, old)
 	ctx := context.Background()
-	kf := newKeyFetcher("acp-api", core.URL, keysInterval, keys, log)
+	kf := newKeyFetcher("acp", core.URL, keysInterval, keys, log)
 
 	kf.Fetch(ctx)
 	if !verifies(t, keys, rotated) || verifies(t, keys, old) {
@@ -138,21 +138,21 @@ func TestKeyFetchKeepsTheLastGoodKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	served := controllertest.KeySet(t, old, rotated)
-	const failed, invalid = "downloading acp-api's public keys failed", "hold no good key set"
+	const failed, invalid = "downloading acp's public keys failed", "hold no good key set"
 	for name, tc := range map[string]struct {
 		status  int
 		body    []byte
 		breakIt func(f *KeyFetcher)
 		want    string
 	}{
-		"acp-api unreachable": {breakIt: func(f *KeyFetcher) { f.url = "http://127.0.0.1:1/jwks.json" }, want: failed},
-		"an error answer":     {status: http.StatusServiceUnavailable, body: served, want: failed},
-		"a redirect":          {status: http.StatusFound, body: served, want: failed},
-		"over 1 MiB":          {body: append(slices.Clone(served), bytes.Repeat([]byte(" "), maxKeySetBytes)...), want: failed},
-		"not JSON":            {body: []byte("secret-body"), want: invalid},
-		"cut short":           {body: served[:len(served)/2], want: invalid},
-		"no key":              {body: []byte(`{"keys":[]}`), want: invalid},
-		"a 1024-bit key":      {body: controllertest.KeySet(t, controllertest.Signer{Kid: "k2", Key: small}), want: invalid},
+		"acp unreachable": {breakIt: func(f *KeyFetcher) { f.url = "http://127.0.0.1:1/jwks.json" }, want: failed},
+		"an error answer": {status: http.StatusServiceUnavailable, body: served, want: failed},
+		"a redirect":      {status: http.StatusFound, body: served, want: failed},
+		"over 1 MiB":      {body: append(slices.Clone(served), bytes.Repeat([]byte(" "), maxKeySetBytes)...), want: failed},
+		"not JSON":        {body: []byte("secret-body"), want: invalid},
+		"cut short":       {body: served[:len(served)/2], want: invalid},
+		"no key":          {body: []byte(`{"keys":[]}`), want: invalid},
+		"a 1024-bit key":  {body: controllertest.KeySet(t, controllertest.Signer{Kid: "k2", Key: small}), want: invalid},
 	} {
 		t.Run(name, func(t *testing.T) {
 			core := newKeyServer(t, tc.body)
@@ -162,7 +162,7 @@ func TestKeyFetchKeepsTheLastGoodKeys(t *testing.T) {
 			log, logs := jsonLog()
 			keys := loadKeys(t, old)
 			checked := keys.checkedAt()
-			kf := newKeyFetcher("acp-api", core.URL, keysInterval, keys, log)
+			kf := newKeyFetcher("acp", core.URL, keysInterval, keys, log)
 			if tc.breakIt != nil {
 				tc.breakIt(kf)
 			}
@@ -180,7 +180,7 @@ func TestKeyFetchKeepsTheLastGoodKeys(t *testing.T) {
 				t.Errorf("logged %q %d times, want once:\n%s", tc.want, n, logs.String())
 			}
 			if strings.Contains(logs.String(), "secret-body") {
-				t.Error("logged what acp-api answered")
+				t.Error("logged what acp answered")
 			}
 			if n := core.downloads.Load(); n > 3 {
 				t.Errorf("%d requests for 3 downloads; a redirect was followed", n)
@@ -194,7 +194,7 @@ func TestKeyFetchKeepsTheLastGoodKeys(t *testing.T) {
 			if !verifies(t, keys, rotated) {
 				t.Error("a good download after the failure didn't replace the keys")
 			}
-			if n := strings.Count(logs.String(), "downloading acp-api's public keys again"); n != 1 {
+			if n := strings.Count(logs.String(), "downloading acp's public keys again"); n != 1 {
 				t.Errorf("logged the recovery %d times, want once:\n%s", n, logs.String())
 			}
 		})
@@ -211,7 +211,7 @@ func TestKeyFetchChecksTheCertificate(t *testing.T) {
 	t.Cleanup(srv.Close)
 	log, logs := jsonLog()
 	keys := NewKeys()
-	newKeyFetcher("acp-api", srv.URL, keysInterval, keys, log).Fetch(context.Background())
+	newKeyFetcher("acp", srv.URL, keysInterval, keys, log).Fetch(context.Background())
 	if _, ok := keys.key("k1"); ok || !strings.Contains(logs.String(), "certificate") {
 		t.Errorf("keys from an untrusted server were kept, or the certificate wasn't blamed:\n%s", logs.String())
 	}
@@ -235,7 +235,7 @@ func TestUnknownKeyIDsDownloadNothing(t *testing.T) {
 	log, _ := jsonLog()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	keys := StartKeys(ctx, "acp-api", core.URL, "", log)
+	keys := StartKeys(ctx, "acp", core.URL, "", log)
 	ready(t, keys)
 	for i := range 100 {
 		made := signer
@@ -250,7 +250,7 @@ func TestUnknownKeyIDsDownloadNothing(t *testing.T) {
 }
 
 // TestStartKeysRefusesTokensUntilTheFirstGoodKeys: StartKeys returns at
-// once, with acp-api down too; every token is refused as unchecked until the
+// once, with acp down too; every token is refused as unchecked until the
 // keys arrive.
 func TestStartKeysRefusesTokensUntilTheFirstGoodKeys(t *testing.T) {
 	signer := controllertest.NewSigner(t, "k1")
@@ -259,12 +259,12 @@ func TestStartKeysRefusesTokensUntilTheFirstGoodKeys(t *testing.T) {
 	log, _ := jsonLog()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	keys := StartKeys(ctx, "acp-api", core.URL, "", log)
+	keys := StartKeys(ctx, "acp", core.URL, "", log)
 	if _, err := fileLogin(keys).verify(userToken(t, signer, "acme"), testNow, obsproto.UserTracesScope); !errors.Is(err, errNoKeys) {
 		t.Errorf("a token before any keys: %v, want errNoKeys", err)
 	}
 	core.answer(http.StatusOK, controllertest.KeySet(t, signer))
-	keys2 := StartKeys(ctx, "acp-api", core.URL, "", log)
+	keys2 := StartKeys(ctx, "acp", core.URL, "", log)
 	ready(t, keys2)
 	if !verifies(t, keys2, signer) {
 		t.Error("the downloaded keys aren't in use")

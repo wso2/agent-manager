@@ -2,7 +2,7 @@
 
 # Variables
 VERSION ?= 0.0.0-dev
-APP_NAME = acp-agent-discovery-scanner
+APP_NAME = agent-discovery-scanner
 DOCKER_IMAGE = $(APP_NAME):$(VERSION)
 PLATFORM ?= linux/amd64
 PYTHON ?= python
