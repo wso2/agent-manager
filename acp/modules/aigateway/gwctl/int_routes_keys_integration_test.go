@@ -117,6 +117,11 @@ func TestINTRoutesAPIKeysServeTheOrganizationsKeysByKind(t *testing.T) {
 	agents := expectInto[[]intSyncedKey](t, a.call(http.MethodGet, "/apis/api-keys", nil), http.StatusOK)
 	assert.ElementsMatch(t, []string{agent.String(), rest.String()}, intKeyArtifacts(agents),
 		"an agent key of an environment the gateway doesn't serve is left out")
+
+	// The gateway syncs the A2A agents' keys per kind, from their own route: a route of that path no longer
+	// falls through to GET /agents/{agentId}.
+	a2aAgents := expectInto[[]intSyncedKey](t, a.call(http.MethodGet, "/agents/api-keys", nil), http.StatusOK)
+	assert.ElementsMatch(t, []string{agent.String()}, intKeyArtifacts(a2aAgents))
 }
 
 // TestINTRoutesApplicationsListTheOrganizationsAppsWithTheirKeys pins the
