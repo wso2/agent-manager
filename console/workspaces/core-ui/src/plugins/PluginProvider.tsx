@@ -240,6 +240,7 @@ function requiredPageFor(
           title={title}
           module={requires.name ?? requires.module}
           reason="not-installed"
+          text={requires.text}
         />
       );
     };
@@ -557,7 +558,12 @@ export function PluginProvider({
             plugin,
             requires: listed
               ? // The server serves the page; the module's backend is not installed.
-                { type: "ui-module", module: module.id, name: module.name }
+                {
+                  type: "ui-module",
+                  module: module.id,
+                  name: module.name,
+                  text: module.installation?.notInstalledText,
+                }
               : unlistedRequirement(plugin, module, moduleListed, namesOn),
           });
         }
