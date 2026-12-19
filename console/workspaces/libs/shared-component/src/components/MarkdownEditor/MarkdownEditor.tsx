@@ -174,7 +174,9 @@ export const MarkdownEditor = ({
               {TOOLBAR_ACTIONS.map(({ key, label: actionLabel, Icon, apply }) => (
                 <Tooltip key={key} title={actionLabel}>
                   <span>
+                    {/* The tooltip names the span around the button, so the button is named too. */}
                     <IconButton
+                      aria-label={actionLabel}
                       size="small"
                       disabled={disabled}
                       onClick={() => handleToolbarAction(apply)}
