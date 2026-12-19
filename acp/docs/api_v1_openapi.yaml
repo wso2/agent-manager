@@ -951,7 +951,7 @@ paths:
       x-acp-event:
         type: project.updated
         scope: project
-        category: Project
+        category: Projects
         description: The project was updated.
       summary: Update a project
       description: >-
@@ -1183,7 +1183,7 @@ paths:
       x-acp-event:
         type: agent.updated
         scope: agent
-        category: Agent
+        category: Agents
         description: The agent's details were updated. Sent to every environment.
       summary: Update an agent
       description: >-
@@ -10023,7 +10023,7 @@ paths:
         type: model.created
         scope: org
         category: Models
-        description: A Model was added.
+        description: A model was added.
       tags:
         - Models
       summary: Create a Model
@@ -10114,7 +10114,7 @@ paths:
         type: model.updated
         scope: org
         category: Models
-        description: A Model was updated.
+        description: A model was updated.
       tags:
         - Models
       summary: Update a Model
@@ -10175,7 +10175,7 @@ paths:
         type: model.deleted
         scope: org
         category: Models
-        description: A Model was deleted.
+        description: A model was deleted.
       tags:
         - Models
       summary: Delete a Model
