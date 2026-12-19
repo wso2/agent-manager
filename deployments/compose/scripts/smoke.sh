@@ -33,7 +33,14 @@ ENV_FILE="$(cd "$(dirname "$0")/.." && pwd)/.env"
 setting() { # NAME DEFAULT: the environment, else .env, else DEFAULT
   local v="${!1:-}"
   if [ -z "$v" ] && [ -f "$ENV_FILE" ]; then
-    v=$(grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2-)
+    v=$(grep -E "^[[:space:]]*(export[[:space:]]+)?$1=" "$ENV_FILE" | tail -1 | cut -d= -f2-)
+    # As Compose reads it: a quoted value is taken inside its quotes; an unquoted one ends
+    # at " #" and loses surrounding space.
+    case "$v" in
+      \"*) v=${v#\"}; v=${v%%\"*} ;;
+      \'*) v=${v#\'}; v=${v%%\'*} ;;
+      *) v=${v%%[[:space:]]#*}; v=$(printf '%s' "$v" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//') ;;
+    esac
   fi
   printf '%s' "${v:-$2}"
 }
@@ -81,8 +88,11 @@ pick() { if [ "$DIST" = acp ]; then echo "$1"; else echo "$2"; fi; }
 MODULES=""
 if [ "$DIST" != acp-core ]; then
   MODULES=$(setting ACP_MODULES "")
-  [ -z "$MODULES" ] && [ -n "$API_C" ] && MODULES=$(docker inspect \
-    -f '{{range .Config.Env}}{{println .}}{{end}}' "$API_C" | sed -n 's/^ACP_MODULES=//p')
+  # Only from the container that serves the API under test: another project may run beside it.
+  if [ -z "$MODULES" ] && [ -n "$API_C" ] && docker port "$API_C" | grep -q ":$API_PORT\$"; then
+    MODULES=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$API_C" |
+      sed -n 's/^ACP_MODULES=//p')
+  fi
   [ -z "$MODULES" ] && MODULES=$(pick "ai-gateway,$(setting COMPOSE_PROFILES "")" "")
 fi
 MODULES=$(printf '%s' "$MODULES" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
