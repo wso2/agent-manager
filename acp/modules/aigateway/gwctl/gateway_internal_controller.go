@@ -53,6 +53,7 @@ type GatewayInternalController interface {
 	GetModelEndpointAPIKeys(w http.ResponseWriter, r *http.Request)
 	GetLLMProxyAPIKeys(w http.ResponseWriter, r *http.Request)
 	GetAPIKeys(w http.ResponseWriter, r *http.Request)
+	GetAgentAPIKeys(w http.ResponseWriter, r *http.Request)
 	GetSubscriptionPlans(w http.ResponseWriter, r *http.Request)
 	GetAPISubscriptions(w http.ResponseWriter, r *http.Request)
 	GetDeployments(w http.ResponseWriter, r *http.Request)
@@ -502,19 +503,32 @@ func (c *gatewayInternalController) GetLLMProxyAPIKeys(w http.ResponseWriter, r 
 	c.getAPIKeysByKinds(w, r, gwmodels.KindLLMProxy, gwmodels.KindMCPProxy, gwmodels.KindMCPMapping)
 }
 
-// GetAPIKeys handles GET /api/internal/v1/apis/api-keys
+// GetAPIKeys handles GET /api/internal/v1/apis/api-keys: the keys of both agent artifact kinds, as gateways that
+// sync every agent key from this one route expect.
 func (c *gatewayInternalController) GetAPIKeys(w http.ResponseWriter, r *http.Request) {
 	identity, ok := c.authenticateGateway(w, r, "internal-read")
 	if !ok {
 		return
 	}
-	c.getAgentAPIKeys(w, r, identity)
+	c.getAgentAPIKeys(w, r, identity, gwmodels.AgentArtifactKinds)
 }
 
-// getAgentAPIKeys serves the keys of both agent artifact kinds. Agent API keys are environment-scoped: only keys
-// for environments assigned to this gateway are returned, so the gateway controller doesn't try to load API
+// GetAgentAPIKeys handles GET /api/internal/v1/agents/api-keys: the A2A agents' keys, which the gateway syncs per
+// kind on connect beside the RestApi keys of /apis/api-keys.
+func (c *gatewayInternalController) GetAgentAPIKeys(w http.ResponseWriter, r *http.Request) {
+	identity, ok := c.authenticateGateway(w, r, "internal-read")
+	if !ok {
+		return
+	}
+	c.getAgentAPIKeys(w, r, identity, []string{gwmodels.KindAgent})
+}
+
+// getAgentAPIKeys serves the keys of the given agent artifact kinds. Agent API keys are environment-scoped: only
+// keys for environments assigned to this gateway are returned, so the gateway controller doesn't try to load API
 // configurations that belong to a different environment's data plane.
-func (c *gatewayInternalController) getAgentAPIKeys(w http.ResponseWriter, r *http.Request, identity gatewayIdentity) {
+func (c *gatewayInternalController) getAgentAPIKeys(
+	w http.ResponseWriter, r *http.Request, identity gatewayIdentity, kinds []string,
+) {
 	log := logger.GetLogger(r.Context())
 
 	mappings, err := c.gatewayService.GetGatewayEnvironmentMappings(identity.ID)
@@ -527,9 +541,9 @@ func (c *gatewayInternalController) getAgentAPIKeys(w http.ResponseWriter, r *ht
 	for _, m := range mappings {
 		envUUIDs = append(envUUIDs, m.EnvironmentUUID.String())
 	}
-	keys, err := c.apiKeyRepo.ListByArtifactKindAndEnvs(identity.OUID, gwmodels.AgentArtifactKinds, envUUIDs)
+	keys, err := c.apiKeyRepo.ListByArtifactKindAndEnvs(identity.OUID, kinds, envUUIDs)
 	if err != nil {
-		log.Error("Failed to list API keys", "kinds", gwmodels.AgentArtifactKinds, "error", err)
+		log.Error("Failed to list API keys", "kinds", kinds, "error", err)
 		http.Error(w, "Failed to list API keys", http.StatusInternalServerError)
 		return
 	}
