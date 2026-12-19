@@ -66,6 +66,10 @@ describe("markdownToPlainText", () => {
     expect(text).not.toMatch(/\uE000/);
   });
 
+  it("keeps the text of nested links", () => {
+    expect(markdownToPlainText("[[[x](u)](v)](w) and [a ![b](i.png) c](u)")).toBe("x and a b c");
+  });
+
   it("keeps a code span inside an autolink, and an autolink inside code, as written", () => {
     expect(markdownToPlainText("<https://x.test/`my_tool`>")).toBe("https://x.test/`my_tool`");
     expect(markdownToPlainText("`<https://x.test>`")).toBe("<https://x.test>");
@@ -77,6 +81,7 @@ describe("markdownToPlainText", () => {
     ["an email autolink with no \">\"", `<ops@${".".repeat(20000)}`],
     ["unclosed code spans", "``x ".repeat(20000)],
     ["link openers with no close", "[a](b".repeat(5000)],
+    ["deeply nested links", `${"[".repeat(5000)}x${"](u)".repeat(5000)}`],
   ])("reads %s quickly", (_, input) => {
     const started = performance.now();
     markdownToPlainText(input);

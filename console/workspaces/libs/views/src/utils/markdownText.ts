@@ -81,11 +81,13 @@ function destinationEnd(line: string, start: number): number {
 
 /**
  * One line's links and images as their text, in one pass: each "]" closes the latest open "[",
- * so a run of unmatched brackets is read once. A link around others keeps them in its text.
+ * so a run of unmatched brackets is read once. A link's marks (its "[" or "![" and its
+ * "](...)") are dropped and its text kept, so a link around others keeps their text too,
+ * without reading it again.
  */
 function dropLineLinks(line: string): string {
   const opens: number[] = [];
-  const links: { start: number; end: number; text: string }[] = [];
+  const marks: { from: number; to: number }[] = [];
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     if (c === "\\") {
@@ -96,17 +98,17 @@ function dropLineLinks(line: string): string {
       const open = opens.pop() as number;
       const end = line[i + 1] === "(" ? destinationEnd(line, i + 2) : -1;
       if (end < 0) continue;
-      const start = line[open - 1] === "!" ? open - 1 : open;
-      while (links.length > 0 && links[links.length - 1].start >= start) links.pop();
-      links.push({ start, end, text: dropLineLinks(line.slice(open + 1, i)) });
+      marks.push({ from: line[open - 1] === "!" ? open - 1 : open, to: open + 1 });
+      marks.push({ from: i, to: end });
       i = end - 1;
     }
   }
+  marks.sort((a, b) => a.from - b.from);
   let out = "";
   let from = 0;
-  for (const link of links) {
-    out += line.slice(from, link.start) + link.text;
-    from = link.end;
+  for (const mark of marks) {
+    out += line.slice(from, mark.from);
+    from = mark.to;
   }
   return out + line.slice(from);
 }
