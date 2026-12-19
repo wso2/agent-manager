@@ -93,6 +93,16 @@ describe("the Catalog list", () => {
     expect(screen.getAllByText("No description")).toHaveLength(1);
   });
 
+  it("shows a card's Markdown description as plain text", () => {
+    api.list = {
+      data: listOf(catalogItem({ description: "# Support\n\nAnswers **tickets**." })),
+      isLoading: false,
+      error: null,
+    };
+    renderAt(<Catalog />, PAGE);
+    expect(screen.getByText("Support Answers tickets.")).toBeInTheDocument();
+  });
+
   it("searches and filters from the URL, and says when nothing matches", () => {
     const { unmount } = renderAt(<Catalog />, `${PAGE}?project=marketing`);
     expect(screen.queryByText("Support Bot")).not.toBeInTheDocument();
