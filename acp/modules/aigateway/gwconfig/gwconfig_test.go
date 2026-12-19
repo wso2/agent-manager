@@ -39,6 +39,13 @@ func TestDefaults(t *testing.T) {
 	assert.Equal(t, 5*time.Second, s.BudgetUsageFlush)
 	assert.Empty(t, s.DefaultGateway.Name, "no default gateway unless named")
 	assert.Equal(t, "reference", s.DefaultGateway.SecretDelivery)
+	assert.False(t, s.A2AAllowPrivateCardURLs, "card URLs must be public unless allowed")
+}
+
+func TestA2APrivateCardURLsCanBeAllowed(t *testing.T) {
+	s, err := Load(from(map[string]string{"A2A_ALLOW_PRIVATE_CARD_URLS": "true"}))
+	require.NoError(t, err)
+	assert.True(t, s.A2AAllowPrivateCardURLs)
 }
 
 func TestDefaultGatewayAllowsExplicitInlineDelivery(t *testing.T) {
@@ -69,6 +76,7 @@ func TestInvalidSettings(t *testing.T) {
 		"default gateway with no url": {map[string]string{"DEFAULT_GATEWAY_NAME": "default"}, "DEFAULT_GATEWAY_VHOST"},
 		"dial address without a port": {map[string]string{"A2A_CARD_FETCH_DIAL_ADDR": "gateway-runtime"}, "A2A_CARD_FETCH_DIAL_ADDR"},
 		"unknown secret delivery":     {map[string]string{"DEFAULT_GATEWAY_SECRET_DELIVERY": "vault"}, "DEFAULT_GATEWAY_SECRET_DELIVERY"},
+		"private card URLs not bool":  {map[string]string{"A2A_ALLOW_PRIVATE_CARD_URLS": "sometimes"}, "A2A_ALLOW_PRIVATE_CARD_URLS must be true or false"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

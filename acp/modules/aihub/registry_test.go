@@ -31,8 +31,8 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/acp/modkit"
-	"github.com/wso2/agent-manager/acp/modules/aihub/portalclient"
 	"github.com/wso2/agent-manager/acp/pkg/httpx"
+	"github.com/wso2/agent-manager/acp/pkg/ssrf"
 )
 
 const testPortalOU = "0190a000-0000-7000-8000-000000000001"
@@ -46,7 +46,7 @@ func newTestRegistry(repo *PortalRepositoryMock, secrets *fakeSecrets) *registry
 	// still checked as given.
 	svc.resolvePrivate = func(ctx context.Context, host string) ([]netip.Addr, error) {
 		if _, err := netip.ParseAddr(host); err == nil {
-			return portalclient.ResolvePrivateAllowed(ctx, host)
+			return ssrf.ResolvePrivateAllowed(ctx, host)
 		}
 		return []netip.Addr{netip.MustParseAddr("10.0.0.10")}, nil
 	}

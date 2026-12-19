@@ -139,7 +139,7 @@ type portalSecretRemover interface {
 func NewRegistryService(repo PortalRepository, secrets modkit.Secrets, allowPrivate bool, logger *slog.Logger) RegistryService {
 	return &registryService{
 		repo: repo, secrets: secrets, allowPrivate: allowPrivate,
-		resolvePrivate: portalclient.ResolvePrivateAllowed, logger: logger,
+		resolvePrivate: ssrf.ResolvePrivateAllowed, logger: logger,
 	}
 }
 
@@ -423,7 +423,7 @@ func (s *registryService) validatePushURL(ctx context.Context, raw string) (stri
 	if err != nil {
 		return "", fmt.Errorf("%w: spec.url must be an absolute URL", httpx.ErrInvalidInput)
 	}
-	if _, err := s.resolvePrivate(ctx, parsed.Hostname()); errors.Is(err, portalclient.ErrAddressRefused) {
+	if _, err := s.resolvePrivate(ctx, parsed.Hostname()); errors.Is(err, ssrf.ErrAddressRefused) {
 		return "", fmt.Errorf("%w: url must not resolve to a link-local, unspecified, multicast or broadcast address",
 			httpx.ErrInvalidInput)
 	}

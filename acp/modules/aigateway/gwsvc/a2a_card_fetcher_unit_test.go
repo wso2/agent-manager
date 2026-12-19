@@ -49,7 +49,7 @@ func cardServer(t *testing.T, status int, body string) *httptest.Server {
 
 func TestA2ACardFetcherReturnsTheCardAsServed(t *testing.T) {
 	srv := cardServer(t, http.StatusOK, validTestCard)
-	got, err := newA2ACardFetcher(time.Second, "").Fetch(context.Background(), srv.URL+a2aAgentCardPath)
+	got, err := newA2ACardFetcher(time.Second, "", false).Fetch(context.Background(), srv.URL+a2aAgentCardPath)
 	require.NoError(t, err)
 	assert.JSONEq(t, validTestCard, string(got), "unknown fields pass through")
 }
@@ -63,7 +63,7 @@ func TestA2ACardFetcherPinnedDialKeepsTheURLHost(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	url := "http://default-default.gateway.invalid:19080" + a2aAgentCardPath
-	_, err := newA2ACardFetcher(time.Second, srv.Listener.Addr().String()).Fetch(context.Background(), url)
+	_, err := newA2ACardFetcher(time.Second, srv.Listener.Addr().String(), false).Fetch(context.Background(), url)
 	require.NoError(t, err)
 	assert.Equal(t, "default-default.gateway.invalid:19080", gotHost)
 }
@@ -87,7 +87,7 @@ func TestA2ACardFetcherRejectsInvalidCards(t *testing.T) {
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
 			srv := cardServer(t, http.StatusOK, body)
-			_, err := newA2ACardFetcher(time.Second, "").Fetch(context.Background(), srv.URL)
+			_, err := newA2ACardFetcher(time.Second, "", false).Fetch(context.Background(), srv.URL)
 			require.Error(t, err)
 		})
 	}
@@ -96,14 +96,14 @@ func TestA2ACardFetcherRejectsInvalidCards(t *testing.T) {
 func TestA2ACardFetcherRejectsNonObjects(t *testing.T) {
 	for _, body := range []string{`[]`, `"card"`, `null`, `42`} {
 		srv := cardServer(t, http.StatusOK, body)
-		_, err := newA2ACardFetcher(time.Second, "").Fetch(context.Background(), srv.URL)
+		_, err := newA2ACardFetcher(time.Second, "", false).Fetch(context.Background(), srv.URL)
 		require.Error(t, err, body)
 	}
 }
 
 func TestA2ACardFetcherReportsTheStatusCode(t *testing.T) {
 	srv := cardServer(t, http.StatusNotFound, `{"name":"n"}`)
-	_, err := newA2ACardFetcher(time.Second, "").Fetch(context.Background(), srv.URL)
+	_, err := newA2ACardFetcher(time.Second, "", false).Fetch(context.Background(), srv.URL)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "404")
 }
@@ -112,7 +112,7 @@ func TestA2ACardFetcherRejectsAnOversizedBody(t *testing.T) {
 	padding := strings.Repeat("a", a2aCardMaxBytes)
 	body := `{"name":"n","supportedInterfaces":[{"url":"u"}],"skills":[],"pad":"` + padding + `"}`
 	srv := cardServer(t, http.StatusOK, body)
-	_, err := newA2ACardFetcher(time.Second, "").Fetch(context.Background(), srv.URL)
+	_, err := newA2ACardFetcher(time.Second, "", false).Fetch(context.Background(), srv.URL)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "1 MiB")
 }
@@ -123,7 +123,7 @@ func TestA2ACardFetcherTimesOut(t *testing.T) {
 		_, _ = w.Write([]byte(validTestCard))
 	}))
 	t.Cleanup(srv.Close)
-	_, err := newA2ACardFetcher(50*time.Millisecond, "").Fetch(context.Background(), srv.URL)
+	_, err := newA2ACardFetcher(50*time.Millisecond, "", false).Fetch(context.Background(), srv.URL)
 	require.Error(t, err)
 }
 
@@ -139,11 +139,29 @@ func TestA2ACardFetcherGuardedModeRejectsLoopback(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, url := range []string{srv.URL, "http://localhost:" + port} {
-		_, err := newA2ACardFetcher(time.Second, "").FetchOrigin(context.Background(), url, nil)
+		_, err := newA2ACardFetcher(time.Second, "", false).FetchOrigin(context.Background(), url, nil)
 		require.Error(t, err, url)
 		assert.Contains(t, err.Error(), "agent card URL is not allowed", url)
 	}
 	assert.Equal(t, int32(0), hits.Load())
+}
+
+// With private card URLs allowed, an agent on this host is reachable, but the metadata endpoint is
+// refused before any connection is made.
+func TestA2ACardFetcherPrivateModeReachesLoopbackOnly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(validTestCard))
+	}))
+	t.Cleanup(srv.Close)
+	f := newA2ACardFetcher(time.Second, "", true)
+
+	card, err := f.FetchOrigin(context.Background(), srv.URL, nil)
+	require.NoError(t, err)
+	assert.JSONEq(t, validTestCard, string(card))
+
+	_, err = f.FetchOrigin(context.Background(), "http://169.254.169.254/latest/meta-data", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "agent card URL is not allowed")
 }
 
 type fakeFetchCall struct {
@@ -191,7 +209,7 @@ func TestA2ACardFetcherPlatformDoesNotFollowRedirectsToOtherHosts(t *testing.T) 
 	}))
 	t.Cleanup(redirector.Close)
 
-	_, err := newA2ACardFetcher(time.Second, "").Fetch(context.Background(), redirector.URL+a2aAgentCardPath)
+	_, err := newA2ACardFetcher(time.Second, "", false).Fetch(context.Background(), redirector.URL+a2aAgentCardPath)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "redirected to "+strings.TrimPrefix(other.URL, "http://"))
 	assert.Contains(t, err.Error(), "not followed")
@@ -205,14 +223,14 @@ func TestA2ACardFetcherReportsA3xxWithoutLocationByStatus(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	_, err := newA2ACardFetcher(time.Second, "").Fetch(context.Background(), srv.URL+a2aAgentCardPath)
+	_, err := newA2ACardFetcher(time.Second, "", false).Fetch(context.Background(), srv.URL+a2aAgentCardPath)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "HTTP 300")
 }
 
 // The error becomes last_error, which any project reader can see.
 func TestA2ACardFetcherGuardedModeHidesWhyAHostIsRefused(t *testing.T) {
-	f := newA2ACardFetcher(time.Second, "")
+	f := newA2ACardFetcher(time.Second, "", false)
 	_, internal := f.FetchOrigin(context.Background(), "https://10.0.0.1/c", nil)
 	_, unresolvable := f.FetchOrigin(context.Background(), "https://nope.invalid/c", nil)
 
@@ -267,7 +285,7 @@ func TestA2ACardFetcherPlatformRedirectPolicy(t *testing.T) {
 
 // A dial failure on the platform client must not leak the address it dialled.
 func TestA2ACardFetcherDialFailuresArePublicAndAddressFree(t *testing.T) {
-	_, err := newA2ACardFetcher(time.Second, "127.0.0.1:1").Fetch(context.Background(),
+	_, err := newA2ACardFetcher(time.Second, "127.0.0.1:1", false).Fetch(context.Background(),
 		"http://gw.invalid/a"+a2aAgentCardPath)
 	require.Error(t, err)
 	assert.Equal(t, "could not reach the agent card URL", userFacingA2AError(err, "internal"))

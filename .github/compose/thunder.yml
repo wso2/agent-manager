@@ -113,6 +113,11 @@ services:
       # What config.yaml's thunder block reads (${env:STACK_...}).
       STACK_THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.acp.localhost}:${THUNDER_PORT:-8080}}
       STACK_THUNDER_DIAL: thunder:${THUNDER_PORT:-8080}
+      # This ThunderID is on the Docker network over plain http: let it be
+      # registered as an identity provider (Infrastructure → Identity
+      # providers), for OAuth2 clients; config.yaml reads these.
+      STACK_IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS: "true"
+      STACK_IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS: "true"
     depends_on:
       thunder:
         condition: service_healthy
