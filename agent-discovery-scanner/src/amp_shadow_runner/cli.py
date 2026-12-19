@@ -73,7 +73,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         print(f"{PROG}: {exc}", file=sys.stderr)
         return exc.exit_code
     except CancelledAfterSaving as exc:
-        message = f"Cancelled. Upload {exc.results_file} in Agent Manager when you are ready ({CONSOLE_PLACE})."
+        message = f"Cancelled. Upload {exc.results_file} in ACP when you are ready ({CONSOLE_PLACE})."
         print(f"\n{PROG}: {message}", file=sys.stderr)
         return ExitCode.RUNTIME_ERROR
     except KeyboardInterrupt:  # The workspace is already deleted.

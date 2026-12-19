@@ -73,8 +73,7 @@ function EditorLocation() {
   return <output>{(location.state as { from?: string } | null)?.from}</output>;
 }
 
-const renderPage = (search = "") =>
-  render(
+const pageAt = (search = "") => (
     <MemoryRouter
       initialEntries={[`/org/acme/project/shop/agents/support-bot/agent-id${search}`]}
       future={ROUTER_FUTURE}
@@ -91,8 +90,9 @@ const renderPage = (search = "") =>
         />
         <Route path="/org/:orgId/project/:projectId/agents/:agentId/agent-id/edit" element={<EditorLocation />} />
       </Routes>
-    </MemoryRouter>,
-  );
+    </MemoryRouter>
+);
+const renderPage = (search = "") => render(pageAt(search));
 
 const pickOption = async (placeholder: string, option: string) => {
   fireEvent.mouseDown(screen.getByPlaceholderText(placeholder));
@@ -289,6 +289,78 @@ describe("AgentIdComponent", () => {
     identity.credentials = { ...identity.credentials, isError: false, binding: undefined };
     renderPage();
     expect(screen.getByText("No agent identity")).toBeInTheDocument();
+  });
+
+  it("reads the agent list again once a new identity is provisioned", () => {
+    const refetch = vi.fn();
+    apiState.queries.useListAgentIdentityAgents = { data: { agents: [] }, refetch };
+    identity.credentials = {
+      ...identity.credentials,
+      binding: { status: "pending", provisioningType: "internal" },
+      provisioned: false,
+    };
+    const { rerender } = renderPage();
+    expect(refetch).not.toHaveBeenCalled();
+
+    identity.credentials = {
+      ...identity.credentials,
+      binding: { status: "completed", clientId: "client-123", provisioningType: "internal" },
+      provisioned: true,
+    };
+    rerender(pageAt());
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for a read in flight before reading the agent list again", () => {
+    const refetch = vi.fn();
+    apiState.queries.useListAgentIdentityAgents = { data: undefined, isFetching: true, refetch };
+    identity.credentials = {
+      ...identity.credentials,
+      binding: { status: "pending", provisioningType: "internal" },
+      provisioned: false,
+    };
+    const { rerender } = renderPage();
+    identity.credentials = {
+      ...identity.credentials,
+      binding: { status: "completed", clientId: "client-123", provisioningType: "internal" },
+      provisioned: true,
+    };
+    rerender(pageAt());
+    expect(refetch).not.toHaveBeenCalled();
+
+    apiState.queries.useListAgentIdentityAgents = {
+      data: { agents: [] },
+      isFetching: false,
+      refetch,
+    };
+    rerender(pageAt());
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no Create agent ID when a trusted identity provider decides the agent's access", () => {
+    apiState.queries.useRouteAgent = {
+      data: { provisioning: { type: "external" }, identity: { source: "trusted_idp" } },
+    };
+    identity.credentials = { ...identity.credentials, binding: undefined };
+    renderPage();
+    expect(screen.getByText("No agent identity")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create agent ID" })).not.toBeInTheDocument();
+  });
+
+  it("creates an agent ID from the empty state, and offers none without access", () => {
+    identity.credentials = { ...identity.credentials, binding: undefined };
+    const { unmount } = renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Create agent ID" }));
+    expect(mutation("useProvisionAgentIdentity")).toHaveBeenCalledWith({
+      params: { orgName: "acme", projName: "shop", agentName: "support-bot" },
+      query: { environment: "dev" },
+    });
+    unmount();
+
+    accessState.canWrite = false;
+    renderPage();
+    expect(screen.getByText("No agent identity")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create agent ID" })).not.toBeInTheDocument();
   });
 
   it("shows identity provider errors and a missing provider", () => {

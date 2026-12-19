@@ -139,21 +139,27 @@ const providerProxiesNamed = 10
 // refuseProviderInUse refuses, with 409, to delete an LLM provider that LLM
 // proxies front, naming them.
 func refuseProviderInUse(db *gorm.DB, req modkit.HookRequest) error {
-	proxies, total, err := gwrepo.LLMProxiesUsing(db, req.OrgID, req.ID, providerProxiesNamed)
+	handles, total, err := gwrepo.LLMProxiesUsing(db, req.OrgID, req.ID, providerProxiesNamed)
 	if err != nil {
 		return fmt.Errorf("list the LLM proxies of LLM provider %s: %w", req.ID, err)
 	}
 	if total == 0 {
 		return nil
 	}
-	named := strings.Join(proxies, ", ")
-	if more := total - int64(len(proxies)); more > 0 {
+	named := strings.Join(handles, ", ")
+	if more := total - int64(len(handles)); more > 0 {
 		named += fmt.Sprintf(" and %d more", more)
 	}
 	handle, _ := req.Object["handle"].(string)
+	proxies := "LLM proxies"
+	if total == 1 {
+		proxies = "LLM proxy"
+	}
+	// Most of these proxies are an agent's model configuration, which is what the user removes.
 	return &modkit.Error{
-		Status:  http.StatusConflict,
-		Message: fmt.Sprintf("LLM provider %q is used by %d LLM proxy(ies): %s; delete them first", handle, total, named),
+		Status: http.StatusConflict,
+		Message: fmt.Sprintf("LLM provider %q is in use by %d %s (%s). Remove the agent model configurations "+
+			"or LLM proxies that use it first.", handle, total, proxies, named),
 	}
 }
 

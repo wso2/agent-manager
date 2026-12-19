@@ -30,6 +30,7 @@ import { ChartTooltip, RadarChart } from "@wso2/oxygen-ui-charts-react";
 import { Activity } from "@wso2/oxygen-ui-icons-react";
 import { type EvaluationLevel } from "@agent-management-platform/types";
 import { LEVEL_CONFIG, levelChipSx } from "./levelConfig";
+import { RadarAxisTick } from "./radarLabel";
 import ScoreChip from "./ScoreChip";
 
 export interface RadarDefinition {
@@ -126,6 +127,13 @@ const AgentPerformanceCard: React.FC<AgentPerformanceCardProps> = ({
             data={radarChartData}
             angleKey="metric"
             radars={radars}
+            // Room beside the chart for the axis labels, which wrap to two lines.
+            outerRadius="65%"
+            polarAngleAxis={{
+              tick: (props: React.ComponentProps<typeof RadarAxisTick>) => (
+                <RadarAxisTick {...props} fill={theme.palette.text.secondary} />
+              ),
+            }}
             legend={{ show: false }}
             tooltip={{ show: false }}
           >

@@ -18,7 +18,7 @@
 
 import { Box, Button, CircularProgress, Stack, Typography } from "@wso2/oxygen-ui";
 import { Bot, ExternalLink } from "@wso2/oxygen-ui-icons-react";
-import { PageLayout, StateNotice, useReturnTo } from "@agent-management-platform/views";
+import { markdownToPlainText, PageLayout, StateNotice, useReturnTo } from "@agent-management-platform/views";
 import { useGetCatalogAgent } from "@agent-management-platform/api-client";
 import {
   AgentPageColumns,
@@ -49,10 +49,12 @@ function CreatedBy({ agent }: { agent: CatalogAgentEntry }) {
 
 /** What the agent is: its description. */
 function AboutCard({ agent }: { agent: CatalogAgentEntry }) {
+  // Checked after converting: a description of only marks, such as "---", has no text.
+  const description = markdownToPlainText(agent.description ?? "");
   return (
     <SectionCard title="About">
-      {agent.description ? (
-        <ClampedText text={agent.description} />
+      {description ? (
+        <ClampedText text={description} />
       ) : (
         <Typography variant="body2" color="text.secondary">
           No description

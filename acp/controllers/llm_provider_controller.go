@@ -26,6 +26,7 @@ import (
 
 	"github.com/wso2/agent-manager/acp/middleware"
 	"github.com/wso2/agent-manager/acp/models"
+	"github.com/wso2/agent-manager/acp/modkit"
 	"github.com/wso2/agent-manager/acp/pkg/httpx"
 	"github.com/wso2/agent-manager/acp/pkg/logger"
 	"github.com/wso2/agent-manager/acp/repositories"
@@ -198,7 +199,14 @@ func (c *llmProviderController) UpdateLLMProvider(w http.ResponseWriter, r *http
 func (c *llmProviderController) DeleteLLMProvider(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if err := c.providers.Delete(ctx, middleware.OUIDFromRequest(r), r.PathValue(utils.PathParamProviderID)); err != nil {
-		logger.GetLogger(ctx).Error("DeleteLLMProvider: failed to delete provider", "error", err)
+		// A refused delete (in use, not found) is the caller's to resolve, not a server fault.
+		var refused *modkit.Error
+		if (errors.As(err, &refused) && refused.Status < http.StatusInternalServerError) ||
+			errors.Is(err, utils.ErrLLMProviderUsedByModels) || errors.Is(err, utils.ErrLLMProviderNotFound) {
+			logger.GetLogger(ctx).Warn("DeleteLLMProvider: delete refused", "error", err)
+		} else {
+			logger.GetLogger(ctx).Error("DeleteLLMProvider: failed to delete provider", "error", err)
+		}
 		writeProviderError(w, err, "Failed to delete LLM provider")
 		return
 	}

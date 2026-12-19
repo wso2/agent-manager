@@ -372,7 +372,8 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
             <NoDataFound
               disableBackground
               icon={<ShieldCheck size={48} />}
-              message={`No ${title.toLowerCase()} added yet`}
+              // A section titled "Model policies (optional)" has "No model policies added yet".
+              message={`No ${title.replace(/\s*\(optional\)\s*$/i, "").toLowerCase()} added yet`}
             />
           </Box>
         ) : (

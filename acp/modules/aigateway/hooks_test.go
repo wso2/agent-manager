@@ -180,7 +180,8 @@ func TestFinalizeHooks(t *testing.T) {
 		var refused *modkit.Error
 		require.True(t, errors.As(err, &refused), "%v", err)
 		assert.Equal(t, http.StatusConflict, refused.Status)
-		assert.Contains(t, refused.Message, `LLM provider "shared" is used by 1 LLM proxy(ies): shared`)
+		assert.Contains(t, refused.Message, `LLM provider "shared" is in use by 1 LLM proxy (shared). `+
+			`Remove the agent model configurations or LLM proxies that use it first.`)
 
 		exec(`DELETE FROM mod_ai_gateway_artifacts WHERE id = ?`, proxy)
 		require.NoError(t, refuseProviderInUse(g, req))

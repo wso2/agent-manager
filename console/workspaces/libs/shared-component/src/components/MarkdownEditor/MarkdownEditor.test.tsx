@@ -50,8 +50,8 @@ const renderEditor = (props: Parameters<typeof Host>[0] = {}) =>
   );
 
 const textarea = () => screen.getByLabelText("Description") as HTMLTextAreaElement;
-const toolbarButton = (label: string) =>
-  screen.getByLabelText(label).querySelector("button") as HTMLButtonElement;
+// By role and name: each toolbar button carries its own accessible name.
+const toolbarButton = (label: string) => screen.getByRole("button", { name: label });
 
 describe("MarkdownEditor", () => {
   it("edits text and shows the character count against the cap", () => {

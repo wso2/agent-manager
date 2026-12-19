@@ -100,6 +100,11 @@ describe("PolicyListSection", () => {
     expect(screen.getByText("No guardrails added yet")).toBeInTheDocument();
   });
 
+  it("leaves an optional section's \"(optional)\" out of its empty state", () => {
+    renderSection({ policies: [], title: "Model policies (optional)" });
+    expect(screen.getByText("No model policies added yet")).toBeInTheDocument();
+  });
+
   it("lists policies by display name, falling back to the name, with positions", () => {
     renderSection();
     expect(screen.getByText("PII Masking")).toBeInTheDocument();

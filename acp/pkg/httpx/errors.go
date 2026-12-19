@@ -18,6 +18,7 @@ package httpx
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Classification errors a handler maps to a status. Domain errors wrap them or are mapped next to them.
@@ -109,4 +110,15 @@ func IsValidationError(err error) *ValidationError {
 		return ve
 	}
 	return nil
+}
+
+// ErrorMessage is err's text for a response, without the leading "invalid input: " a
+// wrapped ErrInvalidInput adds: it names the classification, which the status already
+// carries, not anything the user can act on.
+func ErrorMessage(err error) string {
+	msg := err.Error()
+	if rest, ok := strings.CutPrefix(msg, ErrInvalidInput.Error()+": "); ok && rest != "" {
+		return rest
+	}
+	return msg
 }

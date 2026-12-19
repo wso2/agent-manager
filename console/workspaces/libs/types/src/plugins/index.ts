@@ -154,6 +154,8 @@ export type PluginNavRequirement =
       module: string;
       /** Its display name, e.g. "AI Observability"; the id if unset. */
       name?: string;
+      /** Why it is off, from its `installation.notInstalledText`; the generic sentence if unset. */
+      text?: string;
     };
 
 /**
@@ -603,4 +605,9 @@ export interface UIModuleInstallation {
    * undefined while checking. Without it the module counts as installed.
    */
   useDetect?: () => UIModuleInstallState | undefined;
+  /**
+   * Why the module is off when `useDetect` says it is not installed, shown in place of the
+   * generic "not installed" sentence when its backend is present but needs something else.
+   */
+  notInstalledText?: string;
 }

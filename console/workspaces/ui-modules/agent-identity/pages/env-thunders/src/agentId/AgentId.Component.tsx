@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Autocomplete,
@@ -43,6 +43,7 @@ import {
 } from "@wso2/oxygen-ui";
 import {
   AlertTriangle,
+  Fingerprint,
   Folder,
   HelpCircle,
   RotateCcwKey,
@@ -65,6 +66,7 @@ import {
   useListEnvironments,
   useRemoveAgentIdentityGroupMembers,
   useRemoveAgentIdentityRoleAssignees,
+  useProvisionAgentIdentity,
 } from "@agent-management-platform/api-client";
 import {
   getErrorMessage,
@@ -197,9 +199,10 @@ const QueryStateFallback: React.FC<{
   emptyIcon: React.ReactNode;
   emptyTitle: string;
   emptyDescription: string;
+  emptyAction?: React.ReactNode;
 }> = ({
   isLoading, isError, errorTitle, errorDescription,
-  isEmptyValue, emptyIcon, emptyTitle, emptyDescription,
+  isEmptyValue, emptyIcon, emptyTitle, emptyDescription, emptyAction,
 }) => {
     if (isLoading) {
       return <Skeleton variant="rounded" height={120} />;
@@ -223,6 +226,7 @@ const QueryStateFallback: React.FC<{
             illustration={emptyIcon}
             title={emptyTitle}
             description={emptyDescription}
+            action={emptyAction}
             minHeight={160}
           />
         </ListingTable.Container>
@@ -236,6 +240,8 @@ interface AgentIdentitySectionProps {
   projectId: string;
   agentId: string;
   envId: string;
+  /** False when a trusted identity provider decides the agent's access: it gets no agent ID. */
+  canHaveAgentId: boolean;
 }
 
 /**
@@ -246,7 +252,7 @@ interface AgentIdentitySectionProps {
  * apply to both.
  */
 const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
-  orgId, projectId, agentId, envId,
+  orgId, projectId, agentId, envId, canHaveAgentId,
 }) => {
   const [activeTab, setActiveTab] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
@@ -256,6 +262,9 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
     binding, provisioned, isLoading, isError, error,
     revealed, isRegenerating, regenerate: handleRegenerate,
   } = useAgentIdentityCredentials({ orgId, projectId, agentId, envId });
+  // An agent with no identity in this environment can get one here, as on the Overview card.
+  const { canWrite: canCreateIdentity } = useResourceAccess("agent_identity");
+  const { mutate: provisionIdentity, isPending: isProvisioning } = useProvisionAgentIdentity();
   const { addConfirmation } = useConfirmationDialog();
   // Regenerating revokes the current secret at once, so it asks first.
   const confirmRegenerate = () =>
@@ -277,8 +286,12 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
     error: thunderInstanceError,
   } = useThunderInstanceForEnv({ orgId, envId });
 
-  const { data: identityAgentsData, isLoading: isLoadingIdentityAgents } =
-    useListAgentIdentityAgents({ orgName: orgId, envName: envId });
+  const {
+    data: identityAgentsData,
+    isLoading: isLoadingIdentityAgents,
+    isFetching: isFetchingIdentityAgents,
+    refetch: refetchIdentityAgents,
+  } = useListAgentIdentityAgents({ orgName: orgId, envName: envId });
   const { data: allRolesData, isLoading: isLoadingAllRoles } = useListAgentIdentityRoles(
     { orgName: orgId, envName: envId },
     { offset: 0, limit: CATALOG_PAGE_SIZE },
@@ -304,6 +317,20 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
       )?.thunderAgentId,
     [identityAgentsData, agentId, projectId],
   );
+  // An identity created here is provisioned in the background, and the agent list that holds
+  // its ID is read once: read it again when the identity becomes provisioned. A read still in
+  // flight then may predate the identity, so the new read waits for it to settle.
+  const wasProvisioned = useRef(provisioned);
+  const [listStale, setListStale] = useState(false);
+  useEffect(() => {
+    if (provisioned && !wasProvisioned.current) setListStale(true);
+    wasProvisioned.current = provisioned;
+  }, [provisioned]);
+  useEffect(() => {
+    if (!listStale || isFetchingIdentityAgents) return;
+    setListStale(false);
+    if (!thunderAgentId) void refetchIdentityAgents();
+  }, [listStale, isFetchingIdentityAgents, thunderAgentId, refetchIdentityAgents]);
 
   const allRoles: ThunderRole[] = useMemo(() => allRolesData?.roles ?? [], [allRolesData]);
   const allGroups: ThunderGroup[] = useMemo(() => allGroupsData?.groups ?? [], [allGroupsData]);
@@ -447,6 +474,23 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
         emptyIcon={<ShieldOff size={56} />}
         emptyTitle="No agent identity"
         emptyDescription="This environment doesn't have an agent identity yet."
+        emptyAction={canCreateIdentity && canHaveAgentId && (
+          <Button
+            variant="contained"
+            startIcon={isProvisioning ? (
+              <CircularProgress size={14} color="inherit" aria-label="Creating agent ID" />
+            ) : (
+              <Fingerprint size={16} />
+            )}
+            disabled={isProvisioning}
+            onClick={() => provisionIdentity({
+              params: { orgName: orgId, projName: projectId, agentName: agentId },
+              query: { environment: envId },
+            })}
+          >
+            {isProvisioning ? "Creating..." : "Create agent ID"}
+          </Button>
+        )}
       />
     );
   }
@@ -817,6 +861,7 @@ export const AgentIdComponent: React.FC = () => {
         projectId={projectId ?? ""}
         agentId={agentId ?? ""}
         envId={envName}
+        canHaveAgentId={agent?.identity?.source !== "trusted_idp"}
       />
     );
   }

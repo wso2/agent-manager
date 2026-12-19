@@ -115,6 +115,7 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
 }));
 
 import { ViewMCPServerComponent } from "./ViewMCPServer.Component";
+import { mcpInitializeCurl } from "./mcpCurl";
 
 const apiKeySecurity = {
   enabled: true,
@@ -471,7 +472,7 @@ describe("ViewMCPServerComponent page", () => {
       expect(screen.getByTestId("code-mcp-url")).toHaveTextContent("https://gw.example/weather/mcp");
       expect(screen.getByTestId("code-mcp-header-name")).toHaveTextContent("X-MCP-Key");
       expect(screen.getByTestId("code").textContent).toBe(
-        'curl -N https://gw.example/weather/mcp \\\n  --header "X-MCP-Key: mcp-secret"',
+        mcpInitializeCurl("https://gw.example/weather/mcp", ['  --header "X-MCP-Key: mcp-secret"']),
       );
       // The per-config API key manager sits on the page, behind the open drawer.
       expect(screen.getByRole("button", { name: "Generate", hidden: true })).toBeInTheDocument();
@@ -488,7 +489,7 @@ describe("ViewMCPServerComponent page", () => {
       setSecurity(noSecurity);
       renderPage({ openEnvPanel: true });
       expect(screen.getByText(/no header or API key is required/)).toBeInTheDocument();
-      expect(screen.getByTestId("code").textContent).toBe("curl -N https://gw.example/weather/mcp");
+      expect(screen.getByTestId("code").textContent).toBe(mcpInitializeCurl("https://gw.example/weather/mcp"));
     });
 
     // subscription-validation on the endpoint: every call carries the subscriber's key too.
@@ -509,7 +510,7 @@ describe("ViewMCPServerComponent page", () => {
       expect(screen.queryByText(/no header or API key is required/)).not.toBeInTheDocument();
       expect(screen.getByDisplayValue("Subscription-Key")).toBeInTheDocument();
       expect(screen.getByTestId("code").textContent).toBe(
-        'curl -N https://gw.example/weather/mcp \\\n  --header "Subscription-Key: <subscription-key>"',
+        mcpInitializeCurl("https://gw.example/weather/mcp", ['  --header "Subscription-Key: <subscription-key>"']),
       );
     });
 
@@ -528,9 +529,9 @@ describe("ViewMCPServerComponent page", () => {
       expect(screen.getByDisplayValue("X-Sub")).toBeInTheDocument();
       // The lines in order: the API key's header, then the subscription key's.
       const lines = (screen.getByTestId("code").textContent ?? "").split(" \\\n");
-      expect(lines).toHaveLength(3);
-      expect(lines[1]).toContain("X-MCP-Key");
-      expect(lines[2]).toBe('  --header "X-Sub: <subscription-key>"');
+      expect(lines).toHaveLength(6);
+      expect(lines[3]).toContain("X-MCP-Key");
+      expect(lines[4]).toBe('  --header "X-Sub: <subscription-key>"');
     });
 
     it("hands over client credentials, IdP endpoints and scopes for an OAuth proxy", async () => {

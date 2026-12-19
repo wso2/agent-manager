@@ -42,6 +42,7 @@ import {
   CreatedByMetadata,
   CreatedMetadata,
   getAvatarInitials,
+  markdownToPlainText,
   PageMetaItem,
   SecondaryText,
   returnToState,
@@ -201,7 +202,11 @@ export function AgentFrameHeader({ actions }: AgentFrameHeaderProps) {
                   agentType={agent?.agentType}
                 />
               </Stack>
-              {agent?.description && <SecondaryText>{agent.description}</SecondaryText>}
+              {agent?.description && (
+                <SecondaryText>
+                  {markdownToPlainText(agent.description, { oneLine: true })}
+                </SecondaryText>
+              )}
               {metaItems.length > 0 && (
                 <Stack
                   direction="row"
