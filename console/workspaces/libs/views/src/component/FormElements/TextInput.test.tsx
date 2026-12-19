@@ -167,6 +167,25 @@ describe('TextInput', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
+  it('resolves slot props given as functions, keeping the length cap', () => {
+    renderWithProviders(
+      <TextInput
+        label="Key"
+        value="abc"
+        maxLength={10}
+        onChange={() => {}}
+        slotProps={{
+          htmlInput: () => ({ readOnly: true }),
+          input: () => ({ startAdornment: <span>key:</span> }),
+        }}
+      />,
+    );
+    const input = screen.getByRole('textbox', { name: 'Key' });
+    expect(input).toHaveAttribute('readonly');
+    expect(input).toHaveAttribute('maxlength', '10');
+    expect(screen.getByText('key:')).toBeInTheDocument();
+  });
+
   describe('as an Autocomplete input', () => {
     it('opens the list and picks an option', () => {
       renderWithProviders(<Picker />);

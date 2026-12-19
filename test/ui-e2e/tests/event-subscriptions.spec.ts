@@ -12,8 +12,23 @@ test.describe('event subscriptions', () => {
   let subscriptionId: string | undefined;
 
   test.afterAll(async ({ api }) => {
-    if (subscriptionId) await api.delete(`${subscriptions}/${subscriptionId}`);
-    if (destinationId) await api.delete(`${destinations}/${destinationId}`);
+    // A step that failed after creating something left its id unrecorded: find it by the
+    // name this test gave it.
+    if (!subscriptionId) {
+      const listed = await api.get(subscriptions);
+      subscriptionId = listed.body?.subscriptions?.find((s: any) => s.name === subscriptionName)?.id;
+    }
+    if (!destinationId) {
+      const listed = await api.get(destinations);
+      destinationId = listed.body?.destinations?.find((d: any) => d.name === destinationName)?.id;
+    }
+    // The subscription first: a destination a subscription uses can't be deleted.
+    if (subscriptionId) {
+      expect(await api.delete(`${subscriptions}/${subscriptionId}`), 'delete the subscription').toBe(204);
+    }
+    if (destinationId) {
+      expect(await api.delete(`${destinations}/${destinationId}`), 'delete the destination').toBe(204);
+    }
   });
 
   test('add a Slack destination and subscribe events to it', async ({ page, api }) => {

@@ -47,6 +47,20 @@ export interface TextInputProps extends Omit<TextFieldProps, 'variant'> {
   hideCharacterCount?: boolean;
 }
 
+type SlotValue = object | ((ownerState: never) => object) | undefined;
+
+/**
+ * Merges a slot's props over legacy props, then extra on top. A slot given as a function of
+ * TextField's owner state stays a function, resolved by TextField, so its props aren't lost.
+ */
+function mergeSlot(legacy: object | undefined, slot: unknown, extra: object | false | undefined) {
+  const value = slot as SlotValue;
+  if (typeof value === 'function') {
+    return (ownerState: never) => ({ ...legacy, ...value(ownerState), ...(extra || {}) });
+  }
+  return { ...legacy, ...value, ...(extra || {}) };
+}
+
 export const TextInput = ({
   label,
   labelAction,
@@ -128,16 +142,8 @@ export const TextInput = ({
   // list anchor, chips and popup button in InputProps.
   const mergedSlotProps = {
     ...slotProps,
-    input: {
-      ...InputProps,
-      ...(slotProps?.input as object | undefined),
-      ...(endAdornment && { endAdornment }),
-    },
-    htmlInput: {
-      ...inputProps,
-      ...(slotProps?.htmlInput as object | undefined),
-      ...(maxLength != null && { maxLength }),
-    },
+    input: mergeSlot(InputProps, slotProps?.input, endAdornment && { endAdornment }),
+    htmlInput: mergeSlot(inputProps, slotProps?.htmlInput, maxLength != null && { maxLength }),
   };
 
   // The counter sits on the right of the helper row so an existing helper
