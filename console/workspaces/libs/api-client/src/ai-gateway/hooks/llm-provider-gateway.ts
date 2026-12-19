@@ -154,7 +154,7 @@ export function useUpdateLLMProviderTemplateGatewayConfig() {
     unknown,
     { params: GetLLMProviderTemplatePathParams; body: LLMProviderTemplateGatewayConfig }
   >({
-    action: { verb: "update", target: "llm provider template gateway settings" },
+    action: { verb: "update", target: "LLM provider template gateway settings" },
     mutationFn: ({ params, body }) =>
       updateLLMProviderTemplateGatewayConfig(params, body, getToken),
     onSuccess: (saved, { params }) => {
