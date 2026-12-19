@@ -41,19 +41,25 @@ API_PORT=$(setting ACP_API_PORT 9000)
 API=http://localhost:$API_PORT
 INT=https://localhost:$(setting ACP_INTERNAL_PORT 9243)
 GW_VHOST=http://$(setting GATEWAY_HOST default-default.gateway.localhost):$(setting GATEWAY_PORT 19080)
-PASSWORD=${ACP_ADMIN_PASSWORD:-}
-if [ -z "$PASSWORD" ]; then
-  # make runs acp-core as its own project; CI runs either under the file's.
+# The acp container this distribution runs in, if it runs on this machine: make runs
+# acp-core as its own project; CI runs either under the file's.
+acp_container() {
+  command -v docker >/dev/null || return 0
+  local project api
   for project in $(setting COMPOSE_PROJECT_NAME "") acp-core acp; do
     [ "$DIST" != acp-core ] && [ "$project" = acp-core ] && continue
     api=$(docker ps -q --filter "label=com.docker.compose.project=$project" \
       --filter "label=com.docker.compose.service=acp" | head -1)
-    # acp prints it, which works on an image with no shell or cat; the dev
-    # container (air) has no acp on its PATH, so fall back to the file.
-    [ -n "$api" ] && PASSWORD=$(docker exec "$api" acp secret show admin-password 2>/dev/null ||
-      docker exec "$api" cat /var/lib/agent-manager/secrets/admin-password 2>/dev/null)
-    [ -n "$PASSWORD" ] && break
+    [ -n "$api" ] && { echo "$api"; return 0; }
   done
+}
+API_C=$(acp_container)
+PASSWORD=${ACP_ADMIN_PASSWORD:-}
+if [ -z "$PASSWORD" ] && [ -n "$API_C" ]; then
+  # acp prints it, which works on an image with no shell or cat; the dev
+  # container (air) has no acp on its PATH, so fall back to the file.
+  PASSWORD=$(docker exec "$API_C" acp secret show admin-password 2>/dev/null ||
+    docker exec "$API_C" cat /var/lib/agent-manager/secrets/admin-password 2>/dev/null)
 fi
 [ -n "$PASSWORD" ] || { echo "ACP_ADMIN_PASSWORD is not set and the generated one could not be read" >&2; exit 2; }
 
@@ -68,12 +74,19 @@ trap 'rm -f "$BODY"' EXIT
 code() { curl -s -o "$BODY" -w '%{http_code}' "$@"; }
 # The value for acp, or for acp-core (and acp-off).
 pick() { if [ "$DIST" = acp ]; then echo "$1"; else echo "$2"; fi; }
-# The modules this stack turns on, sorted: ACP_MODULES ("none" for none), else, as
-# docker-compose.yml has it, the AI Gateway and the optional modules COMPOSE_PROFILES names.
-# acp-core has no gateway and runs no profile's modules.
-MODULES=$(setting ACP_MODULES "")
-[ -z "$MODULES" ] && MODULES="$(pick "ai-gateway,$(setting COMPOSE_PROFILES "")" "")"
-[ "$MODULES" = none ] && MODULES=""
+# The modules this stack turns on, sorted. acp-core links none, whatever the settings name.
+# Otherwise ACP_MODULES ("none", in any case, for none); else the list the running acp
+# started with, which COMPOSE_PROFILES on make up's command line leaves only there; else,
+# as docker-compose.yml has it, the AI Gateway and the optional modules COMPOSE_PROFILES names.
+MODULES=""
+if [ "$DIST" != acp-core ]; then
+  MODULES=$(setting ACP_MODULES "")
+  [ -z "$MODULES" ] && [ -n "$API_C" ] && MODULES=$(docker inspect \
+    -f '{{range .Config.Env}}{{println .}}{{end}}' "$API_C" | sed -n 's/^ACP_MODULES=//p')
+  [ -z "$MODULES" ] && MODULES=$(pick "ai-gateway,$(setting COMPOSE_PROFILES "")" "")
+fi
+MODULES=$(printf '%s' "$MODULES" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+[ "$(printf '%s' "$MODULES" | tr '[:upper:]' '[:lower:]')" = none ] && MODULES=""
 MODULES=$(printf '%s' "$MODULES" | tr ',' '\n' | sed 's/[[:space:]]//g; /^$/d' | sort -u | paste -sd, -)
 module_on() { case ",$MODULES," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 has() { if grep -q "$1" "$BODY"; then echo yes; else echo no; fi; }
