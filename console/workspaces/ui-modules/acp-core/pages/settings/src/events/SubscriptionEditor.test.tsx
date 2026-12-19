@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EventScope, EventTargetParams } from "@agent-management-platform/types";
@@ -36,6 +36,8 @@ vi.mock("@agent-management-platform/api-client", () => ({
       eventTypes: [
         { type: "agent.deployed", scope: "agent", category: "Deployments", description: "An agent was deployed." },
         { type: "agent.build.failed", scope: "agent", category: "Builds", description: "A build failed." },
+        // Another scope's event in an earlier category: the catalog comes ordered by scope.
+        { type: "project.deployed", scope: "project", category: "Deployments", description: "A project was deployed." },
       ],
     },
     isLoading: false,
@@ -142,9 +144,7 @@ const renderEditor = (
   );
 };
 
-// The events picker cannot be opened: TextInput replaces the Autocomplete's
-// InputProps (its anchor ref and adornments), so no listbox ever renders.
-// Event types are brought in through a returned draft instead.
+// A draft the editor gets back, as after adding a destination mid-way.
 const withEvents = (eventTypes: string[], extra: Record<string, unknown> = {}) => ({
   state: {
     subscriptionDraft: {
@@ -184,6 +184,47 @@ describe("SubscriptionEditor", () => {
     expect(screen.getByText("Choose at least one event")).toBeInTheDocument();
     expect(screen.getByText("Choose where the events go")).toBeInTheDocument();
     expect(hoisted.create).not.toHaveBeenCalled();
+  });
+
+  it("picks events from the list, with All events standing alone", () => {
+    hoisted.create.mockImplementation((_body, { onSuccess }) => onSuccess());
+    renderEditor("project");
+
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Events" }));
+    const list = screen.getByRole("listbox");
+    // One header per category, however the catalog orders them.
+    expect([...list.querySelectorAll(".MuiAutocomplete-groupLabel")].map((g) => g.textContent)).toEqual([
+      "Everything",
+      "Builds",
+      "Deployments",
+    ]);
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "All events (*)Every event this level can receive, including event types added later.",
+      "agent.build.failedA build failed.",
+      "agent.deployedAn agent was deployed.",
+      "project.deployedA project was deployed.",
+    ]);
+
+    fireEvent.click(within(list).getByRole("option", { name: /^agent\.deployed/ }));
+    fireEvent.click(within(list).getByRole("option", { name: /^agent\.build\.failed/ }));
+    expect(screen.getByRole("button", { name: "agent.deployed" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "agent.build.failed" })).toBeInTheDocument();
+
+    fireEvent.click(within(list).getByRole("option", { name: /^All events/ }));
+    expect(screen.getByRole("button", { name: "* all events" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "agent.deployed" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(list).getByRole("option", { name: /^agent\.deployed/ }));
+    expect(screen.queryByRole("button", { name: "* all events" })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Deploys" } });
+    pickDestination("Platform alerts");
+    submit();
+
+    expect(hoisted.create).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Deploys", destinationId: "d1", eventTypes: ["agent.deployed"] }),
+      expect.anything(),
+    );
   });
 
   it("creates a project subscription filtered to an environment", () => {

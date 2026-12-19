@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DestinationKindListResponse } from "@agent-management-platform/types";
 import { destination, kinds } from "./__test__/fixtures";
@@ -94,8 +94,25 @@ describe("DestinationForm", () => {
     expect(p.onSubmit).not.toHaveBeenCalled();
   });
 
-  // The project picker cannot be opened (TextInput replaces the Autocomplete's
-  // InputProps), so the projects come from the starting availability.
+  it("picks the projects from the list", () => {
+    const p = props();
+    render(<DestinationForm {...p} />);
+
+    type("Slack URL", "slack://token@channel");
+    type("Name", "#alerts");
+    fireEvent.click(screen.getByLabelText("Selected projects"));
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Projects" }));
+    const list = screen.getByRole("listbox");
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual(["billing", "shop"]);
+    fireEvent.click(within(list).getByRole("option", { name: "billing" }));
+    expect(screen.getByRole("button", { name: "billing" })).toBeInTheDocument();
+    submit();
+
+    expect(p.onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ availability: "projects", projects: ["billing"] }),
+    );
+  });
+
   it("submits a Slack destination for selected projects", () => {
     const p = props({ defaultAvailability: { availability: "projects", projects: ["shop"] } });
     render(<DestinationForm {...p} />);
