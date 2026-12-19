@@ -226,8 +226,8 @@ func (a Attrs) messages(key, role string, last bool) *string {
 		return nil
 	}
 	// An empty value reads as empty, as an empty entity value does, so nothing is read in
-	// its place. That covers a value over MaxIOValueBytes: ioValue empties it here, and the
-	// ClickHouse store empties it before TraceIO sees it.
+	// its place. That covers a value over MaxIOValueBytes: ioValue empties it here, and a
+	// store that applies the cap in its query empties it before TraceIO sees it.
 	empty := ""
 	v := ioValue(raw)
 	if v == "" {
