@@ -29,6 +29,11 @@ describe("radarLabelLines", () => {
     expect(radarLabelLines("Tool Call Accuracy")).toEqual(["Tool Call", "Accuracy"]);
   });
 
+  it("keeps a trailing status on its own line, shortening the name", () => {
+    expect(radarLabelLines("Answer Relevancy (no scores)")).toEqual(["Answer Rele…", "(no scores)"]);
+    expect(radarLabelLines("Latency (no scores)")).toEqual(["Latency", "(no scores)"]);
+  });
+
   it("ends a second line that is still too long in an ellipsis", () => {
     expect(radarLabelLines("Answer Relevancy Against Retrieved Context")).toEqual([
       "Answer",

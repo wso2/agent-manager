@@ -25,6 +25,12 @@ const LINE_CHARS = 12;
  * the chart instead of running past its edge. A second line that is still too long ends in "…".
  */
 export function radarLabelLines(label: string, lineChars = LINE_CHARS): string[] {
+  // A trailing status, such as "(no scores)", keeps its own line; the name is shortened instead.
+  const status = /^(.+?)\s+(\([^()]+\))$/.exec(label.trim());
+  if (status) {
+    const name = status[1];
+    return [name.length > lineChars ? `${name.slice(0, lineChars - 1).trimEnd()}…` : name, status[2]];
+  }
   const words = label.trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   for (const word of words) {
