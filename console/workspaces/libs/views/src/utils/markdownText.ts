@@ -60,11 +60,7 @@ function destinationEnd(line: string, start: number): number {
   const isSpace = (c: string | undefined) => c === " " || c === "\t";
   let i = start;
   while (i < limit && isSpace(line[i])) i++;
-  // A quote after a space is a title with no destination before it.
-  const titleFirst = i > start && (line[i] === '"' || line[i] === "'");
-  if (titleFirst) {
-    // Nothing to read: the title is read below.
-  } else if (line[i] === "<") {
+  if (line[i] === "<") {
     while (++i < limit && line[i] !== ">" && line[i] !== "<") if (line[i] === "\\") i++;
     if (line[i] !== ">") return -1;
     i++;

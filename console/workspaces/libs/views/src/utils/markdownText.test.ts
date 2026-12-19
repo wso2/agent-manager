@@ -58,7 +58,9 @@ describe("markdownToPlainText", () => {
     expect(markdownToPlainText('See [docs](https://x.test "a (title") now')).toBe("See docs now");
     expect(markdownToPlainText("See [docs](<a b)c>) now")).toBe("See docs now");
     expect(markdownToPlainText("See [docs](u (a title)) now")).toBe("See docs now");
-    expect(markdownToPlainText('See [docs]( "a title") now')).toBe("See docs now");
+    // As in CommonMark, a title needs a destination before it; <> is an empty one.
+    expect(markdownToPlainText('See [docs]( "a title") now')).toBe('See [docs]( "a title") now');
+    expect(markdownToPlainText('See [docs](<> "a title") now')).toBe("See docs now");
     expect(markdownToPlainText('[x](a(b) "t") and [y](a(b "t")')).toBe('x and [y](a(b "t")');
     expect(markdownToPlainText("[![logo](a.png)](https://x.test) and [a [b] c](u)")).toBe("logo and a [b] c");
   });
