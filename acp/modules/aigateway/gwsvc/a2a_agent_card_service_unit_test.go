@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"github.com/wso2/agent-manager/acp/modkit"
+	"github.com/wso2/agent-manager/acp/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/acp/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/acp/modules/aigateway/gwtest"
 
@@ -86,7 +87,7 @@ func cardServiceWithHooks(
 		RequeueFunc:           func(context.Context, string, string, string, string) error { return nil },
 		DeleteForAgentEnvFunc: func(context.Context, string, string, string, string) error { return nil },
 	}
-	return NewA2AAgentCardService(oc, repo, hooks, testLogger(), tierPermissions()).(*a2aAgentCardService), repo, oc
+	return NewA2AAgentCardService(oc, repo, hooks, testLogger(), tierPermissions(), gwconfig.Settings{}).(*a2aAgentCardService), repo, oc
 }
 
 func TestGetA2AAgentCardReturnsTheStoredRow(t *testing.T) {
@@ -276,6 +277,38 @@ func TestSetA2ACardSourceHidesWhyAHostIsRefused(t *testing.T) {
 	require.ErrorIs(t, unresolvable, ssrf.ErrInvalidURL)
 	assert.Equal(t, internal.Error(), unresolvable.Error())
 	assert.NotContains(t, unresolvable.Error(), "lookup")
+}
+
+// A public-only refusal names the setting that lets an agent on a private network register its card.
+func TestSetA2ACardSourceNamesThePrivateSetting(t *testing.T) {
+	svc, _, _ := cardServiceFor("external", "a2a-agent")
+	err := svc.SetA2ACardSource(tierGrantedCtx(t), "org", "proj", "agent", "dev", "http://127.0.0.1/c")
+	require.ErrorIs(t, err, ssrf.ErrInvalidURL)
+	assert.Contains(t, err.Error(), "MODULE_AI_GATEWAY_A2A_ALLOW_PRIVATE_CARD_URLS")
+}
+
+// With private card URLs allowed, an agent on this host or a private network registers its card, but
+// the cloud metadata endpoint and other addresses no agent has stay refused.
+func TestSetA2ACardSourceWithPrivateURLsAllowed(t *testing.T) {
+	for _, url := range []string{"http://127.0.0.1:8000/.well-known/agent-card.json", "https://10.0.0.7/c", "http://localhost/c"} {
+		t.Run(url, func(t *testing.T) {
+			hooks := &proxyHooksStub{}
+			svc, _, _ := cardServiceWithHooks("external", "a2a-agent", hooks)
+			svc.allowPrivate = true
+			require.NoError(t, svc.SetA2ACardSource(tierGrantedCtx(t), "org", "proj", "agent", "dev", url))
+			assert.Equal(t, []string{url}, hooks.stored)
+		})
+	}
+	for _, url := range []string{"http://169.254.169.254/latest/meta-data", "http://[fe80::1]/c", "ftp://10.0.0.7/c", "http://0.0.0.0/c"} {
+		t.Run(url, func(t *testing.T) {
+			hooks := &proxyHooksStub{}
+			svc, _, _ := cardServiceWithHooks("external", "a2a-agent", hooks)
+			svc.allowPrivate = true
+			err := svc.SetA2ACardSource(tierGrantedCtx(t), "org", "proj", "agent", "dev", url)
+			assert.ErrorIs(t, err, ssrf.ErrInvalidURL)
+			assert.Empty(t, hooks.stored)
+		})
+	}
 }
 
 // Only callers allowed on the environment may probe URLs through it.

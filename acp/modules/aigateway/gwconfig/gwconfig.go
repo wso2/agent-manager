@@ -40,11 +40,14 @@ type Settings struct {
 	CostManagementDisabled bool
 	// A2ACardFetchDialAddr, when set, is the host:port every platform card fetch dials instead of its URL host.
 	A2ACardFetchDialAddr string
-	ManifestCache        ManifestCache
-	WebSocket            WebSocket
-	DeploymentTimeout    DeploymentTimeout
-	Reconcile            Reconcile
-	Failure              Failure
+	// A2AAllowPrivateCardURLs lets an external agent's card URL resolve to a private or loopback
+	// address, never a link-local, unspecified, multicast or broadcast one.
+	A2AAllowPrivateCardURLs bool
+	ManifestCache           ManifestCache
+	WebSocket               WebSocket
+	DeploymentTimeout       DeploymentTimeout
+	Reconcile               Reconcile
+	Failure                 Failure
 	// AgentCORS is the CORS policy an agent's gateway route gets unless its settings say otherwise.
 	AgentCORS CORS
 	// BudgetUsageFlush is how often each replica writes the budget usage and AI cost totals gateways report;
@@ -162,7 +165,8 @@ func Load(get func(key string) string) (Settings, error) {
 			KeyFile:           strings.TrimSpace(r.str("DEFAULT_GATEWAY_KEY_FILE", "")),
 			SecretDelivery:    strings.TrimSpace(r.str("DEFAULT_GATEWAY_SECRET_DELIVERY", "reference")),
 		},
-		A2ACardFetchDialAddr: r.str("A2A_CARD_FETCH_DIAL_ADDR", ""),
+		A2ACardFetchDialAddr:    r.str("A2A_CARD_FETCH_DIAL_ADDR", ""),
+		A2AAllowPrivateCardURLs: r.boolean("A2A_ALLOW_PRIVATE_CARD_URLS", false),
 		ManifestCache: ManifestCache{
 			Backend: strings.TrimSpace(r.str("MANIFEST_CACHE_BACKEND", "memory")),
 			Redis: Redis{

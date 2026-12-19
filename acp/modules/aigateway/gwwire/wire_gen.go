@@ -103,7 +103,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	a2APublisher := gwsvc.NewA2APublisher(txRunner, platformAgentExposureRepository, a2AProxyRepository, a2AAgentCardRepository, artifactRepository, deploymentRepository, logger, agentExposurePublisher, a2AAgentKind)
 	a2AProxyService := gwsvc.NewA2AProxyService(txRunner, a2AProxyRepository, a2AAgentCardRepository, agentConfigRepository, artifactRepository, a2APublisher, coreAPI, logger, permissions)
 	a2AProxyHooks := ProvideA2AProxyHooks(a2AProxyService)
-	a2AAgentCardService := gwsvc.NewA2AAgentCardService(coreAPI, a2AAgentCardRepository, a2AProxyHooks, logger, permissions)
+	a2AAgentCardService := gwsvc.NewA2AAgentCardService(coreAPI, a2AAgentCardRepository, a2AProxyHooks, logger, permissions, settings)
 	a2AAgentCardController := gwctl.NewA2AAgentCardController(a2AAgentCardService)
 	a2AProxyController := gwctl.NewA2AProxyController(a2AProxyService)
 	llmProxyDeploymentController := gwctl.NewLLMProxyDeploymentController(llmProxyDeploymentService)

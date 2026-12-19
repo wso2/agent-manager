@@ -267,6 +267,7 @@ modules:
 | `default_gateway_secret_delivery` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SECRET_DELIVERY` | `reference` | The gateway fetches credentials into its encrypted secret store by default. Setting inline embeds plaintext credentials in artifacts. |
 | `policy_hub_base_url` | `MODULE_AI_GATEWAY_POLICY_HUB_BASE_URL` | `https://db720294-98fd-40f4-85a1-cc6a3b65bc9a-prod.e1-us-east-azure.choreoapis.dev/api-platform/policy-hub-api/policy-hub-public/v1.0/policies` | The public policy hub's policies endpoint, merged into the LLM guardrail and MCP policy pickers; none disables it. |
 | `a2a_card_fetch_dial_addr` | `MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR` |  | host:port every A2A agent card fetch dials instead of the card URL's host. |
+| `a2a_allow_private_card_urls` | `MODULE_AI_GATEWAY_A2A_ALLOW_PRIVATE_CARD_URLS` | `false` | Let an external agent's A2A card URL resolve to a private or loopback address (an agent on an internal network); link-local (cloud metadata), unspecified, multicast and broadcast addresses stay refused. Off, a card URL must reach a public address. |
 | `manifest_cache_backend` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_BACKEND` | `memory` | Where deployment manifests are cached: memory or redis. |
 | `manifest_cache_redis_host` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_HOST` |  | Redis host for the manifest cache. |
 | `manifest_cache_redis_port` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_PORT` | `6379` | Redis port for the manifest cache. |

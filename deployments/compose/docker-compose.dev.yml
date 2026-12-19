@@ -32,6 +32,8 @@ services:
       # reads these.
       STACK_IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS: "true"
       STACK_IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS: "true"
+      # Lets an external agent running beside the stack register its A2A card.
+      MODULE_AI_GATEWAY_A2A_ALLOW_PRIVATE_CARD_URLS: "true"
     healthcheck:
       # air's build is not on the PATH as acp; the Go image has wget.
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz >/dev/null"]

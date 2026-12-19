@@ -33,6 +33,7 @@ var settings = []modkit.Setting{
 	{Key: "DEFAULT_GATEWAY_SECRET_DELIVERY", Default: "reference", Description: "The gateway fetches credentials into its encrypted secret store by default. Setting inline embeds plaintext credentials in artifacts."},
 	{Key: "POLICY_HUB_BASE_URL", Default: gwconfig.DefaultPolicyHubBaseURL, Description: "The public policy hub's policies endpoint, merged into the LLM guardrail and MCP policy pickers; none disables it."},
 	{Key: "A2A_CARD_FETCH_DIAL_ADDR", Description: "host:port every A2A agent card fetch dials instead of the card URL's host."},
+	{Key: "A2A_ALLOW_PRIVATE_CARD_URLS", Default: "false", Description: "Let an external agent's A2A card URL resolve to a private or loopback address (an agent on an internal network); link-local (cloud metadata), unspecified, multicast and broadcast addresses stay refused. Off, a card URL must reach a public address."},
 	{Key: "MANIFEST_CACHE_BACKEND", Default: "memory", Description: "Where deployment manifests are cached: memory or redis."},
 	{Key: "MANIFEST_CACHE_REDIS_HOST", Description: "Redis host for the manifest cache."},
 	{Key: "MANIFEST_CACHE_REDIS_PORT", Default: "6379", Description: "Redis port for the manifest cache."},

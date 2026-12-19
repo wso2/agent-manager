@@ -156,6 +156,9 @@ modules:
       default_gateway_token: ${file:/acp/gw/registration-token:-}
       # Agent card fetches dial the gateway's service.
       a2a_card_fetch_dial_addr: gateway-runtime:19080
+      # An external agent on this machine or your network registers its A2A
+      # card only with this on (cloud metadata addresses stay refused).
+      # a2a_allow_private_card_urls: true
       # Gateway spans: where the module writes the bundled gateway's key,
       # which the observability module signs, for gateway-runtime
       # (docker-compose.yml sets it). Empty writes none.

@@ -14,11 +14,12 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package portalclient calls an API portal's REST API. Every call carries the
-package portalclient
+package ssrf
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// With private addresses allowed, a portal may be on a private network or this host, but
+// With private addresses allowed, a server may be on a private network or this host, but
 // never at the cloud metadata endpoint or another address no server has, however it is written.
 func TestPrivateAddressAllowed(t *testing.T) {
 	allowed := []string{
@@ -41,10 +42,10 @@ func TestPrivateAddressAllowed(t *testing.T) {
 		"2002:a9fe:a9fe::", "64:ff9b::a9fe:a9fe", // 169.254.169.254 inside 6to4 and NAT64
 	}
 	for _, s := range allowed {
-		assert.True(t, privateAddressAllowed(netip.MustParseAddr(s)), s)
+		assert.True(t, PrivateAddressAllowed(netip.MustParseAddr(s)), s)
 	}
 	for _, s := range refused {
-		assert.False(t, privateAddressAllowed(netip.MustParseAddr(s)), s)
+		assert.False(t, PrivateAddressAllowed(netip.MustParseAddr(s)), s)
 	}
 }
 
@@ -67,15 +68,20 @@ func TestResolvePrivateAllowed(t *testing.T) {
 	require.ErrorIs(t, err, ErrAddressRefused)
 }
 
-// The client dials through the guard with private addresses allowed: the metadata endpoint is
-// refused before any connection is made.
-func TestClientRefusesMetadataWithPrivateAllowed(t *testing.T) {
-	c, err := New(Config{AllowPrivateAddresses: true, Timeout: 2 * time.Second})
+// The private-network client reaches a server on this host but refuses the metadata endpoint
+// before dialling it.
+func TestNewPrivateNetworkClient(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	t.Cleanup(srv.Close)
+	c := NewPrivateNetworkClient(2 * time.Second)
+
+	resp, err := c.Get(srv.URL)
 	require.NoError(t, err)
-	start := time.Now()
-	_, err = c.Exists(context.Background(), Target{BaseURL: "https://169.254.169.254", Authorization: "Bearer k"}, MCPServer, "x")
-	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrAddressRefused)
-	// Refused once, not retried with backoff.
-	assert.Less(t, time.Since(start), 400*time.Millisecond)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+	_, err = c.Get("http://169.254.169.254/latest/meta-data/")
+	require.ErrorIs(t, err, ErrAddressRefused)
 }
