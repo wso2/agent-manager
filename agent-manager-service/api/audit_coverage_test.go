@@ -69,6 +69,9 @@ var controllerConstructors = []any{
 	controllers.NewMCPProxyScopeController,
 	controllers.NewAgentIdentityController,
 	controllers.NewEventsController,
+	controllers.NewKeyManagerController,
+	controllers.NewSettingsController,
+	controllers.NewOAuth2KeyController,
 	controllers.NewShadowAgentController,
 	controllers.NewMonitorAlertController,
 	// Registered on the internal server rather than by registerAPIRoutes, but

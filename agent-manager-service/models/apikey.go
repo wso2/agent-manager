@@ -142,6 +142,22 @@ type ListAPIKeysResponse struct {
 	Keys []APIKeyInfo `json:"keys"`
 }
 
+// LLMProviderAPIKeys is one LLM provider's masked API keys.
+type LLMProviderAPIKeys struct {
+	ProviderID   string       `json:"providerId"`
+	ProviderName string       `json:"providerName"`
+	Keys         []APIKeyInfo `json:"keys"`
+}
+
+// ListLLMProviderAPIKeysResponse is a page of an organization's LLM providers that take API keys,
+// ordered by name, with their masked API keys. Total counts every such provider of the organization.
+type ListLLMProviderAPIKeysResponse struct {
+	Providers []LLMProviderAPIKeys `json:"providers"`
+	Total     int64                `json:"total"`
+	Limit     int                  `json:"limit"`
+	Offset    int                  `json:"offset"`
+}
+
 // ToUserManagedAPIKeyInfos maps stored API keys to their masked, user-facing
 // representation. Only user-managed keys are surfaced; console-managed and test
 // keys are hidden. Timestamps are formatted as RFC3339.

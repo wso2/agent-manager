@@ -42,8 +42,11 @@ Each resource has `<resource>_read` and `<resource>_write` (create, update, dele
 `evaluator`, `monitor`, `role`, `group`.
 
 Some actions have their own permission and so their own key: `gateway_token_write`
-(self-hosted gateway registration tokens), and `member_read`, `member_invite` and
-`member_remove` (organization users).
+(self-hosted gateway registration tokens), `member_read`, `member_invite` and
+`member_remove` (organization users), `key_manager_read`, `key_manager_create`,
+`key_manager_update` and `key_manager_delete` (`useKeyManagerFeatures`), and `oauth2_key_read`,
+`oauth2_key_create`, `oauth2_key_update`, `oauth2_key_delete` and `oauth2_key_token_manage`
+(getting a token with a key) (`useCredentialsFeatures`).
 
 Deployments also use `agent_deploy` (non-production environments),
 `agent_deploy_production` (production, on top of `agent_deploy`) and `agent_suspend`.

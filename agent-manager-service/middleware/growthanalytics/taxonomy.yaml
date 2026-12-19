@@ -824,6 +824,69 @@ features:
             - type: "count"
               label: "Agent API Key Rotations/Revocations"
 
+  - code: "amp.security-access.key-manager"
+    name: "Key Manager Registration"
+    description: "Register, update, or delete an OAuth2 authorization server (key manager) for the organization, or read its discovery document to fill the form."
+    category: "security-access"
+    tier: "core"
+    status: "stable"
+    availability:
+      introduced_in: "2026.12.0"
+    tracking:
+      event_name: "amp.security-access.key-manager"
+      event_category: "adoption"
+      platforms: ["web", "api"]
+      dimensions:
+        - name: "action"
+          type: "enum"
+          values: ["registered-key-manager", "updated-key-manager", "deleted-key-manager", "discovered-key-manager-endpoints"]
+          required: true
+      aggregations:
+        - type: "count"
+          label: "Key Manager Changes"
+
+  - code: "amp.security-access.oauth2-key"
+    name: "OAuth2 Key Management"
+    description: "Register or import, update, or delete an OAuth2 client on one of the organization's key managers."
+    category: "security-access"
+    tier: "core"
+    status: "stable"
+    availability:
+      introduced_in: "2026.12.0"
+    tracking:
+      event_name: "amp.security-access.oauth2-key"
+      event_category: "adoption"
+      platforms: ["web", "api"]
+      dimensions:
+        - name: "action"
+          type: "enum"
+          values: ["created-oauth2-key", "updated-oauth2-key", "deleted-oauth2-key"]
+          required: true
+      aggregations:
+        - type: "count"
+          label: "OAuth2 Key Changes"
+    sub_features:
+      - code: "amp.security-access.oauth2-key.token"
+        name: "OAuth2 Key Token Request"
+        description: "Get an access token with an OAuth2 key's client credentials."
+        category: "security-access"
+        tier: "core"
+        status: "stable"
+        availability:
+          introduced_in: "2026.12.0"
+        tracking:
+          event_name: "amp.security-access.oauth2-key.token"
+          event_category: "engagement"
+          platforms: ["web", "api"]
+          dimensions:
+            - name: "action"
+              type: "enum"
+              values: ["generated-oauth2-key-token"]
+              required: true
+          aggregations:
+            - type: "count"
+              label: "OAuth2 Key Tokens Requested"
+
   - code: "amp.security-access.config-scoped-api-key"
     name: "Agent Config-Scoped API Key"
     description: "Issue, rotate, or revoke a per-environment API key scoped to a specific model-config or MCP-config binding — the credential the agent itself uses to call its bound LLM/MCP resource through the gateway."

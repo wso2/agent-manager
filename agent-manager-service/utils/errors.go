@@ -290,6 +290,35 @@ var (
 	ErrForbidden    = errors.New("forbidden")
 	ErrNotFound     = errors.New("not found")
 	ErrConflict     = errors.New("conflict")
+
+	// Key manager errors
+	ErrKeyManagerNotFound    = errors.New("key manager not found")                                           // 404
+	ErrKeyManagerHandleTaken = errors.New("a key manager with that name already exists in the organization") // 409
+	// ErrKeyManagerImmutable classifies a change to something fixed when the key manager was created
+	// (its type). Maps to 409.
+	ErrKeyManagerImmutable = errors.New("key manager property is fixed at creation")
+	// ErrKeyManagerHasOAuth2Keys refuses deleting a key manager that OAuth2 keys still belong to. Maps to 409.
+	ErrKeyManagerHasOAuth2Keys = errors.New("key manager has OAuth2 keys")
+	// ErrKeyManagerRegistrationInUse refuses moving the registration endpoint of a key manager
+	// OAuth2 keys belong to: their clients are addressed through it. Maps to 409.
+	ErrKeyManagerRegistrationInUse = errors.New("key manager registration endpoint is in use")
+	// ErrKeyManagerTokenEndpointInUse refuses moving the token endpoint of a key manager OAuth2 keys
+	// belong to: developers send those clients' consumer secrets there. Maps to 409.
+	ErrKeyManagerTokenEndpointInUse = errors.New("key manager token endpoint is in use")
+
+	// OAuth2 key errors
+	ErrOAuth2KeyNotFound    = errors.New("OAuth2 key not found")                                            // 404
+	ErrOAuth2KeyHandleTaken = errors.New("an OAuth2 key with that name already exists in the organization") // 409
+	// ErrOAuth2KeyImmutable refuses changing what is fixed when a key is created: its key manager,
+	// or a recorded client's consumer key. Maps to 409.
+	ErrOAuth2KeyImmutable   = errors.New("OAuth2 key property is fixed at creation")
+	ErrOAuth2KeyClientTaken = errors.New("an OAuth2 key for that client already exists for the key manager") // 409
+	// ErrOAuth2KeyCannotGetToken classifies a key whose client cannot get a usable token here; the
+	// error's message says why. Maps to 409.
+	ErrOAuth2KeyCannotGetToken = errors.New("the OAuth2 key cannot get a token here")
+	// ErrOAuth2KeyLimitReached refuses a new OAuth2 key when the organization already has the most
+	// it may have. Maps to 409.
+	ErrOAuth2KeyLimitReached = errors.New("the organization has reached its OAuth2 key limit")
 	// ErrResourceBeingDeleted is returned when a create collides with a same-named
 	// resource that has been deleted but is still waiting on its cleanup finalizer.
 	// It deliberately does not wrap ErrConflict: callers that recover from a conflict

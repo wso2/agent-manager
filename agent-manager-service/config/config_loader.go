@@ -369,6 +369,12 @@ func loadEnvs() {
 		validateShadowAgentsUploadLimits(config, r)
 		validateShadowAgentsScanLimits(config, r)
 	}
+	config.KeyManagerAllowPrivateEndpoints = r.readOptionalBool("KEY_MANAGER_ALLOW_PRIVATE_ENDPOINTS", false)
+	config.KeyManagerAllowHTTPEndpoints = r.readOptionalBool("KEY_MANAGER_ALLOW_HTTP_ENDPOINTS", false)
+	config.OAuth2KeyMaxPerOrg = int(r.readOptionalInt64("OAUTH2_KEY_MAX_PER_ORG", 100))
+	if config.OAuth2KeyMaxPerOrg <= 0 {
+		r.errors = append(r.errors, fmt.Errorf("OAUTH2_KEY_MAX_PER_ORG must be greater than 0, got %d", config.OAuth2KeyMaxPerOrg))
+	}
 
 	config.TLSConfig = TLSConfig{
 		EnableTLS: r.readOptionalBool("TLS_ENABLED", false),

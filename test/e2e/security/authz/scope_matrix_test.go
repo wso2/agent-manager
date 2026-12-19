@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -191,6 +191,24 @@ func guardedRoutes(org string) []guardedRoute {
 		{http.MethodDelete, orgBase + "/gateways/" + absentName, []string{"amp:gateway:delete"}},
 		{http.MethodPost, orgBase + "/gateways/" + absentName + "/tokens", []string{"amp:gateway:token-manage"}},
 
+		// --- Key managers and OAuth2 keys — where client registration credentials are kept -----
+		{http.MethodGet, orgBase + "/key-managers", []string{"amp:key-manager:read"}},
+		{http.MethodPost, orgBase + "/key-managers", []string{"amp:key-manager:create"}},
+		{http.MethodGet, orgBase + "/key-managers/" + absentName, []string{"amp:key-manager:read"}},
+		{http.MethodPut, orgBase + "/key-managers/" + absentName, []string{"amp:key-manager:update"}},
+		{http.MethodDelete, orgBase + "/key-managers/" + absentName, []string{"amp:key-manager:delete"}},
+		{http.MethodGet, orgBase + "/oauth2-keys", []string{"amp:oauth2-key:read"}},
+		{http.MethodPost, orgBase + "/oauth2-keys", []string{"amp:oauth2-key:create"}},
+		{http.MethodGet, orgBase + "/oauth2-keys/" + absentName, []string{"amp:oauth2-key:read"}},
+		{http.MethodPut, orgBase + "/oauth2-keys/" + absentName, []string{"amp:oauth2-key:update"}},
+		{http.MethodDelete, orgBase + "/oauth2-keys/" + absentName, []string{"amp:oauth2-key:delete"}},
+		// Issues an access token with the client's consumer secret: its own permission.
+		{http.MethodPost, orgBase + "/oauth2-keys/" + absentName + "/token", []string{"amp:oauth2-key:token-manage"}},
+		// Every LLM provider's API keys in one list.
+		{http.MethodGet, orgBase + "/llm-provider-api-keys", []string{"amp:llm-provider:api-key-manage"}},
+		// The organization's static settings, such as the key manager types.
+		{http.MethodGet, orgBase + "/settings", []string{"amp:org:view"}},
+
 		// --- Agent kinds and catalog ------------------------------------------
 		{http.MethodPut, orgBase + "/agent-kinds/" + absentName, []string{"amp:agent-kind:update"}},
 		{http.MethodDelete, orgBase + "/agent-kinds/" + absentName, []string{"amp:agent-kind:delete"}},
@@ -202,10 +220,60 @@ func guardedRoutes(org string) []guardedRoute {
 	}
 }
 
+// anyOfRoute is a route that accepts any one of its scopes (an any-of authorization registrar): a
+// token without all of them is denied, and each one alone is allowed.
+type anyOfRoute struct{ guardedRoute }
+
+func (r anyOfRoute) String() string {
+	return fmt.Sprintf("%s %s [%s]", r.Method, r.Path, strings.Join(r.Scopes, " or "))
+}
+
+func (r anyOfRoute) denyCases() []scopeCase {
+	return []scopeCase{{label: strings.Join(r.Scopes, " and "), scopes: framework.ScopesExcept(r.Scopes...)}}
+}
+
+func (r anyOfRoute) allowCases() []scopeCase {
+	cases := make([]scopeCase, 0, len(r.Scopes))
+	for _, scope := range r.Scopes {
+		cases = append(cases, scopeCase{label: scope, scopes: []string{scope}})
+	}
+	return cases
+}
+
+// anyOfRoutes are the routes that accept any one of several scopes.
+func anyOfRoutes(org string) []anyOfRoute {
+	orgBase := fmt.Sprintf("/api/v1/orgs/%s", org)
+	return []anyOfRoute{
+		// Discovery fills the form for a new or an existing key manager, so either grant may use it.
+		{guardedRoute{http.MethodPost, orgBase + "/key-managers/discover", []string{"amp:key-manager:create", "amp:key-manager:update"}}},
+	}
+}
+
+// matrixRoute is a route with the token sets it must deny and allow.
+type matrixRoute interface {
+	fmt.Stringer
+	guarded() guardedRoute
+	denyCases() []scopeCase
+	allowCases() []scopeCase
+}
+
+func (r guardedRoute) guarded() guardedRoute { return r }
+
+func matrixRoutes(org string) []matrixRoute {
+	var routes []matrixRoute
+	for _, r := range guardedRoutes(org) {
+		routes = append(routes, r)
+	}
+	for _, r := range anyOfRoutes(org) {
+		routes = append(routes, r)
+	}
+	return routes
+}
+
 var _ = Describe("SEC-AUTHZ-001: scope matrix", Label("security"), func() {
-	for _, route := range guardedRoutes(framework.LoadConfig().DefaultOrg) {
-		route := route
-		for _, denyCase := range route.denyCases() {
+	for _, entry := range matrixRoutes(framework.LoadConfig().DefaultOrg) {
+		entry, route := entry, entry.guarded()
+		for _, denyCase := range entry.denyCases() {
 			denyCase := denyCase
 			It(fmt.Sprintf("denies %s to a token without %s",
 				route.Method+" "+route.Path, denyCase.label), func(ctx SpecContext) {
@@ -213,11 +281,11 @@ var _ = Describe("SEC-AUTHZ-001: scope matrix", Label("security"), func() {
 				deny := clientWithScopes(ctx, denyCase.scopes)
 				resp := send(ctx, deny, route)
 				defer resp.Body.Close()
-				framework.ExpectForbidden(Default, resp, route.String())
+				framework.ExpectForbidden(Default, resp, entry.String())
 			})
 		}
 
-		for _, allowCase := range route.allowCases() {
+		for _, allowCase := range entry.allowCases() {
 			allowCase := allowCase
 			It(fmt.Sprintf("allows %s to a token with %s",
 				route.Method+" "+route.Path, allowCase.label), func(ctx SpecContext) {
@@ -225,7 +293,7 @@ var _ = Describe("SEC-AUTHZ-001: scope matrix", Label("security"), func() {
 				allow := clientWithScopes(ctx, allowCase.scopes)
 				resp := send(ctx, allow, route)
 				defer resp.Body.Close()
-				framework.ExpectNotForbidden(Default, resp, route.String())
+				framework.ExpectNotForbidden(Default, resp, entry.String())
 			})
 		}
 	}

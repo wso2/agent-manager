@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -103,6 +103,57 @@ export const rootRouteMap: AppRoute = {
                             path: 'edit/:gatewayId',
                             index: true,
                             children: {},
+                        },
+                    },
+                },
+                keyManagers: {
+                    path: 'key-managers',
+                    index: true,
+                    children: {
+                        add: {
+                            path: 'add',
+                            index: true,
+                            children: {},
+                        },
+                        view: {
+                            path: 'view/:keyManagerId',
+                            index: true,
+                            children: {
+                                edit: {
+                                    path: 'edit',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
+                        },
+                    },
+                },
+                // The organization's credentials (OAuth2 clients and resources' API keys); an
+                // agent's own credentials are its environment's security page.
+                credentials: {
+                    path: 'credentials',
+                    index: true,
+                    children: {
+                        oauth2Keys: {
+                            path: 'oauth2-keys',
+                            index: true,
+                            children: {
+                                add: {
+                                    path: 'add',
+                                    index: true,
+                                    children: {},
+                                },
+                                import: {
+                                    path: 'import',
+                                    index: true,
+                                    children: {},
+                                },
+                                edit: {
+                                    path: 'edit/:keyId',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
                         },
                     },
                 },

@@ -66,6 +66,9 @@ data:
   AGENT_DISCOVERY_AI_PLATFORM_GOOGLE_SOURCE_TIME_LIMIT: {{ dig "shadowAgents" "agentDiscoveryAiPlatformGoogleSourceTimeLimit" "15m" .Values.agentManagerService.config | quote }}
   AGENT_DISCOVERY_AI_PLATFORM_BEDROCK_SOURCE_TIME_LIMIT: {{ dig "shadowAgents" "agentDiscoveryAiPlatformBedrockSourceTimeLimit" "20m" .Values.agentManagerService.config | quote }}
   AGENT_DISCOVERY_AI_PLATFORM_SCAN_TIME_LIMIT: {{ dig "shadowAgents" "agentDiscoveryAiPlatformScanTimeLimit" "60m" .Values.agentManagerService.config | quote }}
+  KEY_MANAGER_ALLOW_PRIVATE_ENDPOINTS: {{ dig "keyManagers" "allowPrivateEndpoints" false .Values.agentManagerService.config | quote }}
+  KEY_MANAGER_ALLOW_HTTP_ENDPOINTS: {{ dig "keyManagers" "allowHttpEndpoints" false .Values.agentManagerService.config | quote }}
+  OAUTH2_KEY_MAX_PER_ORG: {{ dig "keyManagers" "maxOAuth2KeysPerOrg" 100 .Values.agentManagerService.config | quote }}
   # Domain suffix env-Thunder's developer-facing hostnames are built from:
   # "<handle>.<IDP_HOST_BASE_DOMAIN>". Must match the value the
   # deployment-wide provisioning uses, or the identity-provider endpoints the API

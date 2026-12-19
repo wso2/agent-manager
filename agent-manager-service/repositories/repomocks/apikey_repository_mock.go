@@ -44,6 +44,9 @@ import (
 //			ListByArtifactKindAndEnvsFunc: func(ouID string, kinds []string, envUUIDs []string) ([]models.StoredAPIKey, error) {
 //				panic("mock out the ListByArtifactKindAndEnvs method")
 //			},
+//			ListByArtifactsFunc: func(ctx context.Context, ouID string, artifactUUIDs []uuid.UUID) ([]models.StoredAPIKey, error) {
+//				panic("mock out the ListByArtifacts method")
+//			},
 //			ListPermanentByArtifactKindsFunc: func(ouID string, kinds []string) ([]models.StoredAPIKey, error) {
 //				panic("mock out the ListPermanentByArtifactKinds method")
 //			},
@@ -86,6 +89,9 @@ type APIKeyRepositoryMock struct {
 
 	// ListByArtifactKindAndEnvsFunc mocks the ListByArtifactKindAndEnvs method.
 	ListByArtifactKindAndEnvsFunc func(ouID string, kinds []string, envUUIDs []string) ([]models.StoredAPIKey, error)
+
+	// ListByArtifactsFunc mocks the ListByArtifacts method.
+	ListByArtifactsFunc func(ctx context.Context, ouID string, artifactUUIDs []uuid.UUID) ([]models.StoredAPIKey, error)
 
 	// ListPermanentByArtifactKindsFunc mocks the ListPermanentByArtifactKinds method.
 	ListPermanentByArtifactKindsFunc func(ouID string, kinds []string) ([]models.StoredAPIKey, error)
@@ -159,6 +165,15 @@ type APIKeyRepositoryMock struct {
 			// EnvUUIDs is the envUUIDs argument value.
 			EnvUUIDs []string
 		}
+		// ListByArtifacts holds details about calls to the ListByArtifacts method.
+		ListByArtifacts []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ArtifactUUIDs is the artifactUUIDs argument value.
+			ArtifactUUIDs []uuid.UUID
+		}
 		// ListPermanentByArtifactKinds holds details about calls to the ListPermanentByArtifactKinds method.
 		ListPermanentByArtifactKinds []struct {
 			// OuID is the ouID argument value.
@@ -194,6 +209,7 @@ type APIKeyRepositoryMock struct {
 	lockListByArtifact               sync.RWMutex
 	lockListByArtifactKind           sync.RWMutex
 	lockListByArtifactKindAndEnvs    sync.RWMutex
+	lockListByArtifacts              sync.RWMutex
 	lockListPermanentByArtifactKinds sync.RWMutex
 	lockReplaceIfUnchanged           sync.RWMutex
 	lockTransaction                  sync.RWMutex
@@ -489,6 +505,46 @@ func (mock *APIKeyRepositoryMock) ListByArtifactKindAndEnvsCalls() []struct {
 	mock.lockListByArtifactKindAndEnvs.RLock()
 	calls = mock.calls.ListByArtifactKindAndEnvs
 	mock.lockListByArtifactKindAndEnvs.RUnlock()
+	return calls
+}
+
+// ListByArtifacts calls ListByArtifactsFunc.
+func (mock *APIKeyRepositoryMock) ListByArtifacts(ctx context.Context, ouID string, artifactUUIDs []uuid.UUID) ([]models.StoredAPIKey, error) {
+	if mock.ListByArtifactsFunc == nil {
+		panic("APIKeyRepositoryMock.ListByArtifactsFunc: method is nil but APIKeyRepository.ListByArtifacts was just called")
+	}
+	callInfo := struct {
+		Ctx           context.Context
+		OuID          string
+		ArtifactUUIDs []uuid.UUID
+	}{
+		Ctx:           ctx,
+		OuID:          ouID,
+		ArtifactUUIDs: artifactUUIDs,
+	}
+	mock.lockListByArtifacts.Lock()
+	mock.calls.ListByArtifacts = append(mock.calls.ListByArtifacts, callInfo)
+	mock.lockListByArtifacts.Unlock()
+	return mock.ListByArtifactsFunc(ctx, ouID, artifactUUIDs)
+}
+
+// ListByArtifactsCalls gets all the calls that were made to ListByArtifacts.
+// Check the length with:
+//
+//	len(mockedAPIKeyRepository.ListByArtifactsCalls())
+func (mock *APIKeyRepositoryMock) ListByArtifactsCalls() []struct {
+	Ctx           context.Context
+	OuID          string
+	ArtifactUUIDs []uuid.UUID
+} {
+	var calls []struct {
+		Ctx           context.Context
+		OuID          string
+		ArtifactUUIDs []uuid.UUID
+	}
+	mock.lockListByArtifacts.RLock()
+	calls = mock.calls.ListByArtifacts
+	mock.lockListByArtifacts.RUnlock()
 	return calls
 }
 

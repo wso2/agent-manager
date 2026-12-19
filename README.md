@@ -65,6 +65,26 @@ that Secret on restart. Clear previously supplied inline `clientSecret` and
 Thunder's setup Job runs on first install, so rotate existing applications
 through Thunder before rolling out these changes.
 
+### Key manager and OAuth2 key permissions on an existing installation
+
+Thunder's setup Job runs on first install only, so an upgrade does not add the
+key manager and OAuth2 key permissions. Until they are added, every user is
+refused (403) on the Key Managers and Credentials pages. Add them in Thunder:
+
+1. Under the `amp` resource server, add the resource `key-manager` with the
+   actions `create`, `read`, `update` and `delete`, and the resource
+   `oauth2-key` with `create`, `read`, `update`, `delete` and `token-manage`.
+2. Add the nine scopes (`amp:key-manager:*` and `amp:oauth2-key:*`) to the
+   scope list of every interactive application, as `thunder.bootstrap.ampScopes`
+   lists them for a new install.
+3. Grant them to the roles as a new install does: Admin and Platform Engineer
+   get all nine; AI Lead and Developer get `amp:key-manager:read` and the five
+   `amp:oauth2-key` scopes.
+
+Users then sign in again to get tokens with the new scopes. For the settings,
+the provisioning credential each type needs and the operating rules, see the
+[key manager operator guide](agent-manager-service/docs/key-managers.md).
+
 ## Getting Started
 
 For installation instructions and a step-by-step guide, see the [Quick Start Guide](https://wso2.com/agent-platform/docs/latest/get-started/quick-start/).

@@ -84,6 +84,9 @@ type AppParams struct {
 	MCPProxyScopeController          controllers.MCPProxyScopeController
 	AgentIdentityController          controllers.AgentIdentityController
 	EventsController                 controllers.EventsController
+	KeyManagerController             controllers.KeyManagerController
+	SettingsController               controllers.SettingsController
+	OAuth2KeyController              controllers.OAuth2KeyController
 	ShadowAgentController            controllers.ShadowAgentController
 	MonitorAlertController           controllers.MonitorAlertController
 	MonitorScheduler                 services.MonitorSchedulerService
