@@ -92,6 +92,51 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 				id: "w", parent: "r", name: "LangGraph.workflow", at: sec, dur: sec,
 				attrs: map[string]any{"traceloop.entity.input": `{"inputs":"question"}`, "traceloop.entity.output": "plain answer"},
 			}),
+		// An agent root of the manual instrumentation contract carries its own messages:
+		// they come before a tool child's entity and the LLM leaves'.
+		traceSeed(sc, "agent-root-io", at(0).Add(40*sec),
+			spanSpec{
+				id: "r", name: "invoke_agent bot", dur: 3 * sec,
+				attrs: map[string]any{
+					"gen_ai.input.messages":  `[{"role":"system","content":"be helpful"},{"role":"user","content":"can I get a refund?"}]`,
+					"gen_ai.output.messages": `[{"role":"assistant","content":"yes, it has started"}]`,
+				},
+			},
+			spanSpec{
+				id: "c", parent: "r", name: "chat gpt-4o", at: sec, dur: sec,
+				attrs: map[string]any{"gen_ai.output.messages": `[{"role":"assistant","content":"calling lookup"}]`},
+			},
+			spanSpec{
+				id: "t", parent: "r", name: "execute_tool lookup", at: 2 * sec, dur: sec,
+				attrs: map[string]any{"traceloop.entity.input": `{"query":"refund"}`, "traceloop.entity.output": `{"result":"eligible"}`},
+			}),
+		// A failed agent run's empty answer stays empty: the tool's output isn't shown as the trace's.
+		traceSeed(sc, "agent-root-failed", at(0).Add(45*sec),
+			spanSpec{
+				id: "r", name: "invoke_agent bot", dur: 3 * sec, status: "Error",
+				attrs: map[string]any{
+					"gen_ai.input.messages":  `[{"role":"user","content":"can I get a refund?"}]`,
+					"gen_ai.output.messages": `[{"role":"assistant","content":""}]`,
+				},
+			},
+			spanSpec{
+				id: "t", parent: "r", name: "execute_tool lookup", at: sec, dur: sec,
+				attrs: map[string]any{"traceloop.entity.output": `{"result":"eligible"}`},
+			}),
+		// An agent root's messages over the cap read as empty in every store: the chain child's
+		// entity isn't read in their place.
+		traceSeed(sc, "agent-root-large", at(0).Add(50*sec),
+			spanSpec{
+				id: "r", name: "invoke_agent bot", dur: 3 * sec,
+				attrs: map[string]any{
+					"gen_ai.input.messages":  `[{"role":"user","content":"` + strings.Repeat("q", store.MaxIOValueBytes) + `"}]`,
+					"gen_ai.output.messages": `[{"role":"assistant","content":"` + strings.Repeat("a", store.MaxIOValueBytes) + `"}]`,
+				},
+			},
+			spanSpec{
+				id: "w", parent: "r", name: "LangGraph.workflow", at: sec, dur: sec,
+				attrs: map[string]any{"traceloop.entity.input": `{"inputs":"child q"}`, "traceloop.entity.output": "child a"},
+			}),
 		// The wrapping chat leaf carries no messages; the output is the last leaf's answer.
 		traceSeed(sc, "leaf-io", at(11),
 			spanSpec{id: "r", name: "invoke_agent bot", dur: 4 * sec},
@@ -203,13 +248,18 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 		"root-io":     {input: `{"inputs":"hi there","metadata":{"user":"u1"}}`, output: "hello back"},
 		"child-io":    {input: `"question"`, output: "plain answer"},
 		"leaf-io":     {input: "what is 2+2", output: "final answer"},
-		"first-input": {output: "done"},
-		"crewai":      {input: "research tasks", output: "report"},
-		"none":        {},
-		"openclaw":    {models: []string{"claw-1"}, tokens: tokens(7, 3)},
-		"attr-failed": {tools: []string{"broken", "fine", "flaky"}, failedTools: []string{"broken", "flaky"}},
-		"large-io":    {output: strings.Repeat("o", store.MaxIOValueBytes)},
-		"many-spans":  {},
+		"agent-root-io": {
+			input: "can I get a refund?", output: "yes, it has started", tools: []string{"lookup"},
+		},
+		"agent-root-failed": {errorCount: 1, input: "can I get a refund?", tools: []string{"lookup"}},
+		"agent-root-large":  {},
+		"first-input":       {output: "done"},
+		"crewai":            {input: "research tasks", output: "report"},
+		"none":              {},
+		"openclaw":          {models: []string{"claw-1"}, tokens: tokens(7, 3)},
+		"attr-failed":       {tools: []string{"broken", "fine", "flaky"}, failedTools: []string{"broken", "flaky"}},
+		"large-io":          {output: strings.Repeat("o", store.MaxIOValueBytes)},
+		"many-spans":        {},
 	}
 	return seeds, want
 }
