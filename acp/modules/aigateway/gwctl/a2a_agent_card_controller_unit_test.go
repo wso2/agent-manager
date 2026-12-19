@@ -17,8 +17,11 @@
 package gwctl
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -28,6 +31,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/wso2/agent-manager/acp/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/acp/pkg/logger"
 	"github.com/wso2/agent-manager/acp/pkg/ssrf"
 )
 
@@ -56,6 +60,29 @@ func TestSetAgentCardSourceErrorsMapToStatusCodes(t *testing.T) {
 			NewA2AAgentCardController(stub).SetAgentCardSource(rec,
 				agentEnvRequest(http.MethodPut, "agent-card/source", `{"url":"https://other.example/.well-known/agent-card.json"}`))
 			assert.Equal(t, code, rec.Code)
+		})
+	}
+}
+
+// An agent with no card is what most agent overviews get, so it isn't logged; an unexpected error is.
+func TestAgentCardErrorsLogOnlyUnexpected(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		code   int
+		logged bool
+	}{
+		{gwerr.ErrAgentCardNotFound, http.StatusNotFound, false},
+		{gwerr.ErrAgentNotDeployedInEnvironment, http.StatusNotFound, false},
+		{errors.New("database is down"), http.StatusInternalServerError, true},
+	} {
+		t.Run(tc.err.Error(), func(t *testing.T) {
+			var logs bytes.Buffer
+			r := agentEnvRequest(http.MethodGet, "agent-card", "")
+			r = r.WithContext(logger.WithLogger(r.Context(), slog.New(slog.NewTextHandler(&logs, nil))))
+			rec := httptest.NewRecorder()
+			writeAgentCardError(rec, r, fmt.Errorf("wrapped: %w", tc.err), "Failed to get agent card")
+			assert.Equal(t, tc.code, rec.Code)
+			assert.Equal(t, tc.logged, bytes.Contains(logs.Bytes(), []byte("Agent card request failed")), logs.String())
 		})
 	}
 }

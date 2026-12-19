@@ -108,8 +108,9 @@ func agentCardPath(r *http.Request) (ouID, projName, agentName, envName string) 
 }
 
 // writeAgentCardError maps the card sentinels, then defers to handleCommonErrors.
+// An agent with no card, or not deployed, is the usual answer for an agent overview, so only
+// errors that fall through to handleCommonErrors are logged.
 func writeAgentCardError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
-	logger.GetLogger(r.Context()).Warn("Agent card request failed", "path", r.URL.Path, "error", err)
 	switch {
 	case errors.Is(err, gwerr.ErrAgentCardNotFound):
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "Agent card not found")
@@ -123,6 +124,7 @@ func writeAgentCardError(w http.ResponseWriter, r *http.Request, err error, fall
 	case errors.Is(err, gwerr.ErrA2AProxyOriginChangeNeedsAuthReset):
 		httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrA2AProxyOriginChangeNeedsAuthReset.Error())
 	default:
+		logger.GetLogger(r.Context()).Warn("Agent card request failed", "path", r.URL.Path, "error", err)
 		handleCommonErrors(w, err, fallback)
 	}
 }
