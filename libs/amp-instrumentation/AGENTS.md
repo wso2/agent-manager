@@ -27,7 +27,7 @@ Framework coverage is whatever **Traceloop** instruments (LangChain, OpenAI, Ant
 
 LangGraph via Traceloop puts the thread on its own spans, so a wrapping server span (FastAPI `POST /chat`) has no conversation ID, and Agent Manager falls back to the trace's chain and LLM spans. `ConversationIdSpanProcessor` (`conversation.py`) copies the ID from any span that ends onto the trace's still-open local root as `gen_ai.conversation.id`.
 
-- **Keys** — read in the order of `CONVERSATION_ID_KEYS`, which mirrors `ConversationIDKeys` in `agent-manager-service/modules/observability/store/attrs.go`; change one, change the other.
+- **Keys** — read in the order of `CONVERSATION_ID_KEYS`, which mirrors `ConversationIDKeys` in `acp/modules/observability/store/attrs.go`; change one, change the other.
 - **Never overwrites** — a root that already has any of those keys is left alone, and the first ID copied is kept.
 - **Registration** — `add_conversation_id_processor(provider)`, once per provider: after `Traceloop.init()` on the global provider (not via `Traceloop.init(processor=...)`, which replaces Traceloop's exporter processor), and in `init_otel()`. No env var.
 
