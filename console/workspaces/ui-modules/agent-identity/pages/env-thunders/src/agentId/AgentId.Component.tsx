@@ -240,6 +240,8 @@ interface AgentIdentitySectionProps {
   projectId: string;
   agentId: string;
   envId: string;
+  /** False when a trusted identity provider decides the agent's access: it gets no agent ID. */
+  canHaveAgentId: boolean;
 }
 
 /**
@@ -250,7 +252,7 @@ interface AgentIdentitySectionProps {
  * apply to both.
  */
 const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
-  orgId, projectId, agentId, envId,
+  orgId, projectId, agentId, envId, canHaveAgentId,
 }) => {
   const [activeTab, setActiveTab] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
@@ -287,6 +289,7 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
   const {
     data: identityAgentsData,
     isLoading: isLoadingIdentityAgents,
+    isFetching: isFetchingIdentityAgents,
     refetch: refetchIdentityAgents,
   } = useListAgentIdentityAgents({ orgName: orgId, envName: envId });
   const { data: allRolesData, isLoading: isLoadingAllRoles } = useListAgentIdentityRoles(
@@ -315,12 +318,19 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
     [identityAgentsData, agentId, projectId],
   );
   // An identity created here is provisioned in the background, and the agent list that holds
-  // its ID is read once: read it again when the identity becomes provisioned.
+  // its ID is read once: read it again when the identity becomes provisioned. A read still in
+  // flight then may predate the identity, so the new read waits for it to settle.
   const wasProvisioned = useRef(provisioned);
+  const [listStale, setListStale] = useState(false);
   useEffect(() => {
-    if (provisioned && !wasProvisioned.current && !thunderAgentId) void refetchIdentityAgents();
+    if (provisioned && !wasProvisioned.current) setListStale(true);
     wasProvisioned.current = provisioned;
-  }, [provisioned, thunderAgentId, refetchIdentityAgents]);
+  }, [provisioned]);
+  useEffect(() => {
+    if (!listStale || isFetchingIdentityAgents) return;
+    setListStale(false);
+    if (!thunderAgentId) void refetchIdentityAgents();
+  }, [listStale, isFetchingIdentityAgents, thunderAgentId, refetchIdentityAgents]);
 
   const allRoles: ThunderRole[] = useMemo(() => allRolesData?.roles ?? [], [allRolesData]);
   const allGroups: ThunderGroup[] = useMemo(() => allGroupsData?.groups ?? [], [allGroupsData]);
@@ -464,7 +474,7 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
         emptyIcon={<ShieldOff size={56} />}
         emptyTitle="No agent identity"
         emptyDescription="This environment doesn't have an agent identity yet."
-        emptyAction={canCreateIdentity && (
+        emptyAction={canCreateIdentity && canHaveAgentId && (
           <Button
             variant="contained"
             startIcon={isProvisioning ? (
@@ -851,6 +861,7 @@ export const AgentIdComponent: React.FC = () => {
         projectId={projectId ?? ""}
         agentId={agentId ?? ""}
         envId={envName}
+        canHaveAgentId={agent?.identity?.source !== "trusted_idp"}
       />
     );
   }

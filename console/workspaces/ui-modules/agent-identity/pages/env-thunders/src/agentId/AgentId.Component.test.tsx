@@ -311,6 +311,42 @@ describe("AgentIdComponent", () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
+  it("waits for a read in flight before reading the agent list again", () => {
+    const refetch = vi.fn();
+    apiState.queries.useListAgentIdentityAgents = { data: undefined, isFetching: true, refetch };
+    identity.credentials = {
+      ...identity.credentials,
+      binding: { status: "pending", provisioningType: "internal" },
+      provisioned: false,
+    };
+    const { rerender } = renderPage();
+    identity.credentials = {
+      ...identity.credentials,
+      binding: { status: "completed", clientId: "client-123", provisioningType: "internal" },
+      provisioned: true,
+    };
+    rerender(pageAt());
+    expect(refetch).not.toHaveBeenCalled();
+
+    apiState.queries.useListAgentIdentityAgents = {
+      data: { agents: [] },
+      isFetching: false,
+      refetch,
+    };
+    rerender(pageAt());
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no Create agent ID when a trusted identity provider decides the agent's access", () => {
+    apiState.queries.useRouteAgent = {
+      data: { provisioning: { type: "external" }, identity: { source: "trusted_idp" } },
+    };
+    identity.credentials = { ...identity.credentials, binding: undefined };
+    renderPage();
+    expect(screen.getByText("No agent identity")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create agent ID" })).not.toBeInTheDocument();
+  });
+
   it("creates an agent ID from the empty state, and offers none without access", () => {
     identity.credentials = { ...identity.credentials, binding: undefined };
     const { unmount } = renderPage();

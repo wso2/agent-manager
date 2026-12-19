@@ -30,6 +30,7 @@ type QueryResult = {
   data?: unknown;
   isLoading?: boolean;
   isError?: boolean;
+  isFetching?: boolean;
   error?: unknown;
   refetch?: Mock;
 };
