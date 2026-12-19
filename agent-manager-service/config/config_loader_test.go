@@ -1411,3 +1411,66 @@ func TestValidatePolicyHubBaseURL(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadEnvs_AgentWorkloadCORSListTrimming(t *testing.T) {
+	requiredEnv := map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	}
+	for key, value := range requiredEnv {
+		t.Setenv(key, value)
+	}
+
+	// The way an operator writes a list by hand: a space after each comma.
+	t.Setenv("AGENT_WORKLOAD_CORS_ALLOWED_ORIGIN", "https://a.example, https://b.example")
+	t.Setenv("AGENT_WORKLOAD_CORS_ALLOWED_METHODS", "GET, POST ,PUT")
+	t.Setenv("AGENT_WORKLOAD_CORS_ALLOWED_HEADERS", " authorization , Content-Type ")
+
+	loadEnvs()
+
+	cors := GetAgentWorkloadConfig().CORS
+	// The gateway splits these on ',' and compiles each origin into an anchored
+	// matcher, so a leading space makes the entry match nothing.
+	for _, tc := range []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"origins", strings.Join(strings.Split(cors.AllowOrigin, ","), "|"), "https://a.example|https://b.example"},
+		{"methods", strings.Join(strings.Split(cors.AllowMethods, ","), "|"), "GET|POST|PUT"},
+		{"headers", strings.Join(strings.Split(cors.AllowHeaders, ","), "|"), "authorization|Content-Type"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s = %q, want %q", tc.name, tc.got, tc.want)
+		}
+	}
+}
+
+func TestValidateAgentWorkloadCORSConfigCredentialedOrigins(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		origins     string
+		credentials bool
+		wantErr     bool
+	}{
+		{"explicit origins with credentials", "https://a.example, https://b.example", true, false},
+		{"wildcard without credentials", "https://a.example, *", false, false},
+		{"wildcard with credentials", " * ", true, true},
+		{"wildcard alongside explicit origins with credentials", "https://a.example, *", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &AgentWorkload{CORS: CORSConfig{
+				AllowOrigin:      normalizeCommaSeparatedList(tc.origins),
+				AllowCredentials: tc.credentials,
+			}}
+			r := &configReader{}
+			validateAgentWorkloadCORSConfig(cfg, r)
+			if got := len(r.errors) != 0; got != tc.wantErr {
+				t.Fatalf("validation errors = %v, want error: %v", r.errors, tc.wantErr)
+			}
+		})
+	}
+}
