@@ -68,6 +68,14 @@ trap 'rm -f "$BODY"' EXIT
 code() { curl -s -o "$BODY" -w '%{http_code}' "$@"; }
 # The value for acp, or for acp-core (and acp-off).
 pick() { if [ "$DIST" = acp ]; then echo "$1"; else echo "$2"; fi; }
+# The modules this stack turns on, sorted: ACP_MODULES ("none" for none), else, as
+# docker-compose.yml has it, the AI Gateway and the optional modules COMPOSE_PROFILES names.
+# acp-core has no gateway and runs no profile's modules.
+MODULES=$(setting ACP_MODULES "")
+[ -z "$MODULES" ] && MODULES="$(pick "ai-gateway,$(setting COMPOSE_PROFILES "")" "")"
+[ "$MODULES" = none ] && MODULES=""
+MODULES=$(printf '%s' "$MODULES" | tr ',' '\n' | sed 's/[[:space:]]//g; /^$/d' | sort -u | paste -sd, -)
+module_on() { case ",$MODULES," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 has() { if grep -q "$1" "$BODY"; then echo yes; else echo no; fi; }
 
 # --- Sign-in ---------------------------------------------------------------------
@@ -156,7 +164,9 @@ check traces-not-in-acp 404 "$(code "${A[@]}" "$OBS?project=$P&agent=$AG&$WINDOW
 check traces-export-not-in-acp 404 "$(code "${A[@]}" "$OBS/export?project=$P&agent=$AG&$WINDOW")"
 check trace-spans-not-in-acp 404 "$(code "${A[@]}" "$OBS/t/spans?$WINDOW")"
 check trace-span-not-in-acp 404 "$(code "${A[@]}" "$OBS/t/spans/s")"
-check setup-module-off 501 "$(code "${A[@]}" "$API/api/v2/observability/setup")"
+# The observability module's setup page: served while it is on, 501 while it is off.
+check observability-setup "$(module_on observability && echo 200 || echo 501)" \
+  "$(code "${A[@]}" "$API/api/v2/observability/setup")"
 check workload-heartbeat-bad 401 "$(code -k -X POST "$INT/api/internal/v1/workloads/heartbeat" -d '{"credential":"x.y","protocol":"p/v1"}')"
 
 check agent-delete 204 "$(code "${A[@]}" -X DELETE "$AGS/$AG?project=$P")"
@@ -187,7 +197,7 @@ else
 fi
 
 # --- Modules that are on ------------------------------------------------------------------
-check config-modules "$(pick ai-gateway "")" "$(curl -s "$API/api/v2/config" | jq -r '.modules | join(",")')"
+check config-modules "$MODULES" "$(curl -s "$API/api/v2/config" | jq -r '.modules | sort | join(",")')"
 
 echo "== $DIST: $pass passed, $fail failed, $skipped skipped"
 [ "$fail" -eq 0 ]
