@@ -244,7 +244,7 @@ def test_one_failed_repository_gives_a_partial_failure(tmp_path: Path) -> None:
     assert "  ✗ legacy-app    GitHub answered HTTP 502\n" in run.text
     assert run.text.endswith(
         f"  Next       Upload {run.results_path}\n"
-        "             in the console: Agent discovery, Scans, Upload results.\n"
+        "             in ACP: Agent discovery, Scans, Upload results.\n"
         f"  {EXPORT_IGNORE_HINT}\n"
     )
     assert EXPORT_IGNORE_NOTE in run.report_path.read_text()  # The report keeps the long form.
@@ -780,7 +780,7 @@ def test_the_whole_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert run(config, token=None, yes=False, tty=True, answer="y\n") == ExitCode.OK
     assert run.text == OUTPUT_HEAD + (
         f"  Next       Upload {RESULTS_NAME}\n"
-        "             in the console: Agent discovery, Scans, Upload results.\n"
+        "             in ACP: Agent discovery, Scans, Upload results.\n"
         f"  {EXPORT_IGNORE_HINT}\n"
     )
     assert read_report(run.report_path).scan_id == SCAN_ID
