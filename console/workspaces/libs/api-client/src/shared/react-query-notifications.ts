@@ -103,11 +103,18 @@ const SUCCESS_VERB_MAP: Record<MutationAction, string> = {
   update: "updated",
 };
 
+/** Words a title writes in capitals: "mcp server" is "MCP Server", not "Mcp Server". */
+const ACRONYMS = new Set(["a2a", "api", "id", "llm", "mcp", "url"]);
+
 function toTitleCase(value: string): string {
   return value
     .split(/[\s-_]+/)
     .filter(Boolean)
-    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
+    .map((segment) =>
+      ACRONYMS.has(segment.toLowerCase())
+        ? segment.toUpperCase()
+        : segment.charAt(0).toUpperCase() + segment.slice(1),
+    )
     .join(" ");
 }
 
@@ -130,7 +137,8 @@ function resolveMessage<TValue, TVariables>(
 
 /**
  * A target written with its own capitals ("LLM provider", "model endpoint API key") is kept as
- * written, with only its first letter raised; an all-lowercase one is title-cased as before.
+ * written, with only its first letter raised; an all-lowercase one is title-cased. The target is
+ * also the analytics operation's name, so a target's case stays as it was.
  */
 function formatActionTarget(target: string): string {
   if (target === target.toLowerCase()) return toTitleCase(target);
