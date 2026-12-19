@@ -413,7 +413,10 @@ func (s *registryService) validatePushURL(ctx context.Context, raw string) (stri
 	}
 	if !s.allowPrivate {
 		if err := ssrf.ValidateURL(ctx, u); err != nil {
-			return "", fmt.Errorf("%w: url must resolve to a public address (set MODULE_AI_HUB_ALLOW_PRIVATE_ADDRESSES for a portal on a private network)",
+			// One answer for a host that doesn't resolve and one that resolves to a private
+			// address, so the reply doesn't reveal internal DNS.
+			return "", fmt.Errorf("%w: url must resolve to a public address: check the host name, "+
+				"or set MODULE_AI_HUB_ALLOW_PRIVATE_ADDRESSES for a portal on a private network",
 				httpx.ErrInvalidInput)
 		}
 		return u, nil

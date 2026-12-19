@@ -453,7 +453,7 @@ export function SubscriptionEditor({
                 renderInput={(params) => (
                   <TextInput
                     {...params}
-                    placeholder={eventTypes.length ? "" : "e.g. agent.deployed"}
+                    placeholder={eventTypes.length ? "" : "e.g. agent.updated"}
                     error={!!eventsError}
                     helperText={eventsError}
                   />

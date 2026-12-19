@@ -239,7 +239,7 @@ func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fall
 		{ErrPortalUnavailable, http.StatusServiceUnavailable, CodePortalUnavailable},
 	} {
 		if errors.Is(err, m.target) {
-			httpx.WriteErrorResponseWithReason(w, m.status, err.Error(), "", m.code)
+			httpx.WriteErrorResponseWithReason(w, m.status, httpx.ErrorMessage(err), "", m.code)
 			return
 		}
 	}
