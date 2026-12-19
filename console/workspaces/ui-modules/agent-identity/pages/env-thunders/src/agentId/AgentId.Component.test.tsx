@@ -27,6 +27,7 @@ import {
   resetApiState,
   ROUTER_FUTURE,
   last,
+  sharedState,
 } from "../__test__/mocks";
 import { AgentIdComponent } from "./AgentId.Component";
 
@@ -225,12 +226,35 @@ describe("AgentIdComponent", () => {
     expect(screen.getByText(/Configure your agent to request a JWT/)).toBeInTheDocument();
   });
 
-  it("regenerates the secret", () => {
+  it("regenerates the secret once confirmed, since that revokes the current one", () => {
     renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Regenerate secret" }));
+    expect(identity.regenerate).not.toHaveBeenCalled();
+    const confirmation = last(sharedState.addConfirmation.mock.calls)?.[0];
+    expect(confirmation).toMatchObject({
+      title: "Regenerate client secret",
+      confirmButtonText: "Regenerate",
+      description: expect.stringContaining("stops working at once"),
+    });
 
+    confirmation.onConfirm();
     expect(identity.regenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells an external agent's owner the secret must be generated, not that it was missed", () => {
+    identity.credentials = {
+      ...identity.credentials,
+      binding: { status: "completed", clientId: "client-ext", provisioningType: "external" },
+    };
+    renderPage();
+
+    expect(
+      screen.getByText(/can't be shown here, not even right after the identity is created/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/already generated/)).not.toBeInTheDocument();
+    expect(screen.getByText(/a client secret from Regenerate secret/)).toBeInTheDocument();
+    expect(screen.queryByText(/shown earlier/)).not.toBeInTheDocument();
   });
 
   it("disables regenerate while it is running", () => {

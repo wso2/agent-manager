@@ -72,6 +72,7 @@ import {
   useAgentIdentityCredentials,
   useAgentRolesAndGroups,
   useOrgEnvironmentsState,
+  useConfirmationDialog,
   useThunderInstanceForEnv,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
@@ -255,6 +256,19 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
     binding, provisioned, isLoading, isError, error,
     revealed, isRegenerating, regenerate: handleRegenerate,
   } = useAgentIdentityCredentials({ orgId, projectId, agentId, envId });
+  const { addConfirmation } = useConfirmationDialog();
+  // Regenerating revokes the current secret at once, so it asks first.
+  const confirmRegenerate = () =>
+    addConfirmation({
+      analytics: { entity: "agent-identity-secret", action: "regenerate" },
+      title: "Regenerate client secret",
+      description:
+        "The current client secret stops working at once: the agent can't get tokens until it is " +
+        "given the new one, which is shown only here, once.",
+      confirmButtonText: "Regenerate",
+      confirmButtonColor: "warning",
+      onConfirm: () => void handleRegenerate(),
+    });
 
   const {
     thunderInstance,
@@ -477,7 +491,10 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
         <Typography variant="body2" color="text.secondary">
           {revealed
             ? "This secret will not be shown again — copy it now."
-            : "This secret was already generated and can't be shown again — regenerate to get a new one."}
+            : isExternal
+              ? "The client secret is not kept once it is issued, so it can't be shown here, not even " +
+                "right after the identity is created. Regenerate it to get one to configure your agent with."
+              : "This secret was already generated and can't be shown again — regenerate to get a new one."}
         </Typography>
       </Stack>
     );
@@ -530,7 +547,7 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
                 <Button
                   variant="text"
                   size="small"
-                  onClick={() => void handleRegenerate()}
+                  onClick={confirmRegenerate}
                   disabled={isRegenerating}
                   startIcon={
                     isRegenerating ? <CircularProgress size={16} /> : <RotateCcwKey size={16} />
@@ -615,8 +632,8 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
             <Alert severity="info">
               <Typography variant="body2">
                 Configure your agent to request a JWT token from the identity provider
-                endpoints above, using the client ID and secret shown earlier, so it can
-                authenticate its requests.
+                endpoints above, using the client ID and a client secret from Regenerate
+                secret, so it can authenticate its requests.
               </Typography>
             </Alert>
           )}
