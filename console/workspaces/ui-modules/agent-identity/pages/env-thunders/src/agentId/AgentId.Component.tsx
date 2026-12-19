@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Autocomplete,
@@ -284,8 +284,11 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
     error: thunderInstanceError,
   } = useThunderInstanceForEnv({ orgId, envId });
 
-  const { data: identityAgentsData, isLoading: isLoadingIdentityAgents } =
-    useListAgentIdentityAgents({ orgName: orgId, envName: envId });
+  const {
+    data: identityAgentsData,
+    isLoading: isLoadingIdentityAgents,
+    refetch: refetchIdentityAgents,
+  } = useListAgentIdentityAgents({ orgName: orgId, envName: envId });
   const { data: allRolesData, isLoading: isLoadingAllRoles } = useListAgentIdentityRoles(
     { orgName: orgId, envName: envId },
     { offset: 0, limit: CATALOG_PAGE_SIZE },
@@ -311,6 +314,13 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
       )?.thunderAgentId,
     [identityAgentsData, agentId, projectId],
   );
+  // An identity created here is provisioned in the background, and the agent list that holds
+  // its ID is read once: read it again when the identity becomes provisioned.
+  const wasProvisioned = useRef(provisioned);
+  useEffect(() => {
+    if (provisioned && !wasProvisioned.current && !thunderAgentId) void refetchIdentityAgents();
+    wasProvisioned.current = provisioned;
+  }, [provisioned, thunderAgentId, refetchIdentityAgents]);
 
   const allRoles: ThunderRole[] = useMemo(() => allRolesData?.roles ?? [], [allRolesData]);
   const allGroups: ThunderGroup[] = useMemo(() => allGroupsData?.groups ?? [], [allGroupsData]);
@@ -457,7 +467,11 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
         emptyAction={canCreateIdentity && (
           <Button
             variant="contained"
-            startIcon={isProvisioning ? <CircularProgress size={14} color="inherit" /> : <Fingerprint size={16} />}
+            startIcon={isProvisioning ? (
+              <CircularProgress size={14} color="inherit" aria-label="Creating agent ID" />
+            ) : (
+              <Fingerprint size={16} />
+            )}
             disabled={isProvisioning}
             onClick={() => provisionIdentity({
               params: { orgName: orgId, projName: projectId, agentName: agentId },
