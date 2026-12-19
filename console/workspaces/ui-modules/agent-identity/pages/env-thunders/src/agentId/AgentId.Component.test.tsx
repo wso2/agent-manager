@@ -291,6 +291,22 @@ describe("AgentIdComponent", () => {
     expect(screen.getByText("No agent identity")).toBeInTheDocument();
   });
 
+  it("creates an agent ID from the empty state, and offers none without access", () => {
+    identity.credentials = { ...identity.credentials, binding: undefined };
+    const { unmount } = renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Create agent ID" }));
+    expect(mutation("useProvisionAgentIdentity")).toHaveBeenCalledWith({
+      params: { orgName: "acme", projName: "shop", agentName: "support-bot" },
+      query: { environment: "dev" },
+    });
+    unmount();
+
+    accessState.canWrite = false;
+    renderPage();
+    expect(screen.getByText("No agent identity")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create agent ID" })).not.toBeInTheDocument();
+  });
+
   it("shows identity provider errors and a missing provider", () => {
     identity.thunder = {
       thunderInstance: undefined,

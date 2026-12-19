@@ -43,6 +43,7 @@ import {
 } from "@wso2/oxygen-ui";
 import {
   AlertTriangle,
+  Fingerprint,
   Folder,
   HelpCircle,
   RotateCcwKey,
@@ -65,6 +66,7 @@ import {
   useListEnvironments,
   useRemoveAgentIdentityGroupMembers,
   useRemoveAgentIdentityRoleAssignees,
+  useProvisionAgentIdentity,
 } from "@agent-management-platform/api-client";
 import {
   getErrorMessage,
@@ -197,9 +199,10 @@ const QueryStateFallback: React.FC<{
   emptyIcon: React.ReactNode;
   emptyTitle: string;
   emptyDescription: string;
+  emptyAction?: React.ReactNode;
 }> = ({
   isLoading, isError, errorTitle, errorDescription,
-  isEmptyValue, emptyIcon, emptyTitle, emptyDescription,
+  isEmptyValue, emptyIcon, emptyTitle, emptyDescription, emptyAction,
 }) => {
     if (isLoading) {
       return <Skeleton variant="rounded" height={120} />;
@@ -223,6 +226,7 @@ const QueryStateFallback: React.FC<{
             illustration={emptyIcon}
             title={emptyTitle}
             description={emptyDescription}
+            action={emptyAction}
             minHeight={160}
           />
         </ListingTable.Container>
@@ -256,6 +260,9 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
     binding, provisioned, isLoading, isError, error,
     revealed, isRegenerating, regenerate: handleRegenerate,
   } = useAgentIdentityCredentials({ orgId, projectId, agentId, envId });
+  // An agent with no identity in this environment can get one here, as on the Overview card.
+  const { canWrite: canCreateIdentity } = useResourceAccess("agent_identity");
+  const { mutate: provisionIdentity, isPending: isProvisioning } = useProvisionAgentIdentity();
   const { addConfirmation } = useConfirmationDialog();
   // Regenerating revokes the current secret at once, so it asks first.
   const confirmRegenerate = () =>
@@ -447,6 +454,19 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
         emptyIcon={<ShieldOff size={56} />}
         emptyTitle="No agent identity"
         emptyDescription="This environment doesn't have an agent identity yet."
+        emptyAction={canCreateIdentity && (
+          <Button
+            variant="contained"
+            startIcon={isProvisioning ? <CircularProgress size={14} color="inherit" /> : <Fingerprint size={16} />}
+            disabled={isProvisioning}
+            onClick={() => provisionIdentity({
+              params: { orgName: orgId, projName: projectId, agentName: agentId },
+              query: { environment: envId },
+            })}
+          >
+            {isProvisioning ? "Creating..." : "Create agent ID"}
+          </Button>
+        )}
       />
     );
   }
