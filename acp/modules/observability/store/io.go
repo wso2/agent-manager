@@ -218,22 +218,25 @@ func marshal(v any) *string {
 
 // messages is the content of the span's first message of role in key (with last, its last
 // one), even when empty; with no message of role, messagePreview of key, or "" when none of
-// its messages has text. nil when the span doesn't carry key or its value isn't messages;
-// "" when the value is over MaxIOValueBytes.
+// its messages has text. nil when the span doesn't carry key or its value isn't a list of
+// messages; "" when the value is empty or over MaxIOValueBytes.
 func (a Attrs) messages(key, role string, last bool) *string {
-	if _, ok := a[key]; !ok {
+	raw, ok := a[key]
+	if !ok {
 		return nil
 	}
-	// A value over MaxIOValueBytes reads as empty, as everywhere, so nothing is read in its
-	// place; one that isn't a message list reads as absent.
+	// An empty value reads as empty, as an empty entity value does, so nothing is read in
+	// its place. That covers a value over MaxIOValueBytes: ioValue empties it here, and the
+	// ClickHouse store empties it before TraceIO sees it.
 	empty := ""
-	if a[key] != ioValue(a[key]) {
+	v := ioValue(raw)
+	if v == "" {
 		return &empty
 	}
-	msgs := parseMessages(a[key])
-	if msgs == nil {
+	if !isMessageList(v) {
 		return nil
 	}
+	msgs := parseMessages(v)
 	// The first message of role (or, with last, the last one) is the span's, even when it
 	// has no text: a later draft or tool message doesn't stand in for an empty answer.
 	if last {
@@ -249,6 +252,30 @@ func (a Attrs) messages(key, role string, last bool) *string {
 		return v
 	}
 	return &empty
+}
+
+// isMessageList reports whether v decodes to a message, or a list of them, each an object
+// with a role; an empty list is one.
+func isMessageList(v string) bool {
+	var items []any
+	switch r := DecodeJSON(v).(type) {
+	case []any:
+		items = r
+	case map[string]any:
+		items = []any{r}
+	default:
+		return false
+	}
+	for _, item := range items {
+		m, ok := item.(map[string]any)
+		if !ok {
+			return false
+		}
+		if role, ok := m["role"].(string); !ok || strings.TrimSpace(role) == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // message is one OTel GenAI message's role and text.

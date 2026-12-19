@@ -117,6 +117,25 @@ func TestTraceIO(t *testing.T) {
 			output: "child a",
 		},
 		{
+			name:   "root values that aren't lists of messages with roles read as absent",
+			root:   Attrs{AttrInputMessages: `[42]`, AttrOutputMessages: `{"oops":true}`},
+			child:  Attrs{AttrEntityInput: "child q", AttrEntityOutput: "child a"},
+			input:  "child q",
+			output: "child a",
+		},
+		{
+			name:  "an empty root message list is an empty answer",
+			root:  Attrs{AttrInputMessages: `[{"role":"user","content":"root q"}]`, AttrOutputMessages: `[]`},
+			child: Attrs{AttrEntityOutput: "child a"},
+			input: "root q",
+		},
+		{
+			// The ClickHouse store hands TraceIO a value over the cap as "".
+			name:  "an empty root message value reads as empty, as a capped one does",
+			root:  Attrs{AttrInputMessages: "", AttrOutputMessages: ""},
+			child: Attrs{AttrEntityInput: "child q", AttrEntityOutput: "child a"},
+		},
+		{
 			name: "root messages over the cap read as empty, with nothing read in their place",
 			root: Attrs{
 				AttrInputMessages:  `[{"role":"user","content":"` + strings.Repeat("q", MaxIOValueBytes) + `"}]`,

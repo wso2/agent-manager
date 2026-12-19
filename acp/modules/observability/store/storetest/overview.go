@@ -123,6 +123,20 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 				id: "t", parent: "r", name: "execute_tool lookup", at: sec, dur: sec,
 				attrs: map[string]any{"traceloop.entity.output": `{"result":"eligible"}`},
 			}),
+		// An agent root's messages over the cap read as empty in every store: the chain child's
+		// entity isn't read in their place.
+		traceSeed(sc, "agent-root-large", at(0).Add(50*sec),
+			spanSpec{
+				id: "r", name: "invoke_agent bot", dur: 3 * sec,
+				attrs: map[string]any{
+					"gen_ai.input.messages":  `[{"role":"user","content":"` + strings.Repeat("q", store.MaxIOValueBytes) + `"}]`,
+					"gen_ai.output.messages": `[{"role":"assistant","content":"` + strings.Repeat("a", store.MaxIOValueBytes) + `"}]`,
+				},
+			},
+			spanSpec{
+				id: "w", parent: "r", name: "LangGraph.workflow", at: sec, dur: sec,
+				attrs: map[string]any{"traceloop.entity.input": `{"inputs":"child q"}`, "traceloop.entity.output": "child a"},
+			}),
 		// The wrapping chat leaf carries no messages; the output is the last leaf's answer.
 		traceSeed(sc, "leaf-io", at(11),
 			spanSpec{id: "r", name: "invoke_agent bot", dur: 4 * sec},
@@ -238,6 +252,7 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 			input: "can I get a refund?", output: "yes, it has started", tools: []string{"lookup"},
 		},
 		"agent-root-failed": {errorCount: 1, input: "can I get a refund?", tools: []string{"lookup"}},
+		"agent-root-large":  {},
 		"first-input":       {output: "done"},
 		"crewai":            {input: "research tasks", output: "report"},
 		"none":              {},
