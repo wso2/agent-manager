@@ -440,6 +440,14 @@ describe("useApiMutation errors", () => {
     expect(await failWith(httpError(500))).toEqual(["Failed to submit agent"]);
   });
 
+  it("writes an acronym in the generic message in capitals, keeping the raw target for analytics",
+    async () => {
+      const failure = { action: { verb: "create" as const, target: "mcp server" } };
+      expect(await failWith(httpError(500), failure)).toEqual(["Failed to submit MCP server"]);
+      expect(ui.track).toHaveBeenCalledWith("acp.console.friction.error-shown",
+        expect.objectContaining({ operation: "create:mcp server" }));
+    });
+
   it("uses the server body's message when the error message is a transport status", async () => {
     expect(await failWith(httpError(500, { body: { message: "Gateway down" } }))).toEqual([
       "Gateway down",

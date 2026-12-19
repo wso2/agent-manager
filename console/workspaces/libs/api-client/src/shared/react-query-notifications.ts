@@ -106,6 +106,13 @@ const SUCCESS_VERB_MAP: Record<MutationAction, string> = {
 /** Words a title writes in capitals: "mcp server" is "MCP Server", not "Mcp Server". */
 const ACRONYMS = new Set(["a2a", "api", "id", "llm", "mcp", "url"]);
 
+/** The value with each acronym in capitals and every other word as written. */
+function withAcronyms(value: string): string {
+  return value.replace(/[A-Za-z0-9]+/g, (word) =>
+    ACRONYMS.has(word.toLowerCase()) ? word.toUpperCase() : word,
+  );
+}
+
 function toTitleCase(value: string): string {
   return value
     .split(/[\s-_]+/)
@@ -531,7 +538,7 @@ export function useApiMutation<
         // Surface an explicit error message when available, preferring a
         // caller-supplied resolver, then the server-provided message (e.g. a
         // CONFLICT explaining a failed delete), then a friendly generic fallback.
-        const subject = action?.target || "data";
+        const subject = action?.target ? withAcronyms(action.target) : "data";
         const fallbackMessage = `Failed to submit ${subject}`;
         pushSnackBar({
           // A size refusal is checked first: it names what the user has to
