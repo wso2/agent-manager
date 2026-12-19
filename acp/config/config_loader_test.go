@@ -875,3 +875,29 @@ func TestFileModeAdvertisesNoAuthorizationServer(t *testing.T) {
 		}
 	})
 }
+
+// The settings load once before the configuration file is read (init), and again once it is.
+// Only the second load's warnings describe the configuration, so only it logs them.
+func TestEarlyLoadKeepsWarningsBack(t *testing.T) {
+	t.Setenv("AUTH_MODE", "idp")
+	t.Setenv("IDP_ISSUER", "")
+	t.Setenv("THUNDER_BASE_URL", "")
+	t.Setenv("KEY_MANAGER_JWKS_URL", "")
+	var logs bytes.Buffer
+	orig := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(orig) })
+	const warning = "AUTH_MODE is idp but none of IDP_ISSUER"
+
+	earlyLoad = true
+	loadSettings(false)
+	earlyLoad = false
+	if strings.Contains(logs.String(), warning) {
+		t.Fatalf("the early load warned about a configuration not read yet; logs:\n%s", logs.String())
+	}
+
+	loadSettings(false)
+	if !strings.Contains(logs.String(), warning) {
+		t.Errorf("the load that reads the configuration did not warn; logs:\n%s", logs.String())
+	}
+}

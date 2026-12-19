@@ -26,7 +26,11 @@ import (
 
 type configReader struct {
 	errors []error
+	// warnings are logged once loading ends, unless it is the early load.
+	warnings []string
 }
+
+func (c *configReader) warn(msg string) { c.warnings = append(c.warnings, msg) }
 
 func (c *configReader) logAndExitIfErrorsFound() {
 	if len(c.errors) > 0 {
