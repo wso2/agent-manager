@@ -11,7 +11,7 @@ For the Oxygen UI component library itself (theming, which components exist, imp
 | `apps/web-ui/` | `web-ui` | App entry, Vite config, runtime `config.js`, router mount |
 | `workspaces/core-ui/` | `@…/am-core-ui` | Provider stack, routing, layout, page registry |
 | `workspaces/libs/api-client/` | `@…/api-client` | **All** API fetch fns + TanStack Query hooks, grouped by API topic into `src/<module>/` |
-| `workspaces/libs/auth/` | `@…/auth` | Auth-mode switch (Asgardeo vs no-auth) |
+| `workspaces/libs/auth/` | `@…/auth` | Auth-mode switch (ThunderID, OIDC, file sign-in or no-auth) |
 | `workspaces/libs/types/` | `@…/types` | Shared types, `globalConfig`, route maps |
 | `workspaces/libs/views/` | `@…/views` | UI primitives (PageLayout, FormElements, SnackBar) |
 | `workspaces/libs/shared-component/` | `@…/shared-component` | Business components (ConfirmationDialog, PolicyListSection) |
@@ -208,11 +208,9 @@ If a change needs `if (module X is installed)` inside another module's page, sto
 
 ## Auth (runtime-selected)
 
-`@…/auth`'s `index.ts` picks the implementation at **module-load time** from `globalConfig.disableAuth`:
-- `false` → Asgardeo OAuth2 (`AsgardeoProvider`, real tokens/scopes).
-- `true` → no-auth stub (`getToken` → empty string, always authenticated) for local dev.
+`@…/auth`'s `index.ts` picks the implementation at **module-load time** from `globalConfig.authMode`: `thunder`, `oidc`, `file`, or `none` (a stub whose `getToken` returns an empty string, for local dev). With `authMode` unset, `disableAuth: true` means `none` and anything else `thunder`.
 
-`globalConfig` = `window.__RUNTIME_CONFIG__`, injected by `apps/web-ui/public/config.js` **before React mounts**. It is filled from `config.template.js`: in dev, the Vite server serves it from `apps/web-ui/.env.development` plus the process env (`vite.config.ts`, `runtimeConfig`); in production, acp renders it (the console is embedded in its binary; each `$NAME` comes from `CONSOLE_<NAME>` or a default the service derives). To change auth mode you set `DISABLE_AUTH` in that config and reload — it cannot flip at runtime.
+`globalConfig` = `window.__RUNTIME_CONFIG__`, injected by `apps/web-ui/public/config.js` **before React mounts**. It is filled from `config.template.js`: in dev, the Vite server serves it from `apps/web-ui/.env.development` plus the process env (`vite.config.ts`, `runtimeConfig`); in production, acp renders it (the console is embedded in its binary; each `$NAME` comes from `CONSOLE_<NAME>` or a default the service derives). To change auth mode you set `AUTH_MODE` in that config and reload — it cannot flip at runtime.
 
 ## Conventions & gotchas
 
