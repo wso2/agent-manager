@@ -203,7 +203,9 @@ export function AgentFrameHeader({ actions }: AgentFrameHeaderProps) {
                 />
               </Stack>
               {agent?.description && (
-                <SecondaryText>{markdownToPlainText(agent.description, { oneLine: true })}</SecondaryText>
+                <SecondaryText>
+                  {markdownToPlainText(agent.description, { oneLine: true })}
+                </SecondaryText>
               )}
               {metaItems.length > 0 && (
                 <Stack

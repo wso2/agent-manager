@@ -32,7 +32,10 @@ const INITIALIZE_BODY = JSON.stringify({
  * A cURL command that calls an MCP server's `initialize` over streamable HTTP, sending the
  * given header lines (each `  --header "Name: value"`) after the content headers.
  */
-export function mcpInitializeCurl(url: string | undefined, headerLines: readonly string[] = []): string {
+export function mcpInitializeCurl(
+  url: string | undefined,
+  headerLines: readonly string[] = [],
+): string {
   return [
     `curl -N ${url || "<endpoint-url>"}`,
     `  --header "Content-Type: application/json"`,
