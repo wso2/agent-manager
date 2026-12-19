@@ -58,3 +58,11 @@ export function computeAverageScore(
   }
   return means.reduce((acc, m) => acc + m, 0) / means.length;
 }
+
+/**
+ * The evaluators that ran but produced no score: every result was skipped (an LLM judge that
+ * can't reach its model, for one). computeAverageScore leaves them out.
+ */
+export function unscoredEvaluators(evaluators: EvaluatorScoreSummary[]): string[] {
+  return evaluators.filter((e) => e.count > 0 && getMean(e) === null).map((e) => e.evaluatorName);
+}

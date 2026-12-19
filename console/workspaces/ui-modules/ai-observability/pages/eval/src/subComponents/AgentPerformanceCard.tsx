@@ -53,7 +53,8 @@ export interface RadarDefinition {
 
 export interface RadarDataPoint {
   metric: string;
-  current: number;
+  /** The score in percent; null for an evaluator with no score, left off the shape. */
+  current: number | null;
   _isNoData: boolean;
   _scoredCount: number;
   _totalCount: number;
