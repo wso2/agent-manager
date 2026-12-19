@@ -60,12 +60,17 @@ function destinationEnd(line: string, start: number): number {
   const isSpace = (c: string | undefined) => c === " " || c === "\t";
   let i = start;
   while (i < limit && isSpace(line[i])) i++;
-  if (line[i] === "<") {
+  // A quote after a space is a title with no destination before it.
+  const titleFirst = i > start && (line[i] === '"' || line[i] === "'");
+  if (titleFirst) {
+    // Nothing to read: the title is read below.
+  } else if (line[i] === "<") {
     while (++i < limit && line[i] !== ">" && line[i] !== "<") if (line[i] === "\\") i++;
     if (line[i] !== ">") return -1;
     i++;
   } else {
-    for (let depth = 0; i < limit && !isSpace(line[i]); i++) {
+    let depth = 0;
+    for (; i < limit && !isSpace(line[i]); i++) {
       const c = line[i];
       if (c === "\\") {
         i++;
@@ -76,6 +81,8 @@ function destinationEnd(line: string, start: number): number {
         depth--;
       }
     }
+    // A bare destination's parentheses must balance before any title.
+    if (depth !== 0) return -1;
   }
   while (i < limit && isSpace(line[i])) i++;
   const close = { '"': '"', "'": "'", "(": ")" }[line[i] ?? ""];
@@ -141,27 +148,32 @@ function isAutolink(address: string): boolean {
  */
 function keepCodeAndAutolinks(text: string, keep: (kept: string) => string): string {
   let out = "";
-  // Backtick run lengths with no closing run left: looking again would scan to the end again.
-  const unclosed = new Set<number>();
+  // Every backtick run's start, by its length, read once: a run is closed by the next run of
+  // its length, found by moving that length's cursor forward, so no lookup scans the text.
+  const runs = new Map<number, number[]>();
+  for (let j = text.indexOf("`"); j >= 0; j = text.indexOf("`", j)) {
+    let m = 1;
+    while (text[j + m] === "`") m++;
+    const starts = runs.get(m) ?? [];
+    starts.push(j);
+    runs.set(m, starts);
+    j += m;
+  }
+  const cursor = new Map<number, number>();
+  const nextRun = (length: number, after: number) => {
+    const starts = runs.get(length) ?? [];
+    let k = cursor.get(length) ?? 0;
+    while (k < starts.length && starts[k] <= after) k++;
+    cursor.set(length, k);
+    return k < starts.length ? starts[k] : -1;
+  };
   let i = 0;
   while (i < text.length) {
     const c = text[i];
     if (c === "`") {
       let n = 1;
       while (text[i + n] === "`") n++;
-      let close = -1;
-      if (!unclosed.has(n)) {
-        for (let j = text.indexOf("`", i + n); j >= 0; j = text.indexOf("`", j)) {
-          let m = 1;
-          while (text[j + m] === "`") m++;
-          if (m === n) {
-            close = j;
-            break;
-          }
-          j += m;
-        }
-        if (close < 0) unclosed.add(n);
-      }
+      const close = nextRun(n, i);
       if (close >= 0) {
         out += keep(text.slice(i + n, close));
         i = close + n;

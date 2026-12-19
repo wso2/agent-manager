@@ -58,6 +58,8 @@ describe("markdownToPlainText", () => {
     expect(markdownToPlainText('See [docs](https://x.test "a (title") now')).toBe("See docs now");
     expect(markdownToPlainText("See [docs](<a b)c>) now")).toBe("See docs now");
     expect(markdownToPlainText("See [docs](u (a title)) now")).toBe("See docs now");
+    expect(markdownToPlainText('See [docs]( "a title") now')).toBe("See docs now");
+    expect(markdownToPlainText('[x](a(b) "t") and [y](a(b "t")')).toBe('x and [y](a(b "t")');
     expect(markdownToPlainText("[![logo](a.png)](https://x.test) and [a [b] c](u)")).toBe("logo and a [b] c");
   });
 
@@ -84,6 +86,7 @@ describe("markdownToPlainText", () => {
     ["link openers with no close", "[a](b".repeat(5000)],
     ["deeply nested links", `${"[".repeat(5000)}x${"](u)".repeat(5000)}`],
     ["link openers with long runs and no close", `[a](${"b".repeat(100)}`.repeat(200)],
+    ["unclosed backtick runs of many lengths", Array.from({ length: 400 }, (_, k) => "`".repeat(k + 1)).join(" ")],
   ])("reads %s quickly", (_, input) => {
     const started = performance.now();
     markdownToPlainText(input);
