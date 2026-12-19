@@ -98,6 +98,7 @@ import { MCPServerDisplay } from "./Configure/subComponents/MCPServerDisplay";
 import { MCPProxyAPIKeysSection } from "./Configure/subComponents/MCPProxyAPIKeysSection";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { CONFIGURE_TAB_PARAM } from "./configureTabs";
+import { mcpInitializeCurl } from "./mcpCurl";
 import { subscriptionKeyCurlLine, subscriptionKeyHeaderOf } from "./subscriptionKey";
 
 type AuthInfoEntry = {
@@ -854,11 +855,10 @@ export const ViewMCPServerComponent = () => {
               authInfoByEnv?.[selectedEnvName] ?? providerConfig.authInfo;
             const headerName = apiKeyHeaderName || authEntry?.name || "api-key";
             const headerValue = authEntry?.value || "<api-key>";
-            const curlCode = [
-              `curl -N ${providerConfig.url || "<endpoint-url>"}`,
+            const curlCode = mcpInitializeCurl(providerConfig.url, [
               `  --header "${headerName}: ${headerValue}"`,
               ...(subscriptionHeader ? [subscriptionKeyCurlLine(subscriptionHeader)] : []),
-            ].join(" \\\n");
+            ]);
             return (
               <Stack spacing={3}>
                 {authEntry?.value ? (
@@ -952,10 +952,10 @@ export const ViewMCPServerComponent = () => {
                 <Form.Subheader>Example cURL</Form.Subheader>
                 <CommandBlock
                   copyLabel="cURL command"
-                  display={[
-                    `curl -N ${providerConfig.url || "<endpoint-url>"}`,
-                    ...(subscriptionHeader ? [subscriptionKeyCurlLine(subscriptionHeader)] : []),
-                  ].join(" \\\n")}
+                  display={mcpInitializeCurl(
+                    providerConfig.url,
+                    subscriptionHeader ? [subscriptionKeyCurlLine(subscriptionHeader)] : [],
+                  )}
                   language="bash"
                   analyticsId="mcp-curl"
                 />
