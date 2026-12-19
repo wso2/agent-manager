@@ -60,14 +60,14 @@ func buildTarball(t *testing.T, entries map[string]string) []byte {
 
 func TestWalkTarball_FiltersByPrefixAndGroupsBySkill(t *testing.T) {
 	tarball := buildTarball(t, map[string]string{
-		"agent-skills-main/README.md":                                            "ignored",
-		"agent-skills-main/plugins/agent-manager/skills/foo/SKILL.md":            "foo-skill",
-		"agent-skills-main/plugins/agent-manager/skills/foo/references/extra.md": "foo-extra",
-		"agent-skills-main/plugins/agent-manager/skills/bar/SKILL.md":            "bar-skill",
-		"agent-skills-main/plugins/other-product/skills/baz/SKILL.md":            "ignored-other-plugin",
+		"agent-skills-main/README.md":                                                  "ignored",
+		"agent-skills-main/plugins/agent-control-plane/skills/foo/SKILL.md":            "foo-skill",
+		"agent-skills-main/plugins/agent-control-plane/skills/foo/references/extra.md": "foo-extra",
+		"agent-skills-main/plugins/agent-control-plane/skills/bar/SKILL.md":            "bar-skill",
+		"agent-skills-main/plugins/other-product/skills/baz/SKILL.md":                  "ignored-other-plugin",
 	})
 
-	got, err := walkTarball(bytes.NewReader(tarball), "plugins/agent-manager/skills/")
+	got, err := walkTarball(bytes.NewReader(tarball), "plugins/agent-control-plane/skills/")
 	if err != nil {
 		t.Fatalf("walkTarball: %v", err)
 	}
@@ -88,10 +88,10 @@ func TestWalkTarball_FiltersByPrefixAndGroupsBySkill(t *testing.T) {
 
 func TestWalkTarball_NonStandardWrapperDir(t *testing.T) {
 	tarball := buildTarball(t, map[string]string{
-		"some-other-prefix/plugins/agent-manager/skills/foo/SKILL.md": "foo-skill",
+		"some-other-prefix/plugins/agent-control-plane/skills/foo/SKILL.md": "foo-skill",
 	})
 
-	got, err := walkTarball(bytes.NewReader(tarball), "plugins/agent-manager/skills/")
+	got, err := walkTarball(bytes.NewReader(tarball), "plugins/agent-control-plane/skills/")
 	if err != nil {
 		t.Fatalf("walkTarball: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestWalkTarball_NoMatchingEntries(t *testing.T) {
 	tarball := buildTarball(t, map[string]string{
 		"repo-main/README.md": "x",
 	})
-	got, err := walkTarball(bytes.NewReader(tarball), "plugins/agent-manager/skills/")
+	got, err := walkTarball(bytes.NewReader(tarball), "plugins/agent-control-plane/skills/")
 	if err != nil {
 		t.Fatalf("walkTarball: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestWalkTarball_NoMatchingEntries(t *testing.T) {
 }
 
 func TestWalkTarball_MalformedGzip(t *testing.T) {
-	_, err := walkTarball(bytes.NewReader([]byte("not a gzip")), "plugins/agent-manager/skills/")
+	_, err := walkTarball(bytes.NewReader([]byte("not a gzip")), "plugins/agent-control-plane/skills/")
 	if err == nil {
 		t.Fatal("want error for malformed gzip, got nil")
 	}
@@ -122,14 +122,14 @@ func TestWalkTarball_MalformedGzip(t *testing.T) {
 
 func TestWalkTarball_RejectsPathTraversal(t *testing.T) {
 	cases := map[string]string{
-		"relative path with ..":         "agent-skills-main/plugins/agent-manager/skills/foo/../../etc/passwd",
-		"skill name is ..":              "agent-skills-main/plugins/agent-manager/skills/../evil/SKILL.md",
-		"skill name contains backslash": "agent-skills-main/plugins/agent-manager/skills/foo\\bar/SKILL.md",
+		"relative path with ..":         "agent-skills-main/plugins/agent-control-plane/skills/foo/../../etc/passwd",
+		"skill name is ..":              "agent-skills-main/plugins/agent-control-plane/skills/../evil/SKILL.md",
+		"skill name contains backslash": "agent-skills-main/plugins/agent-control-plane/skills/foo\\bar/SKILL.md",
 	}
 	for desc, entry := range cases {
 		t.Run(desc, func(t *testing.T) {
 			tarball := buildTarball(t, map[string]string{entry: "x"})
-			_, err := walkTarball(bytes.NewReader(tarball), "plugins/agent-manager/skills/")
+			_, err := walkTarball(bytes.NewReader(tarball), "plugins/agent-control-plane/skills/")
 			if err == nil {
 				t.Fatalf("want error for malicious entry %q, got nil", entry)
 			}
@@ -190,16 +190,16 @@ func TestFetchTarball_RespectsCanceledContext(t *testing.T) {
 
 func TestRemote_ReturnsFSWithSkilldataLayout(t *testing.T) {
 	tarball := buildTarball(t, map[string]string{
-		"agent-skills-main/plugins/agent-manager/skills/foo/SKILL.md":           "foo-content",
-		"agent-skills-main/plugins/agent-manager/skills/foo/references/note.md": "note-content",
-		"agent-skills-main/plugins/agent-manager/skills/bar/SKILL.md":           "bar-content",
+		"agent-skills-main/plugins/agent-control-plane/skills/foo/SKILL.md":           "foo-content",
+		"agent-skills-main/plugins/agent-control-plane/skills/foo/references/note.md": "note-content",
+		"agent-skills-main/plugins/agent-control-plane/skills/bar/SKILL.md":           "bar-content",
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(tarball)
 	}))
 	defer srv.Close()
 
-	fsys, err := remoteFrom(context.Background(), http.DefaultClient, srv.URL, "plugins/agent-manager/skills/")
+	fsys, err := remoteFrom(context.Background(), http.DefaultClient, srv.URL, "plugins/agent-control-plane/skills/")
 	if err != nil {
 		t.Fatalf("remoteFrom: %v", err)
 	}
@@ -238,7 +238,7 @@ func TestRemote_FailsWhenNoSkillsFound(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := remoteFrom(context.Background(), http.DefaultClient, srv.URL, "plugins/agent-manager/skills/")
+	_, err := remoteFrom(context.Background(), http.DefaultClient, srv.URL, "plugins/agent-control-plane/skills/")
 	if err == nil {
 		t.Fatal("want error when tarball contains no skills, got nil")
 	}

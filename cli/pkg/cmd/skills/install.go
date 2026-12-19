@@ -122,6 +122,18 @@ func runInstall(ctx context.Context, opts *InstallOptions) error {
 		}
 	}
 
+	if len(result.RemovedSkills) > 0 || len(result.RemovedLinks) > 0 {
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, "Removing skills the catalog no longer has...")
+		fmt.Fprintln(w)
+		for _, name := range result.RemovedSkills {
+			fmt.Fprintf(w, "  %s Removed %s\n", cs.SuccessIcon(), name)
+		}
+		for _, l := range result.RemovedLinks {
+			fmt.Fprintf(w, "  %s Unlinked %s\n", cs.SuccessIcon(), l)
+		}
+	}
+
 	if len(result.Skills) > 0 && len(skills.KnownNativeTools) > 0 {
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "Active for native tools...")
