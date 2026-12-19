@@ -49,10 +49,12 @@ function CreatedBy({ agent }: { agent: CatalogAgentEntry }) {
 
 /** What the agent is: its description. */
 function AboutCard({ agent }: { agent: CatalogAgentEntry }) {
+  // Checked after converting: a description of only marks, such as "---", has no text.
+  const description = markdownToPlainText(agent.description ?? "");
   return (
     <SectionCard title="About">
-      {agent.description ? (
-        <ClampedText text={markdownToPlainText(agent.description)} />
+      {description ? (
+        <ClampedText text={description} />
       ) : (
         <Typography variant="body2" color="text.secondary">
           No description

@@ -233,6 +233,12 @@ describe("an agent's overview", () => {
     expect(screen.getByText("None")).toBeInTheDocument();
   });
 
+  it("says No description for a description of only Markdown marks", () => {
+    api.agent = { data: catalogAgent({ description: "---" }), isLoading: false, error: null };
+    renderAt(<Catalog />, AGENT);
+    expect(screen.getByText("No description")).toBeInTheDocument();
+  });
+
   it("shows a spinner while loading, and a notice when it is missing or fails", () => {
     api.agent = { isLoading: true, error: null };
     const { unmount } = renderAt(<Catalog />, AGENT);

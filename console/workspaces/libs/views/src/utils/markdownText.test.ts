@@ -30,11 +30,33 @@ describe("markdownToPlainText", () => {
   });
 
   it("drops HTML tags, quotes and fences", () => {
-    expect(markdownToPlainText("> quoted <b>bold</b>\n```js\ncode()\n```")).toBe("quoted bold\n\ncode()");
+    expect(markdownToPlainText("> quoted <b>bold</b>\n```js\ncode()\n```")).toBe("quoted bold\ncode()");
   });
 
   it("leaves snake_case and arithmetic alone", () => {
     expect(markdownToPlainText("Uses my_tool_name and 2 * 3 * 4")).toBe("Uses my_tool_name and 2 * 3 * 4");
+  });
+
+  it("keeps code as written", () => {
+    expect(markdownToPlainText("Call `__init__` or ``a `b` c``")).toBe("Call __init__ or a `b` c");
+    expect(markdownToPlainText("```\n~~~literal\n**bold**\n```\nafter")).toBe("~~~literal\n**bold**\nafter");
+  });
+
+  it("keeps a destination's parentheses out of the text", () => {
+    expect(markdownToPlainText("See [docs](https://x.test/a_(b)) and ![logo](a(1).png)")).toBe("See docs and logo");
+  });
+
+  it("keeps a \"<\" that starts no tag, and an autolink's address", () => {
+    expect(markdownToPlainText("2 < 3 and 4 > 1")).toBe("2 < 3 and 4 > 1");
+    expect(markdownToPlainText("Visit <https://x.test/my_docs> or <ops@x.test>")).toBe(
+      "Visit https://x.test/my_docs or ops@x.test",
+    );
+  });
+
+  it("reads many unmatched \"<\" quickly", () => {
+    const started = performance.now();
+    markdownToPlainText("<a ".repeat(20000));
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it("joins lines when asked", () => {
