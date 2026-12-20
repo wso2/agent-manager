@@ -177,10 +177,6 @@ set them; this says which and to what.
 {{- if and (contains $name .Release.Name) (not .Values.aigw.fullnameOverride) -}}
 {{- fail (printf "release name %q contains %q, the name of the bundled gateway's objects, which would then share names with ACP's own: install under another release name, or set aigw.nameOverride to a word it does not contain." .Release.Name $name) -}}
 {{- end -}}
-{{- $runtime := include "acp.gatewayRuntimeName" . -}}
-{{- if gt (len $runtime) 63 -}}
-{{- fail (printf "release name %q: the bundled gateway runtime's Service would be named %q, %d characters, over the 63 characters Kubernetes allows. Use a shorter release name (at most 42 characters with the default aigw.nameOverride), or set aigw.fullnameOverride." .Release.Name $runtime (len $runtime)) -}}
-{{- end -}}
 {{- /* The gateway chart cannot read service.*: its addresses for this release's
        Service must carry the Service's ports. */ -}}
 {{- $svc := include "acp.name" . -}}
@@ -218,9 +214,14 @@ set them; this says which and to what.
 Refuses a release with another name than acp that leaves a gateway setting at its
 default in values.yaml: those names are release acp's, and the gateway chart
 renders no template to make them follow the release. Says what to set. In mode
-gateway the host and the token are required by validateMode already.
+gateway the host and the token are required by validateMode already. A release
+whose runtime Service name is over 63 characters is refused in both modes.
 */}}
 {{- define "acp.checkReleaseNames" -}}
+{{- $runtime := include "acp.gatewayRuntimeName" . -}}
+{{- if gt (len $runtime) 63 -}}
+{{- fail (printf "release name %q: the bundled gateway runtime's Service would be named %q, %d characters, over the 63 characters Kubernetes allows. Use a shorter release name (at most 42 characters with the default aigw.nameOverride), or set aigw.fullnameOverride." .Release.Name $runtime (len $runtime)) -}}
+{{- end -}}
 {{- $svc := include "acp.name" . -}}
 {{- if ne $svc "acp" -}}
 {{- $c := .Values.aigw.gateway.controller -}}
@@ -253,6 +254,9 @@ unverified connection) are wrong.
 {{- define "acp.validateMode" -}}
 {{- if not (has .Values.mode (list "full" "gateway")) -}}
 {{- fail (printf "mode is %q: set full (ACP with the bundled gateway) or gateway (one gateway for an ACP elsewhere)." (toString .Values.mode)) -}}
+{{- end -}}
+{{- if and (eq .Values.mode "full") .Values.aigw.registrationToken -}}
+{{- fail "aigw.registrationToken is for mode gateway: in mode full the init Job writes the gateway's token Secret. Leave it empty." -}}
 {{- end -}}
 {{- if eq .Values.mode "gateway" -}}
 {{- if not .Values.aigw.enabled -}}
