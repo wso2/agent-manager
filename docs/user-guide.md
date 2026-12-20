@@ -369,7 +369,7 @@ kubectl -n gateways create secret generic edge-token --from-literal=token=<token
 helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <version> -n gateways -f gateway-values.yaml
 ```
 
-`gateway-values.yaml` sets `mode: gateway`, `aigw.gateway.controller.controlPlane.host` (the internal URL's host and port) and `.token.secretName` (`edge-token`), the key set URL (`<public URL>/auth/external/jwks.json`) in `aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers`, and `mcpauth_v1.gatewayhost` (the gateway's host); [Bring your own gateway](../deployments/helm/acp/README.md#bring-your-own-gateway) has the whole file.
+`gateway-values.yaml` sets `mode: gateway`, `aigw.gateway.controller.controlPlane.host` (the internal URL's host and port) and `.token.secretName` (`edge-token`), `tls.secret.name` and `encryptionKeys.secretName` (`edge-gateway-listener-tls` and `edge-gateway-encryption-key`, named for the release), the key set URL (`<public URL>/auth/external/jwks.json`) in `aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers`, and `mcpauth_v1.gatewayhost` (the gateway's host); [Bring your own gateway](../deployments/helm/acp/README.md#bring-your-own-gateway) has the whole file.
 
 The internal URL is the one the console shows, with its port: `https://acp.example.com:9243` on the internal port, or `https://acp-internal.example.com:443` behind an Ingress. For a private CA, add the CA wiring from [Bring your own gateway](../deployments/helm/acp/README.md#bring-your-own-gateway). [The chart's README](../deployments/helm/acp/README.md#the-gateways-settings) lists the gateway's settings.
 

@@ -190,8 +190,9 @@ aiGateway:
 # the only thing installed, and the settings marked below point it at an Agent
 # Manager elsewhere. aigw.gateway.* is the gateway chart's own settings (its
 # README lists them all); the defaults below are for the release name acp, as in
-# the install command. Another release name needs the two settings marked
-# "release name" set to match (the install stops and names them).
+# the install command. The gateway chart renders no template, so the settings
+# marked "release name" are plain names. Another release name needs them set to
+# match (the install stops and names them).
 aigw:
   enabled: true
   # The gateway's objects are named <release>-aigw-controller,
@@ -219,26 +220,26 @@ aigw:
           type: Recreate
       controlPlane:
         # ACP's internal server, <host>:<port>. Mode full: this release's
-        # Service, on service.internalPort. Mode gateway: set it.
-        host: "{{ .Release.Name }}:9243"
+        # Service, on service.internalPort (release name). Mode gateway: set it.
+        host: "acp:9243"
         token:
           source: file
-          # Mode full: the init Job's Secret. Mode gateway: a Secret holding the
-          # token from the console, or set aigw.registrationToken.
-          secretName: "{{ .Release.Name }}-gateway-token"
+          # Mode full: the init Job's Secret (release name). Mode gateway: a Secret
+          # holding the token from the console, or set aigw.registrationToken.
+          secretName: acp-gateway-token
           key: token
       # The listener certificate: the Secret the install writes (self-signed for
-      # aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost), or
-      # your own kubernetes.io/tls Secret.
+      # aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost; release
+      # name), or your own kubernetes.io/tls Secret.
       tls:
         enabled: true
         certificateProvider: secret
         secret:
-          name: "{{ .Release.Name }}-gateway-listener-tls"
-      # The encryption key the install writes, once.
+          name: acp-gateway-listener-tls
+      # The encryption key the install writes, once (release name).
       encryptionKeys:
         enabled: true
-        secretName: "{{ .Release.Name }}-gateway-encryption-key"
+        secretName: acp-gateway-encryption-key
     gatewayRuntime:
       image:
         pullPolicy: IfNotPresent

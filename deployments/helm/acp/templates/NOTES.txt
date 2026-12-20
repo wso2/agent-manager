@@ -2,7 +2,7 @@
 {{- $g := include "acp.gatewaySecrets" . | fromYaml }}
 {{ .Chart.Name }} {{ .Chart.AppVersion }} runs one AI Gateway, {{ include "acp.gatewayFullname" . }}, in {{ .Release.Namespace }}.
 
-Its controller connects to ACP at {{ tpl (toString .Values.aigw.gateway.controller.controlPlane.host) . }}. Once it connects,
+Its controller connects to ACP at {{ .Values.aigw.gateway.controller.controlPlane.host }}. Once it connects,
 the console shows the gateway as active. Agents call it at {{ include "acp.gatewayHost" . }},
 in the cluster through Service {{ include "acp.gatewayRuntimeName" . }}.
 

@@ -199,6 +199,11 @@ aigw:
         host: $RELEASE.$NAMESPACE.svc:9243
         token:
           secretName: $gw-token
+      tls:
+        secret:
+          name: $gw-gateway-listener-tls
+      encryptionKeys:
+        secretName: $gw-gateway-encryption-key
     config:
       policy_configurations:
         jwtauth_v1:

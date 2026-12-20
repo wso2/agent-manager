@@ -86,7 +86,22 @@ unset_url="$(helm template acp "$chart" -f "$chart/ci/observability-values.yaml"
 none "observability: no gateways' collector address unless set" "$unset_url" gateway_otlp_endpoint
 
 # release_values <release> [vhost host]: the settings that name a release's own
-# Service (values.yaml has them for the release acp).
+# Service (values.yaml has them for the release acp). release_names <release>:
+# the four names values.yaml has for the release acp; the gateway chart renders no
+# template, so each is a plain string.
+release_names() {
+	local rel="$1"
+	cat <<EOF
+aigw:
+  gateway:
+    controller:
+      controlPlane:
+        host: "$rel:9243"
+        token: {secretName: $rel-gateway-token}
+      tls: {secret: {name: $rel-gateway-listener-tls}}
+      encryptionKeys: {secretName: $rel-gateway-encryption-key}
+EOF
+}
 release_values() {
 	local rel="$1" host="${2:-$1-aigw-gateway-runtime}"
 	cat <<EOF
@@ -104,7 +119,8 @@ render() { # render <release> [helm args]: the chart for a release, with its own
 	local rel="$1"
 	shift
 	release_values "$rel" >"$work/$rel.yaml"
-	helm template "$rel" "$chart" -f "$work/$rel.yaml" "$@"
+	release_names "$rel" >"$work/$rel-names.yaml"
+	helm template "$rel" "$chart" -f "$work/$rel.yaml" -f "$work/$rel-names.yaml" "$@"
 }
 gwci="$chart/ci/gateway-values.yaml"
 # one_value <file> <yaml>: a values file with the one setting
@@ -115,6 +131,16 @@ off="$(helm template acp "$chart" --set aigw.enabled=false)"
 none "gateway off: no gateway workload" "$(names "$off")" -E '^Deployment .*-(controller|runtime)$'
 none "gateway off: no gateway hook" "$(names "$off")" -E '^Job .*-gateway-secrets$'
 check "gateway off: no default gateway" grep -q 'default_gateway_name: ""' <<<"$off"
+
+# --- the defaults are plain names for the release acp ----------------------
+dflt="$(helm template acp "$chart")"
+dctl="$(doc "$dflt" Deployment acp-aigw-controller)"
+check "release acp: gateway connects to the release's Service" grep -qx '    host = "acp:9243"' <<<"$dflt"
+check "release acp: token Secret" grep -q 'secretName: "\?acp-gateway-token"\?' <<<"$dctl"
+check "release acp: listener certificate Secret" grep -q 'secretName: "\?acp-gateway-listener-tls"\?' <<<"$dctl"
+check "release acp: encryption key Secret" grep -q 'secretName: "\?acp-gateway-encryption-key"\?' <<<"$dctl"
+check "release acp: hook writes the key and certificate Secrets" grep -q 'create_missing acp-gateway-encryption-key' <<<"$dflt"
+none "release acp: no release-name template text in an object" "$dflt" -F '.Release.Name'
 
 # --- names follow the release ----------------------------------------------
 other="$(render other --namespace ns)"
@@ -128,6 +154,11 @@ check "gateway key set" grep -q 'uri = "http://other:8080/auth/external/jwks.jso
 check "gateway token from the init Job's Secret" grep -q 'secretName: "\?other-gateway-token"\?' <<<"$(doc "$other" Deployment other-aigw-controller)"
 check "gateway hook checks the init Job's Secret" grep -q 'exists other-gateway-token' <<<"$other"
 check "gateway hook writes the key and certificate Secrets" grep -q 'create_missing other-gateway-encryption-key' <<<"$other"
+check "gateway listener certificate Secret follows the release" grep -q 'secretName: "\?other-gateway-listener-tls"\?' <<<"$(doc "$other" Deployment other-aigw-controller)"
+check "gateway encryption key Secret follows the release" grep -q 'secretName: "\?other-gateway-encryption-key"\?' <<<"$(doc "$other" Deployment other-aigw-controller)"
+none "another release: no Secret named for release acp" "$other" -E 'acp-gateway-(token|listener-tls|encryption-key)'
+none "another release: not connected to release acp's Service" "$other" -F 'host = "acp:9243"'
+
 check "default vhost follows the release" grep -q 'default_gateway_vhost: http://other-aigw-gateway-runtime:8080' <<<"$other"
 check "a2a dial address follows the release" grep -q 'a2a_card_fetch_dial_addr: other-aigw-gateway-runtime:8080' <<<"$other"
 check "listener host follows the release" grep -q 'gatewayhost = "other-aigw-gateway-runtime"' <<<"$other"
@@ -162,7 +193,7 @@ one_value ports.yaml 'aigw:
   gateway:
     controller:
       controlPlane:
-        host: "{{ .Release.Name }}:9443"
+        host: "acp:9443"
     config:
       policy_configurations:
         jwtauth_v1:
@@ -178,6 +209,25 @@ refuses "API port drift: the refusal says a list replaces the default" 'list rep
 keymanager="$(awk '/^ *\[\[policy_configurations\.jwtauth_v1\.keymanagers\]\]/{s=1;next} /^ *\[/{s=0} s' <<<"$other")"
 check "another release: ACP's key manager keeps its issuer" grep -q 'issuer = "acp"' <<<"$keymanager"
 check "another release: ACP's key manager keeps its name" grep -q 'name = "acp"' <<<"$keymanager"
+
+# The other two settings alone are not enough: the four names are for the release acp.
+two="$(mktemp -p "$work")"
+release_values other >"$two"
+out="$(helm template other "$chart" -f "$two" 2>&1 || true)"
+if helm template other "$chart" -f "$two" >/dev/null 2>&1; then bad "another release without the four names: rendered"; else ok; fi
+check "another release: the refusal names the host setting" grep -q -F 'aigw.gateway.controller.controlPlane.host' <<<"$out"
+for want in 'other:9243' 'other-gateway-token' 'other-gateway-listener-tls' 'other-gateway-encryption-key'; do
+	check "another release: the refusal gives $want" grep -q -F "$want" <<<"$out"
+done
+# One name still the default for acp is refused as well, and only that one is named.
+one="$(helm template other "$chart" -f "$two" -f "$work/other-names.yaml" --set aigw.gateway.controller.encryptionKeys.secretName=acp-gateway-encryption-key 2>&1 || true)"
+check "another release: a name still acp's is refused" grep -q -F 'the defaults in values.yaml are release acp' <<<"$one"
+check "another release: the refusal names that setting" grep -q -F 'other-gateway-encryption-key' <<<"$one"
+none "another release: the names already set are not listed" "$one" -F 'other-gateway-token'
+# A listener certificate Secret of your own is not asked for; the rest still is.
+mine="$(helm template other "$chart" -f "$two" --set aigw.gateway.controller.tls.secret.name=my-tls 2>&1 || true)"
+check "another release: an own listener Secret is fine, the rest is not" grep -q -F 'the defaults in values.yaml are release acp' <<<"$mine"
+none "another release: an own listener Secret is not listed" "$mine" -F 'other-gateway-listener-tls'
 
 # --- the init Job writes only ACP's Secrets and the token --------
 init="$(doc "$other" Job other-init)"
@@ -226,9 +276,9 @@ check "gateway mode: connects to the remote ACP" grep -qx '    host = "acp.acp.s
 check "gateway mode: verifies it" test "$(cpskip "$edge")" = false
 check "gateway mode: trusts the CA" grep -q 'secretName: acp-ca' <<<"$(doc "$edge" Deployment gw-aigw-controller)"
 check "full mode: the bundled hop skips verification" test "$(cpskip "$other")" = true
-one_value host.yaml 'aigw: {gateway: {controller: {controlPlane: {host: "{{ .Release.Name }}:9243"}}}}'
+one_value host.yaml 'aigw: {gateway: {controller: {controlPlane: {host: "acp:9243"}}}}'
 one_value jwks.yaml 'aigw: {gateway: {config: {policy_configurations: {jwtauth_v1: {keymanagers: [{issuer: acp, name: acp, jwks: {remote: {uri: "http://acp:8080/auth/external/jwks.json", skipTlsVerify: false}}}]}}}}}'
-one_value token.yaml 'aigw: {gateway: {controller: {controlPlane: {token: {secretName: "{{ .Release.Name }}-gateway-token"}}}}}'
+one_value token.yaml 'aigw: {gateway: {controller: {controlPlane: {token: {secretName: acp-gateway-token}}}}}'
 one_value gwhost.yaml 'aigw: {gateway: {config: {policy_configurations: {mcpauth_v1: {gatewayhost: acp-aigw-gateway-runtime}}}}}'
 refuses_gw() { # refuses_gw <description> <text> <extra values file or --set args...>
 	local what="$1" want="$2" out
@@ -245,6 +295,8 @@ refuses_gw "gateway mode: needs the control plane host" controlPlane.host -f "$w
 refuses_gw "gateway mode: needs the key set" keymanagers -f "$work/jwks.yaml"
 refuses_gw "gateway mode: needs a token" controlPlane.token -f "$work/token.yaml"
 refuses_gw "gateway mode: needs the listener host" gatewayhost -f "$work/gwhost.yaml"
+refuses_gw "gateway mode: the listener certificate Secret is named for the release" gw-gateway-listener-tls --set aigw.gateway.controller.tls.secret.name=acp-gateway-listener-tls
+refuses_gw "gateway mode: the encryption key Secret is named for the release" gw-gateway-encryption-key --set aigw.gateway.controller.encryptionKeys.secretName=acp-gateway-encryption-key
 refuses_gw "gateway mode: the default listener host is refused under another aigw.nameOverride" gatewayhost -f "$work/gwhost.yaml" --set aigw.nameOverride=edgegw
 refuses_gw "gateway mode: verifies ACP's certificate" insecure_skip_verify --set aigw.gateway.config.controller.controlplane.insecure_skip_verify=true
 refuses_gw "gateway mode: needs the gateway" aigw.enabled --set aigw.enabled=false

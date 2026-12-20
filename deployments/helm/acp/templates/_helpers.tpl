@@ -157,10 +157,10 @@ Secret is this release's own default name and the provider is secret).
 */}}
 {{- define "acp.gatewaySecrets" -}}
 {{- $c := .Values.aigw.gateway.controller -}}
-{{- $listener := tpl (toString $c.tls.secret.name) . -}}
-key: {{ tpl (toString $c.encryptionKeys.secretName) . | quote }}
+{{- $listener := toString $c.tls.secret.name -}}
+key: {{ toString $c.encryptionKeys.secretName | quote }}
 listener: {{ $listener | quote }}
-token: {{ tpl (toString $c.controlPlane.token.secretName) . | quote }}
+token: {{ toString $c.controlPlane.token.secretName | quote }}
 tokenKey: {{ default "token" $c.controlPlane.token.key | quote }}
 host: {{ include "acp.gatewayHost" . | quote }}
 selfSigned: {{ and $c.tls.enabled (eq (toString $c.tls.certificateProvider) "secret") (eq $listener (printf "%s-gateway-listener-tls" .Release.Name)) }}
@@ -180,7 +180,7 @@ set them; this says which and to what.
 {{- /* The gateway chart cannot read service.*: its addresses for this release's
        Service must carry the Service's ports. */ -}}
 {{- $svc := include "acp.name" . -}}
-{{- $host := tpl (toString .Values.aigw.gateway.controller.controlPlane.host) . -}}
+{{- $host := toString .Values.aigw.gateway.controller.controlPlane.host -}}
 {{- if and (hasPrefix (printf "%s:" $svc) $host) (ne $host (printf "%s:%d" $svc (int .Values.service.internalPort))) -}}
 {{- fail (printf "aigw.gateway.controller.controlPlane.host is %q but service.internalPort makes it %s:%d: set them together" $host $svc (int .Values.service.internalPort)) -}}
 {{- end -}}
@@ -206,6 +206,37 @@ set them; this says which and to what.
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- include "acp.checkReleaseNames" . -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Refuses a release with another name than acp that leaves a gateway setting at its
+default in values.yaml: those names are release acp's, and the gateway chart
+renders no template to make them follow the release. Says what to set. In mode
+gateway the host and the token are required by validateMode already.
+*/}}
+{{- define "acp.checkReleaseNames" -}}
+{{- $svc := include "acp.name" . -}}
+{{- if ne $svc "acp" -}}
+{{- $c := .Values.aigw.gateway.controller -}}
+{{- $full := eq .Values.mode "full" -}}
+{{- $set := list -}}
+{{- if and $full (hasPrefix "acp:" (toString $c.controlPlane.host)) -}}
+{{- $set = append $set (printf "aigw.gateway.controller.controlPlane.host: %s:%d" $svc (int .Values.service.internalPort)) -}}
+{{- end -}}
+{{- if and $full (eq (toString $c.controlPlane.token.secretName) "acp-gateway-token") -}}
+{{- $set = append $set (printf "aigw.gateway.controller.controlPlane.token.secretName: %s-gateway-token" $svc) -}}
+{{- end -}}
+{{- if and $c.tls.enabled (eq (toString $c.tls.certificateProvider) "secret") (eq (toString $c.tls.secret.name) "acp-gateway-listener-tls") -}}
+{{- $set = append $set (printf "aigw.gateway.controller.tls.secret.name: %s-gateway-listener-tls" $svc) -}}
+{{- end -}}
+{{- if and $c.encryptionKeys.enabled (eq (toString $c.encryptionKeys.secretName) "acp-gateway-encryption-key") -}}
+{{- $set = append $set (printf "aigw.gateway.controller.encryptionKeys.secretName: %s-gateway-encryption-key" $svc) -}}
+{{- end -}}
+{{- if $set -}}
+{{- fail (printf "release name %q: the defaults in values.yaml are release acp's names. Set, in a values file: %s." $svc (join "; " $set)) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 
@@ -227,7 +258,7 @@ unverified connection) are wrong.
 {{- fail "ingress.enabled is for ACP's console and API: mode gateway installs no ACP. Expose the gateway with aigw.gateway.gatewayRuntime.service." -}}
 {{- end -}}
 {{- $c := .Values.aigw.gateway.controller -}}
-{{- if hasPrefix (printf "%s:" .Release.Name) (tpl (toString $c.controlPlane.host) .) -}}
+{{- if hasPrefix "acp:" (toString $c.controlPlane.host) -}}
 {{- fail "aigw.gateway.controller.controlPlane.host is required in mode gateway: ACP's internal server, <host>:<port>." -}}
 {{- end -}}
 {{- if hasPrefix "http://acp:" (include "acp.gatewayJwksUri" .) -}}
@@ -236,13 +267,14 @@ unverified connection) are wrong.
 {{- if eq (include "acp.gatewayHost" .) "acp-aigw-gateway-runtime" -}}
 {{- fail "aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost is required in mode gateway: the host name agents call the gateway at." -}}
 {{- end -}}
-{{- /* Still the default, the init Job's Secret: an explicit name, even the same one, is the user's. */ -}}
-{{- if and (not .Values.aigw.registrationToken) (contains "{{ .Release.Name }}-gateway-token" (toString $c.controlPlane.token.secretName)) -}}
+{{- /* Still the default, the init Job's Secret of release acp. */ -}}
+{{- if and (not .Values.aigw.registrationToken) (eq (toString $c.controlPlane.token.secretName) "acp-gateway-token") -}}
 {{- fail "aigw.gateway.controller.controlPlane.token.secretName is required in mode gateway: a Secret holding the token from the console, or set aigw.registrationToken." -}}
 {{- end -}}
 {{- /* A gateway connecting anywhere but this release's own Service verifies. */ -}}
 {{- if dig "controller" "controlplane" "insecure_skip_verify" false .Values.aigw.gateway.config -}}
 {{- fail "aigw.gateway.config.controller.controlplane.insecure_skip_verify is true: in mode gateway the gateway verifies ACP's certificate. Set it to false and name the CA that signed it (ci/gateway-values.yaml)." -}}
 {{- end -}}
+{{- include "acp.checkReleaseNames" . -}}
 {{- end -}}
 {{- end -}}

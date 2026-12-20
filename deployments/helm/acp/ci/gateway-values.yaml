@@ -8,6 +8,12 @@ aigw:
         host: acp.acp.svc:9243
         token:
           secretName: gw-token
+      # Named for the release: the install stops if these are still release acp's.
+      tls:
+        secret:
+          name: gw-gateway-listener-tls
+      encryptionKeys:
+        secretName: gw-gateway-encryption-key
       # The CA that signed ACP's certificate (Secret acp-ca, key ca.crt), for the
       # controller and for the runtime, which fetches ACP's key set.
       deployment: &ca
