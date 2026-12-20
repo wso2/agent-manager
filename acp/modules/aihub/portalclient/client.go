@@ -243,14 +243,9 @@ func New(cfg Config) (Client, error) {
 		}
 		tlsConfig.RootCAs = pool
 	}
-	var httpClient *http.Client
+	httpClient := ssrf.NewClient(cfg.Timeout)
 	if cfg.AllowPrivateAddresses {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.Proxy = nil
-		transport.DialContext = ssrf.NewPrivateDialer(cfg.Timeout).DialContext
-		httpClient = &http.Client{Timeout: cfg.Timeout, Transport: transport}
-	} else {
-		httpClient = ssrf.NewClient(cfg.Timeout)
+		httpClient = ssrf.NewPrivateNetworkClient(cfg.Timeout)
 	}
 	transport, ok := httpClient.Transport.(*http.Transport)
 	if !ok {

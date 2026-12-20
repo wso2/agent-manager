@@ -85,3 +85,16 @@ func TestNewPrivateNetworkClient(t *testing.T) {
 	_, err = c.Get("http://169.254.169.254/latest/meta-data/")
 	require.ErrorIs(t, err, ErrAddressRefused)
 }
+
+// The private client follows a redirect to any address the guard allows, up to 10 hops, and
+// says when an allowed host has no address for the network asked for.
+func TestNewPrivateNetworkClientRedirectsAndNetworks(t *testing.T) {
+	c := NewPrivateNetworkClient(time.Second)
+	hop := httptest.NewRequest(http.MethodGet, "http://10.1.2.3/", nil)
+	require.NoError(t, c.CheckRedirect(hop, []*http.Request{{}}))
+	assert.ErrorContains(t, c.CheckRedirect(hop, make([]*http.Request, 10)), "10 redirects")
+
+	dial := c.Transport.(*http.Transport).DialContext
+	_, err := dial(context.Background(), "tcp6", "10.1.2.3:80")
+	assert.ErrorContains(t, err, "no tcp6 address for 10.1.2.3")
+}

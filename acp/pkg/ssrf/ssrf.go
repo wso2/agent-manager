@@ -189,11 +189,31 @@ func IsPublicIP(ip netip.Addr) bool {
 // rebinding) and every redirect hop is re-validated. timeout bounds both the
 // dial and the overall request.
 func NewClient(timeout time.Duration) *http.Client {
+	resolve := func(ctx context.Context, host string) ([]netip.Addr, error) {
+		ips, err := ResolvePublicIPs(ctx, host)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidURL, err)
+		}
+		return ips, nil
+	}
+	noAddress := func(network, _ string) error {
+		return fmt.Errorf("url host has no public IP addresses for network %s", network)
+	}
+	return newPinnedClient(timeout, &pinnedDialer{&net.Dialer{Timeout: timeout}, resolve, noAddress},
+		func(req *http.Request) error {
+			if err := ValidateURL(req.Context(), req.URL.String()); err != nil {
+				return fmt.Errorf("%w: %w", ErrInvalidURL, err)
+			}
+			return nil
+		})
+}
+
+// newPinnedClient returns an *http.Client that dials through d, ignores proxies, and follows at
+// most 10 redirects, each also passing checkHop when it is set.
+func newPinnedClient(timeout time.Duration, d *pinnedDialer, checkHop func(*http.Request) error) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	d := &dialer{dialer: &net.Dialer{Timeout: timeout}}
 	transport.DialContext = d.DialContext
-
 	return &http.Client{
 		Timeout:   timeout,
 		Transport: transport,
@@ -201,34 +221,35 @@ func NewClient(timeout time.Duration) *http.Client {
 			if len(via) >= 10 {
 				return errors.New("stopped after 10 redirects")
 			}
-			if err := ValidateURL(req.Context(), req.URL.String()); err != nil {
-				return fmt.Errorf("%w: %w", ErrInvalidURL, err)
+			if checkHop != nil {
+				return checkHop(req)
 			}
 			return nil
 		},
 	}
 }
 
-type dialer struct {
-	dialer *net.Dialer
+// pinnedDialer pins each connection to an address resolve accepted for its host, resolved at
+// dial time so a host that later resolves elsewhere (DNS rebinding) is still refused. resolve
+// wraps its own errors; noAddress is the error when no accepted address suits the network.
+type pinnedDialer struct {
+	dialer    *net.Dialer
+	resolve   func(ctx context.Context, host string) ([]netip.Addr, error)
+	noAddress func(network, host string) error
 }
 
-func (d *dialer) DialContext(ctx context.Context, network string, address string) (net.Conn, error) {
+func (d *pinnedDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err
 	}
-	ips, err := ResolvePublicIPs(ctx, host)
+	ips, err := d.resolve(ctx, host)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidURL, err)
+		return nil, err
 	}
-
 	var firstErr error
 	for _, ip := range ips {
-		if network == "tcp4" && !ip.Is4() {
-			continue
-		}
-		if network == "tcp6" && !ip.Is6() {
+		if (network == "tcp4" && !ip.Is4()) || (network == "tcp6" && !ip.Is6()) {
 			continue
 		}
 		conn, err := d.dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
@@ -242,5 +263,5 @@ func (d *dialer) DialContext(ctx context.Context, network string, address string
 	if firstErr != nil {
 		return nil, firstErr
 	}
-	return nil, fmt.Errorf("url host has no public IP addresses for network %s", network)
+	return nil, d.noAddress(network, host)
 }
