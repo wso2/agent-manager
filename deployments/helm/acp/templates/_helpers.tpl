@@ -233,7 +233,7 @@ unverified connection) are wrong.
 {{- if hasPrefix "http://acp:" (include "acp.gatewayJwksUri" .) -}}
 {{- fail "aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers is required in mode gateway: an entry whose jwks.remote.uri is <ACP's public URL>/auth/external/jwks.json (ci/gateway-values.yaml)." -}}
 {{- end -}}
-{{- if eq (include "acp.gatewayHost" .) (printf "acp-%s-gateway-runtime" (default "gateway" .Values.aigw.nameOverride)) -}}
+{{- if eq (include "acp.gatewayHost" .) "acp-aigw-gateway-runtime" -}}
 {{- fail "aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost is required in mode gateway: the host name agents call the gateway at." -}}
 {{- end -}}
 {{- /* Still the default, the init Job's Secret: an explicit name, even the same one, is the user's. */ -}}

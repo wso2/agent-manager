@@ -302,7 +302,7 @@ export function SelfHostedSetupSteps({
       </Tabs>
       <Stack spacing={3}>
         {method === "helm" ? helmSteps : dockerSteps}
-        <Step number={method === "helm" ? 3 : 4} title="Wait for the gateway to connect">
+        <Step number={4} title="Wait for the gateway to connect">
           {connected && <Alert severity="success">The gateway is connected and active.</Alert>}
           {!connected && statusFailed && (
             <Alert

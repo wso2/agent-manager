@@ -115,6 +115,8 @@ describe("SelfHostedSetupSteps", () => {
     expect(screen.getByText("1. Store the registration token")).toBeInTheDocument();
     expect(screen.getByText("2. Write the gateway's settings")).toBeInTheDocument();
     expect(screen.getByText("3. Install the chart in gateway mode")).toBeInTheDocument();
+    expect(screen.getByText("4. Wait for the gateway to connect")).toBeInTheDocument();
+    expect(screen.queryByText("3. Wait for the gateway to connect")).not.toBeInTheDocument();
     expect(
       screen.getByText(/cat > edge-values\.yaml << 'VALUES'/, { selector: "pre" }),
     ).toBeInTheDocument();
@@ -153,6 +155,7 @@ describe("SelfHostedSetupSteps", () => {
     renderSteps("tok-secret");
     fireEvent.click(screen.getByRole("tab", { name: "Docker" }));
     expect(screen.getByText("1. Download the gateway")).toBeInTheDocument();
+    expect(screen.getByText("4. Wait for the gateway to connect")).toBeInTheDocument();
     expect(screen.getByText(/gateway-standalone/, { selector: "pre" })).toBeInTheDocument();
     expect(screen.getByText(/GATEWAY_TOKEN=<your-gateway-token>/)).toBeInTheDocument();
     // After the command that writes .env, which would otherwise erase it.

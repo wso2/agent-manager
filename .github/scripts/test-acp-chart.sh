@@ -238,6 +238,7 @@ refuses_gw "gateway mode: needs the control plane host" controlPlane.host -f "$w
 refuses_gw "gateway mode: needs the key set" keymanagers -f "$work/jwks.yaml"
 refuses_gw "gateway mode: needs a token" controlPlane.token -f "$work/token.yaml"
 refuses_gw "gateway mode: needs the listener host" gatewayhost -f "$work/gwhost.yaml"
+refuses_gw "gateway mode: the default listener host is refused under another aigw.nameOverride" gatewayhost -f "$work/gwhost.yaml" --set aigw.nameOverride=edgegw
 refuses_gw "gateway mode: verifies ACP's certificate" insecure_skip_verify --set aigw.gateway.config.controller.controlplane.insecure_skip_verify=true
 refuses_gw "gateway mode: needs the gateway" aigw.enabled --set aigw.enabled=false
 refuses_gw "gateway mode: no console Ingress" ingress.enabled --set ingress.enabled=true
@@ -245,6 +246,9 @@ check "gateway mode: an inline registration token is fine" helm template gw "$ch
 check "gateway mode: an explicit <release>-gateway-token Secret is fine" helm template gw "$chart" -n gw -f "$gwci" \
 	--set 'aigw.gateway.controller.controlPlane.token.secretName=gw-gateway-token' >/dev/null
 refuses "unknown mode" mode --set mode=nope
+# NOTES.txt is not part of helm template; a client-side dry run prints it without a cluster.
+notes="$(KUBECONFIG=/nonexistent helm install gw "$chart" -n gw -f "$gwci" --dry-run=client 2>&1)"
+check "gateway mode: the notes name the Secrets the hook keeps" grep -q -F -- "The gw-gateway-encryption-key and gw-gateway-listener-tls Secrets stay after helm uninstall" <<<"$notes"
 
 echo "test-acp-chart: $pass passed, $fail failed"
 test "$fail" -eq 0

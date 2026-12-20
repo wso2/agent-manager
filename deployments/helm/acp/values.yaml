@@ -173,7 +173,7 @@ initJob:
   resources: {}
 
 # The AI Gateway module's default gateway: the bundled one when
-# gateway.enabled, at the address agents reach it on.
+# aigw.enabled, at the address agents reach it on.
 aiGateway:
   defaultGateway:
     name: default

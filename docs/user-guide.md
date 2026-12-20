@@ -75,7 +75,7 @@ Then sign in at http://localhost:8080 as `admin` with that password. Every name 
 | Switch on a module | `helm upgrade acp <chart> --version <installed-version> -n acp --reuse-values --set modules.ai-hub.enabled=true` |
 | Use your own `acp` image | `--set image.repository=<registry>/acp --set image.tag=<tag>` |
 | Expose the console | `--set ingress.enabled=true --set ingress.host=<host> --set publicUrl=https://<host>` |
-| Leave out the bundled gateway once yours connect | `--set gateway.enabled=false` |
+| Leave out the bundled gateway once yours connect | `--set aigw.enabled=false` |
 | Upgrade to a new release | `helm get values acp -n acp -o yaml > my-values.yaml`, then `helm upgrade acp oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <new-version> -n acp -f my-values.yaml`; this keeps your settings and takes the new release's defaults, such as its image (`--reuse-values` would keep the old ones) |
 | Remove it | `helm uninstall acp -n acp`; the generated Secrets and the `acp-data` volume stay, so a reinstall keeps the data |
 

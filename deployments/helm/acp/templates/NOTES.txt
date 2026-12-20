@@ -1,11 +1,12 @@
 {{- if eq .Values.mode "gateway" }}
+{{- $g := include "acp.gatewaySecrets" . | fromYaml }}
 {{ .Chart.Name }} {{ .Chart.AppVersion }} runs one AI Gateway, {{ include "acp.gatewayFullname" . }}, in {{ .Release.Namespace }}.
 
 Its controller connects to ACP at {{ tpl (toString .Values.aigw.gateway.controller.controlPlane.host) . }}. Once it connects,
 the console shows the gateway as active. Agents call it at {{ include "acp.gatewayHost" . }},
 in the cluster through Service {{ include "acp.gatewayRuntimeName" . }}.
 
-The {{ include "acp.gatewayFullname" . }}-* Secrets stay after helm uninstall, so a reinstall keeps the gateway's keys.
+The {{ $g.key }} and {{ $g.listener }} Secrets stay after helm uninstall, so a reinstall keeps the gateway's keys.
 {{- else }}
 {{ .Chart.Name }} {{ .Chart.AppVersion }} is installed in {{ .Release.Namespace }}.
 Modules on: {{ include "acp.modules" . }}
