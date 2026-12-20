@@ -107,7 +107,7 @@ Operators sign in with file sign-in (`auth.mode: file`): ACP keeps the accounts 
 
 ## The gateway's settings
 
-The gateway is the published chart, unmodified, so its settings are its own, under `aigw.gateway.*`; the values the published chart documents all work, including ones added in a later release once `deployments/gateway-version` moves. `values.yaml` sets what ACP needs: the controller's connection to ACP, its Secrets, the key set ACP signs tokens with (`config.policy_configurations.jwtauth_v1.keymanagers`), cost tracking and budgets on, and the controller's `Recreate` update strategy (one SQLite volume).
+The gateway is the published chart, unmodified, so its settings are its own, under `aigw.gateway.*`; the values the published chart documents all work. A setting added in a later chart release needs the version in `Chart.yaml` raised and `make helm-deps` run: `deployments/gateway-version` moves only the image tags. `values.yaml` sets what ACP needs: the controller's connection to ACP, its Secrets, the key set ACP signs tokens with (`config.policy_configurations.jwtauth_v1.keymanagers`), cost tracking and budgets on, and the controller's `Recreate` update strategy (one SQLite volume).
 
 Three things to know:
 
