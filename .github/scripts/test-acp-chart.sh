@@ -232,6 +232,12 @@ check "another release without its key set is refused" grep -q 'jwks.remote.uri'
 # A list replaces the default, so the refusal asks for ACP's whole entry: the uri alone drops its issuer and name.
 check "another release: the refusal gives the whole entry" grep -q -F 'issuer: acp, name: acp' <<<"$out"
 check "another release: the refusal says a list replaces the default" grep -q -F 'list replaces the default' <<<"$out"
+# One refusal gives every setting the release name needs, so that it is not found one install at a time.
+for want in 'aigw.gateway.controller.controlPlane.host: other:9243' 'controlPlane.token.secretName: other-gateway-token' \
+	'tls.secret.name: other-gateway-listener-tls' 'encryptionKeys.secretName: other-gateway-encryption-key' \
+	'uri: http://other:8080/auth/external/jwks.json' 'mcpauth_v1.gatewayhost: other-aigw-gateway-runtime'; do
+	check "another release: the first refusal gives $want" grep -q -F "$want" <<<"$out"
+done
 refuses "API port drift: the refusal says a list replaces the default" 'list replaces the default' --set service.port=8000
 keymanager="$(awk '/^ *\[\[policy_configurations\.jwtauth_v1\.keymanagers\]\]/{s=1;next} /^ *\[/{s=0} s' <<<"$other")"
 check "another release: ACP's key manager keeps its issuer" grep -q 'issuer = "acp"' <<<"$keymanager"

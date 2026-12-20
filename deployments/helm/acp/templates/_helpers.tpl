@@ -205,10 +205,6 @@ set them; this says which and to what.
 {{- fail (printf "aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers[0].jwks.remote.uri is %q but service.port makes it http://%s:%d/auth/external/jwks.json: set them together. A list replaces the default, so set ACP's whole entry, issuer and name included, in a values file." $uri $svc (int .Values.service.port)) -}}
 {{- end -}}
 {{- if eq .Values.mode "full" -}}
-{{- /* The defaults in values.yaml are for the release name acp. */ -}}
-{{- if and (ne $svc "acp") (hasPrefix "http://acp:" $uri) -}}
-{{- fail (printf "release name %q: aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers[0].jwks.remote.uri still has the default for release acp. A list replaces the default, so set ACP's whole entry in a values file: {issuer: acp, name: acp, jwks: {remote: {uri: http://%s:%d/auth/external/jwks.json, skipTlsVerify: false}}}." $svc $svc (int .Values.service.port)) -}}
-{{- end -}}
 {{- /* Only the hop to this release's own Service is unverified (ACP's internal
        certificate is self-signed for localhost); a control plane anywhere else is verified.
        A host still at release acp's default is refused below by acp.checkReleaseNames, with the names to set. */ -}}
@@ -225,7 +221,8 @@ set them; this says which and to what.
 {{- if ne (include "acp.gatewayHost" .) $want -}}
 {{- if $vhost -}}
 {{- fail (printf "aiGateway.defaultGateway.vhost is %q: set aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost to %q, the host the bundled gateway's certificate is issued for." $vhost $want) -}}
-{{- else -}}
+{{- else if not (and (ne $svc "acp") (eq (include "acp.gatewayHost" .) "acp-aigw-gateway-runtime")) -}}
+{{- /* Still release acp's default: refused below by acp.checkReleaseNames, with the other names. */ -}}
 {{- fail (printf "release name %q: set aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost to %q, this release's gateway runtime Service." $svc $want) -}}
 {{- end -}}
 {{- end -}}
@@ -237,8 +234,9 @@ set them; this says which and to what.
 {{/*
 Refuses a release with another name than acp that leaves a gateway setting at its
 default in values.yaml: those names are release acp's, and the gateway chart
-renders no template to make them follow the release. Says what to set. In mode
-gateway the host and the token are required by validateMode already. A release
+renders no template to make them follow the release. Says what to set, all at
+once: the Secret names, the control plane host, the key set and the listener
+host. In mode gateway the host and the token are required by validateMode already. A release
 whose runtime Service name is over 63 characters is refused in both modes.
 */}}
 {{- define "acp.checkReleaseNames" -}}
@@ -263,8 +261,17 @@ whose runtime Service name is over 63 characters is refused in both modes.
 {{- if and $c.encryptionKeys.enabled (eq (toString $c.encryptionKeys.secretName) "acp-gateway-encryption-key") -}}
 {{- $set = append $set (printf "aigw.gateway.controller.encryptionKeys.secretName: %s-gateway-encryption-key" $svc) -}}
 {{- end -}}
+{{- $note := "" -}}
+{{- if and $full (hasPrefix "http://acp:" (include "acp.gatewayJwksUri" .)) -}}
+{{- $set = append $set (printf "aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers: [{issuer: acp, name: acp, jwks: {remote: {uri: http://%s:%d/auth/external/jwks.json, skipTlsVerify: false}}}]" $svc (int .Values.service.port)) -}}
+{{- $note = " A list replaces the default, so give ACP's whole keymanagers entry, not --set ...keymanagers[0].jwks.remote.uri, which drops its issuer and name." -}}
+{{- end -}}
+{{- /* With an own vhost the listener host is the vhost's, which acp.checkGateway names. */ -}}
+{{- if and $full (not .Values.aiGateway.defaultGateway.vhost) (eq (include "acp.gatewayHost" .) "acp-aigw-gateway-runtime") -}}
+{{- $set = append $set (printf "aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost: %s" $runtime) -}}
+{{- end -}}
 {{- if $set -}}
-{{- fail (printf "release name %q: the defaults in values.yaml are release acp's names. Set, in a values file: %s." $svc (join "; " $set)) -}}
+{{- fail (printf "release name %q: the defaults in values.yaml are release acp's names. Set, in a values file: %s.%s" $svc (join "; " $set) $note) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
