@@ -142,6 +142,28 @@ check "release acp: encryption key Secret" grep -q 'secretName: "\?acp-gateway-e
 check "release acp: hook writes the key and certificate Secrets" grep -q 'create_missing acp-gateway-encryption-key' <<<"$dflt"
 none "release acp: no release-name template text in an object" "$dflt" -F '.Release.Name'
 
+# --- the Secrets hook pulls the controller image the way the gateway chart does ---
+# With wso2.subscription.imagePullSecret set the gateway chart pulls its default images from the WSO2 registry,
+# with that Secret; the hook runs openssl in the controller image and has to do the same.
+first_image() { sed -n 's/^ *image: *"*\([^" ]*\)"*$/\1/p' <<<"$1" | head -n 1; }
+hook_image() { first_image "$(doc "$1" Job acp-gateway-secrets)"; }
+ctl_image() { first_image "$(doc "$1" Deployment acp-aigw-controller)"; }
+check "hook image: the controller's" test "$(hook_image "$dflt")" = "$(ctl_image "$dflt")"
+none "hook: no pull Secret without a subscription" "$(doc "$dflt" Job acp-gateway-secrets)" -e imagePullSecrets -e registry.wso2.com
+sub="$(helm template acp "$chart" --set aigw.wso2.subscription.imagePullSecret=wso2-creds)"
+dimg="$(ctl_image "$dflt")" # <repository>:<tag>, the chart's default
+dtag="${dimg##*:}"
+drepo="${dimg%:*}"
+check "subscription: the controller image is the WSO2 registry's" test "$(ctl_image "$sub")" = "registry.wso2.com/wso2-api-platform/${drepo##*/}:$dtag"
+check "subscription: the hook's controller image is the same" test "$(hook_image "$sub")" = "$(ctl_image "$sub")"
+check "subscription: the hook pulls with the subscription Secret" grep -q 'name: wso2-creds' <<<"$(doc "$sub" Job acp-gateway-secrets)"
+# A repository of your own is used as it is, by the chart and by the hook.
+for repo in registry.example.com/gw/controller "$drepo-custom"; do
+	own="$(helm template acp "$chart" --set aigw.wso2.subscription.imagePullSecret=wso2-creds --set "aigw.gateway.controller.image.repository=$repo")"
+	check "subscription: $repo is used as it is" test "$(ctl_image "$own")" = "$repo:$dtag"
+	check "subscription: the hook uses $repo too" test "$(hook_image "$own")" = "$(ctl_image "$own")"
+done
+
 # --- names follow the release ----------------------------------------------
 other="$(render other --namespace ns)"
 none "names: no acp-aigw" "$other" acp-aigw
@@ -214,6 +236,12 @@ check "another release without its key set is refused" grep -q 'jwks.remote.uri'
 # A list replaces the default, so the refusal asks for ACP's whole entry: the uri alone drops its issuer and name.
 check "another release: the refusal gives the whole entry" grep -q -F 'issuer: acp, name: acp' <<<"$out"
 check "another release: the refusal says a list replaces the default" grep -q -F 'list replaces the default' <<<"$out"
+# One refusal gives every setting the release name needs, so that it is not found one install at a time.
+for want in 'aigw.gateway.controller.controlPlane.host: other:9243' 'controlPlane.token.secretName: other-gateway-token' \
+	'tls.secret.name: other-gateway-listener-tls' 'encryptionKeys.secretName: other-gateway-encryption-key' \
+	'uri: http://other:8080/auth/external/jwks.json' 'mcpauth_v1.gatewayhost: other-aigw-gateway-runtime'; do
+	check "another release: the first refusal gives $want" grep -q -F "$want" <<<"$out"
+done
 refuses "API port drift: the refusal says a list replaces the default" 'list replaces the default' --set service.port=8000
 keymanager="$(awk '/^ *\[\[policy_configurations\.jwtauth_v1\.keymanagers\]\]/{s=1;next} /^ *\[/{s=0} s' <<<"$other")"
 check "another release: ACP's key manager keeps its issuer" grep -q 'issuer = "acp"' <<<"$keymanager"
@@ -310,17 +338,18 @@ refuses_gw "gateway mode: the default listener host is refused under another aig
 refuses_gw "gateway mode: verifies ACP's certificate" insecure_skip_verify --set aigw.gateway.config.controller.controlplane.insecure_skip_verify=true
 refuses_gw "gateway mode: needs the gateway" aigw.enabled --set aigw.enabled=false
 refuses_gw "gateway mode: no console Ingress" ingress.enabled --set ingress.enabled=true
-# The default Secret name is the bundled gateway's: an inline token written there would replace its token.
-refuses_gw "gateway mode: an inline registration token is not written to the default token Secret" controlPlane.token.secretName -f "$work/token.yaml" --set aigw.registrationToken=t
-check "gateway mode: an inline registration token with the release's own Secret name is fine" helm template gw "$chart" -n gw -f "$gwci" --set aigw.registrationToken=t >/dev/null
+# The token Secret is yours: nothing takes a token and writes it into a Job, where anyone who can read the Job sees it.
+# The hook only checks that the Secret is there.
+tok="$(helm template gw "$chart" -n gw -f "$gwci" --set aigw.registrationToken=tok-123-abc)"
+none "gateway mode: a token value is not rendered into any object" "$tok" -F tok-123-abc
+none "gateway mode: the hook does not write the token Secret" "$(doc "$tok" Job gw-gateway-secrets)" -e 'kubectl apply' -e 'dry-run' -e 'name: TOKEN'
+check "gateway mode: the hook checks the token Secret is there" grep -q 'if ! exists gw-token' <<<"$(doc "$tok" Job gw-gateway-secrets)"
 check "gateway mode: an explicit <release>-gateway-token Secret is fine" helm template gw "$chart" -n gw -f "$gwci" \
 	--set 'aigw.gateway.controller.controlPlane.token.secretName=gw-gateway-token' >/dev/null
 # The Service name limit holds in mode gateway too: the runtime Service is <release>-aigw-gateway-runtime.
 check "gateway mode: a release of 42 characters renders" helm template "$long" "$chart" -n gw -f "$gwci" >/dev/null
 out="$(helm template "$toolong43" "$chart" -n gw -f "$gwci" 2>&1 || true)"
 check "gateway mode: a release of 43 characters is refused for the Service name limit" grep -q 'over the 63 characters' <<<"$out"
-# In mode full the init Job writes the gateway's token Secret: aigw.registrationToken is for mode gateway.
-refuses "mode full: a registration token is refused" aigw.registrationToken --set aigw.registrationToken=t
 # In mode full the unverified hop is for this release's own Service only: any other host is verified.
 refuses "mode full: a control plane elsewhere is verified" insecure_skip_verify --set aigw.gateway.controller.controlPlane.host=other.example.com:9243
 check "mode full: a control plane elsewhere renders once it is verified" helm template acp "$chart" \
@@ -334,6 +363,20 @@ check "mode full: this release's Service by its cluster.local name is still unve
 	--set aigw.gateway.controller.controlPlane.host=acp.acp.svc.cluster.local:9243 >/dev/null
 refuses "mode full: a host that only starts with this release's full Service name is verified" insecure_skip_verify -n acp \
 	--set aigw.gateway.controller.controlPlane.host=acp.acp.svc.example.com:9243
+# In mode full the init Job writes <release>-gateway-token and the hook looks for the name the gateway reads: any other name
+# would leave the hook waiting for a Secret nobody writes. (The default of release acp is named with the other defaults.)
+refuses "mode full: a token Secret the init Job does not write is refused" acp-gateway-token \
+	--set aigw.gateway.controller.controlPlane.token.secretName=mine
+if out="$(render other --namespace ns --set aigw.gateway.controller.controlPlane.token.secretName=mine 2>&1)"; then
+	bad "mode full: another release: a token Secret the init Job does not write: rendered"
+else
+	ok
+fi
+check "mode full: another release: the refusal names the Secret the init Job writes" grep -q -F 'other-gateway-token' <<<"$out"
+check "mode full: the bundled gateway off: the token Secret name is not checked" helm template acp "$chart" \
+	--set aigw.enabled=false --set aigw.gateway.controller.controlPlane.token.secretName=mine >/dev/null
+check "gateway mode: any token Secret name is fine" helm template gw "$chart" -n gw -f "$gwci" \
+	--set aigw.gateway.controller.controlPlane.token.secretName=edge-token >/dev/null
 refuses "unknown mode" mode --set mode=nope
 # NOTES.txt is not part of helm template; a client-side dry run prints it without a cluster.
 notes="$(KUBECONFIG=/nonexistent helm install gw "$chart" -n gw -f "$gwci" --dry-run=client 2>&1)"

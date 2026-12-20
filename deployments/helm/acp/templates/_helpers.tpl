@@ -151,6 +151,22 @@ bundled gateway runtime's Service.
 {{- end -}}
 
 {{/*
+The image the gateway Secrets hook runs openssl in: the controller's. With
+aigw.wso2.subscription.imagePullSecret set, the gateway chart pulls its default
+controller image from registry.wso2.com/wso2-api-platform instead of ghcr.io, and so
+does the hook; a repository of your own is used as it is, by both.
+*/}}
+{{- define "acp.gatewayControllerImage" -}}
+{{- $img := .Values.aigw.gateway.controller.image -}}
+{{- $default := "ghcr.io/wso2/api-platform/ai-gateway-controller" -}}
+{{- if and (dig "wso2" "subscription" "imagePullSecret" "" .Values.aigw) (eq (toString $img.repository) $default) -}}
+{{- printf "registry.wso2.com/wso2-api-platform/ai-gateway-controller:%s" (toString $img.tag) -}}
+{{- else -}}
+{{- printf "%s:%s" $img.repository (toString $img.tag) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 What the gateway Secrets hook writes: the three Secret names, the token's key,
 the listener host, and whether the hook makes the listener certificate (the
 Secret is this release's own default name and the provider is secret).
@@ -189,10 +205,6 @@ set them; this says which and to what.
 {{- fail (printf "aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers[0].jwks.remote.uri is %q but service.port makes it http://%s:%d/auth/external/jwks.json: set them together. A list replaces the default, so set ACP's whole entry, issuer and name included, in a values file." $uri $svc (int .Values.service.port)) -}}
 {{- end -}}
 {{- if eq .Values.mode "full" -}}
-{{- /* The defaults in values.yaml are for the release name acp. */ -}}
-{{- if and (ne $svc "acp") (hasPrefix "http://acp:" $uri) -}}
-{{- fail (printf "release name %q: aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers[0].jwks.remote.uri still has the default for release acp. A list replaces the default, so set ACP's whole entry in a values file: {issuer: acp, name: acp, jwks: {remote: {uri: http://%s:%d/auth/external/jwks.json, skipTlsVerify: false}}}." $svc $svc (int .Values.service.port)) -}}
-{{- end -}}
 {{- /* Only the hop to this release's own Service is unverified (ACP's internal
        certificate is self-signed for localhost); a control plane anywhere else is verified.
        A host still at release acp's default is refused below by acp.checkReleaseNames, with the names to set. */ -}}
@@ -209,7 +221,8 @@ set them; this says which and to what.
 {{- if ne (include "acp.gatewayHost" .) $want -}}
 {{- if $vhost -}}
 {{- fail (printf "aiGateway.defaultGateway.vhost is %q: set aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost to %q, the host the bundled gateway's certificate is issued for." $vhost $want) -}}
-{{- else -}}
+{{- else if not (and (ne $svc "acp") (eq (include "acp.gatewayHost" .) "acp-aigw-gateway-runtime")) -}}
+{{- /* Still release acp's default: refused below by acp.checkReleaseNames, with the other names. */ -}}
 {{- fail (printf "release name %q: set aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost to %q, this release's gateway runtime Service." $svc $want) -}}
 {{- end -}}
 {{- end -}}
@@ -221,8 +234,9 @@ set them; this says which and to what.
 {{/*
 Refuses a release with another name than acp that leaves a gateway setting at its
 default in values.yaml: those names are release acp's, and the gateway chart
-renders no template to make them follow the release. Says what to set. In mode
-gateway the host and the token are required by validateMode already. A release
+renders no template to make them follow the release. Says what to set, all at
+once: the Secret names, the control plane host, the key set and the listener
+host. In mode gateway the host and the token are required by validateMode already. A release
 whose runtime Service name is over 63 characters is refused in both modes.
 */}}
 {{- define "acp.checkReleaseNames" -}}
@@ -247,8 +261,17 @@ whose runtime Service name is over 63 characters is refused in both modes.
 {{- if and $c.encryptionKeys.enabled (eq (toString $c.encryptionKeys.secretName) "acp-gateway-encryption-key") -}}
 {{- $set = append $set (printf "aigw.gateway.controller.encryptionKeys.secretName: %s-gateway-encryption-key" $svc) -}}
 {{- end -}}
+{{- $note := "" -}}
+{{- if and $full (hasPrefix "http://acp:" (include "acp.gatewayJwksUri" .)) -}}
+{{- $set = append $set (printf "aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers: [{issuer: acp, name: acp, jwks: {remote: {uri: http://%s:%d/auth/external/jwks.json, skipTlsVerify: false}}}]" $svc (int .Values.service.port)) -}}
+{{- $note = " A list replaces the default, so give ACP's whole keymanagers entry, not --set ...keymanagers[0].jwks.remote.uri, which drops its issuer and name." -}}
+{{- end -}}
+{{- /* With an own vhost the listener host is the vhost's, which acp.checkGateway names. */ -}}
+{{- if and $full (not .Values.aiGateway.defaultGateway.vhost) (eq (include "acp.gatewayHost" .) "acp-aigw-gateway-runtime") -}}
+{{- $set = append $set (printf "aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost: %s" $runtime) -}}
+{{- end -}}
 {{- if $set -}}
-{{- fail (printf "release name %q: the defaults in values.yaml are release acp's names. Set, in a values file: %s." $svc (join "; " $set)) -}}
+{{- fail (printf "release name %q: the defaults in values.yaml are release acp's names. Set, in a values file: %s.%s" $svc (join "; " $set) $note) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -263,8 +286,15 @@ unverified connection) are wrong.
 {{- if not (has .Values.mode (list "full" "gateway")) -}}
 {{- fail (printf "mode is %q: set full (ACP with the bundled gateway) or gateway (one gateway for an ACP elsewhere)." (toString .Values.mode)) -}}
 {{- end -}}
-{{- if and (eq .Values.mode "full") .Values.aigw.registrationToken -}}
-{{- fail "aigw.registrationToken is for mode gateway: in mode full the init Job writes the gateway's token Secret. Leave it empty." -}}
+{{- if and (eq .Values.mode "full") .Values.aigw.enabled -}}
+{{- /* The init Job writes <release>-gateway-token and the Secrets hook looks for the name the
+       gateway reads. The default of release acp is named with the other defaults, by
+       acp.checkReleaseNames. */ -}}
+{{- $token := toString .Values.aigw.gateway.controller.controlPlane.token.secretName -}}
+{{- $written := printf "%s-gateway-token" (include "acp.name" .) -}}
+{{- if and (ne $token $written) (ne $token "acp-gateway-token") -}}
+{{- fail (printf "aigw.gateway.controller.controlPlane.token.secretName is %q, but in mode full the init Job writes the gateway's token to %s and the gateway has to read that one: set it to %s." $token $written $written) -}}
+{{- end -}}
 {{- end -}}
 {{- if eq .Values.mode "gateway" -}}
 {{- if not .Values.aigw.enabled -}}
@@ -283,10 +313,9 @@ unverified connection) are wrong.
 {{- if eq (include "acp.gatewayHost" .) "acp-aigw-gateway-runtime" -}}
 {{- fail "aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost is required in mode gateway: the host name agents call the gateway at." -}}
 {{- end -}}
-{{- /* Still the default, the init Job's Secret of release acp: a token held there is
-       its token, and an inline one would be written over it. */ -}}
+{{- /* Still the default, the init Job's Secret of release acp: name the Secret you made. */ -}}
 {{- if eq (toString $c.controlPlane.token.secretName) "acp-gateway-token" -}}
-{{- fail "aigw.gateway.controller.controlPlane.token.secretName is required in mode gateway: the Secret that holds the token from the console, or that aigw.registrationToken is written to. Not acp-gateway-token, the bundled gateway's." -}}
+{{- fail "aigw.gateway.controller.controlPlane.token.secretName is required in mode gateway: the Secret that holds the token from the console. Not acp-gateway-token, the bundled gateway's." -}}
 {{- end -}}
 {{- /* A gateway connecting anywhere but this release's own Service verifies. */ -}}
 {{- if dig "controller" "controlplane" "insecure_skip_verify" false .Values.aigw.gateway.config -}}
