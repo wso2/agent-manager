@@ -84,7 +84,7 @@ if [ -d deployments/helm/acp ] || [ -d deployments/compose/gateway-standalone ];
         echo "  --set mode=gateway \\"
         echo "  -f gateway-values.yaml"
         echo '```'
-        echo "\`gateway-values.yaml\` points the gateway at your Agent Manager; \`helm show readme oci://${PREFIX}/agent-manager/helm-charts/${DIST} --version ${VERSION}\` has the full file under \"Run your own gateway\"."
+        echo "\`gateway-values.yaml\` points the gateway at your Agent Manager; \`helm show readme oci://${PREFIX}/agent-manager/helm-charts/${DIST} --version ${VERSION}\` has the full file under \"Bring your own gateway\"."
     fi
     if [ -d deployments/compose/gateway-standalone ]; then
         echo "With Docker, from the Compose bundle above:"

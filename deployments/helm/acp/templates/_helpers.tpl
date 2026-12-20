@@ -186,12 +186,12 @@ set them; this says which and to what.
 {{- end -}}
 {{- $uri := include "acp.gatewayJwksUri" . -}}
 {{- if and (hasPrefix (printf "http://%s:" $svc) $uri) (not (hasPrefix (printf "http://%s:%d/" $svc (int .Values.service.port)) $uri)) -}}
-{{- fail (printf "aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers[0].jwks.remote.uri is %q but service.port makes it http://%s:%d/auth/external/jwks.json: set them together" $uri $svc (int .Values.service.port)) -}}
+{{- fail (printf "aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers[0].jwks.remote.uri is %q but service.port makes it http://%s:%d/auth/external/jwks.json: set them together. A list replaces the default, so set ACP's whole entry, issuer and name included, in a values file." $uri $svc (int .Values.service.port)) -}}
 {{- end -}}
 {{- if eq .Values.mode "full" -}}
 {{- /* The defaults in values.yaml are for the release name acp. */ -}}
 {{- if and (ne $svc "acp") (hasPrefix "http://acp:" $uri) -}}
-{{- fail (printf "release name %q: aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers[0].jwks.remote.uri still has the default for release acp. Set it to http://%s:%d/auth/external/jwks.json." $svc $svc (int .Values.service.port)) -}}
+{{- fail (printf "release name %q: aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers[0].jwks.remote.uri still has the default for release acp. A list replaces the default, so set ACP's whole entry in a values file: {issuer: acp, name: acp, jwks: {remote: {uri: http://%s:%d/auth/external/jwks.json, skipTlsVerify: false}}}." $svc $svc (int .Values.service.port)) -}}
 {{- end -}}
 {{- $vhost := .Values.aiGateway.defaultGateway.vhost -}}
 {{- $want := include "acp.gatewayRuntimeName" . -}}

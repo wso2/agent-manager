@@ -171,6 +171,13 @@ one_value ports.yaml 'aigw:
 check "ports moved together" helm template acp "$chart" --set service.internalPort=9443 --set service.port=8000 -f "$work/ports.yaml" >/dev/null
 out="$(helm template other "$chart" 2>&1 || true)"
 check "another release without its key set is refused" grep -q 'jwks.remote.uri' <<<"$out"
+# A list replaces the default, so the refusal asks for ACP's whole entry: the uri alone drops its issuer and name.
+check "another release: the refusal gives the whole entry" grep -q -F 'issuer: acp, name: acp' <<<"$out"
+check "another release: the refusal says a list replaces the default" grep -q -F 'list replaces the default' <<<"$out"
+refuses "API port drift: the refusal says a list replaces the default" 'list replaces the default' --set service.port=8000
+keymanager="$(awk '/^ *\[\[policy_configurations\.jwtauth_v1\.keymanagers\]\]/{s=1;next} /^ *\[/{s=0} s' <<<"$other")"
+check "another release: ACP's key manager keeps its issuer" grep -q 'issuer = "acp"' <<<"$keymanager"
+check "another release: ACP's key manager keeps its name" grep -q 'name = "acp"' <<<"$keymanager"
 
 # --- the init Job writes only ACP's Secrets and the token --------
 init="$(doc "$other" Job other-init)"
@@ -249,6 +256,11 @@ refuses "unknown mode" mode --set mode=nope
 # NOTES.txt is not part of helm template; a client-side dry run prints it without a cluster.
 notes="$(KUBECONFIG=/nonexistent helm install gw "$chart" -n gw -f "$gwci" --dry-run=client 2>&1)"
 check "gateway mode: the notes name the Secrets the hook keeps" grep -q -F -- "The gw-gateway-encryption-key and gw-gateway-listener-tls Secrets stay after helm uninstall" <<<"$notes"
+
+# The release notes send readers to a README section by name: it has to exist.
+section="$(sed -n 's/.*has the full file under \\"\([^\\]*\)\\".*/\1/p' "$REPO_ROOT/.github/scripts/release-body.sh")"
+check "release notes: cite a README section" test -n "$section"
+check "release notes: the README section they cite exists" grep -q -x -F "## $section" "$chart/README.md"
 
 echo "test-acp-chart: $pass passed, $fail failed"
 test "$fail" -eq 0
