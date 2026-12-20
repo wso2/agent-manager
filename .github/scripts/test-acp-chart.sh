@@ -21,7 +21,7 @@
 # refuses.
 #
 # Needs helm and network access to the registry that holds the published
-# gateway chart. Builds the chart's dependencies (that chart) and changes
+# ai-gateway chart. Builds the chart's dependencies (that chart) and changes
 # nothing else. Runs from any directory.
 set -euo pipefail
 

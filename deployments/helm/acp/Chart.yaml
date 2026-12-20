@@ -20,8 +20,8 @@ dependencies:
   # gateway: the AI gateway chart api-platform publishes, pinned to one
   # release. aigw.enabled=false leaves it out once your own gateways connect.
   # Its own settings are the nested ones, aigw.gateway.* (README.md).
-  - name: gateway
-    version: 2026.11.29-r1
+  - name: ai-gateway
+    version: 2.0.0-alpha
     repository: oci://ghcr.io/wso2/api-platform/helm-charts
     alias: aigw
     condition: aigw.enabled

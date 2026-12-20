@@ -101,7 +101,7 @@ samples/insurance-support-agent/**/__pycache__/
 # External API-readiness tool output; re-assessed on every spec change.
 acp/modules/aigateway/api/api-reports/
 
-# Helm chart dependencies: the product chart's is the published gateway chart,
+# Helm chart dependencies: the product chart's is the published ai-gateway chart,
 # which `helm dependency update` fetches, writing Chart.lock; neither is committed.
 deployments/helm/*/charts/
 deployments/helm/*/Chart.lock

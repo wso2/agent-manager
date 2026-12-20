@@ -17,7 +17,7 @@
 
 # package-charts.sh — packages the Helm charts a release publishes: the
 # product chart (deployments/helm/acp) at the release version, bundling the
-# published gateway chart at the version Chart.yaml pins,
+# published ai-gateway chart at the version deployments/gateway-version pins,
 # and beside it the observability data plane's chart
 # (deployments/helm/observability-plane) at that version, where the tree has
 # it. The gateway chart is not published on its own: mode gateway of the
