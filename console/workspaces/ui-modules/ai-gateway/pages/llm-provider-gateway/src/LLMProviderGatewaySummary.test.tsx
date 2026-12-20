@@ -140,11 +140,11 @@ describe("LLMProviderGatewaySummary", () => {
     });
 
     it("creates a key named after the provider and shows it once", async () => {
-      hoisted.createKey.mutateAsync.mockResolvedValue({ apiKey: "amp-key-123" });
+      hoisted.createKey.mutateAsync.mockResolvedValue({ apiKey: "acp-key-123" });
       renderSummary(makeProvider({ context: "/openai", gateways: ["gw-1"] }));
       fireEvent.click(screen.getByRole("button", { name: "Generate API key" }));
 
-      expect(await screen.findByDisplayValue("amp-key-123")).toBeInTheDocument();
+      expect(await screen.findByDisplayValue("acp-key-123")).toBeInTheDocument();
       const call = hoisted.createKey.mutateAsync.mock.calls[0][0];
       expect(call.params).toEqual({ orgName: "acme", providerId: "p-1" });
       expect(call.body.name).toMatch(/^provider-openai-prod-[a-z0-9]+$/);

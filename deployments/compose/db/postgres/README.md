@@ -1,19 +1,19 @@
 # PostgreSQL schema
 
-Agent Manager uses SQLite by default and creates its tables itself. On PostgreSQL it never creates or changes tables: you create them from [`schema.sql`](schema.sql), and Agent Manager connects with a login that only reads and writes data. At startup it checks that the database matches its build, and refuses to start if it doesn't.
+ACP uses SQLite by default and creates its tables itself. On PostgreSQL it never creates or changes tables: you create them from [`schema.sql`](schema.sql), and ACP connects with a login that only reads and writes data. At startup it checks that the database matches its build, and refuses to start if it doesn't.
 
-`schema.sql` is generated from Agent Manager's migrations. Don't edit it.
+`schema.sql` is generated from ACP's migrations. Don't edit it.
 
 ## Create the database
 
 1. Create the role that will own the tables, and the database, owned by that role:
 
    ```sql
-   CREATE ROLE amp_owner LOGIN PASSWORD '...';
-   CREATE DATABASE agent_manager OWNER amp_owner;
+   CREATE ROLE acp_owner LOGIN PASSWORD '...';
+   CREATE DATABASE agent_manager OWNER acp_owner;
    ```
 
-   On PostgreSQL 15 and later, the database's owner owns its `public` schema, so it can create the tables there. If the database already exists under another role, or the tables go in another schema, grant the owner `USAGE, CREATE` on that schema instead. Agent Manager's login never gets `CREATE`.
+   On PostgreSQL 15 and later, the database's owner owns its `public` schema, so it can create the tables there. If the database already exists under another role, or the tables go in another schema, grant the owner `USAGE, CREATE` on that schema instead. ACP's login never gets `CREATE`.
 2. Apply `schema.sql` as that role, to the empty database:
 
    ```bash
@@ -22,38 +22,38 @@ Agent Manager uses SQLite by default and creates its tables itself. On PostgreSQ
 
    The file is one transaction. If it fails, nothing is left behind and you can run it again. It fails on a database that already has the tables.
 
-3. Give Agent Manager's login its privileges (below), unless it is the role that applied the file.
+3. Give ACP's login its privileges (below), unless it is the role that applied the file.
 
-## Agent Manager's login
+## ACP's login
 
-Agent Manager needs these privileges, and no others:
+ACP needs these privileges, and no others:
 
 - `USAGE` on the schema the tables are in.
 - `SELECT, INSERT, UPDATE, DELETE, TRUNCATE` on those tables.
 
-The recommended setup is a separate owner: a DBA applies the file, and Agent Manager's login gets only the privileges above. For example, with tables in `public`:
+The recommended setup is a separate owner: a DBA applies the file, and ACP's login gets only the privileges above. For example, with tables in `public`:
 
 ```sql
-GRANT USAGE ON SCHEMA public TO amp_app;
-GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public TO amp_app;
+GRANT USAGE ON SCHEMA public TO acp_app;
+GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public TO acp_app;
 ```
 
-Check that Agent Manager's login has no `CREATE` privilege from anywhere, including grants to `PUBLIC`. Both columns must be `false`:
+Check that ACP's login has no `CREATE` privilege from anywhere, including grants to `PUBLIC`. Both columns must be `false`:
 
 ```sql
-SELECT has_schema_privilege('amp_app', 'public', 'CREATE'),
-       has_database_privilege('amp_app', 'agent_manager', 'CREATE');
+SELECT has_schema_privilege('acp_app', 'public', 'CREATE'),
+       has_database_privilege('acp_app', 'agent_manager', 'CREATE');
 ```
 
-For a development database you can instead apply `schema.sql` with Agent Manager's own login, which then needs no grants. That login owns the tables and can change the schema, so it fails this check; don't use it in production.
+For a development database you can instead apply `schema.sql` with ACP's own login, which then needs no grants. That login owns the tables and can change the schema, so it fails this check; don't use it in production.
 
 A database first created on PostgreSQL 14 or earlier may still grant `CREATE` on `public` to `PUBLIC`. Revoke it (`REVOKE CREATE ON SCHEMA public FROM PUBLIC`) or put the tables in a schema of their own.
 
-Tables are created unqualified, in the first schema of the applying role's `search_path` (`public` by default). Agent Manager finds them through its own login's `search_path`, so both must resolve to the same schema. To use another schema, set it for both roles, for example `ALTER ROLE amp_app SET search_path = amp`.
+Tables are created unqualified, in the first schema of the applying role's `search_path` (`public` by default). ACP finds them through its own login's `search_path`, so both must resolve to the same schema. To use another schema, set it for both roles, for example `ALTER ROLE acp_app SET search_path = acp`.
 
-## Configure Agent Manager
+## Configure ACP
 
-Set the `db:` block in `amp.yaml` (or the matching `DB_*` environment variables):
+Set the `db:` block in `config.yaml` (or the matching `DB_*` environment variables):
 
 ```yaml
 db:
@@ -61,28 +61,28 @@ db:
   host: db.example.internal
   port: 5432
   name: agent_manager
-  user: amp_app
-  password: "${file:/run/secrets/amp-db-password}"
+  user: acp_app
+  password: "${file:/run/secrets/acp-db-password}"
   ssl_mode: verify-full
-  ssl_root_cert: /etc/amp/db-ca.pem   # or "system"
+  ssl_root_cert: /etc/acp/db-ca.pem   # or "system"
 ```
 
 `host`, `name`, `user` and `password` are required. The configuration reference lists the pool and timeout settings.
 
-A `${file:...}` path is read inside the container, so the file must exist there. With Docker Compose, mount it read-only into both services that read `amp.yaml`, `amp-init` and `amp-api`, for example in a `docker-compose.override.yml` next to `docker-compose.yml`:
+A `${file:...}` path is read inside the container, so the file must exist there. With Docker Compose, mount it read-only into both services that read `config.yaml`, `acp-init` and `acp`, for example in a `docker-compose.override.yml` next to `docker-compose.yml`:
 
 ```yaml
 services:
-  amp-init:
+  acp-init:
     volumes:
-      - ./secrets/amp-db-password:/run/secrets/amp-db-password:ro
-  amp-api:
+      - ./secrets/acp-db-password:/run/secrets/acp-db-password:ro
+  acp:
     volumes:
-      - ./secrets/amp-db-password:/run/secrets/amp-db-password:ro
+      - ./secrets/acp-db-password:/run/secrets/acp-db-password:ro
 ```
 
-Or leave `password` out of `amp.yaml` and set `DB_PASSWORD` in the `amp-api` environment instead.
+Or leave `password` out of `config.yaml` and set `DB_PASSWORD` in the `acp` environment instead.
 
 ## Upgrades
 
-A release that changes the schema says in its release notes what to apply to an existing database. Apply it before starting the new version: Agent Manager refuses to start against a database whose schema doesn't match its build.
+A release that changes the schema says in its release notes what to apply to an existing database. Apply it before starting the new version: ACP refuses to start against a database whose schema doesn't match its build.

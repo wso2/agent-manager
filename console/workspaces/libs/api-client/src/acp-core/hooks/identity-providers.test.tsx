@@ -56,7 +56,7 @@ vi.mock("../apis/identity-providers", async (importOriginal) => ({
 import * as hooks from "./identity-providers";
 
 const doc = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "IdentityProvider",
   metadata: { name: "prod", creationTimestamp: "2026-01-01T00:00:00Z" },
   spec: { displayName: "Prod", type: "provision", tokenEndpoint: "https://idp.example.com/token" },

@@ -1,45 +1,45 @@
-# Builds the Agent Manager images from this checkout instead of pulling them.
+# Builds the ACP images from this checkout instead of pulling them.
 # `make up` and `make dev-up` add this file; the release bundle leaves it out.
 
 services:
   # One image for the API and the console: the console is built into the
-  # binary from ../../console. amp-init runs the same image, so it is built
+  # binary from ../../console. acp-init runs the same image, so it is built
   # once, here.
-  amp-api:
+  acp:
     build:
-      context: ../../agent-manager-service
+      context: ../../acp
       additional_contexts:
         console-src: ../../console
     # Waits for the scanner image below when Shadow AI Discovery is on, so
     # `up --wait` takes that container's exit as done, not as a failure.
     depends_on:
-      amp-agent-discovery-scanner:
+      agent-discovery-scanner:
         condition: service_completed_successfully
         required: false
-  amp-init:
-    # Built by amp-api above; never pulled.
+  acp-init:
+    # Built by acp above; never pulled.
     pull_policy: never
 
   # The observability data plane's image, built once, here; the credential
-  # step runs the amp image amp-api builds.
+  # step runs the acp image acp builds.
   observability-init:
     build:
-      context: ../../agent-manager-service
-      dockerfile: cmd/amp-observability/Dockerfile
+      context: ../../acp
+      dockerfile: cmd/observability-controller/Dockerfile
   observability-migrate:
     pull_policy: never
-  observability-query:
+  observability-controller:
     pull_policy: never
   observability-credential:
     pull_policy: never
 
-  # Shadow AI Discovery's scanner image, amp-agent-discovery-scanner:dev, built
-  # from ../../shadow-agent-runner, so the scan command the console shows runs
+  # Shadow AI Discovery's scanner image, agent-discovery-scanner:dev, built
+  # from ../../agent-discovery-scanner, so the scan command the console shows runs
   # this checkout's scanner. An admin runs that command by hand; Compose only
   # builds the image. Started with the stack, it prints its help and exits.
-  amp-agent-discovery-scanner:
+  agent-discovery-scanner:
     build:
-      context: ../../shadow-agent-runner
-    image: amp-agent-discovery-scanner:dev
+      context: ../../agent-discovery-scanner
+    image: agent-discovery-scanner:dev
     profiles: [shadow-ai-discovery]
     network_mode: none

@@ -28,7 +28,7 @@ import (
 )
 
 // Client is the full-privilege API client, the org admin of these journeys.
-var Client *framework.AMPClient
+var Client *framework.ACPClient
 
 // Cfg is the shared test configuration.
 var Cfg *framework.Config
@@ -47,7 +47,7 @@ var _ = BeforeSuite(func(ctx context.Context) {
 	Cfg = framework.LoadConfig()
 	framework.WaitForAPIReady(Cfg)
 	var err error
-	Client, err = framework.NewAMPClientWithContext(ctx, Cfg)
+	Client, err = framework.NewACPClientWithContext(ctx, Cfg)
 	Expect(err).NotTo(HaveOccurred(), "failed to create API client")
 	Provisioner, err = framework.NewPersonaProvisioner(ctx, Cfg)
 	Expect(err).NotTo(HaveOccurred(), "failed to reach ThunderID's admin API")

@@ -59,8 +59,8 @@ import {
 
 const m = vi.mocked(api);
 const doc = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "AgentMcpConfig" as const,
-  metadata: { name: "cfg", annotations: { "ai-control-plane.choreolabs.com/project-id": "p" }, uid: "c1" }, spec: { description: "d" },
+  apiVersion: "acp.choreolabs.com/v1", kind: "AgentMcpConfig" as const,
+  metadata: { name: "cfg", annotations: { "acp.choreolabs.com/project-id": "p" }, uid: "c1" }, spec: { description: "d" },
 };
 const docPage = { count: 1, list: [doc], pagination: { count: 1, offset: 0, limit: 20 } };
 

@@ -49,6 +49,8 @@ export interface ModuleRequiredDialogProps {
   docsPath?: string;
   /** Why the module's pages are missing. Defaults to "not-enabled". */
   reason?: ModuleRequiredReason;
+  /** The sentence under the title, in place of the one `reason` gives. */
+  text?: string;
   /** Which of `adds` the user chose, to make it stand out. Defaults to `itemLabel`. */
   highlight?: string;
   onClose: () => void;
@@ -67,7 +69,7 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
   useEffect(() => {
     if (open) lastShown.current = props;
   });
-  const { itemLabel, module, adds, docsPath, reason = "not-enabled", highlight } =
+  const { itemLabel, module, adds, docsPath, reason = "not-enabled", text, highlight } =
     open ? props : lastShown.current;
   const { onClose } = props;
   const docsLabel = moduleDocsLabel(reason, module);
@@ -160,7 +162,7 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
           <Typography variant="body1" color="text.secondary">
             {/* A module an org admin turns on would instead point to the org's Settings
                 page (see PluginNavRequirement). */}
-            {moduleRequiredText(reason, module, itemLabel)}
+            {text ?? moduleRequiredText(reason, module, itemLabel)}
           </Typography>
         </Stack>
 

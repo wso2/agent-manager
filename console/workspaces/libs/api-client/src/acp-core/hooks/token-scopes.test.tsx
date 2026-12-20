@@ -48,9 +48,9 @@ async function scopes() {
 
 describe("useTokenScopes", () => {
   it("splits the token's scope claim into a set", async () => {
-    ui.auth = { userInfo: { scope: "openid  amp:events:read amp:events:write" }, isLoadingAccessToken: false };
+    ui.auth = { userInfo: { scope: "openid  acp:events:read acp:events:write" }, isLoadingAccessToken: false };
     const result = await scopes();
-    expect([...result.scopes]).toEqual(["openid", "amp:events:read", "amp:events:write"]);
+    expect([...result.scopes]).toEqual(["openid", "acp:events:read", "acp:events:write"]);
     expect(result).toMatchObject({ enforced: true, resolved: true });
   });
 
@@ -78,10 +78,10 @@ describe("useCanReadOrgEvents", () => {
     ui.auth = { userInfo: { scope: "openid" }, isLoadingAccessToken: false };
     expect(await canRead()).toBe(false);
     rendered?.unmount();
-    ui.auth = { userInfo: { scope: "openid amp:events:read" }, isLoadingAccessToken: false };
+    ui.auth = { userInfo: { scope: "openid acp:events:read" }, isLoadingAccessToken: false };
     expect(await canRead()).toBe(true);
     rendered?.unmount();
-    ui.auth = { userInfo: { scope: "amp:events:manage" }, isLoadingAccessToken: false };
+    ui.auth = { userInfo: { scope: "acp:events:manage" }, isLoadingAccessToken: false };
     expect(await canRead()).toBe(true);
   });
 

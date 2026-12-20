@@ -64,7 +64,7 @@ import {
 } from "./monitors";
 
 const MONITOR = { orgName: "default", projName: "shop", agentName: "bot", monitorName: "tone" };
-// The monitor as runs and scores are read: by the IDs Agent Manager's monitor carries.
+// The monitor as runs and scores are read: by the IDs ACP's monitor carries.
 const READ = { orgName: "default", projName: "shop", agentId: "a-1", monitorId: "m-1" };
 const SCOPE = { organization: "default", project: "shop", agentId: "a-1" };
 const WINDOW = { startTime: "2026-12-01T00:00:00Z", endTime: "2026-12-02T00:00:00Z" };
@@ -77,7 +77,7 @@ afterEach(() => {
 });
 
 describe("monitor score hooks", () => {
-  it("read a monitor's scores by its IDs, asking Agent Manager for no monitor", async () => {
+  it("read a monitor's scores by its IDs, asking ACP for no monitor", async () => {
     api.getMonitorScores.mockResolvedValue({ monitorId: "m-1", evaluators: [] });
     const r = await renderHook(() => useMonitorScores(READ, WINDOW));
     rendered = r;
@@ -150,7 +150,7 @@ describe("monitor and run hooks", () => {
     expect(api.listMonitors).not.toHaveBeenCalled();
   });
 
-  it("list a monitor's runs from observability-query by its ID", async () => {
+  it("list a monitor's runs from observability-controller by its ID", async () => {
     api.listMonitorRuns.mockResolvedValue({ runs: [], total: 0 });
     const r = await renderHook(() => useListMonitorRuns(READ, { limit: 1 }));
     rendered = r;
@@ -173,7 +173,7 @@ describe("monitor and run hooks", () => {
     expect(api.getMonitorRun).not.toHaveBeenCalled();
   });
 
-  it("rerun a run through amp-api with the user's token", async () => {
+  it("rerun a run through acp with the user's token", async () => {
     api.rerunMonitor.mockResolvedValue(undefined);
     const r = await renderHook(() => useRerunMonitor());
     rendered = r;
@@ -207,9 +207,9 @@ describe("monitor and run hooks", () => {
   });
 });
 
-describe("while observability-query doesn't answer", () => {
+describe("while observability-controller doesn't answer", () => {
   const noAnswer = () =>
-    Object.assign(new Error("observability-query is not reachable"), { unreachable: true });
+    Object.assign(new Error("observability-controller is not reachable"), { unreachable: true });
 
   it("keep a run or score query quiet, as the page says it once", async () => {
     api.listMonitorRuns.mockRejectedValue(noAnswer());
@@ -234,7 +234,7 @@ describe("while observability-query doesn't answer", () => {
     expect(ui.pushSnackBar).toHaveBeenCalledTimes(1);
   });
 
-  it("report an Agent Manager lookup that fails before the call, not as the plane", async () => {
+  it("report an ACP lookup that fails before the call, not as the plane", async () => {
     reader.mockRejectedValue(Object.assign(new Error("HTTP error! status: 503"), { status: 503 }));
     api.listMonitorRuns.mockImplementation(async (_id: string, _q: unknown, using: () => unknown) =>
       using(),
@@ -246,7 +246,7 @@ describe("while observability-query doesn't answer", () => {
     expect(ui.pushSnackBar).toHaveBeenCalledTimes(1);
   });
 
-  it("create and change a monitor through Agent Manager alone", async () => {
+  it("create and change a monitor through ACP alone", async () => {
     reader.mockRejectedValue(noAnswer());
     api.createMonitor.mockResolvedValue({ id: "m-2", name: "help" });
     api.updateMonitor.mockResolvedValue({ id: "m-1", name: "tone" });

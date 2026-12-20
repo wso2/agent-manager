@@ -98,6 +98,7 @@ import { MCPServerDisplay } from "./Configure/subComponents/MCPServerDisplay";
 import { MCPProxyAPIKeysSection } from "./Configure/subComponents/MCPProxyAPIKeysSection";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { CONFIGURE_TAB_PARAM } from "./configureTabs";
+import { mcpInitializeCurl } from "./mcpCurl";
 import { subscriptionKeyCurlLine, subscriptionKeyHeaderOf } from "./subscriptionKey";
 
 type AuthInfoEntry = {
@@ -133,10 +134,10 @@ function buildAgentIDPythonSnippet(urlEnvVar: string): string {
     "",
     "# 2. Request a token using the injected AgentID credentials, scoped to",
     "# this specific tool via the resource parameter.",
-    'client_id = os.environ["AMP_AGENTID_CLIENT_ID"]',
-    'client_secret = os.environ["AMP_AGENTID_CLIENT_SECRET"]',
-    'token_endpoint = os.environ["AMP_AGENTID_TOKEN_ENDPOINT"]',
-    'scopes = os.environ["AMP_AGENTID_SCOPES"]',
+    'client_id = os.environ["ACP_AGENTID_CLIENT_ID"]',
+    'client_secret = os.environ["ACP_AGENTID_CLIENT_SECRET"]',
+    'token_endpoint = os.environ["ACP_AGENTID_TOKEN_ENDPOINT"]',
+    'scopes = os.environ["ACP_AGENTID_SCOPES"]',
     "",
     "token_response = requests.post(",
     "    token_endpoint,",
@@ -206,7 +207,7 @@ const ConnectIdentityCredentials: React.FC<{
   const {
     binding, provisioned, isLoading, isError, error, revealed, isRegenerating, regenerate,
   } = useAgentIdentityCredentials({ orgId, projectId, agentId, envId });
-  // The regenerate route is authorized by amp:agent:update, not an agent-identity scope.
+  // The regenerate route is authorized by acp:agent:update, not an agent-identity scope.
   const { canWrite } = useResourceAccess("agent");
 
   if (isLoading || isError) {
@@ -854,11 +855,10 @@ export const ViewMCPServerComponent = () => {
               authInfoByEnv?.[selectedEnvName] ?? providerConfig.authInfo;
             const headerName = apiKeyHeaderName || authEntry?.name || "api-key";
             const headerValue = authEntry?.value || "<api-key>";
-            const curlCode = [
-              `curl -N ${providerConfig.url || "<endpoint-url>"}`,
+            const curlCode = mcpInitializeCurl(providerConfig.url, [
               `  --header "${headerName}: ${headerValue}"`,
               ...(subscriptionHeader ? [subscriptionKeyCurlLine(subscriptionHeader)] : []),
-            ].join(" \\\n");
+            ]);
             return (
               <Stack spacing={3}>
                 {authEntry?.value ? (
@@ -952,10 +952,10 @@ export const ViewMCPServerComponent = () => {
                 <Form.Subheader>Example cURL</Form.Subheader>
                 <CommandBlock
                   copyLabel="cURL command"
-                  display={[
-                    `curl -N ${providerConfig.url || "<endpoint-url>"}`,
-                    ...(subscriptionHeader ? [subscriptionKeyCurlLine(subscriptionHeader)] : []),
-                  ].join(" \\\n")}
+                  display={mcpInitializeCurl(
+                    providerConfig.url,
+                    subscriptionHeader ? [subscriptionKeyCurlLine(subscriptionHeader)] : [],
+                  )}
                   language="bash"
                   analyticsId="mcp-curl"
                 />

@@ -65,7 +65,7 @@ function targetReady(t: EventTargetParams): boolean {
 
 /**
  * Whether the deployment delivers platform events (runs an event bus). The
- * service decides, through GET /api/v1/config; the console has no flag of
+ * service decides, through GET /api/v2/config; the console has no flag of
  * its own.
  */
 export function useEventsEnabled(): boolean {
@@ -95,7 +95,7 @@ export function useDestinationKinds(orgName: string | undefined) {
   });
 }
 
-/** Hook to list the organization's destinations. Needs amp:events:read. */
+/** Hook to list the organization's destinations. Needs acp:events:read. */
 export function useListEventDestinations(orgName: string | undefined, enabled = true) {
   const { getToken } = useAuthHooks();
   return useApiQuery<EventDestinationListResponse>({

@@ -15,7 +15,7 @@ import sys
 from er_gen import parse
 
 SRC = os.path.dirname(os.path.abspath(__file__))
-SVC = os.path.join(sys.argv[1], "agent-manager-service")
+SVC = os.path.join(sys.argv[1], "acp")
 
 files = sorted(glob.glob(os.path.join(SVC, "db_migrations/schema/*.yaml"))
                + glob.glob(os.path.join(SVC, "modules/*/schema/*.yaml")))

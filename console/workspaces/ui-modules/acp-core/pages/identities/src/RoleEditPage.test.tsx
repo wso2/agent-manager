@@ -49,7 +49,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   }),
   useAllUsers: () => ({ data: { users: hoisted.allUsers }, isLoading: false }),
   useAllGroups: () => ({ data: { groups: hoisted.allGroups }, isLoading: false }),
-  useListAMPPermissions: () => ({
+  useListACPPermissions: () => ({
     data: { permissions: hoisted.catalog, resourceServerId: "rs-1" },
     isLoading: false,
   }),

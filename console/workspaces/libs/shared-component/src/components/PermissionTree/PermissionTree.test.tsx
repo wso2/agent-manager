@@ -26,10 +26,10 @@ const renderWithTheme = (component: React.ReactElement) =>
   render(<ThemeProvider theme={createTheme()}>{component}</ThemeProvider>);
 
 const CATALOG: PermissionTreeItem[] = [
-  { id: "amp:monitor", path: ["amp", "monitor"] },
-  { id: "amp:role", path: ["amp", "role"] },
-  { id: "amp:catalog", path: ["amp", "catalog"] },
-  { id: "amp:catalog:read", path: ["amp", "catalog", "read"] },
+  { id: "acp:monitor", path: ["acp", "monitor"] },
+  { id: "acp:role", path: ["acp", "role"] },
+  { id: "acp:catalog", path: ["acp", "catalog"] },
+  { id: "acp:catalog:read", path: ["acp", "catalog", "read"] },
 ];
 
 // Controlled wrapper so onChange results actually flow back into selectedIds,
@@ -62,14 +62,14 @@ describe("PermissionTree", () => {
     renderWithTheme(<ControlledTree items={CATALOG} initialSelected={[]} />);
     expect(screen.getByText("Monitor")).toBeInTheDocument();
     expect(screen.getByText("Catalog")).toBeInTheDocument();
-    expect(screen.getByText("amp:monitor")).toBeInTheDocument();
+    expect(screen.getByText("acp:monitor")).toBeInTheDocument();
     // "read" is collapsed under "Catalog" until expanded.
-    expect(screen.queryByText("amp:catalog:read")).not.toBeInTheDocument();
+    expect(screen.queryByText("acp:catalog:read")).not.toBeInTheDocument();
   });
 
   it("shows a leaf as checked when its exact id is selected", () => {
     renderWithTheme(
-      <ControlledTree items={CATALOG} initialSelected={["amp:monitor"]} />,
+      <ControlledTree items={CATALOG} initialSelected={["acp:monitor"]} />,
     );
     expect(getCheckbox("Monitor")).toBeChecked();
     expect(getCheckbox("Role")).not.toBeChecked();
@@ -79,7 +79,7 @@ describe("PermissionTree", () => {
     renderWithTheme(
       <ControlledTree
         items={CATALOG}
-        initialSelected={["amp:catalog:read"]}
+        initialSelected={["acp:catalog:read"]}
       />,
     );
     // MUI's own marker, and the native property assistive technology reads.
@@ -93,7 +93,7 @@ describe("PermissionTree", () => {
     renderWithTheme(
       <ControlledTree
         items={CATALOG}
-        initialSelected={["amp:catalog", "amp:catalog:read"]}
+        initialSelected={["acp:catalog", "acp:catalog:read"]}
       />,
     );
     const catalogCheckbox = getCheckbox("Catalog") as HTMLInputElement;
@@ -104,9 +104,9 @@ describe("PermissionTree", () => {
 
   it("expands a group via the chevron to reveal its children", () => {
     renderWithTheme(<ControlledTree items={CATALOG} initialSelected={[]} />);
-    expect(screen.queryByText("amp:catalog:read")).not.toBeInTheDocument();
+    expect(screen.queryByText("acp:catalog:read")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Expand/i }));
-    expect(screen.getByText("amp:catalog:read")).toBeInTheDocument();
+    expect(screen.getByText("acp:catalog:read")).toBeInTheDocument();
   });
 
   it("cascades a parent checkbox click to select its own scope plus all descendants", () => {
@@ -120,7 +120,7 @@ describe("PermissionTree", () => {
     );
     fireEvent.click(getCheckbox("Catalog"));
     expect(onChangeSpy).toHaveBeenCalledWith(
-      expect.arrayContaining(["amp:catalog", "amp:catalog:read"]),
+      expect.arrayContaining(["acp:catalog", "acp:catalog:read"]),
     );
     expect(getCheckbox("Catalog")).toBeChecked();
   });
@@ -130,17 +130,17 @@ describe("PermissionTree", () => {
     renderWithTheme(
       <ControlledTree
         items={CATALOG}
-        initialSelected={["amp:catalog", "amp:catalog:read", "amp:monitor"]}
+        initialSelected={["acp:catalog", "acp:catalog:read", "acp:monitor"]}
         onChangeSpy={onChangeSpy}
       />,
     );
     fireEvent.click(getCheckbox("Catalog"));
-    expect(onChangeSpy).toHaveBeenCalledWith(["amp:monitor"]);
+    expect(onChangeSpy).toHaveBeenCalledWith(["acp:monitor"]);
   });
 
   it("disables all checkboxes in read-only mode", () => {
     renderWithTheme(
-      <ControlledTree items={CATALOG} initialSelected={["amp:monitor"]} readOnly />,
+      <ControlledTree items={CATALOG} initialSelected={["acp:monitor"]} readOnly />,
     );
     expect(getCheckbox("Monitor")).toBeDisabled();
     expect(getCheckbox("Role")).toBeDisabled();
@@ -161,13 +161,13 @@ describe("PermissionTree", () => {
     renderWithTheme(
       <ControlledTree
         items={CATALOG}
-        initialSelected={["amp:catalog:write:legacy"]}
+        initialSelected={["acp:catalog:write:legacy"]}
         onChangeSpy={onChangeSpy}
       />,
     );
     fireEvent.click(getCheckbox("Monitor"));
     const nextSelected = onChangeSpy.mock.calls[0][0] as string[];
-    expect(nextSelected).toContain("amp:catalog:write:legacy");
-    expect(nextSelected).toContain("amp:monitor");
+    expect(nextSelected).toContain("acp:catalog:write:legacy");
+    expect(nextSelected).toContain("acp:monitor");
   });
 });

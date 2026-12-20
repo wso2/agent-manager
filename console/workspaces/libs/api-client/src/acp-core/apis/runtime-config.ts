@@ -31,7 +31,7 @@ const CONFIG_FETCH_TIMEOUT_MS = 5000;
  * host on gateway deployments), else falls back to apiBaseUrl (direct
  * deployments with no gateway). Trailing slashes are stripped so httpGET's
  * `${baseUrl}${context}` join yields exactly one separator rather than
- * "…//api/v1/config".
+ * "…//api/v2/config".
  */
 export async function getRuntimeConfig(): Promise<ConfigResponse> {
   const baseUrl = (

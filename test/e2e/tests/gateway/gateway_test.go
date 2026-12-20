@@ -36,9 +36,9 @@ import (
 
 // internalStatus calls the gateway-facing internal API with a gateway token,
 // the channel a gateway itself uses. It returns 0 when that API isn't
-// reachable from here (AMP_INTERNAL_BASE_URL, default https://localhost:9243).
+// reachable from here (ACP_INTERNAL_BASE_URL, default https://localhost:9243).
 func internalStatus(token string) int {
-	base := os.Getenv("AMP_INTERNAL_BASE_URL")
+	base := os.Getenv("ACP_INTERNAL_BASE_URL")
 	if base == "" {
 		base = "https://localhost:9243"
 	}
@@ -59,7 +59,7 @@ func internalStatus(token string) int {
 // gatewayDoc is a self-hosted Gateway document; the server places it in the organization's default environment.
 func gatewayDoc(name, displayName, hosting string) framework.Obj {
 	return framework.Obj{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Gateway",
+		"apiVersion": "acp.choreolabs.com/v1", "kind": "Gateway",
 		"metadata": framework.Obj{"name": name},
 		"spec": framework.Obj{
 			"displayName": displayName, "hosting": hosting, "type": "EGRESS",
@@ -104,7 +104,7 @@ var _ = Describe("Self-hosted gateway", Label("gateway"), Ordered, func() {
 		name = "e2e-test-shgw-" + suffix
 		providerName = framework.E2ELLMProviderPrefix + "gw-" + suffix
 		DeferCleanup(func() {
-			framework.Send(Default, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil)
+			framework.Send(Default, Client, http.MethodDelete, "/api/v2/llm-providers/"+providerName, nil)
 			if name != "" {
 				framework.Send(Default, Client, http.MethodDelete, gw("/%s", name), nil)
 			}
@@ -138,7 +138,7 @@ var _ = Describe("Self-hosted gateway", Label("gateway"), Ordered, func() {
 
 		framework.Call(Default, Client, http.MethodGet, gw("/%s/health", name), nil, http.StatusOK)
 		framework.CallObj(Default, Client, http.MethodGet, gw("/status"), nil, http.StatusOK)
-		framework.Call(Default, Client, http.MethodGet, "/api/v1/platform/gateways/failure-summary", nil, http.StatusOK)
+		framework.Call(Default, Client, http.MethodGet, "/api/v2/platform/gateways/failure-summary", nil, http.StatusOK)
 	})
 
 	It("issues a token the gateway can call the platform with, until it's revoked", func() {
@@ -152,7 +152,7 @@ var _ = Describe("Self-hosted gateway", Label("gateway"), Ordered, func() {
 
 		status := internalStatus(token)
 		if status == 0 {
-			Skip("the internal API isn't reachable from here; set AMP_INTERNAL_BASE_URL")
+			Skip("the internal API isn't reachable from here; set ACP_INTERNAL_BASE_URL")
 		}
 		Expect(status).To(Equal(http.StatusOK))
 		Expect(internalStatus("not-a-token")).To(Equal(http.StatusUnauthorized))
@@ -172,7 +172,7 @@ var _ = Describe("Self-hosted gateway", Label("gateway"), Ordered, func() {
 		}, name)
 		deps := func() []framework.Obj {
 			return framework.CallJSON[[]framework.Obj](Default, Client, http.MethodGet,
-				"/api/v1/llm-providers/"+prov.Metadata.UID+"/deployments", nil, http.StatusOK)
+				"/api/v2/llm-providers/"+prov.Metadata.UID+"/deployments", nil, http.StatusOK)
 		}
 		var depID string
 		for _, d := range deps() {
@@ -191,7 +191,7 @@ var _ = Describe("Self-hosted gateway", Label("gateway"), Ordered, func() {
 		t := framework.CallObj(Default, Client, http.MethodPost, gw("/%s/tokens", name), framework.Obj{}, http.StatusCreated)
 		// The gateway never connected, so an undeploy would never be acknowledged;
 		// deleting the provider takes its deployments off every gateway.
-		framework.Call(Default, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil, http.StatusNoContent)
+		framework.Call(Default, Client, http.MethodDelete, "/api/v2/llm-providers/"+providerName, nil, http.StatusNoContent)
 		Eventually(func(g Gomega) {
 			framework.Call(g, Client, http.MethodDelete, gw("/%s", name), nil, http.StatusNoContent)
 		}).WithPolling(2 * time.Second).Should(Succeed())

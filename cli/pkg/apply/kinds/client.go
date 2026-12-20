@@ -15,7 +15,7 @@
 // under the License.
 
 // Package kinds holds the apply handlers, one per document kind, that turn
-// amp-2.x documents into Agent Manager API calls.
+// amp-2.x documents into ACP API calls.
 package kinds
 
 import (

@@ -39,7 +39,7 @@ type recordedRequest struct {
 	Path, Auth, Accept string
 }
 
-// fakePlatform serves the API (/api/v1, modules included), a token endpoint and
+// fakePlatform serves the API (/api/v2, modules included), a token endpoint and
 // the discovery documents on one host.
 type fakePlatform struct {
 	*httptest.Server
@@ -60,7 +60,7 @@ func newFakePlatform(t *testing.T) *fakePlatform {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/oauth-protected-resource", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"resource": p.URL, "authorization_servers": []string{p.URL}, "scopes_supported": []string{"amp:a", "amp:b"},
+			"resource": p.URL, "authorization_servers": []string{p.URL}, "scopes_supported": []string{"acp:a", "acp:b"},
 		})
 	})
 	mux.HandleFunc("/.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
@@ -87,15 +87,15 @@ func newFakePlatform(t *testing.T) *fakePlatform {
 		p.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/api/v1/organizations":
+		case "/api/v2/organizations":
 			_, _ = w.Write([]byte(`{"organizations":[{"name":"acme","createdAt":"2026-01-01T00:00:00Z"}],"limit":20,"offset":0,"total":1}`))
-		case "/api/v1/llm-providers":
+		case "/api/v2/llm-providers":
 			_, _ = w.Write([]byte(`{"list":[{"metadata":{"name":"zeta"}},{"metadata":{"name":"alpha"}}]}`))
-		case "/api/v1/mcp-servers":
+		case "/api/v2/mcp-servers":
 			_, _ = w.Write([]byte(`{"list":[{"metadata":{"name":"slack"}},{"metadata":{"name":"github"}}]}`))
-		case "/api/v1/mcp-proxies":
+		case "/api/v2/mcp-proxies":
 			_, _ = w.Write([]byte(`{"list":[{"metadata":{"name":"gh-proxy"}},{"metadata":{"name":"docs-proxy"}}]}`))
-		case "/api/v1/llm-provider-templates":
+		case "/api/v2/llm-provider-templates":
 			_, _ = w.Write([]byte(`{"list":[{"metadata":{"name":"openai"}},{"metadata":{"name":"anthropic"}}]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -150,7 +150,7 @@ func TestNewFactory_SignsRequestsWithBearerToken(t *testing.T) {
 		t.Fatalf("err=%v resp=%v", err, resp)
 	}
 	got := p.lastRequest(t)
-	if got.Path != "/api/v1/organizations" {
+	if got.Path != "/api/v2/organizations" {
 		t.Errorf("path = %q (instance URL trailing slash must be trimmed)", got.Path)
 	}
 	if got.Auth != "Bearer static-token" || got.Accept != "application/json" {
@@ -173,7 +173,7 @@ func TestNewFactory_AIGatewayUsesModulePath(t *testing.T) {
 	if err != nil || resp.JSON200 == nil {
 		t.Fatalf("err=%v resp=%v", err, resp)
 	}
-	if got := p.lastRequest(t); got.Path != "/api/v1/llm-providers" || got.Auth != "Bearer tok" {
+	if got := p.lastRequest(t); got.Path != "/api/v2/llm-providers" || got.Auth != "Bearer tok" {
 		t.Errorf("request = %+v", got)
 	}
 }
@@ -210,7 +210,7 @@ func TestToken_ExpiredClientCredentials_RefreshesAndPersists(t *testing.T) {
 	f, cfg := factoryFor(t, p, config.AuthConfig{
 		GrantType: "client_credentials", ClientID: "svc", ClientSecret: "s",
 		AccessToken: "stale", ExpiresAt: time.Now().Add(-time.Minute),
-		Scopes: []string{"amp:x"}, Resource: "urn:wso2:amp",
+		Scopes: []string{"acp:x"}, Resource: "urn:wso2:acp",
 	})
 
 	tok, err := f.Token(context.Background())
@@ -218,7 +218,7 @@ func TestToken_ExpiredClientCredentials_RefreshesAndPersists(t *testing.T) {
 		t.Fatalf("tok=%q err=%v", tok, err)
 	}
 	form := p.tokenRequests()[0]
-	if form.Get("grant_type") != "client_credentials" || form.Get("resource") != "urn:wso2:amp" || form.Get("scope") != "amp:x" {
+	if form.Get("grant_type") != "client_credentials" || form.Get("resource") != "urn:wso2:acp" || form.Get("scope") != "acp:x" {
 		t.Errorf("refresh request = %v", form)
 	}
 
@@ -245,7 +245,7 @@ func TestToken_ExpiredWithoutStoredScopesRediscoversThem(t *testing.T) {
 	if _, err := f.Token(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := p.tokenRequests()[0].Get("scope"); got != "amp:a amp:b" {
+	if got := p.tokenRequests()[0].Get("scope"); got != "acp:a acp:b" {
 		t.Errorf("scope = %q, want the discovered scopes", got)
 	}
 }

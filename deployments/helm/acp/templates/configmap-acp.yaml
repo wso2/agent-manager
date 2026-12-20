@@ -1,0 +1,14 @@
+{{- if eq .Values.mode "full" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "acp.name" . }}-config
+  labels:
+    {{- include "acp.labels" . | nindent 4 }}
+data:
+  # ACP's settings (config.yaml). An environment variable of the same
+  # name overrides a setting; ACP_MODULES, set on the Deployment, replaces
+  # the modules that are on.
+  config.yaml: |
+    {{- include "acp.config" . | nindent 4 }}
+{{- end }}

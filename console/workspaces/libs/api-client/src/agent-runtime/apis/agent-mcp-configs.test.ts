@@ -49,10 +49,10 @@ const mocks = {
 const agent = { orgName: "acme corp", projName: "p/1", agentName: "bot" };
 const config = { ...agent, configId: "cfg 1" };
 const keyParams = { ...config, envName: "dev", keyName: "k/1" };
-const BASE = "/api/v1/agents/bot/mcp-configs";
+const BASE = "/api/v2/agents/bot/mcp-configs";
 const KEYS = `${BASE}/cfg%201/api-keys`;
 const IN_PROJECT = { project: "p/1" };
-const doc = { apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "X", metadata: { name: "c", annotations: { "ai-control-plane.choreolabs.com/project-id": "p/1" } }, spec: {} };
+const doc = { apiVersion: "acp.choreolabs.com/v1", kind: "X", metadata: { name: "c", annotations: { "acp.choreolabs.com/project-id": "p/1" } }, spec: {} };
 
 describeHttpCases("agent MCP config API", mocks, [
   {

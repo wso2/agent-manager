@@ -22,7 +22,10 @@ import type {
   ModelTarget,
 } from "@agent-management-platform/types";
 
-/** The routers the gateway ships at v1. */
+/** The version a Model names the routers the gateways ship by; their v0 takes other params. */
+export const BUILT_IN_ROUTER_VERSION = "v1";
+
+/** The routers the gateway ships at v1, whose params the form builds from its targets. */
 export const ROUTERS: ReadonlyArray<{ name: ModelRoutingPolicyName; label: string }> = [
   { name: "model-round-robin", label: "Round robin" },
   { name: "model-weighted-round-robin", label: "Weighted round robin" },
@@ -31,6 +34,11 @@ export const ROUTERS: ReadonlyArray<{ name: ModelRoutingPolicyName; label: strin
 export const WEIGHTED_ROUTER: ModelRoutingPolicyName = "model-weighted-round-robin";
 /** The router a Model gets by default: each target in turn. */
 export const ROUND_ROBIN_ROUTER: ModelRoutingPolicyName = "model-round-robin";
+
+/** True for a router the gateways ship, whose params come from the targets and their weights. */
+export function isBuiltInRouter(name: string | undefined): boolean {
+  return ROUTERS.some((r) => r.name === name);
+}
 
 /** The name routing params use for a target: its alias, else its model name. */
 export function targetRef(target: Pick<ModelTarget, "alias" | "name">): string {

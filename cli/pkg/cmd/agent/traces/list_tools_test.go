@@ -114,7 +114,7 @@ func TestTracesCmd_ToolAndMCPFlagsReachTheServer(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if captured.calls != 1 || captured.path != "/traces" {
+			if captured.calls != 1 || captured.path != "/api/v1/traces" {
 				t.Errorf("calls = %d, path = %q; want one list call", captured.calls, captured.path)
 			}
 			assertToolFilterQuery(t, captured.query, tc.want)
@@ -153,7 +153,7 @@ func TestTracesCmd_ToolCallFailsSendsNewFiltersToExport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if captured.path != "/traces/export" {
+	if captured.path != "/api/v1/traces/export" {
 		t.Errorf("path = %q, want the export endpoint", captured.path)
 	}
 	assertToolFilterQuery(t, captured.query, map[string]string{"tool": "search", "mcpServer": "github"})

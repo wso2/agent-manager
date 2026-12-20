@@ -1,0 +1,10 @@
+# The observability module on, beside the AI Gateway, with a data plane run
+# outside the chart. Rendered by the Helm smoke workflow's template checks.
+publicUrl: http://localhost:9000
+internalUrl: https://localhost:9243
+modules:
+  observability:
+    enabled: true
+    otlpEndpoint: http://otel-collector.observability:4318
+    controllerUrl: http://observability-controller.observability:8080
+    gatewayOtlpEndpoint: http://otel-collector.observability:4319

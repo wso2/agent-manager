@@ -37,6 +37,8 @@ export interface ModuleRequiredPageProps {
   docsPath?: string;
   /** Why the module's pages are missing. Defaults to "not-enabled". */
   reason?: ModuleRequiredReason;
+  /** The sentence under the title, in place of the one `reason` gives. */
+  text?: string;
 }
 
 /**
@@ -49,6 +51,7 @@ export function ModuleRequiredPage({
   module,
   docsPath,
   reason = "not-enabled",
+  text,
 }: ModuleRequiredPageProps) {
   const docsLabel = moduleDocsLabel(reason, module);
   const docsHref = globalConfig?.docsUrl && docsLabel
@@ -59,7 +62,7 @@ export function ModuleRequiredPage({
       <NoDataFound
         iconElement={Lock}
         message={moduleRequiredTitle(reason, module, title)}
-        subtitle={moduleRequiredText(reason, module, title)}
+        subtitle={text ?? moduleRequiredText(reason, module, title)}
         action={
           docsHref && (
             <Button

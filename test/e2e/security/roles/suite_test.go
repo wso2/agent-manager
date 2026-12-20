@@ -38,7 +38,7 @@ var (
 var roleNames = []string{"admin", "developer", "ai-lead", "platform-engineer"}
 
 var deployedRoleNames = map[string]string{
-	"admin":             "Agent Manager Admin",
+	"admin":             "ACP Admin",
 	"developer":         "Developer",
 	"ai-lead":           "AI Lead",
 	"platform-engineer": "Platform Engineer",

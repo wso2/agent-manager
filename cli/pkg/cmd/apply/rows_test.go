@@ -139,3 +139,20 @@ func TestNoNextInJSONOnFailedRun(t *testing.T) {
 		t.Fatalf("data = %+v, want failed and no next", env.Data)
 	}
 }
+
+func TestNextHintsForModels(t *testing.T) {
+	rep := applypkg.Report{Rows: []applypkg.Row{
+		{Kind: applypkg.KindModelEndpoint, Name: "partners", Action: applypkg.Created},
+		{Kind: applypkg.KindModelEndpointGatewayConfig, Name: "partners", Action: applypkg.Updated},
+		{Kind: applypkg.KindModel, Name: "chat", Action: applypkg.Unchanged},
+		{Kind: applypkg.KindModelGatewayConfig, Name: "chat", Action: applypkg.Updated},
+	}}
+	_, errOut, err := renderWith(t, rep, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\nNext:\n  amctl model-endpoint show partners\n  amctl model show chat\n"
+	if errOut != want {
+		t.Fatalf("stderr = %q, want %q", errOut, want)
+	}
+}

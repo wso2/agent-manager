@@ -23,7 +23,7 @@ Existing suites: `tests/agent` (external agent lifecycle), `tests/project`, `tes
 ## Run
 
 ```bash
-# once: auth.mode: idp (and default.org_ou_id) in deployments/compose/amp.yaml,
+# once: auth.mode: idp (and default.org_ou_id) in deployments/compose/config.yaml,
 # not .env — the suites sign in through ThunderID (docs/testing.md)
 make up THUNDER=1                           # at the repo root; adds ThunderID
 cp test/e2e/.env.example test/e2e/.env      # once; OPENAI_API_KEY optional

@@ -18,6 +18,7 @@
 
 import React from "react";
 import {
+  Alert,
   Box,
   Card,
   CardContent,
@@ -45,12 +46,15 @@ interface EvaluationSummaryCardProps {
   levels: LevelSummary[];
   averageScore: number | null;
   title?: string;
+  /** Evaluators that ran but produced no score; the average leaves them out. */
+  unscoredEvaluators?: string[];
 }
 
 const EvaluationSummaryCard: React.FC<EvaluationSummaryCardProps> = ({
   levels,
   averageScore,
   title = "Evaluation Summary",
+  unscoredEvaluators = [],
 }) => {
   const theme = useTheme();
   const isDark = theme.palette.mode === "dark";
@@ -177,6 +181,14 @@ const EvaluationSummaryCard: React.FC<EvaluationSummaryCardProps> = ({
               })}
             </Stack>
           </Stack>
+        )}
+        {unscoredEvaluators.length > 0 && (
+          <Alert severity="warning" sx={{ mt: 2 }}>
+            {unscoredEvaluators.join(", ")} produced no scores: every evaluation was skipped,
+            so the average leaves{" "}
+            {unscoredEvaluators.length === 1 ? "it" : "them"} out. Open a trace&apos;s score to
+            see why; an LLM judge is skipped when the judge connection can&apos;t reach its model.
+          </Alert>
         )}
       </CardContent>
     </Card>

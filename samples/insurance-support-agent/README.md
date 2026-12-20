@@ -1,6 +1,6 @@
 # Insurance Support Agent
 
-An end-to-end sample: a Strands agent registered with Choreo Agent Manager as an
+An end-to-end sample: a Strands agent registered with ACP as an
 external agent, plus a browser UI that chats with it and can log a
 customer in with OAuth2.
 
@@ -35,7 +35,7 @@ Sample data (all Ada Lovelace): policies `OZ-AUTO-4417` (motor), `OZ-HOME-2280`
 ## Running on AWS
 
 For an instrumented ECS container, see [Run on Amazon ECS](ECS-EXTERNAL.md).
-To use Amazon Bedrock through the Agent Manager AI gateway, see
+To use Amazon Bedrock through the ACP AI gateway, see
 [Bedrock gateway configuration](BEDROCK-GATEWAY.md). OpenAI remains the default.
 
 For a supplied read-only insurance MCP server and AgentID OAuth client, follow
@@ -46,22 +46,22 @@ and hosting the server, not custom server or client code.
 
 - An OpenAI API key
 - Python 3.11+
-- Agent Manager running. From the repository root, `make up` starts it (see
+- ACP running. From the repository root, `make up` starts it (see
   [`deployments/compose`](../../deployments/compose/README.md)).
 
-## Register it in Agent Manager
+## Register it in ACP
 
-You run the agent yourself; Agent Manager registers it and issues its API key.
+You run the agent yourself; ACP registers it and issues its API key.
 
 1. Sign in to the console at <http://localhost:9000> (the port is
-   `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
+   `ACP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
    `admin`.
 2. A new install has no projects, so create one first: click **Add project**
    (**Create project** on the organization overview), enter a **Name** and
    click **Create**.
 3. Open the project, click **New agent**, enter the name
    `Insurance Support Agent` and click **Register**.
-4. The **Setup Agent** panel opens with an API key already generated. Copy it
+4. The **Configure instrumentation** panel opens with an API key already generated. Copy it
    as `AMP_AGENT_API_KEY`; it is shown only once. To change how long it is
    valid, pick another **Token Duration** and click **Regenerate**.
 
@@ -80,11 +80,11 @@ export CORS_ALLOW_ORIGINS="http://localhost:5173"
 amp-instrument python main.py
 ```
 
-Set the `AMP_*` values as shell variables, not in `.env`, so `amp-instrument`
+Set the `ACP_*` values as shell variables, not in `.env`, so `amp-instrument`
 can read them. To run it without tracing, leave out `amp-instrument` and the two
-`AMP_*` variables.
+`ACP_*` variables.
 
-AMP 2.x does not store traces, so `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base
+ACP does not store traces, so `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base
 URL (without `/v1/traces`) of an OpenTelemetry collector you run; see the
 [user guide](../../docs/user-guide.md).
 
@@ -113,7 +113,7 @@ setup.
 | `COMPANY_NAME`       | no       | `O2 Insurance`   | Used in the system prompt and the UI header                              |
 
 Bedrock gateway and MCP variables (`MODEL_PROVIDER`, `LLM_GATEWAY_URL`,
-`USE_MCP`, `AMP_AGENTID_*`, and others) are listed in
+`USE_MCP`, `ACP_AGENTID_*`, and others) are listed in
 [BEDROCK-GATEWAY.md](BEDROCK-GATEWAY.md) and [MCP-TOOLS.md](MCP-TOOLS.md).
 With `MODEL_PROVIDER=bedrock-gateway`, `OPENAI_API_KEY` is not required.
 
@@ -146,7 +146,7 @@ Run the agent under `amp-instrument`. It installs a global OpenTelemetry tracer
 provider, and the Strands agent emits its agent, event-loop and tool spans into
 it — so this sample needs no tracing code and does not install
 `strands-agents[otel]`. Each chat turn produces a trace in the backend behind
-your collector; AMP 2.x stores no traces and has no traces page.
+your collector; ACP stores no traces and has no traces page.
 
 Two details matter if you adapt this sample:
 

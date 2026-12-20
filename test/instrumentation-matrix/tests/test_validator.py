@@ -34,7 +34,7 @@ def test_validator_rejects_missing_required_attribute():
 
 def test_validator_accepts_legacy_vendor_key():
     # gen_ai.system (legacy) and gen_ai.provider.name (current) both satisfy
-    # the schema's vendor anyOf clause; AMP accepts either.
+    # the schema's vendor anyOf clause; ACP accepts either.
     span = _llm_span()
     del span["attributes"]["gen_ai.provider.name"]
     span["attributes"]["gen_ai.system"] = "openai"
@@ -81,7 +81,7 @@ def test_validator_rejects_embedding_missing_model():
 
 
 def test_validator_accepts_embedding_with_only_response_model():
-    # AMP accepts response.model OR request.model, so an embedding
+    # ACP accepts response.model OR request.model, so an embedding
     # span emitting only the response model must validate (F-70 / CodeRabbit).
     v = ContractValidator.load("traceloop/v1")
     span = {
@@ -135,7 +135,7 @@ def test_validator_passes_retriever_span():
 
 def test_validator_rejects_retriever_missing_vector_db():
     # The schema's anyOf requires either db.system or db.system.name to be
-    # present so AMP can populate RetrieverData.VectorDB.
+    # present so ACP can populate RetrieverData.VectorDB.
     v = ContractValidator.load("traceloop/v1")
     span = {
         "name": "unknown.query",

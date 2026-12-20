@@ -85,7 +85,7 @@ func spanKeyError(resp *amsvc.CreateSpanKeyResp) error {
 	if resp.HTTPResponse != nil {
 		status = resp.HTTPResponse.StatusCode
 	}
-	for _, body := range []*amsvc.ObservabilityErrorResponse{resp.JSON400, resp.JSON404, resp.JSON429, resp.JSON503} {
+	for _, body := range []*amsvc.ErrorResponse{resp.JSON400, resp.JSON404, resp.JSON429, resp.JSON503} {
 		if body == nil {
 			continue
 		}
@@ -103,6 +103,6 @@ func spanKeyError(resp *amsvc.CreateSpanKeyResp) error {
 
 // spanKeyLater says how to get the agent's span key after create gave none.
 func spanKeyLater(opts *CreateOptions, agent string) string {
-	return fmt.Sprintf("get one later with Configure instrumentation on the agent's page in the console, or POST /api/v1/observability/agents/%s/span-key?project=%s",
+	return fmt.Sprintf("get one later with Configure instrumentation on the agent's page in the console, or POST /api/v2/observability/agents/%s/span-key?project=%s",
 		agent, url.QueryEscape(opts.Proj))
 }

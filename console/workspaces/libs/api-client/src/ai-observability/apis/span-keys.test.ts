@@ -22,7 +22,7 @@ import { createSpanKey, isSpanKeyNoAnswer } from "./span-keys";
 
 vi.mock("../../shared/utils", () => ({
   httpPOST: vi.fn(),
-  SERVICE_BASE: "/api/v1",
+  SERVICE_BASE: "/api/v2",
 }));
 
 const mockPOST = vi.mocked(httpPOST);
@@ -39,7 +39,7 @@ describe("createSpanKey", () => {
 
     await expect(createSpanKey(params, { expires_in: "720h" }, async () => "token")).resolves.toEqual(key);
     expect(mockPOST).toHaveBeenCalledWith(
-      "/api/v1/observability/agents/my%20agent/span-key",
+      "/api/v2/observability/agents/my%20agent/span-key",
       { expires_in: "720h" },
       { searchParams: { project: "my proj" }, token: "token" },
     );
@@ -49,7 +49,7 @@ describe("createSpanKey", () => {
     mockPOST.mockResolvedValue(new Response("{}", { status: 200 }));
     await createSpanKey(params);
     expect(mockPOST).toHaveBeenCalledWith(
-      "/api/v1/observability/agents/my%20agent/span-key",
+      "/api/v2/observability/agents/my%20agent/span-key",
       {},
       { searchParams: { project: "my proj" }, token: undefined },
     );

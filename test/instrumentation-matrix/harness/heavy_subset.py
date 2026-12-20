@@ -1,8 +1,8 @@
 """Pick a representative subset of cells for the heavy tier.
 
 The heavy tier is expensive — every cell installs and runs a real agent as an
-external agent of a live Agent Manager stack, hits the API, polls
-observability-query.
+external agent of a live ACP stack, hits the API, polls
+observability-controller.
 So we run a sample, not the full matrix.
 
 **Heavy has a per-framework axis for frameworks that ship a runnable sample.**

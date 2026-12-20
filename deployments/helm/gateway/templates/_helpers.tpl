@@ -24,7 +24,7 @@ The release's base name, <release>-gateway, or fullnameOverride. Every object an
 Secret name the chart uses derives from it, so two releases never share one, and a
 gateway never shares one with the product chart of the same release name, whose
 own objects are named <release>-*. (No shortcut for a release name that already
-contains "gateway": gateway release amp-gateway beside product release amp would
+contains "gateway": gateway release acp-gateway beside product release acp would
 then collide with the bundled gateway.) At most 47 characters, so the longest
 suffix the chart adds (-controller-data) still fits Kubernetes' 63: a longer
 name is cut to 41 and ends in a hash of the whole name, so two long releases
@@ -87,14 +87,14 @@ config, naming the value. Called from the controller Deployment.
 {{- define "gateway.validate" -}}
 {{- $url := include "gateway.tpl" (list . .Values.controlPlane.url) -}}
 {{- if not $url -}}
-{{- fail "controlPlane.url is required: Agent Manager's internal server, https://<host>:<port> (for example https://amp.example.com:9243)." -}}
+{{- fail "controlPlane.url is required: ACP's internal server, https://<host>:<port> (for example https://acp.example.com:9243)." -}}
 {{- end -}}
 {{- $port := int (regexReplaceAll `^.*:([0-9]{1,5})/?$` $url "${1}") -}}
 {{- if or (not (regexMatch `^https://[^/:@?#\s]+:[0-9]{1,5}/?$` $url)) (lt $port 1) (gt $port 65535) -}}
-{{- fail (printf "controlPlane.url must be https://<host>:<port> with no path and a port from 1 to 65535, for example https://amp.example.com:9243; got %q." $url) -}}
+{{- fail (printf "controlPlane.url must be https://<host>:<port> with no path and a port from 1 to 65535, for example https://acp.example.com:9243; got %q." $url) -}}
 {{- end -}}
-{{- if not (include "gateway.tpl" (list . .Values.amp.jwksUrl)) -}}
-{{- fail "amp.jwksUrl is required: <Agent Manager's public URL>/auth/external/jwks.json." -}}
+{{- if not (include "gateway.tpl" (list . .Values.acp.jwksUrl)) -}}
+{{- fail "acp.jwksUrl is required: <ACP's public URL>/auth/external/jwks.json." -}}
 {{- end -}}
 {{- $issuer := include "gateway.tpl" (list . .Values.thunder.issuer) -}}
 {{- $thunderJwks := include "gateway.tpl" (list . .Values.thunder.jwksUrl) -}}
@@ -117,7 +117,7 @@ config, naming the value. Called from the controller Deployment.
 {{- end -}}
 
 {{/*
-Applies the gateway's own settings (controlPlane, amp, thunder, listener,
+Applies the gateway's own settings (controlPlane, acp, thunder, listener,
 certManager) to the controller and config values the templates read, once per
 render: the control-plane host and token Secret, the trust setting, the listener
 certificate, the encryption key Secret and the key managers. Every template that
@@ -143,13 +143,13 @@ reads those values includes this first.
 {{- $_ := set $c "tls" $tls -}}
 {{- $_ := set $c "encryptionKeys" (dict "enabled" true "secretName" (include "gateway.secretName" (list . "encryption-key")) "mountPath" "/app/data/aesgcm-keys") -}}
 {{- $pc := .Values.config.policy_configurations -}}
-{{- $kms := list (dict "issuer" "agent-manager-service" "name" "agent-manager-service" "jwks" (dict "remote" (dict "skipTlsVerify" $insecure "uri" (include "gateway.tpl" (list . .Values.amp.jwksUrl))))) -}}
+{{- $kms := list (dict "issuer" "acp" "name" "acp" "jwks" (dict "remote" (dict "skipTlsVerify" $insecure "uri" (include "gateway.tpl" (list . .Values.acp.jwksUrl))))) -}}
 {{- $issuer := include "gateway.tpl" (list . .Values.thunder.issuer) -}}
 {{- if $issuer -}}
-{{- /* ThunderID's key set is always verified: insecureSkipVerify covers Agent Manager only. */ -}}
+{{- /* ThunderID's key set is always verified: insecureSkipVerify covers ACP only. */ -}}
 {{- $kms = append $kms (dict "issuer" (trimSuffix "/" $issuer) "name" "ThunderKeyManager" "jwks" (dict "remote" (dict "skipTlsVerify" false "uri" (include "gateway.tpl" (list . .Values.thunder.jwksUrl))))) -}}
 {{- end -}}
-{{- /* Key managers given in config come after Agent Manager's. */ -}}
+{{- /* Key managers given in config come after ACP's. */ -}}
 {{- $_ := set $pc.jwtauth_v1 "keymanagers" (concat $kms (default (list) $pc.jwtauth_v1.keymanagers)) -}}
 {{- if not $pc.mcpauth_v1.gatewayhost -}}
 {{- $_ := set $pc.mcpauth_v1 "gatewayhost" $listenerHost -}}

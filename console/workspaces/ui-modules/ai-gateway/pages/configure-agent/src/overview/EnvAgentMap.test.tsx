@@ -35,6 +35,8 @@ const state = vi.hoisted(() => ({
   llmList: { data: undefined as unknown, isError: false },
   mcpList: { data: undefined as unknown, isError: false },
   fullListsPending: false,
+  // Whether reading every catalog page fails (a later page did), leaving the first page alone.
+  wholeCatalogFails: false,
   identityProviders: { data: { list: [{ issuer: "https://login.example.com", displayName: "Contoso Entra ID" }] } },
   mapProps: undefined as undefined | Record<string, unknown>,
   // Whether an active module contributes an overview action.
@@ -51,8 +53,13 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useListAllAgentModelConfigs: () =>
     state.fullListsPending ? { data: undefined, isError: false } : state.llmList,
   useListAllAgentMCPConfigs: () => state.mcpList,
+  useListAllCatalogLLMProviders: () =>
+    state.wholeCatalogFails
+      ? { data: undefined, isError: true }
+      : { data: { entries: [{ handle: "openai-prov", template: "openai" }] } },
+  // The first page: only the main provider, named.
   useListCatalogLLMProviders: () => ({
-    data: { entries: [{ handle: "openai-prov", template: "openai" }] },
+    data: { entries: [{ handle: "openai-prov", name: "OpenAI first page", template: "openai" }] },
   }),
   useListLLMProviderTemplates: () => ({
     data: { templates: [{ id: "openai", name: "OpenAI", metadata: { logoUrl: "/openai.svg" } }] },
@@ -159,6 +166,7 @@ beforeEach(() => {
   state.mcpList = list([]);
   state.mapProps = undefined;
   state.fullListsPending = false;
+  state.wholeCatalogFails = false;
   state.identityProviders = { data: { list: [{ issuer: "https://login.example.com", displayName: "Contoso Entra ID" }] } };
 });
 
@@ -221,6 +229,13 @@ describe("EnvAgentMap", () => {
     expect(map().models[0].avatars?.[0].avatarSrc).toBe("/openai.svg");
   });
 
+  it("keeps the first catalog page's names and logos when a later page fails", () => {
+    state.wholeCatalogFails = true;
+    state.llmList = list([llm("l1", "chat", "default", "openai-prov")]);
+    renderPanel();
+    expect(map().models[0].avatarSrc).toBe("/openai.svg");
+  });
+
   it("opens an LLM provider from the map", () => {
     renderPanel();
     act(() => map().models[0].onClick?.());
@@ -259,7 +274,7 @@ describe("EnvAgentMap", () => {
       typeof import("@agent-management-platform/api-client")
     >("@agent-management-platform/api-client");
     const doc = (kind: "AgentModelConfig" | "AgentMcpConfig", name: string, spec: object) => ({
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind,
       metadata: { name, uid: `uid-${name}` },
       spec,

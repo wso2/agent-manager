@@ -22,3 +22,4 @@ export * from './formatTraceWindow';
 export * from './provisionTypes';
 export * from './scoreColor';
 export * from './truncateName';
+export * from './markdownText';

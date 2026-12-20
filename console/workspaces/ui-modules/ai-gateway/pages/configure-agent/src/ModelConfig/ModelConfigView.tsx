@@ -69,7 +69,7 @@
 //
 // const ENV_VAR_DESCRIPTIONS: Record<string, string> = {
 //   url: "The endpoint's base URL on this environment's AI gateway",
-//   apikey: "The API key AMP issued to this agent for the model",
+//   apikey: "The API key ACP issued to this agent for the model",
 // };
 //
 // /**

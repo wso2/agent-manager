@@ -39,7 +39,7 @@ jobs:
   # Dated version used by all jobs. A dry run gets its own version.
   compute-version:
     name: Compute Version
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 10
     outputs:
       dev-version: ${{ steps.version.outputs.dev-version }}
@@ -64,7 +64,7 @@ jobs:
   # Build matrices from release-config.json.
   load-config:
     name: Load Config
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 10
     outputs:
       images: ${{ steps.set-matrix.outputs.images }}
@@ -88,7 +88,7 @@ jobs:
   build-images:
     name: Build ${{ matrix.image.name }}
     needs: [compute-version, load-config]
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 45
     permissions:
       contents: read
@@ -132,7 +132,7 @@ jobs:
           service-dir: ${{ matrix.image.service-dir }}
           image-name: ${{ matrix.image.name }}
           registry: ${{ env.REGISTRY }}
-          registry-org: ${{ env.REGISTRY_ORG }}
+          registry-org: ${{ env.REGISTRY_ORG }}/agent-manager
           tag: ${{ needs.compute-version.outputs.dev-version }}
           context: ${{ matrix.image.context }}
           build-contexts: ${{ matrix.image.build-contexts }}
@@ -140,7 +140,7 @@ jobs:
   e2e:
     name: E2E
     needs: [compute-version, build-images]
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 200
     permissions:
       contents: read
@@ -186,6 +186,7 @@ jobs:
           # Every module on, so every suite runs: a suite whose module is off
           # skips itself. Observability also starts its data plane.
           export COMPOSE_PROFILES=observability,ai-hub
+          export BUNDLED_CLICKHOUSE=1
           docker compose up -d --wait --wait-timeout 600
 
       - name: Run e2e tests
@@ -302,7 +303,7 @@ jobs:
     name: Publish Nightly Git Tag
     needs: [compute-version, e2e]
     if: ${{ needs.e2e.result == 'success' && needs.compute-version.outputs.dry-run != 'true' }}
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 15
     permissions:
       contents: write
@@ -319,9 +320,9 @@ jobs:
 
       - name: Delete previous nightly git tags
         env:
-          TODAY_TAG: amp/v${{ needs.compute-version.outputs.dev-version }}
+          TODAY_TAG: acp/v${{ needs.compute-version.outputs.dev-version }}
         run: |
-          git ls-remote --tags origin 'refs/tags/amp/v0.0.0-dev-*' \
+          git ls-remote --tags origin 'refs/tags/acp/v0.0.0-dev-*' \
             | awk '{print $2}' \
             | sed 's|refs/tags/||' \
             | grep -v "^${TODAY_TAG}$" \
@@ -335,7 +336,7 @@ jobs:
         env:
           DEV_VERSION: ${{ needs.compute-version.outputs.dev-version }}
         run: |
-          TAG="amp/v${DEV_VERSION}"
+          TAG="acp/v${DEV_VERSION}"
           COMMIT_SHA=$(git rev-parse HEAD)
           # Replace the tag if it already exists.
           if git rev-parse "$TAG" >/dev/null 2>&1; then
@@ -359,7 +360,7 @@ jobs:
         (always() && needs.compute-version.outputs.dry-run == 'true') ||
         (needs.e2e.result == 'success' && needs.compute-version.outputs.dry-run != 'true')
       ) }}
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 30
     continue-on-error: true
     permissions:
@@ -368,9 +369,11 @@ jobs:
       fail-fast: false
       matrix:
         package:
-          - amp-api
-          - amp-console
-          - amp-observability
+          - agent-manager/acp
+          - acp-console
+          - agent-manager/observability-controller
+          - agent-manager/evaluation-runner
+          - agent-manager/agent-discovery-scanner
     steps:
       # Skip packages that do not exist yet.
       - name: Check if package ${{ matrix.package }} exists
@@ -381,6 +384,8 @@ jobs:
           DRY_RUN: ${{ needs.compute-version.outputs.dry-run }}
         run: |
           err=$(mktemp)
+          # A package under a path (agent-manager/acp) is one URL segment.
+          PACKAGE="${PACKAGE//\//%2F}"
           if gh api "orgs/${REGISTRY_ORG}/packages/container/${PACKAGE}" >/dev/null 2>"$err"; then
             # GHCR refuses to delete a package's last tagged version. A dry
             # run's image is the only one in a package nothing was released
@@ -420,7 +425,7 @@ jobs:
     name: Notify Google Chat
     needs: [compute-version, load-config, build-images, e2e, publish-dev-tag]
     if: ${{ !cancelled() && needs.compute-version.outputs.dry-run != 'true' }}
-    runs-on: [self-hosted, amp-nightly-e2e]
+    runs-on: [self-hosted, acp-nightly-e2e]
     timeout-minutes: 10
     steps:
       - name: Post run status

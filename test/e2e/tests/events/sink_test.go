@@ -52,8 +52,8 @@ type sink struct {
 	URL      string
 }
 
-// sinkHost is the name amp-api reaches this process by: E2E_SINK_HOST, else
-// host.docker.internal (the stack's amp-api needs that host mapped).
+// sinkHost is the name acp reaches this process by: E2E_SINK_HOST, else
+// host.docker.internal (the stack's acp needs that host mapped).
 func sinkHost() string {
 	if h := os.Getenv("E2E_SINK_HOST"); h != "" {
 		return h

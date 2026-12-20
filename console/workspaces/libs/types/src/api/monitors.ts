@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { type AgentPathParams } from "./common";
+import { type AgentPathParams, type DocumentMetadata, type PaginationMeta } from "./common";
 
 export type EvaluationLevel = "trace" | "agent" | "llm";
 /** A chart point: one trace, or the traces that start in a minute, an hour, a day or a week. */
@@ -27,6 +27,8 @@ export type MonitorStatus = "Active" | "Suspended" | "Failed" | "Unknown";
 export type MonitorRunStatus = "pending" | "running" | "success" | "failed";
 
 export interface MonitorEvaluator {
+  /** The evaluator's fixed name in the monitor, its scores' key; the server makes it if unset. */
+  name?: string;
   identifier: string;
   displayName: string;
   config?: Record<string, unknown>;
@@ -70,7 +72,7 @@ export interface MonitorResponse {
   createdAt: string;
 }
 
-/** The last ended run observability-query reported to Agent Manager, with its totals. */
+/** The last ended run observability-controller reported to ACP, with its totals. */
 export interface MonitorLatestRun {
   id: string;
   traceStart: string;
@@ -85,6 +87,43 @@ export interface MonitorLatestRun {
 export interface MonitorListResponse {
   monitors: MonitorResponse[];
   total: number;
+}
+
+/** A monitor as the API reads and writes it. */
+export interface MonitorDocument {
+  apiVersion: "acp.choreolabs.com/v1";
+  kind: "Monitor";
+  /** name is the monitor's handle; annotations name its project and agent. */
+  metadata: DocumentMetadata;
+  spec: MonitorSpec;
+  status?: MonitorDocumentStatus;
+}
+
+/** What a monitor runs; on update an optional field left out keeps its value. */
+export interface MonitorSpec {
+  displayName: string;
+  description?: string;
+  type: MonitorType;
+  evaluators: MonitorEvaluator[];
+  intervalMinutes?: number;
+  traceStart?: string;
+  traceEnd?: string;
+  samplingRate?: number;
+  alertChannels?: string[];
+}
+
+/** What the server sets on a monitor. */
+export interface MonitorDocumentStatus {
+  state: MonitorStatus;
+  agentId: string;
+  latestRun?: MonitorLatestRun;
+  nextRunTime?: string;
+}
+
+export interface MonitorDocumentList {
+  count: number;
+  list: MonitorDocument[];
+  pagination: PaginationMeta;
 }
 
 export interface MonitorRunListResponse {
@@ -134,7 +173,7 @@ export interface RerunMonitorPathParams extends MonitorPathParams {
   runId: string | undefined;
 }
 
-/** A monitor whose runs and scores observability-query serves, by the IDs Agent Manager gives. */
+/** A monitor whose runs and scores observability-controller serves, by the IDs ACP gives. */
 export interface MonitorReadParams {
   orgName: string;
   projName: string;
@@ -241,6 +280,8 @@ export interface GroupedScoresQueryParams {
 export interface JudgeConnectionResponse {
   baseUrl: string;
   model: string;
+  /** The header the key is sent in; api-key unless set. */
+  apiKeyHeader: string;
   hasApiKey: boolean;
   updatedBy: string;
   updatedAt: string;
@@ -250,5 +291,19 @@ export interface JudgeConnectionResponse {
 export interface JudgeConnectionRequest {
   baseUrl: string;
   model: string;
+  /** The header the key is sent in; left out, api-key. */
+  apiKeyHeader?: string;
   apiKey?: string;
+}
+
+/**
+ * The organization's only judge connection as the API reads and writes it; the key is never
+ * returned.
+ */
+export interface JudgeConnectionDocument {
+  apiVersion: "acp.choreolabs.com/v1";
+  kind: "JudgeConnection";
+  metadata?: DocumentMetadata;
+  spec: JudgeConnectionRequest;
+  status?: { hasApiKey: boolean; updatedBy: string; updateTimestamp: string };
 }

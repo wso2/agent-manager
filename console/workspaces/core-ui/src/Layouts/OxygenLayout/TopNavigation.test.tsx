@@ -196,7 +196,7 @@ describe("TopNavigation", () => {
   ])("keeps %s when switching between the org and a project", (_page, orgPath, projectPath) => {
     mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
     // Org Events also needs the events scopes.
-    mocks.userInfo = { scope: "amp:events:read" };
+    mocks.userInfo = { scope: "acp:events:read" };
 
     // Org level -> pick a project: that project's version of the page. (Org Agents
     // selects "All projects", so its menu is a switch menu.)

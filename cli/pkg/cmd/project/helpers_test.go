@@ -108,7 +108,7 @@ func decodeEnvelope(t *testing.T, raw string) map[string]any {
 // projectDoc is a Project document as the service returns it.
 func projectDoc(name, displayName string) amsvc.ProjectDocument {
 	return amsvc.ProjectDocument{
-		ApiVersion: amsvc.ProjectDocumentApiVersionAiControlPlaneChoreolabsComv1,
+		ApiVersion: amsvc.ProjectDocumentApiVersionAcpChoreolabsComv1,
 		Kind:       amsvc.ProjectDocumentKindProject,
 		Metadata:   amsvc.DocumentMetadata{Name: name},
 		Spec:       amsvc.ProjectSpec{DisplayName: displayName},

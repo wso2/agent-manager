@@ -42,7 +42,7 @@ import {
 } from "./PluginProvider";
 
 
-// GET /api/v1/config: the server modules that are on.
+// GET /api/v2/config: the server modules that are on.
 const manifest = vi.hoisted(() => ({
   current: { data: undefined, isError: false, isPending: true } as {
     data?: { modules: string[] };
@@ -595,6 +595,20 @@ describe("locked items of a plugin that is off", () => {
     detect.set(true);
     expect(snapshot().lockedNav).toEqual([]);
     expect(snapshot().nav).toEqual(["Gateways", "A", "B"]);
+  });
+
+  it("carries a not-installed module's own reason to its locked items", () => {
+    listed();
+    const gateway = gatewayModule({
+      installation: { useDetect: () => "not-installed", notInstalledText: "Needs ThunderID sign-in." },
+    });
+    render(<Host modules={[coreModule(), gateway]} />);
+    expect(snapshot().lockedNav).toEqual([
+      {
+        label: "Gateways",
+        requires: { type: "ui-module", module: "gateway", name: "Gateway", text: "Needs ThunderID sign-in." },
+      },
+    ]);
   });
 
   it("locks the items when a plugin with `requires` says no, not while pending", () => {

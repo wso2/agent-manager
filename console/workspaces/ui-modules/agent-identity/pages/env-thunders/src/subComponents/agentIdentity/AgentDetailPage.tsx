@@ -278,10 +278,11 @@ export const AgentDetailPage: React.FC = () => {
     [allGroups, groupDelta.excludedIds],
   );
 
-  const agentsNode =
-    absoluteRouteMap.children.org.children.thunderInstances.children.agents;
-  const agentsPath = orgId
-    ? withSearchParams(generatePath(agentsNode.path, { orgId }), searchParams)
+  // Back to the Agent identities page (its Roles tab), keeping the environment.
+  const identitiesNode =
+    absoluteRouteMap.children.org.children.thunderInstances.children.roles;
+  const identitiesPath = orgId
+    ? withSearchParams(generatePath(identitiesNode.path, { orgId }), searchParams)
     : "#";
 
   const handleSave = async () => {
@@ -352,7 +353,12 @@ export const AgentDetailPage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <PageLayout title={title} backHref={agentsPath} backLabel="Back to agents" disableIcon>
+      <PageLayout
+        title={title}
+        backHref={identitiesPath}
+        backLabel="Back to agent identities"
+        disableIcon
+      >
         <EditFormSkeleton tabs={2} />
       </PageLayout>
     );
@@ -364,8 +370,8 @@ export const AgentDetailPage: React.FC = () => {
   return (
     <PageLayout
       title={title}
-      backHref={agentsPath}
-      backLabel="Back to agents"
+      backHref={identitiesPath}
+      backLabel="Back to agent identities"
       description={projectData?.spec.displayName || projectName}
       disableIcon
     >
@@ -443,7 +449,7 @@ export const AgentDetailPage: React.FC = () => {
           <Stack direction="row" spacing={1}>
             <Button
               variant="outlined"
-              onClick={() => allowNavigation(() => navigate(agentsPath))}
+              onClick={() => allowNavigation(() => navigate(identitiesPath))}
               disabled={isSaving}
             >
               Cancel

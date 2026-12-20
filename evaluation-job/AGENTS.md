@@ -1,7 +1,7 @@
 # evaluation-job — agent guide
 
-The folder holds **evaluation-runner** (image `amp-evaluation-runner`, Python 3.13). It asks
-observability-query for work, scores a batch of traces with built-in, custom judge and custom code
+The folder holds **evaluation-runner** (image `evaluation-runner`, Python 3.13). It asks
+observability-controller for work, scores a batch of traces with built-in, custom judge and custom code
 evaluators, and sends the result back. See [README.md](README.md) for the settings and
 [PROTOCOL.md](PROTOCOL.md) for the three calls and their JSON.
 
@@ -15,7 +15,7 @@ evaluators, and sends the result back. See [README.md](README.md) for the settin
 | `sandbox_child.py` | The child's code: locks itself down, loads the custom code, writes one JSON line per item. |
 | `prompts.py` | Fills custom judge prompts from a fixed list of fields. |
 | `settings.py` | `EVALUATION_RUNNER_*` settings, the server address and token, and JSON logging. |
-| `PROTOCOL.md` | The calls between the runner and observability-query. Change it with `main.py`, and the server's side with both. |
+| `PROTOCOL.md` | The calls between the runner and observability-controller. Change it with `main.py`, and the server's side with both. |
 | `sandbox_checks.py`, `test_sandbox_image.py` | Attacks on the sandbox, run in the real image by `make sandbox-test`. `sandbox_checks.py` also holds the fake server and fake LLM the unit tests use. |
 
 ## Rules that must keep holding

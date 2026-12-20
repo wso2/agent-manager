@@ -74,11 +74,11 @@ def test_custom_code_switch():
 def test_the_server_address_the_token_and_the_runner_name_are_read():
     token = secrets.token_hex(16)
     env = {
-        "EVALUATION_CONTROLLER_URL": "https://query.example.com:8443/base/",
+        "EVALUATION_CONTROLLER_URL": "https://controller.example.com:8443/base/",
         "EVALUATION_RUNNER_TOKEN": f" {token}\n",
     }
     conn = settings.load_connection({**env, "EVALUATION_RUNNER_ID": "runner-a"})
-    assert (conn.url, conn.token, conn.runner_id) == ("https://query.example.com:8443/base", token, "runner-a")
+    assert (conn.url, conn.token, conn.runner_id) == ("https://controller.example.com:8443/base", token, "runner-a")
     assert token not in repr(conn)
     assert settings.load_connection(env).runner_id == socket.gethostname()
 
@@ -87,16 +87,16 @@ def test_the_server_address_the_token_and_the_runner_name_are_read():
     "url",
     [
         "",
-        "query:8080",
-        "ftp://query",
+        "controller:8080",
+        "ftp://controller",
         "http://",
-        "http://name@query",
-        "http://query?a=1",
-        "http://query#a",
-        "http://query:port",
-        "http://query/a b",
-        "http://query/a\tb",
-        "http://query/\u00e9vals",
+        "http://name@controller",
+        "http://controller?a=1",
+        "http://controller#a",
+        "http://controller:port",
+        "http://controller/a b",
+        "http://controller/a\tb",
+        "http://controller/\u00e9vals",
         "http://[::1",
         "http://bad..host:9",
         "http://" + "a" * 64 + ".example:9",
@@ -114,7 +114,7 @@ def test_a_bad_token_stops_the_runner_and_is_not_shown(make):
     token = make(secrets.token_hex(16))
     with pytest.raises(ValueError, match="EVALUATION_RUNNER_TOKEN must be set") as raised:
         settings.load_connection(
-            {"EVALUATION_CONTROLLER_URL": "http://observability-query:8081", "EVALUATION_RUNNER_TOKEN": token}
+            {"EVALUATION_CONTROLLER_URL": "http://observability-controller:8081", "EVALUATION_RUNNER_TOKEN": token}
         )
     assert not token or token not in str(raised.value)
 
@@ -124,7 +124,10 @@ def test_the_token_is_read_from_its_file(tmp_path):
     path = tmp_path / "runner-token"
     path.write_text(f"{token}\n")
     path.chmod(0o600)
-    env = {"EVALUATION_CONTROLLER_URL": "http://observability-query:8081", "EVALUATION_RUNNER_TOKEN_FILE": str(path)}
+    env = {
+        "EVALUATION_CONTROLLER_URL": "http://observability-controller:8081",
+        "EVALUATION_RUNNER_TOKEN_FILE": str(path),
+    }
     conn = settings.load_connection(env)
     assert conn.token == token and token not in repr(conn)
 
@@ -135,7 +138,7 @@ def test_a_token_and_a_token_file_together_stop_the_runner(tmp_path):
     path.write_text(token)
     path.chmod(0o600)
     env = {
-        "EVALUATION_CONTROLLER_URL": "http://observability-query:8081",
+        "EVALUATION_CONTROLLER_URL": "http://observability-controller:8081",
         "EVALUATION_RUNNER_TOKEN": token,
         "EVALUATION_RUNNER_TOKEN_FILE": str(path),
     }
@@ -163,7 +166,10 @@ def test_a_bad_token_file_stops_the_runner_and_is_not_shown(tmp_path, content, m
     if content is not None:
         path.write_text(content.format(token=token))
         path.chmod(mode)
-    env = {"EVALUATION_CONTROLLER_URL": "http://observability-query:8081", "EVALUATION_RUNNER_TOKEN_FILE": str(path)}
+    env = {
+        "EVALUATION_CONTROLLER_URL": "http://observability-controller:8081",
+        "EVALUATION_RUNNER_TOKEN_FILE": str(path),
+    }
     with pytest.raises(ValueError, match=error) as raised:
         settings.load_connection(env)
     assert token not in str(raised.value)
@@ -171,7 +177,7 @@ def test_a_bad_token_file_stops_the_runner_and_is_not_shown(tmp_path, content, m
 
 def test_a_runner_name_that_is_too_long_stops_the_runner():
     env = {
-        "EVALUATION_CONTROLLER_URL": "http://observability-query:8081",
+        "EVALUATION_CONTROLLER_URL": "http://observability-controller:8081",
         "EVALUATION_RUNNER_TOKEN": secrets.token_hex(16),
     }
     with pytest.raises(ValueError, match="EVALUATION_RUNNER_ID must be"):

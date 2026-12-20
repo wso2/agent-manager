@@ -78,7 +78,7 @@ const portalSecretParams = { orgName: "acme", portalId: "u1" };
 
 // An ApiPortal document as the API serves it, and the flat portal the hooks hand the UI.
 const portalDoc = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "ApiPortal",
   metadata: { name: "partners", uid: "u1" },
   spec: { displayName: "Partners", url: "https://p.example.com" },

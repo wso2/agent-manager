@@ -133,6 +133,11 @@ const coreModule: UIModuleManifest = {
         nav("Settings", "org", "/org/:orgId/settings", { section: "footer", pinBottom: true }),
         nav("Help", "org", "/org/:orgId/help", { section: "footer", dividerBefore: true }),
         nav("Gateways", "org", "/org/:orgId/gateways", { section: "resources" }),
+        nav("Agent identities", "org", "/org/:orgId/agent-identities", {
+          section: "agents",
+          order: 20,
+        }),
+        nav("Evaluators", "org", "/org/:orgId/evaluators", { section: "agents", order: 30 }),
         // Listed out of order: a section sorts its items by order.
         nav("Model catalog", "org", "/org/:orgId/models", { section: "models", order: 20 }),
         nav("LLM providers", "org", "/org/:orgId/llm-providers", { section: "models", order: 10 }),
@@ -144,12 +149,12 @@ const coreModule: UIModuleManifest = {
         }),
         nav("Budgets", "org", "/org/:orgId/budgets", { section: "cost", locked: true }),
         nav("Groups", "org", "/org/:orgId/groups", {
-          section: "agent-identities",
+          section: "cost",
           locked: true,
           requires: { type: "config-module", module: "Agent Identity", docsPath: "/identity/" },
         }),
         nav("Roles", "org", "/org/:orgId/roles", {
-          section: "agent-identities",
+          section: "cost",
           locked: true,
           requires: { type: "config-module", module: "Agent Identity" },
         }),
@@ -251,7 +256,7 @@ beforeEach(() => {
   mocks.profile = undefined;
   mocks.canManageSecrets = true;
   mocks.projects = undefined;
-  delete runtimeConfig.ampVersion;
+  delete runtimeConfig.acpVersion;
   delete runtimeConfig.docsUrl;
   delete runtimeConfig.footerLinks;
 });
@@ -305,7 +310,7 @@ describe("OxygenLayout navigation", () => {
     );
     expect(screen.queryByText("Legacy project page")).not.toBeInTheDocument();
     // Other levels' items stay out of the org menu.
-    expect(screen.queryByText("Agents")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Agents" })).not.toBeInTheDocument();
   });
 
   it("hides nav items the user may not see", () => {
@@ -365,7 +370,7 @@ describe("OxygenLayout navigation", () => {
     mocks.agent = { isLoading: true };
     renderAt("/org/acme/project/p1/agents/a1");
     expect(screen.getByText("Gateways")).toBeInTheDocument();
-    expect(screen.getByText("Agents")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Agents" })).toBeInTheDocument();
   });
 
   it("swaps an org item for the project's item with the same label inside a project", () => {
@@ -490,13 +495,30 @@ describe("OxygenLayout navigation", () => {
     expect(screen.getByRole("link", { name: /Budgets/ })).toBeInTheDocument();
   });
 
-  it("draws a divider above Resources only", () => {
+  it("draws a divider above Agent management and Resources only", () => {
     renderAt("/org/acme/overview");
-    const resources = screen.getByText("Resources");
-    const category = resources.closest(".MuiBox-root")!;
-    expect(category.previousElementSibling).toHaveClass("MuiDivider-root");
+    for (const title of ["Agent management", "Resources"]) {
+      const category = screen.getByText(title).closest(".MuiBox-root")!;
+      expect(category.previousElementSibling).toHaveClass("MuiDivider-root");
+    }
     const cost = screen.getByRole("button", { name: "Cost" }).closest(".MuiBox-root")!;
     expect(cost.previousElementSibling).not.toHaveClass("MuiDivider-root");
+  });
+
+  it("shows an Agent management section above Resources holding agents' identities and evaluators", () => {
+    renderAt("/org/acme/overview");
+    const agents = screen.getByText("Agent management").closest(".MuiBox-root")! as HTMLElement;
+    const resources = screen.getByText("Resources").closest(".MuiBox-root")!;
+    expect(
+      agents.compareDocumentPosition(resources) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Agent management" })).not.toBeInTheDocument();
+    expect(within(agents).getByRole("link", { name: "Agent identities" })).toBeInTheDocument();
+    expect(within(agents).queryByText("Evaluation")).not.toBeInTheDocument();
+    expect(within(agents).getByRole("link", { name: "Evaluators" })).toHaveAttribute(
+      "href",
+      "/org/acme/evaluators",
+    );
   });
 
   it("nests LLM providers and the model catalog under a Models item in Resources", () => {
@@ -534,7 +556,7 @@ describe("OxygenLayout navigation", () => {
   it("explains a server module an item needs instead of opening its page", async () => {
     runtimeConfig.docsUrl = "https://docs.example.com/";
     renderAt("/org/acme/overview");
-    fireEvent.click(screen.getByRole("button", { name: "Identity & access" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cost" }));
     // Not a link: the item opens the dialog, not /groups.
     expect(screen.queryByRole("link", { name: /Groups/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByText("Groups"));
@@ -559,7 +581,7 @@ describe("OxygenLayout navigation", () => {
 
   it("leaves out the docs link when no docs URL is configured", async () => {
     renderAt("/org/acme/overview");
-    fireEvent.click(screen.getByRole("button", { name: "Identity & access" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cost" }));
     fireEvent.click(screen.getByText("Roles"));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByRole("link")).not.toBeInTheDocument();
@@ -634,7 +656,7 @@ describe("OxygenLayout header and footer", () => {
   });
 
   it("shows the version and configured footer links", () => {
-    runtimeConfig.ampVersion = "v9.9.9";
+    runtimeConfig.acpVersion = "v9.9.9";
     runtimeConfig.docsUrl = "https://docs.example.com";
     runtimeConfig.footerLinks = {
       supportUrl: "https://support.example.com",

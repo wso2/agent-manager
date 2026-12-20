@@ -103,7 +103,7 @@ describe("routing defaults", () => {
   it("keeps a saved Model with several targets and no routing without routing", () => {
     const spec = { ...modelSpecFromForm(filled()), routing: undefined };
     const doc = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Model",
       metadata: { name: "support-router" },
       spec,
@@ -117,7 +117,7 @@ describe("routing defaults", () => {
   });
   it("does not mark a single-target or routed Model as having no routing", () => {
     const routed = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Model",
       metadata: { name: "support-router" },
       spec: modelSpecFromForm(filled()),
@@ -127,11 +127,79 @@ describe("routing defaults", () => {
     delete single.spec.routing;
     expect(modelFormFromDocument(single).routingAbsent).toBe(false);
   });
+  it("keeps a custom router's params its own, whatever their shape", () => {
+    const routed = {
+      apiVersion: "acp.choreolabs.com/v1",
+      kind: "Model",
+      metadata: { name: "support-router" },
+      spec: {
+        ...modelSpecFromForm(filled()),
+        routing: {
+          policy: { name: "model-failover", version: "v2" },
+          params: { models: "auto", suspendDuration: 0 },
+        },
+      },
+    } as unknown as ModelDocument;
+    const back = modelFormFromDocument(routed);
+    expect(back.routerParams).toEqual({ models: "auto", suspendDuration: 0 });
+    expect(back.weights).toEqual({});
+    expect(back.suspendDuration).toBe("");
+    // Switching to a built-in router starts from no skip time and no weights.
+    const rr = withRouter(back, "model-round-robin");
+    expect(rr.suspendDuration).toBe("");
+    expect(modelSpecFromForm(rr).routing?.params).not.toHaveProperty("suspendDuration");
+  });
   it("gives each unweighted target a weight of 1 on a switch to weighted, keeping set ones", () => {
     const v = { ...filled(), router: "model-round-robin" as const, weights: { k2: "4" } };
     const next = withRouter(v, "model-weighted-round-robin");
     expect(next.weights).toEqual({ [v.targets[0].key]: "1", k2: "4" });
     expect(withRouter(next, "model-round-robin").router).toBe("model-round-robin");
+  });
+});
+
+describe("any routing policy", () => {
+  const doc = (routing: unknown) =>
+    ({
+      apiVersion: "acp.choreolabs.com/v1",
+      kind: "Model",
+      metadata: { name: "support-router" },
+      spec: { ...modelSpecFromForm(filled()), routing },
+    }) as ModelDocument;
+
+  it("sends another router at its major with its own params, not the targets' weights", () => {
+    const v = withRouter(filled(), "model-failover", {
+      version: "v2",
+      params: { defaultModel: "claude" },
+    });
+    expect(modelSpecFromForm({ ...v, suspendDuration: "30" }).routing).toEqual({
+      policy: { name: "model-failover", version: "v2" },
+      params: { defaultModel: "claude" },
+    });
+  });
+  it("reads another router's params back, and drops them on a switch to a built-in router", () => {
+    const back = modelFormFromDocument(
+      doc({ policy: { name: "model-failover", version: "v2" }, params: { defaultModel: "claude" } }),
+    );
+    expect(back).toMatchObject({
+      router: "model-failover",
+      routerVersion: "v2",
+      routerParams: { defaultModel: "claude" },
+    });
+    expect(modelSpecFromForm(back).routing?.params).toEqual({ defaultModel: "claude" });
+
+    const builtIn = withRouter(back, "model-round-robin", { version: "v3", params: { x: 1 } });
+    expect(modelSpecFromForm(builtIn).routing).toEqual({
+      policy: { name: "model-round-robin", version: "v1" },
+      params: { models: [{ model: "primary" }, { model: "claude" }] },
+    });
+  });
+  it("leaves the skip time unchecked for a router that doesn't take it", () => {
+    const v = withRouter(filled(), "model-failover", { version: "v1" });
+    expect(validateModelForm({ ...v, suspendDuration: "soon" }).suspendDuration).toBeUndefined();
+    expect(
+      validateModelForm({ ...filled(), router: "model-round-robin", suspendDuration: "soon" })
+        .suspendDuration,
+    ).toBeDefined();
   });
 });
 
@@ -162,7 +230,7 @@ describe("modelSpecFromForm", () => {
   });
   it("round-trips a document", () => {
     const doc = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Model",
       metadata: { name: "support-router" },
       spec: modelSpecFromForm(filled()),
@@ -187,7 +255,7 @@ describe("modelGatewayConfigFromForm", () => {
 
   it("reads the policies back from a gateway config", () => {
     const doc = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Model",
       metadata: { name: "support-router" },
       spec: modelSpecFromForm(filled()),
@@ -234,7 +302,7 @@ describe("names the form leaves out", () => {
       weights: { a: "3", b: "1", c: "2" },
     };
     const doc = {
-      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      apiVersion: "acp.choreolabs.com/v1",
       kind: "Model",
       metadata: { name: "support-router" },
       spec: modelSpecFromForm(v),

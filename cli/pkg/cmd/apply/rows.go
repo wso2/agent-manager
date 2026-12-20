@@ -192,7 +192,7 @@ func loadDocs(files []string, ro applypkg.ResolveOptions) ([]applypkg.Doc, error
 		return nil, asValidation(err)
 	}
 	if len(docs) == 0 {
-		return nil, clierr.New(clierr.Validation, "no amp documents found in the given -f paths")
+		return nil, clierr.New(clierr.Validation, "no acp documents found in the given -f paths")
 	}
 	ro.Roots = files
 	if err := applypkg.Resolve(docs, ro); err != nil {
@@ -249,12 +249,14 @@ const maxNextHints = 5
 
 // ownerKind is the kind whose show command covers a child kind's row.
 var ownerKind = map[string]string{
-	applypkg.KindAgentModelConfig:         applypkg.KindAgent,
-	applypkg.KindAgentMcpConfig:           applypkg.KindAgent,
-	applypkg.KindAgentA2A:                 applypkg.KindAgent,
-	applypkg.KindAgentGatewaySettings:     applypkg.KindAgent,
-	applypkg.KindLlmProviderGatewayConfig: applypkg.KindLlmProvider,
-	applypkg.KindMcpProxyScope:            applypkg.KindMcpProxy,
+	applypkg.KindAgentModelConfig:           applypkg.KindAgent,
+	applypkg.KindAgentMcpConfig:             applypkg.KindAgent,
+	applypkg.KindAgentA2A:                   applypkg.KindAgent,
+	applypkg.KindAgentGatewaySettings:       applypkg.KindAgent,
+	applypkg.KindLlmProviderGatewayConfig:   applypkg.KindLlmProvider,
+	applypkg.KindModelGatewayConfig:         applypkg.KindModel,
+	applypkg.KindModelEndpointGatewayConfig: applypkg.KindModelEndpoint,
+	applypkg.KindMcpProxyScope:              applypkg.KindMcpProxy,
 }
 
 // nextCommand is the show command for what a created or updated row wrote,
@@ -283,6 +285,10 @@ func nextCommand(r applypkg.Row, dryRun bool) string {
 		return "amctl mcp-proxy show " + name
 	case applypkg.KindMcpServer:
 		return "amctl mcp-server show " + name
+	case applypkg.KindModel:
+		return "amctl model show " + name
+	case applypkg.KindModelEndpoint:
+		return "amctl model-endpoint show " + name
 	}
 	return ""
 }

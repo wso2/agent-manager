@@ -64,7 +64,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTokenScopes: () => ({
     enforced: true,
     resolved: true,
-    scopes: new Set(["amp:events:read"]),
+    scopes: new Set(["acp:events:read"]),
   }),
 }));
 vi.mock(

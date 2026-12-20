@@ -29,7 +29,7 @@ const user = (accessToken: string, profile: Record<string, unknown>) =>
 describe("userInfoFromUser", () => {
   it("takes the organization and scopes from the access token, and the person from the ID token", () => {
     const info = userInfoFromUser(
-      user(jwt({ scope: "openid amp:project:read", ouId: "7b0d5c2e-3f41-4e8a-9c6d-2a1b8e4f5d10", ouHandle: "default" }), {
+      user(jwt({ scope: "openid acp:project:read", ouId: "7b0d5c2e-3f41-4e8a-9c6d-2a1b8e4f5d10", ouHandle: "default" }), {
         sub: "admin",
         name: "Admin User",
         given_name: "Admin",
@@ -40,7 +40,7 @@ describe("userInfoFromUser", () => {
     );
 
     expect(info).toMatchObject({
-      scope: "openid amp:project:read",
+      scope: "openid acp:project:read",
       ouId: "7b0d5c2e-3f41-4e8a-9c6d-2a1b8e4f5d10",
       ouHandle: "default",
       sub: "admin",

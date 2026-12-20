@@ -178,7 +178,7 @@ describe("SecurityConfigSections", () => {
       // Shown by name; sent by issuer.
       expect(screen.getByRole("button", { name: "Corporate" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Partner" })).toBeInTheDocument();
-      addChip("Add accepted audience (aud) values", "api://amp");
+      addChip("Add accepted audience (aud) values", "api://acp");
       fireEvent.change(screen.getByPlaceholderText("Bearer"), { target: { value: "Token" } });
 
       expect(ref.current?.validate()).toBe(true);
@@ -187,7 +187,7 @@ describe("SecurityConfigSections", () => {
         enableOAuthSecurity: true,
         oauthConfig: {
           issuers: ["https://corp.example.com", "https://partner.example.com"],
-          audiences: ["api://amp"],
+          audiences: ["api://acp"],
           headerName: "Authorization",
           authHeaderPrefix: "Token",
           forwardToken: true,

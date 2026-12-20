@@ -6,7 +6,7 @@ inputs:
     description: "Service directory name containing Dockerfile"
     required: true
   image-name:
-    description: "Image name to push (e.g., amp-api)"
+    description: "Image name to push (e.g., acp)"
     required: true
   registry:
     description: "Container registry URL"
@@ -30,7 +30,7 @@ runs:
   steps:
     # required: true is documentation only — GitHub does not fail a run for a
     # missing input. Without this, an unset registry or org silently yields a tag
-    # like "/wso2/amp-api:v1.0.0", and the build fails much later on an invalid
+    # like "/wso2/acp:v1.0.0", and the build fails much later on an invalid
     # image reference that says nothing about the cause.
     - name: Verify the image reference is fully specified
       run: |

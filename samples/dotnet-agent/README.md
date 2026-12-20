@@ -1,12 +1,12 @@
 # .NET External Agent Sample
 
-A small .NET agent that sends OpenTelemetry GenAI traces to Choreo Agent Manager
-(AMP) as an external agent. It's the .NET version of the Python
+A small .NET agent that sends OpenTelemetry GenAI traces to ACP
+(ACP) as an external agent. It's the .NET version of the Python
 [`manual-instrumentation-agent`](../manual-instrumentation-agent) and uses the
 same trace contract, so its traces have the same shape.
 
 > [!NOTE]
-> AMP 2.x does not store traces and has no traces page. To see the traces
+> ACP does not store traces and has no traces page. To see the traces
 > this sample emits, run your own OpenTelemetry backend and point
 > `AMP_OTEL_ENDPOINT` at its OTLP/HTTP endpoint. See the
 > [user guide](../../docs/user-guide.md).
@@ -16,7 +16,7 @@ same trace contract, so its traces have the same shape.
 Python agents get zero-code tracing from `amp-instrument`, and Ballerina agents
 from `ballerinax/amp`. There's no equivalent for .NET yet, so a .NET agent
 configures its own OTLP exporter. You run the agent yourself, and it pushes
-traces to the OTLP endpoint in `AMP_OTEL_ENDPOINT`. AMP registers the agent and
+traces to the OTLP endpoint in `AMP_OTEL_ENDPOINT`. ACP registers the agent and
 gives you its API key, which the exporter sends with each batch of spans.
 
 The agent itself is a small weather assistant built with
@@ -32,11 +32,11 @@ Python agent's.
 There are two parts, which line up with the Python sample's `init_otel()` plus
 agent split:
 
-- [`AmpTelemetry.cs`](./AmpTelemetry.cs) is the equivalent of `init_otel()`. It
+- [`AcpTelemetry.cs`](./AcpTelemetry.cs) is the equivalent of `init_otel()`. It
   reads `AMP_OTEL_ENDPOINT` and `AMP_AGENT_API_KEY`, then sets up the
   OpenTelemetry tracer provider to export spans over OTLP/HTTP to
   `<AMP_OTEL_ENDPOINT>/v1/traces` with the agent key as `Authorization: Bearer`
-  (which AMP 2.x's collector checks) and as the `x-amp-api-key` header (which
+  (which ACP's collector checks) and as the `x-amp-api-key` header (which
   the cloud gateway reads). It doesn't do any instrumentation on its own.
 - [`Agent.cs`](./Agent.cs) is the agent. One `UseOpenTelemetry(sourceName)` call
   on the agent is all you need. Agent Framework wires up the chat and tool spans
@@ -53,7 +53,7 @@ invoke_agent WeatherAgent   (agent, root)
 
 ### What's on the spans
 
-The spans carry the OpenTelemetry GenAI attributes AMP's observer reads:
+The spans carry the OpenTelemetry GenAI attributes ACP's observer reads:
 `gen_ai.operation.name` (`invoke_agent`, `chat`, `execute_tool`),
 `gen_ai.agent.name`, `gen_ai.request.model`, `gen_ai.tool.name`,
 `gen_ai.usage.input_tokens` / `output_tokens`, and the input and output messages
@@ -64,7 +64,7 @@ when content capture is on. The full list is in
 
 - .NET 10 SDK (see below to install)
 - An OpenAI API key (or any OpenAI-compatible endpoint, set via `OPENAI_BASE_URL`)
-- Agent Manager running. From the repository root, `make up` starts it (see
+- ACP running. From the repository root, `make up` starts it (see
   [`deployments/compose`](../../deployments/compose/README.md)).
 
 ### Installing the .NET SDK
@@ -95,14 +95,14 @@ see a `10.x` version).
 Register the agent first:
 
 1. Sign in to the console at <http://localhost:9000> (the port is
-   `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
+   `ACP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
    `admin`.
 2. A new install has no projects, so create one first: click **Add project**
    (**Create project** on the organization overview), enter a **Name** and
    click **Create**.
 3. Open the project, click **New agent**, enter the name `Weather Agent` and
    click **Register**.
-4. The **Setup Agent** panel opens with an API key already generated. Copy it
+4. The **Configure instrumentation** panel opens with an API key already generated. Copy it
    as `AMP_AGENT_API_KEY`; it is shown only once. To change how long it is
    valid, pick another **Token Duration** and click **Regenerate**.
 
@@ -136,12 +136,12 @@ curl -X POST http://localhost:8000/chat \
 You get back the agent's answer, and one full trace goes to your collector
 behind it.
 
-If you want to watch the spans locally while you test, set `AMP_OTEL_CONSOLE=true`
+If you want to watch the spans locally while you test, set `ACP_OTEL_CONSOLE=true`
 before running. They print to the console as well as getting exported.
 
 ## See the traces
 
-Open them in the backend behind your collector; AMP 2.x does not store them.
+Open them in the backend behind your collector; ACP does not store them.
 Each `/chat` call shows up as one trace, with the model, the token counts, and
 the input and output.
 
@@ -157,7 +157,7 @@ the input and output.
 - **Infrastructure spans (optional).** If you also want ASP.NET Core, HttpClient,
   and DB spans around the gen_ai spans, add the OpenTelemetry .NET zero-code
   (CoreCLR) auto-instrumentation. There's a commented setup in the
-  [`Dockerfile`](./Dockerfile), and more detail in the .NET section of the AMP
+  [`Dockerfile`](./Dockerfile), and more detail in the .NET section of the ACP
   instrumentation docs. The profiler only adds infrastructure spans though; it
   won't produce the gen_ai spans on its own.
 
@@ -165,9 +165,9 @@ the input and output.
 
 | File | Role |
 |---|---|
-| `AmpTelemetry.cs` | Configures the OpenTelemetry OTLP exporter to `AMP_OTEL_ENDPOINT`. The `init_otel()` equivalent. |
+| `AcpTelemetry.cs` | Configures the OpenTelemetry OTLP exporter to `AMP_OTEL_ENDPOINT`. The `init_otel()` equivalent. |
 | `Agent.cs` | The Microsoft Agent Framework agent and its `UseOpenTelemetry` wiring. |
-| `Program.cs` | ASP.NET Core minimal API (`POST /chat`, `GET /healthz`). Calls `AmpTelemetry.Configure()`. |
+| `Program.cs` | ASP.NET Core minimal API (`POST /chat`, `GET /healthz`). Calls `AcpTelemetry.Configure()`. |
 | `dotnet-agent.csproj` | Pinned package references. |
 | `Dockerfile` | Container build, with the optional zero-code overlay documented. |
 | `.env.example` | Environment variable template. |

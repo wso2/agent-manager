@@ -35,9 +35,9 @@ import (
 
 const (
 	// allowedScope is what the custom role grants; deniedScope is what it doesn't.
-	allowedScope = "amp:project:read"
-	extraScope   = "amp:environment:read"
-	deniedScope  = "amp:project:create"
+	allowedScope = "acp:project:read"
+	extraScope   = "acp:environment:read"
+	deniedScope  = "acp:project:create"
 )
 
 var _ = Describe("Users, groups and custom roles", Label("identity"), Ordered, func() {
@@ -188,9 +188,9 @@ var _ = Describe("Users, groups and custom roles", Label("identity"), Ordered, f
 	})
 
 	It("refuses to edit or delete a predefined role", func() {
-		framework.CallError(Default, Client, http.MethodPut, id("/roles/amp-role-admin"), framework.Obj{"name": "x"}, http.StatusBadRequest)
-		framework.CallError(Default, Client, http.MethodDelete, id("/roles/amp-role-admin"), nil, http.StatusBadRequest)
-		got := framework.CallObj(Default, Client, http.MethodGet, id("/roles/amp-role-admin"), nil, http.StatusOK)
+		framework.CallError(Default, Client, http.MethodPut, id("/roles/acp-role-admin"), framework.Obj{"name": "x"}, http.StatusBadRequest)
+		framework.CallError(Default, Client, http.MethodDelete, id("/roles/acp-role-admin"), nil, http.StatusBadRequest)
+		got := framework.CallObj(Default, Client, http.MethodGet, id("/roles/acp-role-admin"), nil, http.StatusOK)
 		Expect(got["isReadOnly"]).To(BeTrue())
 	})
 
@@ -198,7 +198,7 @@ var _ = Describe("Users, groups and custom roles", Label("identity"), Ordered, f
 		var err error
 		persona, err = Provisioner.CreateRolePersona(ctx, roleName)
 		Expect(err).NotTo(HaveOccurred())
-		holder := framework.NewAMPClientWithToken(Cfg, persona.Token)
+		holder := framework.NewACPClientWithToken(Cfg, persona.Token)
 
 		framework.Call(Default, holder, http.MethodGet, framework.Projects(""), nil, http.StatusOK)
 
@@ -231,7 +231,7 @@ var _ = Describe("Users, groups and custom roles", Label("identity"), Ordered, f
 			g.Expect(scopes).NotTo(HaveKey(allowedScope))
 		}).WithTimeout(15 * time.Second).WithPolling(time.Second).Should(Succeed())
 
-		resp, err := framework.NewAMPClientWithToken(Cfg, token).Get(framework.Projects(""))
+		resp, err := framework.NewACPClientWithToken(Cfg, token).Get(framework.Projects(""))
 		Expect(err).NotTo(HaveOccurred())
 		framework.ExpectForbidden(Default, resp, "listing projects after the permission was revoked")
 		resp.Body.Close()

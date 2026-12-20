@@ -37,9 +37,9 @@ import (
 
 var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"), Ordered, func() {
 	var suffix, templateID, providerName, providerID, gatewayID, gatewayHandle string
-	tpl := func(f string, a ...any) string { return fmt.Sprintf("/api/v1/llm-provider-templates"+f, a...) }
+	tpl := func(f string, a ...any) string { return fmt.Sprintf("/api/v2/llm-provider-templates"+f, a...) }
 	dep := func(f string, a ...any) string {
-		return fmt.Sprintf("/api/v1/llm-providers/%s/deployments"+f, append([]any{providerID}, a...)...)
+		return fmt.Sprintf("/api/v2/llm-providers/%s/deployments"+f, append([]any{providerID}, a...)...)
 	}
 	// gatewayDeployments are the provider's deployment ids on the gateway.
 	gatewayDeployments := func(g Gomega) []string {
@@ -58,7 +58,7 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 		providerName = framework.E2ELLMProviderPrefix + "adm-" + suffix
 		gatewayID, gatewayHandle, _ = gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
 		DeferCleanup(func() {
-			framework.Send(Default, Client, http.MethodDelete, "/api/v1/llm-providers/"+providerName, nil)
+			framework.Send(Default, Client, http.MethodDelete, "/api/v2/llm-providers/"+providerName, nil)
 			framework.Send(Default, Client, http.MethodDelete, tpl("/%s", templateID), nil)
 		})
 	})
@@ -66,7 +66,7 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 	It("adds, reads and updates a custom provider template", func() {
 		doc := func(spec framework.Obj) framework.Obj {
 			return framework.Obj{
-				"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "LlmProviderTemplate",
+				"apiVersion": "acp.choreolabs.com/v1", "kind": "LlmProviderTemplate",
 				"metadata": framework.Obj{"name": templateID}, "spec": spec,
 			}
 		}
@@ -111,9 +111,9 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 		Expect(string(framework.Call(Default, Client, http.MethodDelete, tpl("/%s", templateID), nil, http.StatusConflict))).
 			To(ContainSubstring(providerName))
 		Expect(clillmprovider.ListLLMProviders(Default, H, H.Org()).Ids()).To(ContainElement(providerName))
-		list := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/llm-providers", nil, http.StatusOK)
+		list := framework.CallObj(Default, Client, http.MethodGet, "/api/v2/llm-providers", nil, http.StatusOK)
 		Expect(list["count"]).To(BeNumerically(">=", 1))
-		policies := framework.CallObj(Default, Client, http.MethodGet, "/api/v1/llm-providers/policies", nil, http.StatusOK)
+		policies := framework.CallObj(Default, Client, http.MethodGet, "/api/v2/llm-providers/policies", nil, http.StatusOK)
 		Expect(framework.Field(framework.Items(policies, "list"), "name")).To(ContainElement("content-length-guardrail"))
 	})
 
@@ -121,8 +121,8 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 		doc := llmproviderop.GetLLMProvider(Default, Client, providerName)
 		rotated := "Bearer sk-e2e-rotated-" + suffix
 		doc.Spec.Upstream.Main.Auth.Value = &rotated
-		framework.Call(Default, Client, http.MethodPut, "/api/v1/llm-providers/"+providerName, doc, http.StatusOK)
-		raw := framework.Call(Default, Client, http.MethodGet, "/api/v1/llm-providers/"+providerName, nil, http.StatusOK)
+		framework.Call(Default, Client, http.MethodPut, "/api/v2/llm-providers/"+providerName, doc, http.StatusOK)
+		raw := framework.Call(Default, Client, http.MethodGet, "/api/v2/llm-providers/"+providerName, nil, http.StatusOK)
 		Expect(string(raw)).NotTo(ContainSubstring("sk-e2e-rotated-"), "the upstream key must not be returned")
 	})
 
@@ -150,7 +150,7 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 		doc := llmproviderop.GetLLMProvider(Default, Client, providerName)
 		moved := "https://llm.example.test/v3"
 		doc.Spec.Upstream.Main.URL = &moved
-		framework.Call(Default, Client, http.MethodPut, "/api/v1/llm-providers/"+providerName, doc, http.StatusOK)
+		framework.Call(Default, Client, http.MethodPut, "/api/v2/llm-providers/"+providerName, doc, http.StatusOK)
 		Eventually(func(g Gomega) {
 			g.Expect(len(gatewayDeployments(g))).To(BeNumerically(">", len(before)), "no new deployment after the upstream change")
 		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
@@ -168,7 +168,7 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 
 	It("deletes the provider and then the template", func() {
 		clillmprovider.DeleteLLMProvider(Default, H, H.Org(), providerName)
-		framework.CallError(Default, Client, http.MethodGet, "/api/v1/llm-providers/"+providerName, nil, http.StatusNotFound)
+		framework.CallError(Default, Client, http.MethodGet, "/api/v2/llm-providers/"+providerName, nil, http.StatusNotFound)
 		Eventually(func(g Gomega) {
 			framework.Call(g, Client, http.MethodDelete, tpl("/%s", templateID), nil, http.StatusNoContent)
 		}).WithTimeout(30 * time.Second).WithPolling(2 * time.Second).Should(Succeed())

@@ -127,10 +127,10 @@ beforeEach(() => {
 
 describe("PortalEvents", () => {
   it("shows the webhook target on the configured internal URL", () => {
-    state.config = { portalControlPlaneUrl: "https://amp.internal:9243/" };
+    state.config = { portalControlPlaneUrl: "https://acp.internal:9243/" };
     renderEvents();
     expect(
-      screen.getByText("https://amp.internal:9243/m/ai-hub/webhooks/events"),
+      screen.getByText("https://acp.internal:9243/m/ai-hub/webhooks/events"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/with this control plane/)).not.toBeInTheDocument();
   });
@@ -148,7 +148,7 @@ describe("PortalEvents", () => {
   });
 
   it("keeps the placeholder when only the gateways' address is set", () => {
-    state.config = { gatewayControlPlaneUrl: "https://amp.internal:9243", portalControlPlaneUrl: "  " };
+    state.config = { gatewayControlPlaneUrl: "https://acp.internal:9243", portalControlPlaneUrl: "  " };
     renderEvents();
     expect(
       screen.getByText("<agent-manager-internal-url>/m/ai-hub/webhooks/events"),

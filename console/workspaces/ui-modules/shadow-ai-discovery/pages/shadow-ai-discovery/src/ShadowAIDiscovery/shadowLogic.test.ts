@@ -263,7 +263,7 @@ describe("labels", () => {
   });
 });
 
-describe("what Agent Manager lists", () => {
+describe("what ACP lists", () => {
   const available = (d: ReturnType<typeof initialDraft>, existing?: typeof stored) =>
     evaluateCapabilities(openai, d, existing)
       .filter((c) => c.available)
@@ -335,7 +335,7 @@ describe("services to scan (Amazon Bedrock)", () => {
         .filter((e) => endpointVisible(bedrock, d, undefined, e.option))
         .map((e) => e.key);
     expect(shown()).toEqual(["agentcoreControl", "agentRegistry", "bedrockAgent"]);
-    d.values.roleArn = "arn:aws:iam::123456789012:role/AmpShadowDiscovery";
+    d.values.roleArn = "arn:aws:iam::123456789012:role/AcpShadowDiscovery";
     expect(shown()).toEqual(["sts", "agentcoreControl", "agentRegistry", "bedrockAgent"]);
     d.values.scanAgentRegistry = false;
     expect(shown()).toEqual(["sts", "agentcoreControl", "bedrockAgent"]);

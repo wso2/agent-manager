@@ -30,22 +30,22 @@ func URL(project, suffix string) string {
 }
 
 // CreateLLMProxy creates a project-level LLM proxy over an org-level provider.
-func CreateLLMProxy(g Gomega, client *framework.AMPClient, doc framework.LLMProxyDocument) framework.LLMProxyDocument {
+func CreateLLMProxy(g Gomega, client *framework.ACPClient, doc framework.LLMProxyDocument) framework.LLMProxyDocument {
 	return framework.CallJSON[framework.LLMProxyDocument](g, client, http.MethodPost, framework.AIGW("/llm-proxies"), doc, http.StatusCreated)
 }
 
 // GetLLMProxy retrieves an LLM proxy by name.
-func GetLLMProxy(g Gomega, client *framework.AMPClient, project, name string) framework.LLMProxyDocument {
+func GetLLMProxy(g Gomega, client *framework.ACPClient, project, name string) framework.LLMProxyDocument {
 	return framework.CallJSON[framework.LLMProxyDocument](g, client, http.MethodGet, URL(project, "/"+name), nil, http.StatusOK)
 }
 
 // UpdateLLMProxy replaces an LLM proxy.
-func UpdateLLMProxy(g Gomega, client *framework.AMPClient, doc framework.LLMProxyDocument) framework.LLMProxyDocument {
+func UpdateLLMProxy(g Gomega, client *framework.ACPClient, doc framework.LLMProxyDocument) framework.LLMProxyDocument {
 	return framework.CallJSON[framework.LLMProxyDocument](g, client, http.MethodPut,
 		URL(doc.Metadata.Project(), "/"+doc.Metadata.Name), doc, http.StatusOK)
 }
 
 // DeleteLLMProxy deletes an LLM proxy.
-func DeleteLLMProxy(g Gomega, client *framework.AMPClient, project, name string) {
+func DeleteLLMProxy(g Gomega, client *framework.ACPClient, project, name string) {
 	framework.Call(g, client, http.MethodDelete, URL(project, "/"+name), nil, http.StatusNoContent)
 }

@@ -25,7 +25,7 @@ import {
 } from "@agent-management-platform/types";
 
 /** The scope that connects, shares, leaves and disconnects the organization's plane. */
-export const PLANE_MANAGE_SCOPE = "amp:observability:plane:manage";
+export const PLANE_MANAGE_SCOPE = "acp:observability:plane:manage";
 
 /** Whether the signed-in user may manage the organization's plane. */
 export function useCanManagePlane(): boolean {
@@ -57,7 +57,7 @@ export const PLANE_FIELDS: Record<
   queryUrl: {
     label: "The console reads traces from",
     placeholder: "e.g. https://traces.example.com",
-    hint: "observability-query's address (port 9098, behind HTTPS), as browsers reach it.",
+    hint: "observability-controller's address (port 9098, behind HTTPS), as browsers reach it.",
   },
 };
 
@@ -83,7 +83,7 @@ export const MOVE_NOTE =
 export const JOIN_NOTE =
   "The people who run that plane can read your organization's traces and get your judge " +
   "connection's key. They also receive your users' sign-in tokens when they read traces, and " +
-  "can use them in Agent Manager as those users until they expire. Join only a plane of an " +
+  "can use them in ACP as those users until they expire. Join only a plane of an " +
   "organization you trust, such as another of your company's.";
 
 const address = (required: boolean) => {
@@ -132,7 +132,7 @@ export function composeBundle(version: string): { url: string; dir: string } {
   };
 }
 
-/** Agent Manager's host name, as the plane's query.core-host names it. */
+/** ACP's host name, as the plane's controller.core_host names it. */
 export function agentManagerHost(): string {
   try {
     return new URL(getAgentManagerUrl()).hostname;
@@ -141,25 +141,28 @@ export function agentManagerHost(): string {
   }
 }
 
-export const CREDENTIAL_ENV = "OBSERVABILITY_QUERY_CREDENTIAL";
+export const CREDENTIAL_ENV = "OBSERVABILITY_CONTROLLER_CREDENTIAL";
 export const CREDENTIAL_PLACEHOLDER = "<the credential above>";
 
-/** The commands and lines of the connect steps; credential is what the .env line copies. */
-export function planeCommands(credential: string) {
-  const bundle = composeBundle(globalConfig.ampVersion ?? "");
+/** The commands and lines of the connect steps. */
+export function planeCommands() {
+  const bundle = composeBundle(globalConfig.acpVersion ?? "");
   return {
     download: [
       `curl -fsSL ${shellQuote(bundle.url)} | tar -xz`,
       `cd ${bundle.dir}/observability`,
     ].join("\n"),
-    env: `cp .env.example .env\necho "${CREDENTIAL_ENV}=${credential}" >> .env`,
+    env: "cp .env.example .env",
     yaml: [
-      `query.core-host: ${agentManagerHost()}`,
-      "clickhouse.url: <your ClickHouse's https URL>",
+      "clickhouse:",
+      "  url: <your ClickHouse's https URL>",
+      "controller:",
+      `  core_host: ${agentManagerHost()}`,
     ].join("\n"),
     idp: [
-      "query.key-manager-issuer: <your identity provider's issuer>",
-      "query.key-manager-audience: <the audiences Agent Manager accepts from it>",
+      "controller:",
+      "  key_manager_issuer: <your identity provider's issuer>",
+      "  key_manager_audience: <the audiences ACP accepts from it>",
     ].join("\n"),
     setupSql: [
       "docker compose run --rm observability-setup-sql > observability-setup.sql",
@@ -167,6 +170,6 @@ export function planeCommands(credential: string) {
     ].join("\n"),
     ca: "echo 'OBSERVABILITY_CORE_CA_DIR=./ca' >> .env",
     start: "docker compose up -d --wait",
-    restart: "docker compose up -d --wait --force-recreate observability-query",
+    restart: "docker compose up -d --wait --force-recreate observability-controller",
   };
 }

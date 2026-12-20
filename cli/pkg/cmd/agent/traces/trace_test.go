@@ -83,7 +83,7 @@ func TestTrace_JSONOutput(t *testing.T) {
 	}
 }
 
-func TestPrintSpanDetail_PrefersResourceServiceAndAmpKind(t *testing.T) {
+func TestPrintSpanDetail_PrefersResourceServiceAndAcpKind(t *testing.T) {
 	ios, _, out, _ := iostreams.Test()
 	ios.JSON = false
 	span := &observersvc.Span{
@@ -117,11 +117,11 @@ func TestRunTrace_LowercasesTraceID(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(observersvc.SpanListResponse{})
+		_ = json.NewEncoder(w).Encode(wire(observersvc.SpanListResponse{}))
 	}))
 	defer server.Close()
 
-	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
+	client, err := observersvc.NewClient(server.URL)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestRunSpanDetail_LowercasesTraceAndSpanID(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
+	client, err := observersvc.NewClient(server.URL)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestRunSpanDetail_LowercasesTraceAndSpanID(t *testing.T) {
 	}
 }
 
-func TestPrintSpanDetail_FallbackWhenNoResourceOrAmpKind(t *testing.T) {
+func TestPrintSpanDetail_FallbackWhenNoResourceOrAcpKind(t *testing.T) {
 	ios, _, out, _ := iostreams.Test()
 	ios.JSON = false
 	span := &observersvc.Span{

@@ -120,10 +120,10 @@ def emission(session, cell):
 
 @nox.session(python=False)
 def heavy(session):
-    """Run the heavy tier against a live AMP stack.
+    """Run the heavy tier against a live ACP stack.
 
     Pre-condition (caller's responsibility — the nightly / manual workflows
-    use the `amp-dev-stack` composite for this): Agent Manager is up on
+    use the `acp-dev-stack` composite for this): ACP is up on
     Docker Compose (deployments/compose), built from the working tree, on
     its default ports, with file sign-in and the observability profile, and
     each cell's `python<X.Y>` is on PATH. The URL and the admin's sign-in

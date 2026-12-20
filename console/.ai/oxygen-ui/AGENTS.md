@@ -68,10 +68,10 @@ import { DataGrid, Charts, DatePickers, TreeView } from '@wso2/oxygen-ui';
 ## Detailed Documentation
 
 For comprehensive API reference and examples, see:
-- [Component API Reference](./.ai/oxygen-ui/components.md)
-- [UI Patterns & Examples](./.ai/oxygen-ui/patterns.md)
-- [Theme Customization](./.ai/oxygen-ui/theming.md)
-- [Migration Guide](./.ai/oxygen-ui/migration.md)
+- [Component API Reference](./components.md)
+- [UI Patterns & Examples](./patterns.md)
+- [Theme Customization](./theming.md)
+- [Migration Guide](./migration.md)
 
 ---
 

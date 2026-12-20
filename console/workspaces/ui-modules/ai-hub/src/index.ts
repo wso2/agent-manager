@@ -17,7 +17,7 @@
  */
 
 // AI Hub UI module, for the backend `ai-hub` module. Lists the module's page plugins;
-// the console registers modules and runs these pages while GET /api/v1/config lists "ai-hub"
+// the console registers modules and runs these pages while GET /api/v2/config lists "ai-hub"
 // in its modules.
 //
 // Import only each page package's `/plugin` entry: the package root pulls in its page components

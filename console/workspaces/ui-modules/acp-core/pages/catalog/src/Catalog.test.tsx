@@ -93,6 +93,16 @@ describe("the Catalog list", () => {
     expect(screen.getAllByText("No description")).toHaveLength(1);
   });
 
+  it("shows a card's Markdown description as plain text", () => {
+    api.list = {
+      data: listOf(catalogItem({ description: "# Support\n\nAnswers **tickets**." })),
+      isLoading: false,
+      error: null,
+    };
+    renderAt(<Catalog />, PAGE);
+    expect(screen.getByText("Support Answers tickets.")).toBeInTheDocument();
+  });
+
   it("searches and filters from the URL, and says when nothing matches", () => {
     const { unmount } = renderAt(<Catalog />, `${PAGE}?project=marketing`);
     expect(screen.queryByText("Support Bot")).not.toBeInTheDocument();
@@ -221,6 +231,12 @@ describe("an agent's overview", () => {
     expect(screen.getByText("No trusted identity")).toBeInTheDocument();
     expect(screen.getByText("Unknown")).toBeInTheDocument();
     expect(screen.getByText("None")).toBeInTheDocument();
+  });
+
+  it("says No description for a description of only Markdown marks", () => {
+    api.agent = { data: catalogAgent({ description: "---" }), isLoading: false, error: null };
+    renderAt(<Catalog />, AGENT);
+    expect(screen.getByText("No description")).toBeInTheDocument();
   });
 
   it("shows a spinner while loading, and a notice when it is missing or fails", () => {

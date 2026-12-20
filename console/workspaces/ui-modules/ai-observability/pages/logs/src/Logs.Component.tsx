@@ -239,7 +239,7 @@ export const LogsComponent: React.FC = () => {
     return (
       <PageLayout title="Runtime Logs" disableIcon>
         <Alert severity="error" sx={{ mt: 2 }}>
-          <strong>Observer not configured.</strong> This deployment does not
+          <strong>Observability not configured.</strong> This deployment does not
           run a trace service.
         </Alert>
       </PageLayout>

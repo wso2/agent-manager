@@ -8,8 +8,8 @@ on:
       - ".github/workflows/hotel-booking-sample-pr-checks.yaml"
       - "test/sample-smoke/hotel_booking/**"
       - "test/sample-smoke/external_agent.py"
-      - "test/instrumentation-matrix/heavy/amp_client.py"
-      - ".github/actions/amp-dev-stack/**"
+      - "test/instrumentation-matrix/heavy/acp_client.py"
+      - ".github/actions/acp-dev-stack/**"
 
   workflow_dispatch:
 
@@ -68,8 +68,8 @@ jobs:
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           ref: ${{ env.SAMPLE_SHA }}
           persist-credentials: false
-      # Agent Manager on Docker Compose, built from this checkout.
-      - uses: ./.github/actions/amp-dev-stack
+      # ACP on Docker Compose, built from this checkout.
+      - uses: ./.github/actions/acp-dev-stack
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
@@ -77,7 +77,7 @@ jobs:
       - name: Run the sample as an external agent
         env:
           # Bootstrap fixture credential for this job's ephemeral stack, not a repository secret.
-          IDP_CLIENT_SECRET: amp-api-client-secret
+          IDP_CLIENT_SECRET: acp-api-client-secret
         run: |
           python test/sample-smoke/hotel_booking/platform_smoke.py \
             --python python --reports "$RUNNER_TEMP/hotel-booking-platform"
@@ -88,7 +88,7 @@ jobs:
           reports="$RUNNER_TEMP/hotel-booking-platform"
           mkdir -p "$reports"
           docker compose ps -a > "$reports/services.txt" 2>&1 || true
-          for service in amp-api gateway-config gateway-controller gateway-runtime; do
+          for service in acp gateway-config gateway-controller gateway-runtime; do
             docker compose logs --no-color --tail 300 "$service" > "$reports/$service.log" 2>&1 || true
           done
       - uses: actions/upload-artifact@v7

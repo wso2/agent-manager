@@ -37,9 +37,9 @@ chart_toml() { # chart_toml <out> [helm args]
     local out="$1"
     shift
     helm template gw "$CHART" \
-        --set controlPlane.url=https://amp.example.com:9243 \
+        --set controlPlane.url=https://acp.example.com:9243 \
         --set controlPlane.token.existingSecret=gw-token \
-        --set amp.jwksUrl=AMP_JWKS_URL \
+        --set acp.jwksUrl=ACP_JWKS_URL \
         --set listener.host=GATEWAY_HOST "$@" |
         awk '/^  config.toml: \|/{p=1; next} p && /^  [^ ]/{p=0} p' | sed 's/^    //' >"$out"
 }
@@ -86,7 +86,7 @@ def normalize(p):
     return p
 
 base = {
-    "GATEWAY_AMP_JWKS_URL": "AMP_JWKS_URL",
+    "GATEWAY_AMP_JWKS_URL": "ACP_JWKS_URL",
     "GATEWAY_HOST": "GATEWAY_HOST",
     "GATEWAY_CONTROLPLANE_INSECURE": "false",
 }

@@ -91,7 +91,7 @@ const DEFAULT_FORM: CreateScopeFormValues = { name: "", description: "" };
 const ROLES_PAGE_SIZE = 100;
 
 // Thunder seeds this role natively in every environment's default OU (like
-// "Administrator", which agent-manager-service already excludes server-side
+// "Administrator", which acp already excludes server-side
 // in ListRoles) — not a role a user should be granting scopes to here.
 // Compared case-insensitively since Thunder's exact casing isn't guaranteed.
 const NATIVE_DEFAULT_ROLE_NAME = "default";
@@ -140,7 +140,7 @@ export function CreateScopeDrawer({
   const { getToken } = useAuthHooks();
   const createScope = useCreateMCPProxyScope();
   // Opening reports intent; closing without markCompleted reports an
-  // abandonment. Pair with amp.connections.manage-mcp-scope (the backend's own
+  // abandonment. Pair with acp.connections.manage-mcp-scope (the backend's own
   // success event) for the conversion rate.
   const { markCompleted } = useDialogAnalytics("mcp-scope", open);
   const trackValidationError = useValidationErrorTracking("mcp-scope");

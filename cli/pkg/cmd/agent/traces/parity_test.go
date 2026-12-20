@@ -62,7 +62,7 @@ func runAmctl(t *testing.T, handler http.HandlerFunc, jsonMode bool, args ...str
 		handler(w, r)
 	}))
 	defer server.Close()
-	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
+	client, err := observersvc.NewClient(server.URL)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -96,7 +96,7 @@ func runAmctl(t *testing.T, handler http.HandlerFunc, jsonMode bool, args ...str
 func serve(body any) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(body)
+		_ = json.NewEncoder(w).Encode(wire(body))
 	}
 }
 
@@ -235,8 +235,8 @@ func TestExportCmd_FilterFlagsReachTheServer(t *testing.T) {
 	if run.err != nil {
 		t.Fatalf("unexpected error: %v", run.err)
 	}
-	if run.paths[0] != "/traces/export" {
-		t.Errorf("path = %q, want /traces/export", run.paths[0])
+	if run.paths[0] != "/api/v1/traces/export" {
+		t.Errorf("path = %q, want /api/v1/traces/export", run.paths[0])
 	}
 	q := run.requests[0]
 	for key, want := range map[string]string{
@@ -315,7 +315,7 @@ func pagingServer(ids []string) http.HandlerFunc {
 			if err != nil {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(observersvc.ErrorResponse{Error: "error", Message: "invalid cursor"})
+				_ = json.NewEncoder(w).Encode(observersvc.ErrorResponse{Code: "BAD_REQUEST", Message: "invalid cursor"})
 				return
 			}
 			from = n
@@ -446,9 +446,9 @@ func TestListTraces_JSONCursorPages(t *testing.T) {
 	}
 }
 
-// queryPagingServer serves ids in pages of limit as observability-query
+// controllerPagingServer serves ids in pages of limit as observability-controller
 // does: paging in a pagination object, with the total, and a cursor while more remain.
-func queryPagingServer(ids []string) http.HandlerFunc {
+func controllerPagingServer(ids []string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))
@@ -458,7 +458,7 @@ func queryPagingServer(ids []string) http.HandlerFunc {
 			if err != nil {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(observersvc.ErrorResponse{Error: "error", Message: "invalid cursor"})
+				_ = json.NewEncoder(w).Encode(observersvc.ErrorResponse{Code: "BAD_REQUEST", Message: "invalid cursor"})
 				return
 			}
 			from = n
@@ -472,18 +472,18 @@ func queryPagingServer(ids []string) http.HandlerFunc {
 		if to < len(ids) {
 			pagination["nextCursor"] = "q" + strconv.Itoa(to)
 		}
-		serve(map[string]any{"traces": traces, "pagination": pagination})(w, r)
+		serve(map[string]any{"count": len(traces), "list": traces, "pagination": pagination})(w, r)
 	}
 }
 
-// amctl pages observability-query's list by its nextCursor and reports its total.
-func TestListTraces_PagesTheQueryServicesCursor(t *testing.T) {
+// amctl pages observability-controller's list by its nextCursor and reports its total.
+func TestListTraces_PagesTheControllersCursor(t *testing.T) {
 	ids := []string{"trace-a", "trace-b", "trace-c"}
 	args := append(slices.Clone(listArgs), "--limit", "2", "--start", testStart, "--end", testEnd)
 	var got []any
 	var cursor string
 	for page := 1; page <= 2; page++ {
-		run := runAmctl(t, queryPagingServer(ids), true, append(slices.Clone(args), cursorArgs(cursor)...)...)
+		run := runAmctl(t, controllerPagingServer(ids), true, append(slices.Clone(args), cursorArgs(cursor)...)...)
 		if run.err != nil {
 			t.Fatalf("page %d: %v", page, run.err)
 		}
@@ -501,7 +501,7 @@ func TestListTraces_PagesTheQueryServicesCursor(t *testing.T) {
 	if len(got) != 3 || got[2].(map[string]any)["traceId"] != "trace-c" {
 		t.Errorf("paged %v, want every trace once", got)
 	}
-	run := runAmctl(t, queryPagingServer(ids), false, append(slices.Clone(listArgs), "--cursor", "not-a-cursor")...)
+	run := runAmctl(t, controllerPagingServer(ids), false, append(slices.Clone(listArgs), "--cursor", "not-a-cursor")...)
 	var flagErr *cmdutil.FlagError
 	if !errors.As(run.err, &flagErr) || !strings.Contains(run.err.Error(), "--cursor") {
 		t.Errorf("err = %v, want a flag error naming --cursor", run.err)
@@ -549,11 +549,13 @@ func TestShellQuote(t *testing.T) {
 }
 
 // The --show-models, --show-tools and --show-mcp-servers columns fill from the
-// lists observability-query sends on every trace; a trace with none shows "-".
-func TestListTraces_ShowColumnsFromTheQueryService(t *testing.T) {
+// lists observability-controller sends on every trace; a trace with none shows
+// "-".
+func TestListTraces_ShowColumnsFromTheController(t *testing.T) {
 	none := []string{}
 	body := map[string]any{
-		"traces": []map[string]any{
+		"count": 2,
+		"list": []map[string]any{
 			{
 				"traceId": "named", "models": []string{"gpt-4o", "o3"}, "tools": []string{"get_weather", "search"},
 				"failedTools": []string{"search"}, "mcpServers": []string{"github"},

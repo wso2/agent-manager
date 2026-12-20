@@ -12,7 +12,7 @@
 # Two things are deliberately allowed:
 #   - a markdown link, [text](url), which a reader clicks to view a file rather
 #     than something an install fetches
-#   - a defaulted variable, ${AMP_SCRIPT_BASE_URL:-...}, which a fork or an
+#   - a defaulted variable, ${ACP_SCRIPT_BASE_URL:-...}, which a fork or an
 #     air-gapped mirror can repoint in one place
 #   - a shell comment, which documents the curl | bash usage of a script rather
 #     than performing a fetch

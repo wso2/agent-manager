@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates the AMP 2.x data-model diagram (HTML with inline SVG).
+"""Generates the ACP data-model diagram (HTML with inline SVG).
 
 Usage: python3 data_model_gen.py <out.html> [<crops dir>]
        python3 data_model_gen.py --tables   (prints the tables the cards show, for render.sh --check)
@@ -30,7 +30,7 @@ AREAS = {
     "shadow": dict(name="Agent Discovery module: platform connections, scans and found agents", color="#0369a1",
                    fill="#f0f9ff", module="shadow_ai_discovery"),
     "modules": dict(name="Module host", color="#0f766e", fill="#f0fdfa"),
-    "deferred": dict(name="Not in AMP 2.x yet, or kept outside this database", color="#64748b", fill="#ffffff"),
+    "deferred": dict(name="Not in ACP yet, or kept outside this database", color="#64748b", fill="#ffffff"),
 }
 
 CHIPS = {
@@ -253,7 +253,7 @@ card("env", "tenancy", 660, TOP, 230, "Environment", "environments",
 # ---------------------------------------------------------------- Agents
 AY = 640
 card("agent", "agents", 60, AY, 250, "Agent", "agents",
-     "An external agent registered with AMP. AMP 2.x connects agents; it doesn't build or run them.",
+     "An external agent registered with ACP. ACP connects agents; it doesn't build or run them.",
      [("name", "unique per org"), ("display_name", ""), ("provisioning_type", "external")])
 card("labels", "agents", 360, AY, 240, "Agent label", "agent_labels",
      "Key/value tags for filtering agents.",
@@ -350,7 +350,7 @@ card("gateway", "gateway", 1280, GY, 250, "Gateway", "gateways",
      [("name", "unique per org"), ("functionality_type", "ingress | egress | both"),
       ("hosting", "managed | self_hosted"), ("vhost", ""), ("runtime_url", "")])
 card("gwkids", "gateway", 1590, GY, 270, "Gateway tokens and sync",
-     "gateway_tokens, gateway_span_keys, gateway_events, gateway_event_states",
+     "gateway_tokens, gateway_keys, gateway_events, gateway_event_states",
      "How the gateway authenticates, the keys it sends spans with (listed only), and the change feed it syncs from.",
      [("token_prefix", "unique"), ("status", "active | revoked"), ("sent", "gateway key sent over the connection"),
       ("seq, action", "change-feed entry")])
@@ -374,14 +374,16 @@ cards["status"].y = cards["deploy"].y + cards["deploy"].h + 22
 TY = cards["status"].y + cards["status"].h + 80
 TW = 215
 PW = 250  # wide enough for its title
-card("prov", "gateway", 975, TY, PW, "LLM provider gateway config", "llm_providers, llm_provider_teardowns",
+card("prov", "gateway", 975, TY, PW, "LLM provider gateway config",
+     "llm_providers, llm_provider_teardowns, llm_provider_key_revocations",
      "How gateways serve a core LLM provider: its settings and placement. A deployment adds the provider's upstream when a gateway pulls it.",
      [("provider_id", "the core provider's id"), ("context, vhost", ""), ("policies, security", "JSON")],
-     rel="A teardown holds a deleted provider until its gateways drop it.")
-card("lproxy", "gateway", 1255, TY, TW, "LLM proxy", "llm_proxies, llm_proxy_providers",
+     rel="A teardown holds a deleted provider until its gateways drop it. A key revocation holds a deleted proxy's key on the provider until it is revoked.")
+card("lproxy", "gateway", 1255, TY, TW, "LLM proxy",
+     "llm_proxies, llm_proxy_providers, llm_proxy_retirements",
      "A project's governed route to a provider. What agents call.",
      [("project_id", "owning project"), ("provider_id", "core LLM provider"), ("configuration", "policies")],
-     rel="llm_proxy_providers lists the extra providers a multi-provider proxy routes to.",
+     rel="llm_proxy_providers lists the extra providers a multi-provider proxy routes to. A retirement holds a proxy an agent stopped using until it is deleted.",
      chips=["secret"])
 card("mproxy", "gateway", 1500, TY, TW, "MCP proxy", "mcp_proxies",
      "Gateway front for a core MCP server, which gives it its upstream and tools.",
@@ -402,7 +404,7 @@ card("scopes", "gateway", 1500, BY, TW, "MCP scope", "mcp_proxy_scopes, mcp_prox
      "Named permission on an MCP proxy, covering a set of tools.",
      [("action", "unique per proxy"), ("tool_name", "one row per tool")])
 card("endpoint", "gateway", 1745, BY, 232, "MCP endpoint", "mcp_proxy_endpoints, mcp_proxy_endpoint_environments",
-     "Where and how the proxy's MCP server is served. One per proxy in AMP 2.x, placed in the default environment.",
+     "Where and how the proxy's MCP server is served. One per proxy in ACP, placed in the default environment.",
      [("configuration", "policies, security"), ("artifact_id", "per env")],
      chips=["env"])
 
@@ -469,7 +471,7 @@ card("delivery", "events", RX + 2 * ESP, EY, ECW, "Event delivery", "event_deliv
      [("event_type", ""), ("status, attempts", ""), ("response_code", "")], chips=["queue"])
 card("subfilt", "events", RX, 0, ECW, "Subscription filters",
      "event_subscription_types, event_subscription_environments",
-     "Event types to match, and environments (always empty in AMP 2.x = all).",
+     "Event types to match, and environments (always empty in ACP = all).",
      [("event_type", "one row per type"), ("environment_id", "")])
 card("destproj", "events", RX + ESP, 0, ECW, "Destination projects", "event_destination_projects",
      "The projects a destination is limited to.",
@@ -498,7 +500,7 @@ card("queues", "internal", RX + 390, 0, 380, "Queue columns", "claimed_by, claim
      [], chips=["queue"], columns=True)
 
 card("modules", "modules", RX, 0, 240, "Applied migration", "schema_migrations",
-     "The core's and each module's applied migrations. Which modules are on comes from amp.yaml. Module tables are named mod_<module>_<table>.",
+     "The core's and each module's applied migrations. Which modules are on comes from config.yaml. Module tables are named mod_<module>_<table>.",
      [("component, version", ""), ("checksum", "sha256")])
 card("modev", "modules", RX + 265, 0, 240, "Module event", "module_events, module_event_deliveries",
      "Events for modules, one delivery per subscribing module, retried with backoff.",
@@ -512,11 +514,11 @@ DW = 360
 dx = 60
 deferred = [
     ("d_eval", "Evaluation runs and scores", "runs, scores",
-     "Runs and their totals are kept in observability-query's own database and the scores in ClickHouse beside the spans, not here. Evaluators, monitors with their alert rules and the judge connection are the observability module's tables."),
+     "Runs and their totals are kept in observability-controller's own database and the scores in ClickHouse beside the spans, not here. Evaluators, monitors with their alert rules and the judge connection are the observability module's tables."),
     ("d_host", "Hosted-agent runtime", "builds, deployments, env vars, resources, git credentials, agent kinds",
-     "AMP 2.x only connects external agents. Added if hosted agents come to AMP 2.x."),
+     "ACP only connects external agents. Added if hosted agents come to ACP."),
     ("d_pmcp", "Project MCP proxies", "mcp_proxies.project_id",
-     "Exposing a hosted agent's own MCP endpoint. AMP 2.x can read and delete one, but nothing creates one."),
+     "Exposing a hosted agent's own MCP endpoint. ACP can read and delete one, but nothing creates one."),
     ("d_envs", "More environments", "environment rows, deployment pipeline, per-env Thunder",
      "Full product only. Per-environment tables already carry environment_id."),
 ]
@@ -527,7 +529,7 @@ outside = [
     ("o_thunder", "Identity provider", "its own database",
      "Agent identities come from an identity provider an organization registers; ours stores only their IDs and claims. The stack runs none."),
     ("o_obs", "Traces", "observability module's trace store",
-     "Span content is in ClickHouse, written by the OTel collector and read by observability-query. Logs and metrics are not stored."),
+     "Span content is in ClickHouse, written by the OTel collector and read by observability-controller. Logs and metrics are not stored."),
     ("o_users", "Users and roles", "config file",
      "Console sign-in and role mapping come from a file. Tables refer to users by username."),
 ]
@@ -556,13 +558,13 @@ card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents, 
      [("item_id", "the MCP proxy or agent"), ("is_draft", "one draft, one live"), ("status", "PUBLISHED | DEPRECATED")])
 OW = 360
 card("obsdel", "obs", 1760, 0, OW, "Plane message", "plane_messages, plane_states",
-     "A message that waits for observability-query to confirm it on its WebSocket, such as a deleted agent. A plane's row numbers its messages.",
+     "A message that waits for observability-controller to confirm it on its WebSocket, such as a deleted agent. A plane's row numbers its messages.",
      [("plane_id", "shared"), ("seq", "the order sent"), ("kind", "agent.deleted | key.sign | key.cancel"), ("expires_at", "dropped unsent after")])
 card("obsrep", "obs", 2150, 0, OW, "Trace store health", "reports",
-     "observability-query's last report of the trace store's health, one row per instance. Aggregates only.",
+     "observability-controller's last report of the trace store's health, one row per instance. Aggregates only.",
      [("instance", "PK"), ("store_reachable", ""), ("newest_span", ""), ("reported_at", "")])
 card("obskey", "obs", 2540, 0, 280, "Key request", "key_requests",
-     "A call waiting for an agent's span key or a gateway's key, which observability-query signs and seals to the call's one-time key.",
+     "A call waiting for an agent's span key or a gateway's key, which observability-controller signs and seals to the call's one-time key.",
      [("slot", "caps waiting calls per org"), ("sealed_key", "the signed key, sealed"), ("created_at", "dropped after a minute")])
 # Evaluation's settings, in a second row.
 EW = 320
@@ -570,7 +572,7 @@ card("obseval", "obs", 1760, 0, EW, "Custom evaluator", "evaluators",
      "An LLM judge's prompt or Python code, by the identifier monitors name it with. Built-in evaluators are compiled in.",
      [("identifier", "unique per org"), ("kind", "code | llm_judge"), ("level", "trace | agent | llm")])
 card("obsmon", "obs", 2120, 0, EW, "Monitor", "monitors, monitor_evaluators, last_runs",
-     "A saved choice of evaluators for one agent, with their settings, for every interval or for a past window, and the last run observability-query reported for it.",
+     "A saved choice of evaluators for one agent, with their settings, for every interval or for a past window, and the last run observability-controller reported for it.",
      [("agent_id", "the agent's id, no FK"), ("name", "unique per agent"), ("kind", "future | past"),
       ("started", "false while stopped")])
 card("obsjudge", "obs", 2480, 0, EW, "Judge connection", "judge_connections",
@@ -846,8 +848,8 @@ def render_svg(viewbox=None, width=None):
     vb = viewbox or (0, 0, W, H)
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb[0]} {vb[1]} {vb[2]} {vb[3]}" '
            f'width="{width or "100%"}" role="img" aria-labelledby="dtitle ddesc">']
-    out.append('<title id="dtitle">AMP 2.x data model</title>')
-    out.append('<desc id="ddesc">Main tables of AMP 2.x grouped into tenancy, agents, LLM providers and MCP servers, AI gateway, secrets, '
+    out.append('<title id="dtitle">ACP data model</title>')
+    out.append('<desc id="ddesc">Main tables of ACP grouped into tenancy, agents, LLM providers and MCP servers, AI gateway, secrets, '
                'events, audit, internals, and the AI Hub and observability modules, with labelled relationships.</desc>')
     out.append("""<defs>
 <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%"><feDropShadow dx="0" dy="1" stdDeviation="1.4" flood-color="#0f172a" flood-opacity="0.10"/></filter>
@@ -857,8 +859,8 @@ def render_svg(viewbox=None, width=None):
 <marker id="arrowc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0891b2"/></marker>
 </defs>""")
     out.append(f'<rect x="0" y="0" width="{W}" height="{H}" fill="#ffffff"/>')
-    out.append('<text x="30" y="52" class="title">AMP 2.x data model</text>')
-    out.append('<text x="32" y="80" class="subtitle">Choreo Agent Manager without OpenChoreo. One database holds '
+    out.append('<text x="30" y="52" class="title">ACP data model</text>')
+    out.append('<text x="32" y="80" class="subtitle">ACP without OpenChoreo. One database holds '
                'everything the control plane manages; environments exist but stay hidden.</text>')
     # legend
     lx, ly0 = 1560, 14
@@ -879,7 +881,7 @@ def render_svg(viewbox=None, width=None):
                    f'fill="none"{dash} marker-end="url(#{s["marker"]})"/>')
         out.append(f'<text x="{col_x + 54}" y="{yy}" class="legtext">{esc(txt)}</text>')
     chip_x = lx + 830
-    for i, (key, desc) in enumerate([("env", "one row per environment; in AMP 2.x always the hidden default"),
+    for i, (key, desc) in enumerate([("env", "one row per environment; in ACP always the hidden default"),
                                      ("secret", "credential lives in Secrets, not in this row"),
                                      ("queue", "workers claim rows with a lease"),
                                      ("gwmod", "belongs to the gateway module (mod_ai_gateway_ table)")]):
@@ -906,7 +908,7 @@ def render_svg(viewbox=None, width=None):
     for i, ln in enumerate(tnotes):
         out.append(f'<text x="{tb[0] + 290}" y="{tb[3] - 40 + i * 18}" class="anote">{esc(ln)}</text>')
     gb = area_boxes["gateway"]
-    for i, ln in enumerate(["amp.yaml turns the gateway module on by default; amp-core lacks it.",
+    for i, ln in enumerate(["config.yaml turns the gateway module on by default; acp-core lacks it.",
                             "Its tables are named mod_ai_gateway_<table>."]):
         out.append(f'<text x="{gb[0] + 30}" y="{cards["apikeys"].y - 110 + i * 18}" class="anote">{esc(ln)}</text>')
     mb = area_boxes["modules"]
@@ -979,7 +981,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 """
 
 
-def page(svg, title="AMP 2.x data model"):
+def page(svg, title="ACP data model"):
     return f"""<!doctype html>
 <html lang="en">
 <head>

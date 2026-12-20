@@ -1,6 +1,6 @@
 # Runs the Playwright browser journeys in test/ui-e2e against the Docker
 # Compose stack built from the pull request, with the console built into
-# amp-api: once with file sign-in (the stack's default), and once signed in
+# acp: once with file sign-in (the stack's default), and once signed in
 # through the bundled identity provider (ThunderID), which the journeys on
 # users, groups and roles need.
 name: UI E2E
@@ -11,12 +11,12 @@ on:
       - amp-2.x
     paths:
       - 'console/**'
-      - 'agent-manager-service/**'
+      - 'acp/**'
       - 'test/ui-e2e/**'
       - 'deployments/compose/**'
       - '.github/compose/**'
       - '.github/workflows/ui-e2e.yaml'
-      - '.github/actions/amp-dev-stack/**'
+      - '.github/actions/acp-dev-stack/**'
       - '!**/*.md'
   workflow_dispatch:
 
@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Install platform
-        uses: ./.github/actions/amp-dev-stack
+        uses: ./.github/actions/acp-dev-stack
         with:
           console: "true"
           auth_mode: ${{ matrix.auth_mode }}
@@ -70,12 +70,12 @@ jobs:
           npm ci
           npx playwright install chromium
 
-      # amp-dev-stack fixes the admin password (compose-ci-settings.sh).
+      # acp-dev-stack fixes the admin password (compose-ci-settings.sh).
       - name: Run the journeys
         working-directory: test/ui-e2e
         env:
-          AMP_ADMIN_PASSWORD: admin
-          AMP_AUTH_MODE: ${{ matrix.auth_mode }}
+          ACP_ADMIN_PASSWORD: admin
+          ACP_AUTH_MODE: ${{ matrix.auth_mode }}
         run: npx playwright test
 
       - name: Stack logs on failure
@@ -84,7 +84,7 @@ jobs:
         env:
           AUTH_MODE: ${{ matrix.auth_mode }}
         run: |
-          docker compose logs --no-color --tail 300 amp-api
+          docker compose logs --no-color --tail 300 acp
           # The mock OpenID Connect provider's log, from its overlay.
           if [ "$AUTH_MODE" = oidc ]; then
             docker compose -f docker-compose.yml -f ../../.github/compose/oidc.yml logs --no-color --tail 300 oidc

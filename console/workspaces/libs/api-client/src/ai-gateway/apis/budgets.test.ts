@@ -48,10 +48,10 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpDELETE: vi.fn(),
 }));
 
-const BASE = "/api/v1";
+const BASE = "/api/v2";
 const org = { orgName: "acme corp" };
 const budget = { orgName: "acme corp", budgetName: "org-daily" };
-const kind = { apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Budget", metadata: { name: "org-daily" } };
+const kind = { apiVersion: "acp.choreolabs.com/v1", kind: "Budget", metadata: { name: "org-daily" } };
 const httpMocks = {
   GET: vi.mocked(httpGET),
   POST: vi.mocked(httpPOST),

@@ -80,14 +80,14 @@ const prov = { orgName: "o", providerId: "openai" };
 const tpl = { orgName: "o", templateId: "t1" };
 const page = { limit: 10, offset: 0 };
 const doc = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "LlmProvider",
   metadata: { name: "openai", uid: "u-1", creationTimestamp: "2026-11-01T00:00:00Z" },
   spec: { displayName: "OpenAI", template: "openai", upstream: {} },
 };
 const flat = api.providerFromDocument(doc as never);
 const tdoc = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "LlmProviderTemplate",
   metadata: { name: "t1", uid: "u-2" },
   spec: { displayName: "T1" },

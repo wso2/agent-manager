@@ -6,7 +6,7 @@
 #   THUNDER_CORS_ORIGINS  origins browsers may call it from, comma-separated
 #   THUNDER_ADMIN_USERNAME, _EMAIL, _GIVEN_NAME, _FAMILY_NAME  its admin
 #
-# The setup also applies the bootstrap resources amp-init generated for Agent
+# The setup also applies the bootstrap resources acp-init generated for Agent
 # Manager's clients, users and resources. It runs whenever those or the ones
 # rendered here differ from what the last successful setup applied.
 # Re-running it is additive: it creates or updates the resources and keeps
@@ -17,12 +17,12 @@ set -eu
 
 THUNDER_HOME=/opt/thunderid
 HERE=$(dirname "$0")
-CONF=${AMP_THUNDER_CONFIG:-/amp/thunder-config}
-STAMP="$THUNDER_HOME/database/.amp-bootstrap.sha256"
-CREATED_USERS="$THUNDER_HOME/database/.amp-users"
+CONF=${ACP_THUNDER_CONFIG:-/acp/thunder-config}
+STAMP="$THUNDER_HOME/database/.acp-bootstrap.sha256"
+CREATED_USERS="$THUNDER_HOME/database/.acp-users"
 
 THUNDER_PORT=${THUNDER_PORT:-8080}
-THUNDER_PUBLIC_URL=${THUNDER_PUBLIC_URL:-http://thunder.amp.localhost:$THUNDER_PORT}
+THUNDER_PUBLIC_URL=${THUNDER_PUBLIC_URL:-http://thunder.acp.localhost:$THUNDER_PORT}
 THUNDER_PUBLIC_URL=${THUNDER_PUBLIC_URL%/}
 THUNDER_CORS_ORIGINS=${THUNDER_CORS_ORIGINS:-http://localhost:9000,http://localhost:3000}
 THUNDER_ADMIN_USERNAME=${THUNDER_ADMIN_USERNAME:-admin}
@@ -30,7 +30,7 @@ THUNDER_ADMIN_EMAIL=${THUNDER_ADMIN_EMAIL:-admin@example.com}
 THUNDER_ADMIN_GIVEN_NAME=${THUNDER_ADMIN_GIVEN_NAME:-Admin}
 THUNDER_ADMIN_FAMILY_NAME=${THUNDER_ADMIN_FAMILY_NAME:-User}
 
-# amp-init's bootstrap resources carry secrets, so only their owner may read
+# acp-init's bootstrap resources carry secrets, so only their owner may read
 # them. Started as root, the setup takes a copy ThunderID's user owns,
 # continues as that user, and removes the copy when it ends.
 if [ "${1:-}" = "--setup" ] && [ "$(id -u)" = 0 ]; then
@@ -38,7 +38,7 @@ if [ "${1:-}" = "--setup" ] && [ "$(id -u)" = 0 ]; then
     trap 'rm -rf "$stage"' EXIT
     cp -R "$CONF"/. "$stage"/
     chown -R thunderid:thunderid "$stage"
-    export AMP_THUNDER_CONFIG="$stage"
+    export ACP_THUNDER_CONFIG="$stage"
     su -p -s /bin/sh thunderid -c "exec /bin/sh '$0' --setup"
     exit
 fi
@@ -128,7 +128,7 @@ if [ "${1:-}" = "--setup" ]; then
         echo "ThunderID bootstrap is up to date; skipping setup."
         exit 0
     fi
-    # The admin password amp-init generated (or was given), from its file.
+    # The admin password acp-init generated (or was given), from its file.
     if [ -z "${ADMIN_PASSWORD:-}" ] && [ -n "${ADMIN_PASSWORD_FILE:-}" ] && [ -r "$ADMIN_PASSWORD_FILE" ]; then
         ADMIN_PASSWORD=$(cat "$ADMIN_PASSWORD_FILE")
         export ADMIN_PASSWORD

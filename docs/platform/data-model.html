@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AMP 2.x data model</title>
+<title>ACP data model</title>
 <style>
 :root { color-scheme: light; }
 html, body { margin: 0; background: #ffffff; }
@@ -29,9 +29,9 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 </style>
 </head>
 <body>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2880 4180" width="100%" role="img" aria-labelledby="dtitle ddesc">
-<title id="dtitle">AMP 2.x data model</title>
-<desc id="ddesc">Main tables of AMP 2.x grouped into tenancy, agents, LLM providers and MCP servers, AI gateway, secrets, events, audit, internals, and the AI Hub and observability modules, with labelled relationships.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2880 4196" width="100%" role="img" aria-labelledby="dtitle ddesc">
+<title id="dtitle">ACP data model</title>
+<desc id="ddesc">Main tables of ACP grouped into tenancy, agents, LLM providers and MCP servers, AI gateway, secrets, events, audit, internals, and the AI Hub and observability modules, with labelled relationships.</desc>
 <defs>
 <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%"><feDropShadow dx="0" dy="1" stdDeviation="1.4" flood-color="#0f172a" flood-opacity="0.10"/></filter>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#334155"/></marker>
@@ -39,9 +39,9 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <marker id="arrowp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/></marker>
 <marker id="arrowc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0891b2"/></marker>
 </defs>
-<rect x="0" y="0" width="2880" height="4180" fill="#ffffff"/>
-<text x="30" y="52" class="title">AMP 2.x data model</text>
-<text x="32" y="80" class="subtitle">Choreo Agent Manager without OpenChoreo. One database holds everything the control plane manages; environments exist but stay hidden.</text>
+<rect x="0" y="0" width="2880" height="4196" fill="#ffffff"/>
+<text x="30" y="52" class="title">ACP data model</text>
+<text x="32" y="80" class="subtitle">ACP without OpenChoreo. One database holds everything the control plane manages; environments exist but stay hidden.</text>
 <rect x="1560" y="14" width="1290" height="112" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
 <text x="1574" y="36" class="legtitle">Legend</text>
 <path d="M 1574 60 L 1618 60" stroke="#334155" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
@@ -54,7 +54,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2028" y="92" class="legtext">a worker turns one into the other</text>
 <rect x="2390" y="24" width="108" height="18" rx="9" fill="#e2e8f0"/>
 <text x="2444" y="37" class="chip" fill="#334155" text-anchor="middle">per environment</text>
-<text x="2508" y="37" class="legtext">one row per environment; in AMP 2.x always the hidden default</text>
+<text x="2508" y="37" class="legtext">one row per environment; in ACP always the hidden default</text>
 <rect x="2390" y="46" width="95" height="18" rx="9" fill="#fee2e2"/>
 <text x="2438" y="59" class="chip" fill="#991b1b" text-anchor="middle">uses a secret</text>
 <text x="2508" y="59" class="legtext">credential lives in Secrets, not in this row</text>
@@ -90,11 +90,11 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="1748" y="2748" class="aname" fill="#4d7c0f">OBSERVABILITY MODULE: CONTROL PART</text>
 <rect x="30" y="3532" width="2820" height="364" rx="14" fill="#f0f9ff" stroke="#0369a1" stroke-opacity="0.45" stroke-width="1.5"/>
 <text x="48" y="3562" class="aname" fill="#0369a1">AGENT DISCOVERY MODULE: PLATFORM CONNECTIONS, SCANS AND FOUND AGENTS</text>
-<rect x="30" y="3918" width="2820" height="232" rx="14" fill="#ffffff" stroke="#64748b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="8 6"/>
-<text x="48" y="3948" class="aname" fill="#64748b">NOT IN AMP 2.X YET, OR KEPT OUTSIDE THIS DATABASE</text>
+<rect x="30" y="3918" width="2820" height="248" rx="14" fill="#ffffff" stroke="#64748b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="8 6"/>
+<text x="48" y="3948" class="aname" fill="#64748b">NOT IN ACP YET, OR KEPT OUTSIDE THIS DATABASE</text>
 <text x="320" y="546" class="anote">With file sign-in, core creates the trial org's default environment at startup;</text>
 <text x="320" y="564" class="anote">the gateway module seeds the bundled gateway and its token.</text>
-<text x="975" y="510" class="anote">amp.yaml turns the gateway module on by default; amp-core lacks it.</text>
+<text x="975" y="510" class="anote">config.yaml turns the gateway module on by default; acp-core lacks it.</text>
 <text x="975" y="528" class="anote">Its tables are named mod_ai_gateway_&lt;table&gt;.</text>
 <text x="2202" y="2076" class="anote">Core tables; module-owned tables are mod_&lt;module&gt;_&lt;table&gt;.</text>
 <text x="1080" y="2808" class="anote">Its tables are named mod_ai_hub_&lt;table&gt;.</text>
@@ -144,13 +144,13 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <path d="M 1852.5 1086.0 L 1852.5 1052.0" fill="none" stroke="#7c3aed" stroke-width="1.7"/>
 <path d="M 1100.0 1052.0 L 1852.5 1052.0" fill="none" stroke="#7c3aed" stroke-width="1.7"/>
 <path d="M 1405.0 1052.0 L 1405.0 820.0" fill="none" stroke="#7c3aed" stroke-width="1.7" marker-end="url(#arrowp)"/>
-<path d="M 1255.0 1316.0 L 1225.0 1316.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
+<path d="M 1255.0 1358.0 L 1225.0 1358.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
 <path d="M 780.0 1914.0 L 780.0 1984.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
 <path d="M 1745.0 1224.0 L 1715.0 1224.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
-<path d="M 1570.0 1286.0 L 1570.0 1426.0" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow)"/>
-<path d="M 1685.0 1286.0 L 1685.0 1404.0 L 1805.0 1404.0 L 1805.0 1426.0" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow)"/>
-<path d="M 1045.0 2018.0 L 1045.0 2078.0" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow)"/>
-<path d="M 150.0 1414.0 L 150.0 2650.0 L 1295.0 2650.0 L 1295.0 1356.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
+<path d="M 1570.0 1286.0 L 1570.0 1468.0" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow)"/>
+<path d="M 1685.0 1286.0 L 1685.0 1446.0 L 1805.0 1446.0 L 1805.0 1468.0" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow)"/>
+<path d="M 1045.0 2060.0 L 1045.0 2120.0" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow)"/>
+<path d="M 150.0 1414.0 L 150.0 2650.0 L 1295.0 2650.0 L 1295.0 1398.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
 <path d="M 220.0 1414.0 L 220.0 2672.0 L 1485.0 2672.0 L 1485.0 1260.0 L 1500.0 1260.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
 <path d="M 2230.0 906.0 L 2230.0 876.0 L 2375.0 876.0 L 2375.0 906.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
 <path d="M 2495.0 906.0 L 2495.0 876.0 L 2640.0 876.0 L 2640.0 906.0" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow)"/>
@@ -177,8 +177,8 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="1250.0" y="652.0" text-anchor="middle" class="alabel">has</text>
 <text x="1395.0" y="1042.0" text-anchor="end" class="alabel">each is an artifact (same id), deleted with it</text>
 <text x="788.0" y="1953.0" text-anchor="start" class="alabel">built from (by handle)</text>
-<text x="1578.0" y="1360.0" text-anchor="start" class="alabel">has</text>
-<text x="1053.0" y="2052.0" text-anchor="start" class="alabel">has</text>
+<text x="1578.0" y="1381.0" text-anchor="start" class="alabel">has</text>
+<text x="1053.0" y="2094.0" text-anchor="start" class="alabel">has</text>
 <text x="650.0" y="2643.0" text-anchor="middle" class="alabel">an LLM config uses an LLM proxy</text>
 <text x="650.0" y="2687.0" text-anchor="middle" class="alabel">an MCP config uses an MCP proxy</text>
 <text x="2302.5" y="868.0" text-anchor="middle" class="alabel">sends to; in-use can't be deleted</text>
@@ -246,8 +246,8 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="74" y="664" class="ctitle" fill="#0f172a">Agent</text>
 <text x="74" y="678" class="ctable">agents</text>
 <text x="74" y="700" class="cpurpose" fill="#0f172a">An external agent registered with</text>
-<text x="74" y="716" class="cpurpose" fill="#0f172a">AMP. AMP 2.x connects agents; it</text>
-<text x="74" y="732" class="cpurpose" fill="#0f172a">doesn't build or run them.</text>
+<text x="74" y="716" class="cpurpose" fill="#0f172a">ACP. ACP connects agents; it doesn't</text>
+<text x="74" y="732" class="cpurpose" fill="#0f172a">build or run them.</text>
 <line x1="74" y1="741" x2="298" y2="741" stroke="#e2e8f0"/>
 <text x="74" y="758"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">same org as its parent</tspan></text>
 <text x="74" y="774"><tspan class="fkey">name</tspan><tspan class="fnote" dx="7">unique per org</tspan></text>
@@ -571,7 +571,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <rect x="1590" y="190" width="270" height="244" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
 <rect x="1590" y="190" width="6" height="244" rx="3" fill="#7c3aed"/>
 <text x="1604" y="214" class="ctitle" fill="#0f172a">Gateway tokens and sync</text>
-<text x="1604" y="228" class="ctable">gateway_tokens, gateway_span_keys,</text>
+<text x="1604" y="228" class="ctable">gateway_tokens, gateway_keys,</text>
 <text x="1604" y="242" class="ctable">gateway_events,</text>
 <text x="1604" y="256" class="ctable">gateway_event_states</text>
 <text x="1604" y="278" class="cpurpose" fill="#0f172a">How the gateway authenticates, the keys</text>
@@ -644,43 +644,49 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="1649" y="983" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
 </g>
 <g class="card" id="card-prov">
-<rect x="975" y="1086" width="250" height="260" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="975" y="1086" width="6" height="260" rx="3" fill="#7c3aed"/>
+<rect x="975" y="1086" width="250" height="302" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="975" y="1086" width="6" height="302" rx="3" fill="#7c3aed"/>
 <text x="989" y="1110" class="ctitle" fill="#0f172a">LLM provider gateway config</text>
 <text x="989" y="1124" class="ctable">llm_providers,</text>
-<text x="989" y="1138" class="ctable">llm_provider_teardowns</text>
-<text x="989" y="1160" class="cpurpose" fill="#0f172a">How gateways serve a core LLM</text>
-<text x="989" y="1176" class="cpurpose" fill="#0f172a">provider: its settings and</text>
-<text x="989" y="1192" class="cpurpose" fill="#0f172a">placement. A deployment adds the</text>
-<text x="989" y="1208" class="cpurpose" fill="#0f172a">provider's upstream when a gateway</text>
-<text x="989" y="1224" class="cpurpose" fill="#0f172a">pulls it.</text>
-<text x="989" y="1242" class="crel" fill="#7c3aed">A teardown holds a deleted provider</text>
-<text x="989" y="1256" class="crel" fill="#7c3aed">until its gateways drop it.</text>
-<line x1="989" y1="1263" x2="1213" y2="1263" stroke="#e2e8f0"/>
-<text x="989" y="1280"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="989" y="1296"><tspan class="fkey">provider_id</tspan><tspan class="fnote" dx="7">the core provider's id</tspan></text>
-<text x="989" y="1312"><tspan class="fkey">context, vhost</tspan></text>
-<text x="989" y="1328"><tspan class="fkey">policies, security</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
+<text x="989" y="1138" class="ctable">llm_provider_teardowns,</text>
+<text x="989" y="1152" class="ctable">llm_provider_key_revocations</text>
+<text x="989" y="1174" class="cpurpose" fill="#0f172a">How gateways serve a core LLM</text>
+<text x="989" y="1190" class="cpurpose" fill="#0f172a">provider: its settings and</text>
+<text x="989" y="1206" class="cpurpose" fill="#0f172a">placement. A deployment adds the</text>
+<text x="989" y="1222" class="cpurpose" fill="#0f172a">provider's upstream when a gateway</text>
+<text x="989" y="1238" class="cpurpose" fill="#0f172a">pulls it.</text>
+<text x="989" y="1256" class="crel" fill="#7c3aed">A teardown holds a deleted provider</text>
+<text x="989" y="1270" class="crel" fill="#7c3aed">until its gateways drop it. A key</text>
+<text x="989" y="1284" class="crel" fill="#7c3aed">revocation holds a deleted proxy's key</text>
+<text x="989" y="1298" class="crel" fill="#7c3aed">on the provider until it is revoked.</text>
+<line x1="989" y1="1305" x2="1213" y2="1305" stroke="#e2e8f0"/>
+<text x="989" y="1322"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="989" y="1338"><tspan class="fkey">provider_id</tspan><tspan class="fnote" dx="7">the core provider's id</tspan></text>
+<text x="989" y="1354"><tspan class="fkey">context, vhost</tspan></text>
+<text x="989" y="1370"><tspan class="fkey">policies, security</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
 </g>
 <g class="card" id="card-lproxy">
-<rect x="1255" y="1086" width="215" height="270" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1255" y="1086" width="6" height="270" rx="3" fill="#7c3aed"/>
+<rect x="1255" y="1086" width="215" height="312" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1255" y="1086" width="6" height="312" rx="3" fill="#7c3aed"/>
 <text x="1269" y="1110" class="ctitle" fill="#0f172a">LLM proxy</text>
 <text x="1269" y="1124" class="ctable">llm_proxies,</text>
-<text x="1269" y="1138" class="ctable">llm_proxy_providers</text>
-<text x="1269" y="1160" class="cpurpose" fill="#0f172a">A project's governed route to</text>
-<text x="1269" y="1176" class="cpurpose" fill="#0f172a">a provider. What agents call.</text>
-<text x="1269" y="1194" class="crel" fill="#7c3aed">llm_proxy_providers lists the</text>
-<text x="1269" y="1208" class="crel" fill="#7c3aed">extra providers a multi-provider</text>
-<text x="1269" y="1222" class="crel" fill="#7c3aed">proxy routes to.</text>
-<line x1="1269" y1="1229" x2="1458" y2="1229" stroke="#e2e8f0"/>
-<text x="1269" y="1246"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="1269" y="1262"><tspan class="fkey">project_id</tspan><tspan class="fnote" dx="7">owning project</tspan></text>
-<text x="1269" y="1278"><tspan class="fkey">provider_id</tspan></text>
-<text x="1285" y="1294" class="fnote">core LLM provider</text>
-<text x="1269" y="1310"><tspan class="fkey">configuration</tspan><tspan class="fnote" dx="7">policies</tspan></text>
-<rect x="1269" y="1320" width="95" height="18" rx="9" fill="#fee2e2"/>
-<text x="1317" y="1333" class="chip" fill="#991b1b" text-anchor="middle">uses a secret</text>
+<text x="1269" y="1138" class="ctable">llm_proxy_providers,</text>
+<text x="1269" y="1152" class="ctable">llm_proxy_retirements</text>
+<text x="1269" y="1174" class="cpurpose" fill="#0f172a">A project's governed route to</text>
+<text x="1269" y="1190" class="cpurpose" fill="#0f172a">a provider. What agents call.</text>
+<text x="1269" y="1208" class="crel" fill="#7c3aed">llm_proxy_providers lists the</text>
+<text x="1269" y="1222" class="crel" fill="#7c3aed">extra providers a multi-provider</text>
+<text x="1269" y="1236" class="crel" fill="#7c3aed">proxy routes to. A retirement</text>
+<text x="1269" y="1250" class="crel" fill="#7c3aed">holds a proxy an agent stopped</text>
+<text x="1269" y="1264" class="crel" fill="#7c3aed">using until it is deleted.</text>
+<line x1="1269" y1="1271" x2="1458" y2="1271" stroke="#e2e8f0"/>
+<text x="1269" y="1288"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1269" y="1304"><tspan class="fkey">project_id</tspan><tspan class="fnote" dx="7">owning project</tspan></text>
+<text x="1269" y="1320"><tspan class="fkey">provider_id</tspan></text>
+<text x="1285" y="1336" class="fnote">core LLM provider</text>
+<text x="1269" y="1352"><tspan class="fkey">configuration</tspan><tspan class="fnote" dx="7">policies</tspan></text>
+<rect x="1269" y="1362" width="95" height="18" rx="9" fill="#fee2e2"/>
+<text x="1317" y="1375" class="chip" fill="#991b1b" text-anchor="middle">uses a secret</text>
 </g>
 <g class="card" id="card-mproxy">
 <rect x="1500" y="1086" width="215" height="200" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
@@ -711,178 +717,178 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="1759" y="1236"><tspan class="fkey">configuration</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
 </g>
 <g class="card" id="card-tmpl">
-<rect x="975" y="1426" width="250" height="168" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="975" y="1426" width="6" height="168" rx="3" fill="#7c3aed"/>
-<text x="989" y="1450" class="ctitle" fill="#0f172a">Template settings</text>
-<text x="989" y="1464" class="ctable">llm_provider_templates</text>
-<text x="989" y="1486" class="cpurpose" fill="#0f172a">The gateway settings of a core</text>
-<text x="989" y="1502" class="cpurpose" fill="#0f172a">template (token extraction).</text>
-<text x="989" y="1518" class="cpurpose" fill="#0f172a">Built-ins' ship in code.</text>
-<line x1="989" y1="1527" x2="1213" y2="1527" stroke="#e2e8f0"/>
-<text x="989" y="1544"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="989" y="1560"><tspan class="fkey">template_handle</tspan><tspan class="fnote" dx="7">the core template</tspan></text>
-<text x="989" y="1576"><tspan class="fkey">configuration</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
+<rect x="975" y="1468" width="250" height="168" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="975" y="1468" width="6" height="168" rx="3" fill="#7c3aed"/>
+<text x="989" y="1492" class="ctitle" fill="#0f172a">Template settings</text>
+<text x="989" y="1506" class="ctable">llm_provider_templates</text>
+<text x="989" y="1528" class="cpurpose" fill="#0f172a">The gateway settings of a core</text>
+<text x="989" y="1544" class="cpurpose" fill="#0f172a">template (token extraction).</text>
+<text x="989" y="1560" class="cpurpose" fill="#0f172a">Built-ins' ship in code.</text>
+<line x1="989" y1="1569" x2="1213" y2="1569" stroke="#e2e8f0"/>
+<text x="989" y="1586"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="989" y="1602"><tspan class="fkey">template_handle</tspan><tspan class="fnote" dx="7">the core template</tspan></text>
+<text x="989" y="1618"><tspan class="fkey">configuration</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
 </g>
 <g class="card" id="card-imports">
-<rect x="1255" y="1426" width="215" height="364" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1255" y="1426" width="6" height="364" rx="3" fill="#7c3aed"/>
-<text x="1269" y="1450" class="ctitle" fill="#0f172a">Gateway import</text>
-<text x="1269" y="1464" class="ctable">imported_artifacts,</text>
-<text x="1269" y="1478" class="ctable">import_claims,</text>
-<text x="1269" y="1492" class="ctable">import_refused_templates,</text>
-<text x="1269" y="1506" class="ctable">imported_budgets,</text>
-<text x="1269" y="1520" class="ctable">import_refused_budgets</text>
-<text x="1269" y="1542" class="cpurpose" fill="#0f172a">What the module imported from</text>
-<text x="1269" y="1558" class="cpurpose" fill="#0f172a">gateways: marks on artifacts,</text>
-<text x="1269" y="1574" class="cpurpose" fill="#0f172a">claims on the core rows it</text>
-<text x="1269" y="1590" class="cpurpose" fill="#0f172a">applied, refused twin</text>
-<text x="1269" y="1606" class="cpurpose" fill="#0f172a">templates, each gateway's copy</text>
-<text x="1269" y="1622" class="cpurpose" fill="#0f172a">of a budget, refused budget</text>
-<text x="1269" y="1638" class="cpurpose" fill="#0f172a">names.</text>
-<line x1="1269" y1="1647" x2="1458" y2="1647" stroke="#e2e8f0"/>
-<text x="1269" y="1664"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="1269" y="1680"><tspan class="fkey">core_kind, core_id</tspan></text>
-<text x="1285" y="1696" class="fnote">the core row mirrored</text>
-<text x="1269" y="1712"><tspan class="fkey">source_label</tspan><tspan class="fnote" dx="7">gateway name</tspan></text>
-<text x="1269" y="1728"><tspan class="fkey">detached</tspan></text>
-<text x="1285" y="1744" class="fnote">claim kept after detach</text>
-<rect x="1269" y="1754" width="101" height="18" rx="9" fill="#f5f3ff"/>
-<text x="1320" y="1767" class="chip" fill="#6d28d9" text-anchor="middle">gateway module</text>
+<rect x="1255" y="1468" width="215" height="364" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1255" y="1468" width="6" height="364" rx="3" fill="#7c3aed"/>
+<text x="1269" y="1492" class="ctitle" fill="#0f172a">Gateway import</text>
+<text x="1269" y="1506" class="ctable">imported_artifacts,</text>
+<text x="1269" y="1520" class="ctable">import_claims,</text>
+<text x="1269" y="1534" class="ctable">import_refused_templates,</text>
+<text x="1269" y="1548" class="ctable">imported_budgets,</text>
+<text x="1269" y="1562" class="ctable">import_refused_budgets</text>
+<text x="1269" y="1584" class="cpurpose" fill="#0f172a">What the module imported from</text>
+<text x="1269" y="1600" class="cpurpose" fill="#0f172a">gateways: marks on artifacts,</text>
+<text x="1269" y="1616" class="cpurpose" fill="#0f172a">claims on the core rows it</text>
+<text x="1269" y="1632" class="cpurpose" fill="#0f172a">applied, refused twin</text>
+<text x="1269" y="1648" class="cpurpose" fill="#0f172a">templates, each gateway's copy</text>
+<text x="1269" y="1664" class="cpurpose" fill="#0f172a">of a budget, refused budget</text>
+<text x="1269" y="1680" class="cpurpose" fill="#0f172a">names.</text>
+<line x1="1269" y1="1689" x2="1458" y2="1689" stroke="#e2e8f0"/>
+<text x="1269" y="1706"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1269" y="1722"><tspan class="fkey">core_kind, core_id</tspan></text>
+<text x="1285" y="1738" class="fnote">the core row mirrored</text>
+<text x="1269" y="1754"><tspan class="fkey">source_label</tspan><tspan class="fnote" dx="7">gateway name</tspan></text>
+<text x="1269" y="1770"><tspan class="fkey">detached</tspan></text>
+<text x="1285" y="1786" class="fnote">claim kept after detach</text>
+<rect x="1269" y="1796" width="101" height="18" rx="9" fill="#f5f3ff"/>
+<text x="1320" y="1809" class="chip" fill="#6d28d9" text-anchor="middle">gateway module</text>
 </g>
 <g class="card" id="card-scopes">
-<rect x="1500" y="1426" width="215" height="182" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1500" y="1426" width="6" height="182" rx="3" fill="#7c3aed"/>
-<text x="1514" y="1450" class="ctitle" fill="#0f172a">MCP scope</text>
-<text x="1514" y="1464" class="ctable">mcp_proxy_scopes,</text>
-<text x="1514" y="1478" class="ctable">mcp_proxy_scope_tools</text>
-<text x="1514" y="1500" class="cpurpose" fill="#0f172a">Named permission on an MCP</text>
-<text x="1514" y="1516" class="cpurpose" fill="#0f172a">proxy, covering a set of</text>
-<text x="1514" y="1532" class="cpurpose" fill="#0f172a">tools.</text>
-<line x1="1514" y1="1541" x2="1703" y2="1541" stroke="#e2e8f0"/>
-<text x="1514" y="1558"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="1514" y="1574"><tspan class="fkey">action</tspan><tspan class="fnote" dx="7">unique per proxy</tspan></text>
-<text x="1514" y="1590"><tspan class="fkey">tool_name</tspan><tspan class="fnote" dx="7">one row per tool</tspan></text>
+<rect x="1500" y="1468" width="215" height="182" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1500" y="1468" width="6" height="182" rx="3" fill="#7c3aed"/>
+<text x="1514" y="1492" class="ctitle" fill="#0f172a">MCP scope</text>
+<text x="1514" y="1506" class="ctable">mcp_proxy_scopes,</text>
+<text x="1514" y="1520" class="ctable">mcp_proxy_scope_tools</text>
+<text x="1514" y="1542" class="cpurpose" fill="#0f172a">Named permission on an MCP</text>
+<text x="1514" y="1558" class="cpurpose" fill="#0f172a">proxy, covering a set of</text>
+<text x="1514" y="1574" class="cpurpose" fill="#0f172a">tools.</text>
+<line x1="1514" y1="1583" x2="1703" y2="1583" stroke="#e2e8f0"/>
+<text x="1514" y="1600"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1514" y="1616"><tspan class="fkey">action</tspan><tspan class="fnote" dx="7">unique per proxy</tspan></text>
+<text x="1514" y="1632"><tspan class="fkey">tool_name</tspan><tspan class="fnote" dx="7">one row per tool</tspan></text>
 </g>
 <g class="card" id="card-endpoint">
-<rect x="1745" y="1426" width="232" height="242" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1745" y="1426" width="6" height="242" rx="3" fill="#7c3aed"/>
-<text x="1759" y="1450" class="ctitle" fill="#0f172a">MCP endpoint</text>
-<text x="1759" y="1464" class="ctable">mcp_proxy_endpoints,</text>
-<text x="1759" y="1478" class="ctable">mcp_proxy_endpoint_environments</text>
-<text x="1759" y="1500" class="cpurpose" fill="#0f172a">Where and how the proxy's MCP</text>
-<text x="1759" y="1516" class="cpurpose" fill="#0f172a">server is served. One per proxy</text>
-<text x="1759" y="1532" class="cpurpose" fill="#0f172a">in AMP 2.x, placed in the default</text>
-<text x="1759" y="1548" class="cpurpose" fill="#0f172a">environment.</text>
-<line x1="1759" y1="1557" x2="1965" y2="1557" stroke="#e2e8f0"/>
-<text x="1759" y="1574"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="1759" y="1590"><tspan class="fkey">configuration</tspan></text>
-<text x="1775" y="1606" class="fnote">policies, security</text>
-<text x="1759" y="1622"><tspan class="fkey">artifact_id</tspan><tspan class="fnote" dx="7">per env</tspan></text>
-<rect x="1759" y="1632" width="108" height="18" rx="9" fill="#e2e8f0"/>
-<text x="1813" y="1645" class="chip" fill="#334155" text-anchor="middle">per environment</text>
+<rect x="1745" y="1468" width="232" height="242" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1745" y="1468" width="6" height="242" rx="3" fill="#7c3aed"/>
+<text x="1759" y="1492" class="ctitle" fill="#0f172a">MCP endpoint</text>
+<text x="1759" y="1506" class="ctable">mcp_proxy_endpoints,</text>
+<text x="1759" y="1520" class="ctable">mcp_proxy_endpoint_environments</text>
+<text x="1759" y="1542" class="cpurpose" fill="#0f172a">Where and how the proxy's MCP</text>
+<text x="1759" y="1558" class="cpurpose" fill="#0f172a">server is served. One per proxy</text>
+<text x="1759" y="1574" class="cpurpose" fill="#0f172a">in ACP, placed in the default</text>
+<text x="1759" y="1590" class="cpurpose" fill="#0f172a">environment.</text>
+<line x1="1759" y1="1599" x2="1965" y2="1599" stroke="#e2e8f0"/>
+<text x="1759" y="1616"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1759" y="1632"><tspan class="fkey">configuration</tspan></text>
+<text x="1775" y="1648" class="fnote">policies, security</text>
+<text x="1759" y="1664"><tspan class="fkey">artifact_id</tspan><tspan class="fnote" dx="7">per env</tspan></text>
+<rect x="1759" y="1674" width="108" height="18" rx="9" fill="#e2e8f0"/>
+<text x="1813" y="1687" class="chip" fill="#334155" text-anchor="middle">per environment</text>
 </g>
 <g class="card" id="card-budget">
-<rect x="975" y="1738" width="250" height="280" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="975" y="1738" width="6" height="280" rx="3" fill="#7c3aed"/>
-<text x="989" y="1762" class="ctitle" fill="#0f172a">Budget</text>
-<text x="989" y="1776" class="ctable">budgets</text>
-<text x="989" y="1798" class="cpurpose" fill="#0f172a">A limit on LLM spend in a period:</text>
-<text x="989" y="1814" class="cpurpose" fill="#0f172a">what it covers, who is exempt, and</text>
-<text x="989" y="1830" class="cpurpose" fill="#0f172a">who is warned.</text>
-<line x1="989" y1="1839" x2="1213" y2="1839" stroke="#e2e8f0"/>
-<text x="989" y="1856"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="989" y="1872"><tspan class="fkey">name</tspan><tspan class="fnote" dx="7">unique per org</tspan></text>
-<text x="989" y="1888"><tspan class="fkey">budget_key</tspan></text>
-<text x="1005" y="1904" class="fnote">unique per org; gateways count</text>
-<text x="1005" y="1920" class="fnote">under it</text>
-<text x="989" y="1936"><tspan class="fkey">limit_config</tspan></text>
-<text x="1005" y="1952" class="fnote">amount, period, action; JSON</text>
-<text x="989" y="1968"><tspan class="fkey">filters, exemptions</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
-<text x="989" y="1984"><tspan class="fkey">thresholds, channels</tspan></text>
-<text x="1005" y="2000" class="fnote">warnings; JSON</text>
+<rect x="975" y="1780" width="250" height="280" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="975" y="1780" width="6" height="280" rx="3" fill="#7c3aed"/>
+<text x="989" y="1804" class="ctitle" fill="#0f172a">Budget</text>
+<text x="989" y="1818" class="ctable">budgets</text>
+<text x="989" y="1840" class="cpurpose" fill="#0f172a">A limit on LLM spend in a period:</text>
+<text x="989" y="1856" class="cpurpose" fill="#0f172a">what it covers, who is exempt, and</text>
+<text x="989" y="1872" class="cpurpose" fill="#0f172a">who is warned.</text>
+<line x1="989" y1="1881" x2="1213" y2="1881" stroke="#e2e8f0"/>
+<text x="989" y="1898"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="989" y="1914"><tspan class="fkey">name</tspan><tspan class="fnote" dx="7">unique per org</tspan></text>
+<text x="989" y="1930"><tspan class="fkey">budget_key</tspan></text>
+<text x="1005" y="1946" class="fnote">unique per org; gateways count</text>
+<text x="1005" y="1962" class="fnote">under it</text>
+<text x="989" y="1978"><tspan class="fkey">limit_config</tspan></text>
+<text x="1005" y="1994" class="fnote">amount, period, action; JSON</text>
+<text x="989" y="2010"><tspan class="fkey">filters, exemptions</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
+<text x="989" y="2026"><tspan class="fkey">thresholds, channels</tspan></text>
+<text x="1005" y="2042" class="fnote">warnings; JSON</text>
 </g>
 <g class="card" id="card-busage">
-<rect x="975" y="2078" width="250" height="216" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="975" y="2078" width="6" height="216" rx="3" fill="#7c3aed"/>
-<text x="989" y="2102" class="ctitle" fill="#0f172a">Budget usage</text>
-<text x="989" y="2116" class="ctable">budget_usage</text>
-<text x="989" y="2138" class="cpurpose" fill="#0f172a">What gateways report a budget has</text>
-<text x="989" y="2154" class="cpurpose" fill="#0f172a">spent in a period, one row per</text>
-<text x="989" y="2170" class="cpurpose" fill="#0f172a">source.</text>
-<line x1="989" y1="2179" x2="1213" y2="2179" stroke="#e2e8f0"/>
-<text x="989" y="2196"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="989" y="2212"><tspan class="fkey">budget_id</tspan><tspan class="fnote" dx="7">the budget</tspan></text>
-<text x="989" y="2228"><tspan class="fkey">budget_usage_id</tspan><tspan class="fnote" dx="7">what is counted</tspan></text>
-<text x="989" y="2244"><tspan class="fkey">period_start</tspan></text>
-<text x="989" y="2260"><tspan class="fkey">source</tspan><tspan class="fnote" dx="7">a gateway's counter</tspan></text>
-<text x="989" y="2276"><tspan class="fkey">spent</tspan><tspan class="fnote" dx="7">USD, as text</tspan></text>
+<rect x="975" y="2120" width="250" height="216" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="975" y="2120" width="6" height="216" rx="3" fill="#7c3aed"/>
+<text x="989" y="2144" class="ctitle" fill="#0f172a">Budget usage</text>
+<text x="989" y="2158" class="ctable">budget_usage</text>
+<text x="989" y="2180" class="cpurpose" fill="#0f172a">What gateways report a budget has</text>
+<text x="989" y="2196" class="cpurpose" fill="#0f172a">spent in a period, one row per</text>
+<text x="989" y="2212" class="cpurpose" fill="#0f172a">source.</text>
+<line x1="989" y1="2221" x2="1213" y2="2221" stroke="#e2e8f0"/>
+<text x="989" y="2238"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="989" y="2254"><tspan class="fkey">budget_id</tspan><tspan class="fnote" dx="7">the budget</tspan></text>
+<text x="989" y="2270"><tspan class="fkey">budget_usage_id</tspan><tspan class="fnote" dx="7">what is counted</tspan></text>
+<text x="989" y="2286"><tspan class="fkey">period_start</tspan></text>
+<text x="989" y="2302"><tspan class="fkey">source</tspan><tspan class="fnote" dx="7">a gateway's counter</tspan></text>
+<text x="989" y="2318"><tspan class="fkey">spent</tspan><tspan class="fnote" dx="7">USD, as text</tspan></text>
 </g>
 <g class="card" id="card-cost">
-<rect x="1500" y="1738" width="215" height="248" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1500" y="1738" width="6" height="248" rx="3" fill="#7c3aed"/>
-<text x="1514" y="1762" class="ctitle" fill="#0f172a">Cost usage</text>
-<text x="1514" y="1776" class="ctable">cost_usage</text>
-<text x="1514" y="1798" class="cpurpose" fill="#0f172a">What LLM traffic cost per</text>
-<text x="1514" y="1814" class="cpurpose" fill="#0f172a">month and combination, as</text>
-<text x="1514" y="1830" class="cpurpose" fill="#0f172a">gateways report it. Kept 3</text>
-<text x="1514" y="1846" class="cpurpose" fill="#0f172a">months.</text>
-<line x1="1514" y1="1855" x2="1703" y2="1855" stroke="#e2e8f0"/>
-<text x="1514" y="1872"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="1514" y="1888"><tspan class="fkey">month</tspan></text>
-<text x="1514" y="1904"><tspan class="fkey">cost_key</tspan><tspan class="fnote" dx="7">the combination</tspan></text>
-<text x="1514" y="1920"><tspan class="fkey">source</tspan><tspan class="fnote" dx="7">a gateway's counter</tspan></text>
-<text x="1514" y="1936"><tspan class="fkey">dimensions</tspan></text>
-<text x="1530" y="1952" class="fnote">JSON: project, user, model</text>
-<text x="1514" y="1968"><tspan class="fkey">cost</tspan><tspan class="fnote" dx="7">USD, as text</tspan></text>
+<rect x="1500" y="1780" width="215" height="248" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1500" y="1780" width="6" height="248" rx="3" fill="#7c3aed"/>
+<text x="1514" y="1804" class="ctitle" fill="#0f172a">Cost usage</text>
+<text x="1514" y="1818" class="ctable">cost_usage</text>
+<text x="1514" y="1840" class="cpurpose" fill="#0f172a">What LLM traffic cost per</text>
+<text x="1514" y="1856" class="cpurpose" fill="#0f172a">month and combination, as</text>
+<text x="1514" y="1872" class="cpurpose" fill="#0f172a">gateways report it. Kept 3</text>
+<text x="1514" y="1888" class="cpurpose" fill="#0f172a">months.</text>
+<line x1="1514" y1="1897" x2="1703" y2="1897" stroke="#e2e8f0"/>
+<text x="1514" y="1914"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1514" y="1930"><tspan class="fkey">month</tspan></text>
+<text x="1514" y="1946"><tspan class="fkey">cost_key</tspan><tspan class="fnote" dx="7">the combination</tspan></text>
+<text x="1514" y="1962"><tspan class="fkey">source</tspan><tspan class="fnote" dx="7">a gateway's counter</tspan></text>
+<text x="1514" y="1978"><tspan class="fkey">dimensions</tspan></text>
+<text x="1530" y="1994" class="fnote">JSON: project, user, model</text>
+<text x="1514" y="2010"><tspan class="fkey">cost</tspan><tspan class="fnote" dx="7">USD, as text</tspan></text>
 </g>
 <g class="card" id="card-gmodel">
-<rect x="1255" y="1738" width="215" height="244" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1255" y="1738" width="6" height="244" rx="3" fill="#7c3aed"/>
-<text x="1269" y="1762" class="ctitle" fill="#0f172a">Model gateway config</text>
-<text x="1269" y="1776" class="ctable">models, model_endpoints,</text>
-<text x="1269" y="1790" class="ctable">model_teardowns</text>
-<text x="1269" y="1812" class="cpurpose" fill="#0f172a">How gateways serve a core</text>
-<text x="1269" y="1828" class="cpurpose" fill="#0f172a">Model or model endpoint:</text>
-<text x="1269" y="1844" class="cpurpose" fill="#0f172a">policies, security,</text>
-<text x="1269" y="1860" class="cpurpose" fill="#0f172a">transformers and placement.</text>
-<text x="1269" y="1878" class="crel" fill="#7c3aed">A teardown holds a deleted one</text>
-<text x="1269" y="1892" class="crel" fill="#7c3aed">until its gateways drop it.</text>
-<line x1="1269" y1="1899" x2="1458" y2="1899" stroke="#e2e8f0"/>
-<text x="1269" y="1916"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="1269" y="1932"><tspan class="fkey">model_id, endpoint_id</tspan></text>
-<text x="1285" y="1948" class="fnote">the core row's id</text>
-<text x="1269" y="1964"><tspan class="fkey">configuration</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
+<rect x="1255" y="1780" width="215" height="244" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1255" y="1780" width="6" height="244" rx="3" fill="#7c3aed"/>
+<text x="1269" y="1804" class="ctitle" fill="#0f172a">Model gateway config</text>
+<text x="1269" y="1818" class="ctable">models, model_endpoints,</text>
+<text x="1269" y="1832" class="ctable">model_teardowns</text>
+<text x="1269" y="1854" class="cpurpose" fill="#0f172a">How gateways serve a core</text>
+<text x="1269" y="1870" class="cpurpose" fill="#0f172a">Model or model endpoint:</text>
+<text x="1269" y="1886" class="cpurpose" fill="#0f172a">policies, security,</text>
+<text x="1269" y="1902" class="cpurpose" fill="#0f172a">transformers and placement.</text>
+<text x="1269" y="1920" class="crel" fill="#7c3aed">A teardown holds a deleted one</text>
+<text x="1269" y="1934" class="crel" fill="#7c3aed">until its gateways drop it.</text>
+<line x1="1269" y1="1941" x2="1458" y2="1941" stroke="#e2e8f0"/>
+<text x="1269" y="1958"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1269" y="1974"><tspan class="fkey">model_id, endpoint_id</tspan></text>
+<text x="1285" y="1990" class="fnote">the core row's id</text>
+<text x="1269" y="2006"><tspan class="fkey">configuration</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
 </g>
 <g class="card" id="card-prices">
-<rect x="1745" y="1738" width="232" height="232" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1745" y="1738" width="6" height="232" rx="3" fill="#7c3aed"/>
-<text x="1759" y="1762" class="ctitle" fill="#0f172a">Model price</text>
-<text x="1759" y="1776" class="ctable">model_prices</text>
-<text x="1759" y="1798" class="cpurpose" fill="#0f172a">The org's catalog of model</text>
-<text x="1759" y="1814" class="cpurpose" fill="#0f172a">prices, filled from the price</text>
-<text x="1759" y="1830" class="cpurpose" fill="#0f172a">files gateways post. Read-only in</text>
-<text x="1759" y="1846" class="cpurpose" fill="#0f172a">the API.</text>
-<line x1="1759" y1="1855" x2="1965" y2="1855" stroke="#e2e8f0"/>
-<text x="1759" y="1872"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="1759" y="1888"><tspan class="fkey">model</tspan><tspan class="fnote" dx="7">unique per org</tspan></text>
-<text x="1759" y="1904"><tspan class="fkey">provider</tspan></text>
-<text x="1759" y="1920"><tspan class="fkey">*_per_million</tspan></text>
-<text x="1775" y="1936" class="fnote">input, output, cached input;</text>
-<text x="1775" y="1952" class="fnote">USD</text>
+<rect x="1745" y="1780" width="232" height="232" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1745" y="1780" width="6" height="232" rx="3" fill="#7c3aed"/>
+<text x="1759" y="1804" class="ctitle" fill="#0f172a">Model price</text>
+<text x="1759" y="1818" class="ctable">model_prices</text>
+<text x="1759" y="1840" class="cpurpose" fill="#0f172a">The org's catalog of model</text>
+<text x="1759" y="1856" class="cpurpose" fill="#0f172a">prices, filled from the price</text>
+<text x="1759" y="1872" class="cpurpose" fill="#0f172a">files gateways post. Read-only in</text>
+<text x="1759" y="1888" class="cpurpose" fill="#0f172a">the API.</text>
+<line x1="1759" y1="1897" x2="1965" y2="1897" stroke="#e2e8f0"/>
+<text x="1759" y="1914"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1759" y="1930"><tspan class="fkey">model</tspan><tspan class="fnote" dx="7">unique per org</tspan></text>
+<text x="1759" y="1946"><tspan class="fkey">provider</tspan></text>
+<text x="1759" y="1962"><tspan class="fkey">*_per_million</tspan></text>
+<text x="1775" y="1978" class="fnote">input, output, cached input;</text>
+<text x="1775" y="1994" class="fnote">USD</text>
 </g>
 <g class="card" id="card-missuer">
-<rect x="1500" y="2056" width="477" height="184" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1500" y="2056" width="6" height="184" rx="3" fill="#7c3aed"/>
-<text x="1514" y="2080" class="ctitle" fill="#0f172a">MCP proxy issuer</text>
-<text x="1514" y="2094" class="ctable">mcp_proxy_issuers, mcp_proxy_tool_rules, mcp_proxy_external_auth</text>
-<text x="1514" y="2116" class="cpurpose" fill="#0f172a">An external issuer a proxy accepts, with its optional audience, and the</text>
-<text x="1514" y="2132" class="cpurpose" fill="#0f172a">claim rules that gate its tools.</text>
-<line x1="1514" y1="2141" x2="1965" y2="2141" stroke="#e2e8f0"/>
-<text x="1514" y="2158"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="1514" y="2174"><tspan class="fkey">issuer</tspan><tspan class="fnote" dx="7">unique per proxy</tspan></text>
-<text x="1514" y="2190"><tspan class="fkey">audience</tspan><tspan class="fnote" dx="7">empty = the proxy's URL</tspan></text>
-<text x="1514" y="2206"><tspan class="fkey">tool_name</tspan><tspan class="fnote" dx="7">one rule per tool</tspan></text>
-<text x="1514" y="2222"><tspan class="fkey">claims</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
+<rect x="1500" y="2098" width="477" height="184" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1500" y="2098" width="6" height="184" rx="3" fill="#7c3aed"/>
+<text x="1514" y="2122" class="ctitle" fill="#0f172a">MCP proxy issuer</text>
+<text x="1514" y="2136" class="ctable">mcp_proxy_issuers, mcp_proxy_tool_rules, mcp_proxy_external_auth</text>
+<text x="1514" y="2158" class="cpurpose" fill="#0f172a">An external issuer a proxy accepts, with its optional audience, and the</text>
+<text x="1514" y="2174" class="cpurpose" fill="#0f172a">claim rules that gate its tools.</text>
+<line x1="1514" y1="2183" x2="1965" y2="2183" stroke="#e2e8f0"/>
+<text x="1514" y="2200"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1514" y="2216"><tspan class="fkey">issuer</tspan><tspan class="fnote" dx="7">unique per proxy</tspan></text>
+<text x="1514" y="2232"><tspan class="fkey">audience</tspan><tspan class="fnote" dx="7">empty = the proxy's URL</tspan></text>
+<text x="1514" y="2248"><tspan class="fkey">tool_name</tspan><tspan class="fnote" dx="7">one rule per tool</tspan></text>
+<text x="1514" y="2264"><tspan class="fkey">claims</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
 </g>
 <g class="card" id="card-secret">
 <rect x="2050" y="190" width="300" height="276" rx="9" fill="#ffffff" stroke="#dc2626" stroke-width="1.6" filter="url(#shadow)"/>
@@ -996,8 +1002,8 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2064" y="1248" class="ctable">event_subscription_types,</text>
 <text x="2064" y="1262" class="ctable">event_subscription_environments</text>
 <text x="2064" y="1284" class="cpurpose" fill="#0f172a">Event types to match, and</text>
-<text x="2064" y="1300" class="cpurpose" fill="#0f172a">environments (always empty in AMP</text>
-<text x="2064" y="1316" class="cpurpose" fill="#0f172a">2.x = all).</text>
+<text x="2064" y="1300" class="cpurpose" fill="#0f172a">environments (always empty in ACP</text>
+<text x="2064" y="1316" class="cpurpose" fill="#0f172a">= all).</text>
 <line x1="2064" y1="1325" x2="2278" y2="1325" stroke="#e2e8f0"/>
 <text x="2064" y="1342"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">same org as its parent</tspan></text>
 <text x="2064" y="1358"><tspan class="fkey">event_type</tspan><tspan class="fnote" dx="7">one row per type</tspan></text>
@@ -1090,8 +1096,8 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2064" y="2142" class="ctable">schema_migrations</text>
 <text x="2064" y="2164" class="cpurpose" fill="#0f172a">The core's and each module's</text>
 <text x="2064" y="2180" class="cpurpose" fill="#0f172a">applied migrations. Which modules</text>
-<text x="2064" y="2196" class="cpurpose" fill="#0f172a">are on comes from amp.yaml. Module</text>
-<text x="2064" y="2212" class="cpurpose" fill="#0f172a">tables are named</text>
+<text x="2064" y="2196" class="cpurpose" fill="#0f172a">are on comes from config.yaml.</text>
+<text x="2064" y="2212" class="cpurpose" fill="#0f172a">Module tables are named</text>
 <text x="2064" y="2228" class="cpurpose" fill="#0f172a">mod_&lt;module&gt;_&lt;table&gt;.</text>
 <line x1="2064" y1="2237" x2="2278" y2="2237" stroke="#e2e8f0"/>
 <text x="2064" y="2254"><tspan class="fkey">component, version</tspan></text>
@@ -1133,32 +1139,33 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2064" y="2582"><tspan class="fkey">last_seen</tspan><tspan class="fnote" dx="7">per instance</tspan></text>
 </g>
 <g class="card" id="card-d_eval">
-<rect x="60" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="60" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="74" y="4000" class="ctitle" fill="#64748b">Evaluation runs and scores</text>
 <text x="74" y="4014" class="ctable">runs, scores</text>
 <text x="74" y="4036" class="cpurpose" fill="#64748b">Runs and their totals are kept in</text>
-<text x="74" y="4052" class="cpurpose" fill="#64748b">observability-query's own database and the scores in</text>
-<text x="74" y="4068" class="cpurpose" fill="#64748b">ClickHouse beside the spans, not here. Evaluators,</text>
-<text x="74" y="4084" class="cpurpose" fill="#64748b">monitors with their alert rules and the judge</text>
-<text x="74" y="4100" class="cpurpose" fill="#64748b">connection are the observability module's tables.</text>
+<text x="74" y="4052" class="cpurpose" fill="#64748b">observability-controller's own database and the</text>
+<text x="74" y="4068" class="cpurpose" fill="#64748b">scores in ClickHouse beside the spans, not here.</text>
+<text x="74" y="4084" class="cpurpose" fill="#64748b">Evaluators, monitors with their alert rules and the</text>
+<text x="74" y="4100" class="cpurpose" fill="#64748b">judge connection are the observability module's</text>
+<text x="74" y="4116" class="cpurpose" fill="#64748b">tables.</text>
 </g>
 <g class="card" id="card-d_host">
-<rect x="444" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="444" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="458" y="4000" class="ctitle" fill="#64748b">Hosted-agent runtime</text>
 <text x="458" y="4014" class="ctable">builds, deployments, env vars, resources,</text>
 <text x="458" y="4028" class="ctable">git credentials, agent kinds</text>
-<text x="458" y="4050" class="cpurpose" fill="#64748b">AMP 2.x only connects external agents. Added if</text>
-<text x="458" y="4066" class="cpurpose" fill="#64748b">hosted agents come to AMP 2.x.</text>
+<text x="458" y="4050" class="cpurpose" fill="#64748b">ACP only connects external agents. Added if hosted</text>
+<text x="458" y="4066" class="cpurpose" fill="#64748b">agents come to ACP.</text>
 </g>
 <g class="card" id="card-d_pmcp">
-<rect x="828" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="828" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="842" y="4000" class="ctitle" fill="#64748b">Project MCP proxies</text>
 <text x="842" y="4014" class="ctable">mcp_proxies.project_id</text>
-<text x="842" y="4036" class="cpurpose" fill="#64748b">Exposing a hosted agent's own MCP endpoint. AMP 2.x</text>
-<text x="842" y="4052" class="cpurpose" fill="#64748b">can read and delete one, but nothing creates one.</text>
+<text x="842" y="4036" class="cpurpose" fill="#64748b">Exposing a hosted agent's own MCP endpoint. ACP can</text>
+<text x="842" y="4052" class="cpurpose" fill="#64748b">read and delete one, but nothing creates one.</text>
 </g>
 <g class="card" id="card-d_envs">
-<rect x="1212" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="1212" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="1226" y="4000" class="ctitle" fill="#64748b">More environments</text>
 <text x="1226" y="4014" class="ctable">environment rows, deployment pipeline,</text>
 <text x="1226" y="4028" class="ctable">per-env Thunder</text>
@@ -1166,7 +1173,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="1226" y="4066" class="cpurpose" fill="#64748b">carry environment_id.</text>
 </g>
 <g class="card" id="card-o_thunder">
-<rect x="1626" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="1626" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="1640" y="4000" class="ctitle" fill="#64748b">Identity provider</text>
 <text x="1640" y="4014" class="ctable">its own database</text>
 <text x="1640" y="4036" class="cpurpose" fill="#64748b">Agent identities come from an identity provider an</text>
@@ -1174,15 +1181,15 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="1640" y="4068" class="cpurpose" fill="#64748b">and claims. The stack runs none.</text>
 </g>
 <g class="card" id="card-o_obs">
-<rect x="2010" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="2010" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="2024" y="4000" class="ctitle" fill="#64748b">Traces</text>
 <text x="2024" y="4014" class="ctable">observability module's trace store</text>
 <text x="2024" y="4036" class="cpurpose" fill="#64748b">Span content is in ClickHouse, written by the OTel</text>
-<text x="2024" y="4052" class="cpurpose" fill="#64748b">collector and read by observability-query. Logs and</text>
-<text x="2024" y="4068" class="cpurpose" fill="#64748b">metrics are not stored.</text>
+<text x="2024" y="4052" class="cpurpose" fill="#64748b">collector and read by observability-controller. Logs</text>
+<text x="2024" y="4068" class="cpurpose" fill="#64748b">and metrics are not stored.</text>
 </g>
 <g class="card" id="card-o_users">
-<rect x="2394" y="3976" width="360" height="144" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<rect x="2394" y="3976" width="360" height="160" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
 <text x="2408" y="4000" class="ctitle" fill="#64748b">Users and roles</text>
 <text x="2408" y="4014" class="ctable">config file</text>
 <text x="2408" y="4036" class="cpurpose" fill="#64748b">Console sign-in and role mapping come from a file.</text>
@@ -1258,7 +1265,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <rect x="1760" y="2776" width="6" height="184" rx="3" fill="#4d7c0f"/>
 <text x="1774" y="2800" class="ctitle" fill="#0f172a">Plane message</text>
 <text x="1774" y="2814" class="ctable">plane_messages, plane_states</text>
-<text x="1774" y="2836" class="cpurpose" fill="#0f172a">A message that waits for observability-query to</text>
+<text x="1774" y="2836" class="cpurpose" fill="#0f172a">A message that waits for observability-controller to</text>
 <text x="1774" y="2852" class="cpurpose" fill="#0f172a">confirm it on its WebSocket, such as a deleted agent.</text>
 <text x="1774" y="2868" class="cpurpose" fill="#0f172a">A plane's row numbers its messages.</text>
 <line x1="1774" y1="2877" x2="2108" y2="2877" stroke="#e2e8f0"/>
@@ -1272,7 +1279,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <rect x="2150" y="2776" width="6" height="184" rx="3" fill="#4d7c0f"/>
 <text x="2164" y="2800" class="ctitle" fill="#0f172a">Trace store health</text>
 <text x="2164" y="2814" class="ctable">reports</text>
-<text x="2164" y="2836" class="cpurpose" fill="#0f172a">observability-query's last report of the trace</text>
+<text x="2164" y="2836" class="cpurpose" fill="#0f172a">observability-controller's last report of the trace</text>
 <text x="2164" y="2852" class="cpurpose" fill="#0f172a">store's health, one row per instance. Aggregates</text>
 <text x="2164" y="2868" class="cpurpose" fill="#0f172a">only.</text>
 <line x1="2164" y1="2877" x2="2498" y2="2877" stroke="#e2e8f0"/>
@@ -1288,8 +1295,8 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2554" y="2814" class="ctable">key_requests</text>
 <text x="2554" y="2836" class="cpurpose" fill="#0f172a">A call waiting for an agent's span key</text>
 <text x="2554" y="2852" class="cpurpose" fill="#0f172a">or a gateway's key, which</text>
-<text x="2554" y="2868" class="cpurpose" fill="#0f172a">observability-query signs and seals to</text>
-<text x="2554" y="2884" class="cpurpose" fill="#0f172a">the call's one-time key.</text>
+<text x="2554" y="2868" class="cpurpose" fill="#0f172a">observability-controller signs and seals</text>
+<text x="2554" y="2884" class="cpurpose" fill="#0f172a">to the call's one-time key.</text>
 <line x1="2554" y1="2893" x2="2808" y2="2893" stroke="#e2e8f0"/>
 <text x="2554" y="2910"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
 <text x="2554" y="2926"><tspan class="fkey">slot</tspan><tspan class="fnote" dx="7">caps waiting calls per org</tspan></text>
@@ -1318,7 +1325,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2134" y="3080" class="cpurpose" fill="#0f172a">A saved choice of evaluators for one agent,</text>
 <text x="2134" y="3096" class="cpurpose" fill="#0f172a">with their settings, for every interval or for</text>
 <text x="2134" y="3112" class="cpurpose" fill="#0f172a">a past window, and the last run</text>
-<text x="2134" y="3128" class="cpurpose" fill="#0f172a">observability-query reported for it.</text>
+<text x="2134" y="3128" class="cpurpose" fill="#0f172a">observability-controller reported for it.</text>
 <line x1="2134" y1="3137" x2="2428" y2="3137" stroke="#e2e8f0"/>
 <text x="2134" y="3154"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
 <text x="2134" y="3170"><tspan class="fkey">agent_id</tspan><tspan class="fnote" dx="7">the agent's id, no FK</tspan></text>

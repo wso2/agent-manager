@@ -115,7 +115,7 @@ def local_smoke(python, reports):
                 port = sock.getsockname()[1]
             marker = "smoke-" + uuid.uuid4().hex
             with local_model() as (_, model_url), (reports / "application.log").open("w") as log:
-                env = {k: v for k, v in os.environ.items() if not k.startswith(("OPENAI_", "AMP_", "OTEL_", "LANGCHAIN_", "LANGSMITH_", "GITHUB_MCP_"))}
+                env = {k: v for k, v in os.environ.items() if not k.startswith(("OPENAI_", "ACP_", "OTEL_", "LANGCHAIN_", "LANGSMITH_", "GITHUB_MCP_"))}
                 env.pop("PYTHONPATH", None)
                 env.pop("PYTHONHOME", None)
                 env.update(LANGCHAIN_TRACING_V2="false", LANGSMITH_TRACING="false", USE_LLM_PROVIDER="true", LLM_PROVIDER_URL=model_url + "/v1", LLM_PROVIDER_KEY="smoke-only", USE_MCP="false", AGENT_VERSION="local-smoke")

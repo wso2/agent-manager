@@ -24,17 +24,17 @@ the venv are removed on exit. Install/application logs and JSON evidence remain
 in the printed report directory. Package installation needs network access;
 inference does not.
 
-## Agent Manager external agent check
+## ACP external agent check
 
 `platform_smoke.py` runs the sample as an external agent against a running
-Agent Manager; see [../README.md](../README.md).
+ACP; see [../README.md](../README.md).
 
 ## CI
 
 `IT Helpdesk Sample PR Checks` runs on every PR changing this sample, its smoke
 harness, or workflow, and can also be dispatched manually. The local job runs
-first; the platform job then starts Agent Manager on Docker Compose from the PR
-with `amp-dev-stack` and uses the stack's bootstrap test credential, so it needs
+first; the platform job then starts ACP on Docker Compose from the PR
+with `acp-dev-stack` and uses the stack's bootstrap test credential, so it needs
 no Actions secrets. On failure it keeps the stack's service logs in the
 platform smoke artifact.
 

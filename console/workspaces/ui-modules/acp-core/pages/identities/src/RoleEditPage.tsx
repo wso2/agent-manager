@@ -46,7 +46,7 @@ import {
   useRemoveRoleAssignees,
   useAddRolePermissions,
   useRemoveRolePermissions,
-  useListAMPPermissions,
+  useListACPPermissions,
 } from "@agent-management-platform/api-client";
 import {
   absoluteRouteMap,
@@ -67,10 +67,10 @@ import { EntityHeader } from "./components/EntityHeader";
 type ActiveTab = "permissions" | "users" | "groups";
 
 // A permission name is "<resource>:<action>" or, for a module's,
-// "<namespace>:<resource>:<action>", optionally prefixed with "amp:". The
+// "<namespace>:<resource>:<action>", optionally prefixed with "acp:". The
 // action is the last segment and the group is everything before it.
 const permSegments = (p: ThunderPermission) =>
-  p.name.replace(/^amp:/, "").split(":");
+  p.name.replace(/^acp:/, "").split(":");
 const permLabel = (p: ThunderPermission) => {
   const segments = permSegments(p);
   return p.actionName || segments[segments.length - 1] || p.name;
@@ -105,7 +105,7 @@ export const RoleEditPage: React.FC = () => {
     orgName: orgId,
   });
   const { data: catalogData, isLoading: isLoadingCatalog } =
-    useListAMPPermissions({
+    useListACPPermissions({
       orgName: orgId,
     });
 

@@ -47,5 +47,5 @@ export function useTokenScopes(): {
  */
 export function useCanReadOrgEvents(): boolean {
   const { enforced, scopes } = useTokenScopes();
-  return !enforced || scopes.has("amp:events:read") || scopes.has("amp:events:manage");
+  return !enforced || scopes.has("acp:events:read") || scopes.has("acp:events:manage");
 }

@@ -1,11 +1,11 @@
 ---
 name: add-audit-event
-description: Add a semantic audit event to agent-manager-service (the Go control plane). Use when adding or changing an operation that touches credentials, permissions, membership, deployment or deletion — API keys, tokens, secrets, role/group changes, user lifecycle, deploy/promote/delete, gateway trust config — or when the build fails with "cannot derive an action for audited route". Covers action registration, the fail-open vs fail-closed decision, redaction rules, and the test helper that operations refusing to run unrecorded require.
+description: Add a semantic audit event to acp (the Go control plane). Use when adding or changing an operation that touches credentials, permissions, membership, deployment or deletion — API keys, tokens, secrets, role/group changes, user lifecycle, deploy/promote/delete, gateway trust config — or when the build fails with "cannot derive an action for audited route". Covers action registration, the fail-open vs fail-closed decision, redaction rules, and the test helper that operations refusing to run unrecorded require.
 ---
 
-# Add a semantic audit event (agent-manager-service)
+# Add a semantic audit event (acp)
 
-**Read first:** `agent-manager-service/AGENTS.md` → "Audit logging", and `agent-manager-service/docs/audit-logging.md` for the full design. To name a module audit action (`<resource>:<action>` in snake_case, recorded under the module's namespace), see the `name-permissions-and-scopes` skill.
+**Read first:** `acp/AGENTS.md` → "Audit logging", and `acp/docs/audit-logging.md` for the full design. To name a module audit action (`<resource>:<action>` in snake_case, recorded under the module's namespace), see the `name-permissions-and-scopes` skill.
 
 ## First: do you need this at all?
 
@@ -98,7 +98,7 @@ audit.Record(ctx, audit.ActionThingUpdate,
 
 **`audit.RecordAncillary`** — for a fact *about* how a request was handled (an authorization bypass, a rate-limited rejection) rather than what it did. Unlike `Record`, it does not suppress the coverage-tier record, so you keep both.
 
-**Emit from the service, not the controller.** Controllers handle HTTP; a fail-closed emit is domain behaviour. The one exception is the identity surface, which has no service layer at all (see the documented exception in `agent-manager-service/AGENTS.md` → Layering) — do not treat it as precedent for new code.
+**Emit from the service, not the controller.** Controllers handle HTTP; a fail-closed emit is domain behaviour. The one exception is the identity surface, which has no service layer at all (see the documented exception in `acp/AGENTS.md` → Layering) — do not treat it as precedent for new code.
 
 In a controller, use `beginAuditOrFail(w, r, operation, failureMessage, action, opts...)`: it writes the 503 and logs for you, so the refusal cannot be forgotten or answered with the wrong status.
 

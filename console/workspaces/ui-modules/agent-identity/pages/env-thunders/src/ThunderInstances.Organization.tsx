@@ -30,8 +30,8 @@ const thunderInstancesNode = absoluteRouteMap.children.org.children.thunderInsta
 // /thunder-instances/view/:envName/(agents|roles|groups) to the top-level
 // /thunder-instances/(agents|roles|groups) pages, which read the environment
 // from an `envName` query param instead of the URL path. Any other link lands
-// on the groups page. Preserve any trailing sub-path so existing deep links
-// keep working.
+// on the roles page, the first tab of the Agent identities page. Preserve any
+// trailing sub-path so existing deep links keep working.
 function LegacyThunderInstanceViewRedirect() {
   const { orgId, envName, "*": rest } = useParams<{
     orgId: string;
@@ -49,7 +49,7 @@ function LegacyThunderInstanceViewRedirect() {
 
   return (
     <Navigate
-      to={`${generatePath(thunderInstancesNode.children.groups.path, { orgId })}${envQuery}`}
+      to={`${generatePath(thunderInstancesNode.children.roles.path, { orgId })}${envQuery}`}
       replace
     />
   );
@@ -57,7 +57,7 @@ function LegacyThunderInstanceViewRedirect() {
 
 export const ThunderInstancesOrganization: React.FC = () => {
   const { orgId } = useParams<{ orgId: string }>();
-  const fallbackPath = thunderInstancesNode.children.groups.path;
+  const fallbackPath = thunderInstancesNode.children.roles.path;
 
   return (
     <AgentIdentityEnvironmentProvider>

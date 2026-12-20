@@ -16,7 +16,7 @@
 
 
 """
-evaluation-runner: asks observability-query for work, scores one batch at a time and holds nothing.
+evaluation-runner: asks observability-controller for work, scores one batch at a time and holds nothing.
 
   POST {EVALUATION_CONTROLLER_URL}/runner/v1/jobs/request           asks for a batch, and waits for one
   POST {EVALUATION_CONTROLLER_URL}/runner/v1/jobs/{job_id}/renew    keeps the batch while it is scored

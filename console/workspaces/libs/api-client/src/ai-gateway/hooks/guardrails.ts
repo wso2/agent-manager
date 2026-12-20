@@ -52,7 +52,7 @@ export interface GuardrailDefinition {
 }
 
 // Gateway policies that are not guardrails (auth, CORS, rate limiting, routing,
-// transformers, MCP-only) never reach the console: agent-manager-service leaves
+// transformers, MCP-only) never reach the console: acp leaves
 // them out of GET /llm-providers/policies (gwsvc.IsGuardrailPolicy), the
 // catalog every guardrail picker reads.
 
@@ -119,7 +119,7 @@ export function toGuardrailDefinition(
   };
 }
 
-/** Maps the agent-manager-service policy catalog response 1:1 for the picker. */
+/** Maps the acp policy catalog response 1:1 for the picker. */
 export function toGuardrailCatalog(
   resp: PolicyCatalogResponse,
 ): GuardrailsCatalogResponse {
@@ -134,7 +134,7 @@ export function toGuardrailCatalog(
 }
 
 /**
- * Fetches the merged LLM policy catalog from agent-manager-service: the public hub's
+ * Fetches the merged LLM policy catalog from acp: the public hub's
  * policies plus organization-managed custom ones, each flagged installed or
  * not-installed against the gateways the provider is deployed to (or all managed
  * gateways when no provider is given). The browser never calls the policy hub.
@@ -155,10 +155,28 @@ export function useModelPoliciesCatalog(orgName?: string, enabled = true) {
   return usePoliciesCatalog(orgName, enabled, { for: "model" });
 }
 
+/**
+ * The policies a Model routes its requests with: those filed under the Routing category, plus
+ * the Model routers the gateways ship. Every row carries the Routing category.
+ */
+export function useModelRoutingPoliciesCatalog(orgName?: string, enabled = true) {
+  return usePoliciesCatalog(orgName, enabled, { for: "routing" });
+}
+
+/** The policy catalog category of routing policies. */
+export const ROUTING_POLICY_CATEGORY = "Routing";
+
+/** The rows of a catalog filed under the Routing category. */
+export function filterRoutingPolicies(
+  policies: GuardrailDefinition[],
+): GuardrailDefinition[] {
+  return policies.filter((p) => p.categories.includes(ROUTING_POLICY_CATEGORY));
+}
+
 function usePoliciesCatalog(
   orgName: string | undefined,
   enabled: boolean,
-  query: { providerId?: string; for?: "model" },
+  query: { providerId?: string; for?: "model" | "routing" },
 ) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
   const { getToken } = useAuthHooks();
@@ -168,7 +186,7 @@ function usePoliciesCatalog(
       "LLM gateway policies catalog",
       orgName,
       query.providerId,
-      // Only the Model catalog adds an element, so the guardrail catalog keeps its key.
+      // Only the Model and routing catalogs add an element, so the guardrail catalog keeps its key.
       ...(query.for ? [query.for] : []),
     ],
     enabled: gatewayPresent && enabled && Boolean(orgName),

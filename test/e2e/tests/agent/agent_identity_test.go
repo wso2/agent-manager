@@ -45,7 +45,7 @@ var _ = Describe("Agent identity:", Label("agent", "agent-identity"), Ordered, f
 		return framework.AIGW("/agent-identities"+f, a...)
 	}
 	// agentPath takes a sub-path that already carries a query and adds the project to it.
-	agentPath := func(f string) string { return "/api/v1/agents/" + agentName + f + "&project=" + proj }
+	agentPath := func(f string) string { return "/api/v2/agents/" + agentName + f + "&project=" + proj }
 
 	BeforeAll(func() {
 		suffix = uuid.NewString()[:8]

@@ -1,13 +1,13 @@
 ---
 name: add-service-unit-test
-description: Write a service-layer unit test in agent-manager-service (the Go control plane). Use when the user asks to add or fix a unit test for a service, mock a repository/client, or when CI lint fails on a test file (nilnil, goheader, exhaustruct, errorlint). Enforces the no-build-tag unit tier, moq-generated mocks, and the strict CI lint config that also lints test files.
+description: Write a service-layer unit test in acp (the Go control plane). Use when the user asks to add or fix a unit test for a service, mock a repository/client, or when CI lint fails on a test file (nilnil, goheader, exhaustruct, errorlint). Enforces the no-build-tag unit tier, moq-generated mocks, and the strict CI lint config that also lints test files.
 ---
 
-# Write a service unit test (agent-manager-service)
+# Write a service unit test (acp)
 
 Fast, DB-free tests of service logic with collaborators mocked. To decide which tests a change needs (integration, e2e, security, smoke, CLI, console), use the `add-tests` skill.
 
-**Read first:** `agent-manager-service/AGENTS.md` → the "Testing" section (two tiers, what goes where, mocks, CI lint traps). This skill is the executable checklist.
+**Read first:** `acp/AGENTS.md` → the "Testing" section (two tiers, what goes where, mocks, CI lint traps). This skill is the executable checklist.
 
 ## Rules that decide correctness
 
@@ -20,12 +20,12 @@ Fast, DB-free tests of service logic with collaborators mocked. To decide which 
 
 - Repositories → `repomocks.<Iface>Mock`; clients → `clientmocks.<Iface>Mock` (both `moq`-generated; run `make codegen` if the interface is new).
 - Configure `<Method>Func` fields. **Leaving a func `nil` and having it called panics** — use that deliberately to assert a path must not be reached.
-- In-package interfaces with no generated mock (e.g. `MonitorExecutor`, `GitCredentialsService`) → hand-write a func-field stub in the test file, same `<Method>Func` shape.
-- Reuse shared helpers, don't redeclare (duplicate = compile error): `strPtr` (in `llm_deployment_service_test.go`), `discardLogger` (in `evaluator_manager_unit_test.go`).
+- In-package interfaces with no generated mock → hand-write a func-field stub in the test file, same `<Method>Func` shape.
+- Reuse shared helpers, don't redeclare (duplicate = compile error): `strPtr` and `discardLogger`, both in `services/helpers_test.go`.
 
 ## Reference
 
-Copy the shape of **`services/agent_kind_service_unit_test.go`**.
+Copy the shape of **`services/infra_resource_manager_unit_test.go`**.
 
 ## CI lint traps (CI lints test files too, with `.github/linters/.golangci.yaml`)
 
@@ -40,7 +40,7 @@ Copy the shape of **`services/agent_kind_service_unit_test.go`**.
 ```bash
 make test-unit                 # runs unit tier + sets required config env vars
 # single test (env vars load at import time):
-go test -run 'TestAgentKindService' ./services/    # needs DB_*/OPEN_CHOREO_BASE_URL/ENCRYPTION_KEY/SERVER_PORT set
+make test-run RUN=TestInfraResourceManager PKG=./services/   # sets DB_*, ENCRYPTION_KEY, SERVER_PORT
 ```
 Services that sign tokens need `make gen-keys` first.
 

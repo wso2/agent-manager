@@ -2,7 +2,7 @@
 
 ## Factory
 
-`cmdutil.Factory` (`cmdutil/factory.go`) is the single source of truth for shared deps: `IOStreams`, `Config`, `Prompter`, `HTTPClient`, `AgentManager`, `AIGateway` (the same API client, for the AI Gateway module's operations, which are under `/api/v1` like the core's), `Traces` (observability-query, for one agent's traces) and `Token`. `make amctl-gen-client` regenerates the API client from the one spec.
+`cmdutil.Factory` (`cmdutil/factory.go`) is the single source of truth for shared deps: `IOStreams`, `Config`, `Prompter`, `HTTPClient`, `AgentManager`, `AIGateway` (the same API client, for the AI Gateway module's operations, which are under `/api/v2` like the core's), `Traces` (observability-controller, for one agent's traces) and `Token`. `make amctl-gen-client` regenerates the API client from the one spec.
 
 - Commands take deps off `*cmdutil.Factory` in `NewXxxCmd(f)` and inject into `XxxOptions`
 - Do NOT call `iostreams.System()`, `prompter.New(...)`, `config.Load(...)`, or build clients directly — bypasses test seams and token refresh
@@ -25,7 +25,7 @@ Leaf commands call `opts.ResolveScope(cmd, needsOrg, needsProject)` for however 
 
 `RunE` is the only place that touches `*cobra.Command`. Resolve flags and scope inside `RunE`, then call `runX(ctx, opts)` — never `runX(cmd, opts)`. Cobra types must not appear in `runX`, validators, or section builders.
 
-This keeps `runX` directly unit-testable from a hand-built `*XxxOptions` without spinning up a root → group → leaf cobra tree (see `agent/get_test.go`, `agent/delete_test.go` for the canonical pattern).
+This keeps `runX` directly unit-testable from a hand-built `*XxxOptions` without spinning up a root → group → leaf cobra tree.
 
 ## Wiring Options
 
@@ -49,7 +49,7 @@ If the field type doesn't match the Factory method signature, change the field t
 
 ## Testing
 
-Unit tests build `*XxxOptions` directly — no cobra tree needed. See `agent/get_test.go` and `agent/delete_test.go` for the canonical pattern.
+Unit tests build `*XxxOptions` directly — no cobra tree needed. Copy a sibling `_test.go` in the same `pkg/cmd/<group>/`.
 
 - Use `iostreams.Test()` for captured output
 - Use a fake HTTP client or mock server for API calls
@@ -65,7 +65,7 @@ Doc comments explain **why** something exists and when to use it — the code al
 
 Cloud-only knowledge lives in `pkg/cloud` — keep it out of the instance-agnostic `login` / `auth` code.
 
-- `amctl login --cloud` builds the instance URL from `cloud.APIURL` (gateway in `AMCTL_CLOUD_URL`, production by default, plus the API path) and sends the RFC 8707 resource indicator `cloud.Resource` (`urn:wso2:amp`). The cloud IdP is shared across Choreo Cloud products and does not default to the Agent Manager resource server, so without it the token has no `amp:*` scopes
+- `amctl login --cloud` builds the instance URL from `cloud.APIURL` (gateway in `AMCTL_CLOUD_URL`, production by default, plus the API path) and sends the RFC 8707 resource indicator `cloud.Resource` (`urn:wso2:acp`). The cloud IdP is shared across Choreo Cloud products and does not default to the ACP resource server, so without it the token has no `acp:*` scopes
 - The resource indicator is cloud-only and deliberately not a flag; re-login restores it from the stored instance (`auth.resource` in `~/.amctl/config`)
 - Scopes always come from discovery (`/.well-known/oauth-protected-resource` → `scopes_supported`); don't add a client-side scope list
 - Authorization-server metadata (`clients/discovery.go`) is tried at the RFC 8414 §3.1 path-inserted URL, then OpenID Connect discovery, and used only when its `issuer` equals the advertised one; keep both locations so issuers with a path (Keycloak realms, Entra tenants) and OIDC-only providers work
@@ -75,7 +75,7 @@ Cloud-only knowledge lives in `pkg/cloud` — keep it out of the instance-agnost
 amctl has its own version line, independent of the platform.
 
 - **Released by `.github/workflows/amctl_release.yaml`** (manual dispatch: source branch + semver). It tests, builds with `scripts/build-amctl.sh` (all platforms + `checksums.txt`), then tags `amctl/v<version>` and creates a **draft** release with `make_latest: false` so the platform release keeps the repo's "Latest" badge. A `-` suffix (`1.1.0-rc.1`) makes a pre-release. Publish the draft to ship it
-- **The platform release does not ship amctl** — `release.yml` / `release-promote.yml` (`amp/v<version>`) have no amctl job. Don't add it back; two streams would publish conflicting `amctl` versions
+- **The platform release does not ship amctl** — `release.yml` / `release-promote.yml` (`<dist>/v<version>`) have no amctl job. Don't add it back; two streams would publish conflicting `amctl` versions
 - **Version stamping:** `pkg/version` (`Version`, `Commit`, `Date`) is set via `-ldflags` by `scripts/build-amctl.sh` (`make amctl-build` for the local platform, `make amctl-release-dry-run` for all). Plain `go build` reports `dev`
 - **Update check (`pkg/update`):** reads only published, non-pre-release `amctl/v…` releases (following GitHub's `Link: rel="next"` pages), takes the highest version (skipping releases with no `amctl_v…` binaries), and links the `amctl_v<version>_<os>_<arch>` binary for the running platform, or the release page when that release has no binary for it. `cmd/login.go` (`warnIfOutdated`) runs it on cloud logins only: 3s timeout, never fails the login, skipped for `dev` builds
 - **Keep the contract in sync:** the tag prefix (`amctl/v`) and asset names (`amctl_v<version>_<os>_<arch>.*`) are shared by the workflow, `scripts/build-amctl.sh` and `pkg/update` (where the repo and the `amctl` marker are defined once, as `repo` and `stream`) — change them together

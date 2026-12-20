@@ -29,7 +29,7 @@ import type {
   MCPProxyScopePathParams,
 } from "@agent-management-platform/types";
 
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const API_VERSION = "acp.choreolabs.com/v1";
 const KIND = "McpProxyScope";
 
 // Required: a missing proxy would request `/mcp-proxies/undefined/scopes`.

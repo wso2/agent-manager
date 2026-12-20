@@ -2,10 +2,10 @@
 
 A runnable agent that instruments itself by hand. Instead of relying on the
 Traceloop SDK's auto-instrumentation, it emits OpenTelemetry GenAI spans directly,
-against Choreo Agent Manager's **manual instrumentation contract**.
+against ACP's **manual instrumentation contract**.
 
 > [!NOTE]
-> AMP 2.x stores traces when its observability data plane runs
+> ACP stores traces when its observability data plane runs
 > (`COMPOSE_PROFILES=observability make up`, see [Traces](../../docs/platform/observability.md)).
 > Without it, run your own OpenTelemetry backend and point `AMP_OTEL_ENDPOINT`
 > at its OTLP/HTTP endpoint.
@@ -26,7 +26,7 @@ same shape as auto-instrumented ones.
 It emits a span for every kind in the contract, with every attribute, so it
 doubles as an executable reference. For the full supported schema, see
 [the contract](https://choreolabs.com/agent-platform/docs/latest/guides/amp-instrumentation/#the-contract)
-in the Choreo Agent Manager documentation.
+in the ACP documentation.
 
 ## How it works
 
@@ -80,32 +80,32 @@ whether it's required, is [the contract](https://choreolabs.com/agent-platform/d
 
 - Python 3.10 to 3.13.
 - An OpenAI API key. The LLM and embedding spans make real OpenAI calls.
-- Agent Manager running. From the repository root, `COMPOSE_PROFILES=observability make up`
+- ACP running. From the repository root, `COMPOSE_PROFILES=observability make up`
   starts it with the observability data plane (see
   [`deployments/compose`](../../deployments/compose/README.md)).
 
-## Register it in Agent Manager
+## Register it in ACP
 
-You run the agent yourself; Agent Manager registers it and issues its API key.
+You run the agent yourself; ACP registers it and issues its API key.
 
 1. Sign in to the console at <http://localhost:9000> (the port is
-   `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
+   `ACP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
    `admin`.
 2. A new install has no projects, so create one first: click **Add project**
    (**Create project** on the organization overview), enter a **Name** and
    click **Create**.
 3. Open the project, click **New agent**, enter the name
    `Manual Instrumentation Agent` and click **Register**.
-4. The **Setup Agent** panel opens with an API key already generated. Copy it
+4. The **Configure instrumentation** panel opens with an API key already generated. Copy it
    as `AMP_AGENT_API_KEY`; it is shown only once. To change how long it is
    valid, pick another **Token Duration** and click **Regenerate**.
 
 ## Run it
 
-Set the two AMP environment variables yourself and run the agent.
+Set the two ACP environment variables yourself and run the agent.
 `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL without `/v1/traces`: with
 `COMPOSE_PROFILES=observability make up`, the OTel collector at `http://localhost:4318`, which
-the **Setup Agent** panel shows; otherwise your own OpenTelemetry collector.
+the **Configure instrumentation** panel shows; otherwise your own OpenTelemetry collector.
 The exporter sends `AMP_AGENT_API_KEY` as `Authorization: Bearer` and as
 `x-amp-api-key`, so use a collector you control, and an `https://` URL when it
 is remote:
@@ -133,17 +133,17 @@ The agent is listening on `localhost:8000`, so `curl` it directly:
 ```bash
 curl -X POST http://localhost:8000/chat \
   -H 'Content-Type: application/json' \
-  -d '{"session_id": "demo-1", "message": "How does AMP handle observability?"}'
+  -d '{"session_id": "demo-1", "message": "How does ACP handle observability?"}'
 ```
 
 The response is the agent's answer, and behind it one full trace was
 emitted.
 
-The bundled knowledge base is a handful of facts about Choreo Agent Manager, so ask
+The bundled knowledge base is a handful of facts about ACP, so ask
 it questions it can actually answer:
 
-- `What is Choreo Agent Manager?`
-- `How does AMP handle observability?`
+- `What is ACP?`
+- `How does ACP handle observability?`
 - `How are Python agents auto-instrumented?`
 - `When should I use manual instrumentation instead of auto-instrumentation?`
 - `What do LLM-as-judge evaluators need from a trace?`

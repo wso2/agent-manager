@@ -31,7 +31,7 @@ import { ChevronDown, ChevronRight } from "@wso2/oxygen-ui-icons-react";
 export interface PermissionTreeItem {
   /** Unique identifier for this permission — the exact value sent to/received from the API. */
   id: string;
-  /** Hierarchy path segments this permission is grouped under, e.g. ["amp", "catalog", "read"]. */
+  /** Hierarchy path segments this permission is grouped under, e.g. ["acp", "catalog", "read"]. */
   path: string[];
   /** Optional description shown under the row. */
   description?: string;
@@ -235,12 +235,12 @@ const PermissionTreeRow: React.FC<PermissionTreeRowProps> = ({
 
 /**
  * Renders a flat permission catalog — each item carrying its own hierarchy
- * `path` (e.g. `["amp", "catalog", "read"]` for a scope like "amp:catalog:read",
+ * `path` (e.g. `["acp", "catalog", "read"]` for a scope like "acp:catalog:read",
  * or `[resource, action]` for a two-level catalog) — as an expandable checkbox
  * tree. Group nodes have no permission of their own; their checkbox is a pure aggregate
  * over descendant permissions and toggling it selects/deselects the whole
  * subtree at once. A node that is itself a real permission AND a parent of
- * finer-grained ones (e.g. "amp:catalog" alongside "amp:catalog:read") is
+ * finer-grained ones (e.g. "acp:catalog" alongside "acp:catalog:read") is
  * aggregated together with its descendants the same way.
  */
 export const PermissionTree: React.FC<PermissionTreeProps> = ({

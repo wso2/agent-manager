@@ -4,14 +4,14 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
 
 ## What you get
 
-- **Cost tracking.** The gateway prices every LLM request from the model's token usage and reports it to Agent Control Plane. **Cost > Dashboard** shows the totals by project, agent, API key, user, LLM provider and model.
+- **Cost tracking.** The gateway prices every LLM request from the model's token usage and reports it to ACP. **Cost > Dashboard** shows the totals by project, agent, API key, user, LLM provider and model.
 - **Budgets.** A budget says how much a group of usage may spend, over what period, and what happens at the limit.
 - **Warnings.** A budget can send a mail (or any other notification channel you have set up) when spend reaches percentages you choose, such as 50% and 100%.
 
 ## Before you start
 
 - The AI Gateway module is on (see [Route LLM and MCP calls through the gateway](user-guide.md#route-llm-and-mcp-calls-through-the-gateway)).
-- Agent Manager serves the budget, cost and pricing APIs; the **Cost** pages and the gateway's cost reports need them.
+- ACP serves the budget, cost and pricing APIs; the **Cost** pages and the gateway's cost reports need them.
 - The gateway has cost tracking and budgets switched on in its configuration:
 
   ```toml
@@ -22,7 +22,7 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
   ```
 
   With several gateways, also turn on `[redis]` so they share one spend total. Without it each gateway counts and enforces on its own, and the console adds what they count.
-- You have the cost permissions: `amp:ai_gateway:cost:read` to see budgets, costs and prices, `amp:ai_gateway:budget:create` to create a budget, `amp:ai_gateway:budget:update` to change one, and `amp:ai_gateway:budget:delete` to delete one. Importing budgets needs both create and update, because an import can change a budget that exists.
+- You have the cost permissions: `acp:ai_gateway:cost:read` to see budgets, costs and prices, `acp:ai_gateway:budget:create` to create a budget, `acp:ai_gateway:budget:update` to change one, and `acp:ai_gateway:budget:delete` to delete one. Importing budgets needs both create and update, because an import can change a budget that exists.
 - For warnings, an organization notification channel exists (for example an email channel with the handle `cost-owners-email`) and is available to the whole organization.
 
 ## How a budget works
@@ -58,9 +58,9 @@ The budget's page shows this period's spend against the limit, what is left, whe
 A budget is a `Budget` document. This one caps the `ticket-triage` agent in the `customer-support` project at $50 a day, warns at 50% and 100%, and blocks at the limit:
 
 ```bash
-curl -X POST "http://localhost:9000/api/v1/budgets" \
+curl -X POST "http://localhost:9000/api/v2/budgets" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{
-  "apiVersion": "ai-control-plane.choreolabs.com/v1",
+  "apiVersion": "acp.choreolabs.com/v1",
   "kind": "Budget",
   "metadata": { "name": "ticket-triage-daily-cap", "labels": ["customer-support"] },
   "spec": {
@@ -72,7 +72,7 @@ curl -X POST "http://localhost:9000/api/v1/budgets" \
 }'
 ```
 
-The reply is the stored budget (201) with a `status` that includes who created it, when, and this period's spend. `GET`, `PUT` and `DELETE` on `/api/v1/budgets/{name}` read, replace and remove it, and `GET .../budgets/{name}/usage` lists the spend of each usage. Deleting returns 204.
+The reply is the stored budget (201) with a `status` that includes who created it, when, and this period's spend. `GET`, `PUT` and `DELETE` on `/api/v2/budgets/{name}` read, replace and remove it, and `GET .../budgets/{name}/usage` lists the spend of each usage. Deleting returns 204.
 
 Every budget has a key that gateways count its spend under, shown in the reply as `spec.budgetKey`. Leave it out and one is made from the name and 8 random characters, so a budget you delete and create again under the same name starts at zero. To carry on an earlier budget's spend, send its key when you create the budget. A key cannot be changed: an update sends it unchanged or leaves it out, and two budgets cannot have the same one.
 
@@ -94,10 +94,10 @@ Once a budget is used up, the gateway answers the next request with **429 Too Ma
 
 ## Warnings
 
-When spend first reaches a percentage you chose, Agent Manager sends one notification to each channel on the budget. For an email channel it looks like this:
+When spend first reaches a percentage you chose, ACP sends one notification to each channel on the budget. For an email channel it looks like this:
 
 ```text
-Subject: Agent Manager · Ai-gateway budget threshold crossed: Ticket triage daily cap
+Subject: ACP · Ai-gateway budget threshold crossed: Ticket triage daily cap
 
 Budget: Ticket triage daily cap
 Reached: 100% of the daily limit
@@ -111,7 +111,7 @@ Event: ai-gateway.budget.threshold_crossed (budget:…)
 
 - A warning arrives shortly after the spend crosses the percentage. Reported spend is written, and warnings are raised, every 5 seconds by default (`BUDGET_USAGE_FLUSH_SECONDS`).
 - Each percentage is sent once per usage and period. Changing a budget does not send warnings for what was already spent. Raising the limit gives new amounts that can warn again.
-- Budgets made on a gateway warn as well. Their warnings are set in Agent Control Plane.
+- Budgets made on a gateway warn as well. Their warnings are set in ACP.
 - A channel must be available to the whole organization. If you later limit it to some projects, budgets that name it stop warning, so check your budgets first.
 
 ## See spend
@@ -132,20 +132,20 @@ Choose what happens to names that already exist: reject the import, skip them, o
 
 ## Budgets made on a gateway
 
-A budget made on a gateway shows up in Agent Control Plane. A gateway connected to Agent Control Plane sends each budget made on it, whether through its management API (`POST /api/management/v1/budgets`), `ap gateway apply`, the Kubernetes operator or its declarative files. It sends the budget after each create, update and delete, and again when it reconnects. This needs deployment sync to be on (`deployment_sync_enabled` under `[controller.controlplane]` in the gateway's configuration).
+A budget made on a gateway shows up in ACP. A gateway connected to ACP sends each budget made on it, whether through its management API (`POST /api/management/v1/budgets`), `ap gateway apply`, the Kubernetes operator or its declarative files. It sends the budget after each create, update and delete, and again when it reconnects. This needs deployment sync to be on (`deployment_sync_enabled` under `[controller.controlplane]` in the gateway's configuration).
 
 The budget appears under **Cost > Budgets** with the gateway badge, and its page says "On gateways: gw-1, gw-2". It counts spend and sends warnings like any other budget. It is never sent to other gateways: to cover another gateway, create the budget on it too.
 
-- **Same name, one budget.** Budgets with the same name on several gateways are one budget in Agent Control Plane, as long as they count the same traffic: the same budget key, period, split and filters. A copy that differs fails that gateway's push, naming the field that differs. The gateway logs it.
-- **The latest change wins.** For status, amount, action, block point, exemptions and labels, the latest change on any gateway is the one kept. Agent Control Plane keeps one copy and does not show differences between gateways.
+- **Same name, one budget.** Budgets with the same name on several gateways are one budget in ACP, as long as they count the same traffic: the same budget key, period, split and filters. A copy that differs fails that gateway's push, naming the field that differs. The gateway logs it.
+- **The latest change wins.** For status, amount, action, block point, exemptions and labels, the latest change on any gateway is the one kept. ACP keeps one copy and does not show differences between gateways.
 - **What you can change in the console.** Only the display name, description and warnings (percentages and channels). A change to the status, amount, action, block point, exemptions or labels is refused with 403, naming the field. The key, period, split and filters can't change on any budget (400). A later push from a gateway never overwrites the display name, description and warnings.
-- **Deleted on a gateway.** That gateway's copy is marked removed. While any gateway still holds the budget, deleting it in Agent Control Plane is refused (409), naming the gateways. Once none holds it, the budget stays, locked, marked "Removed from its gateways", with its spend history. You can then delete it.
-- **Refused push.** When a gateway's push of a budget it held is refused (its copy counts other traffic, or Agent Control Plane can't hold it), that gateway's copy is marked removed and stops counting. Its next accepted push brings the copy back.
+- **Deleted on a gateway.** That gateway's copy is marked removed. While any gateway still holds the budget, deleting it in ACP is refused (409), naming the gateways. Once none holds it, the budget stays, locked, marked "Removed from its gateways", with its spend history. You can then delete it.
+- **Refused push.** When a gateway's push of a budget it held is refused (its copy counts other traffic, or ACP can't hold it), that gateway's copy is marked removed and stops counting. Its next accepted push brings the copy back.
 - **Spend** counts only from gateways that hold the budget. With a shared Redis the gateways report one total. Without it their totals add up.
-- **What Agent Control Plane can't hold.** A push fails, naming the field, for a name with a dot or over 63 characters, an `environment` filter, split or exemption, or a budget key that another budget already uses. Filter values are not checked against Agent Control Plane's LLM providers, projects or agents.
-- **Same name as a console budget.** The push fails with `a budget named "x" was created in Agent Control Plane; rename the gateway's budget to import it`, and that gateway's reports for the name no longer count toward the console budget. Rename the gateway's budget.
+- **What ACP can't hold.** A push fails, naming the field, for a name with a dot or over 63 characters, an `environment` filter, split or exemption, or a budget key that another budget already uses. Filter values are not checked against ACP's LLM providers, projects or agents.
+- **Same name as a console budget.** The push fails with `a budget named "x" was created in ACP; rename the gateway's budget to import it`, and that gateway's reports for the name no longer count toward the console budget. Rename the gateway's budget.
 
-A budget deleted on a gateway while that gateway is disconnected never reaches Agent Control Plane. Its copy stays held until you remove that gateway in Agent Control Plane. The same goes for a gateway's budget refused because a console budget has its name: if the gateway deletes it while disconnected, the console budget doesn't count that gateway's spend, even once the gateway applies it, until you remove that gateway in Agent Control Plane.
+A budget deleted on a gateway while that gateway is disconnected never reaches ACP. Its copy stays held until you remove that gateway in ACP. The same goes for a gateway's budget refused because a console budget has its name: if the gateway deletes it while disconnected, the console budget doesn't count that gateway's spend, even once the gateway applies it, until you remove that gateway in ACP.
 
 ## Limits and notes
 

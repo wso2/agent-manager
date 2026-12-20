@@ -36,7 +36,7 @@ import type {
 } from "@agent-management-platform/types";
 import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 
-const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const API_VERSION = "acp.choreolabs.com/v1";
 const GATEWAYS = `${SERVICE_BASE}/gateways`;
 
 /** A core environment in the shape a gateway response lists it. */

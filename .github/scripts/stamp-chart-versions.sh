@@ -25,8 +25,8 @@ set -euo pipefail
 
 VERSION="${1:?usage: stamp-chart-versions.sh <version>}"
 GATEWAY_CHART="deployments/helm/gateway/Chart.yaml"
-PRODUCT_CHART="deployments/helm/amp/Chart.yaml"
-OBSERVABILITY_CHART="deployments/helm/amp-observability/Chart.yaml"
+PRODUCT_CHART="deployments/helm/acp/Chart.yaml"
+OBSERVABILITY_CHART="deployments/helm/observability-plane/Chart.yaml"
 
 for f in "$GATEWAY_CHART" "$PRODUCT_CHART"; do
     [ -f "$f" ] || { echo "missing $f (run from the repo root)" >&2; exit 1; }

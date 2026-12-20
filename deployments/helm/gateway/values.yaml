@@ -14,8 +14,8 @@
 # specific language governing permissions and limitations
 # under the License.
 
-# The AI Gateway of the Choreo AI Management Platform: a gateway controller
-# that connects to Agent Manager, and a gateway runtime (router and policy
+# The AI Gateway of Choreo AI and Agent Management: a gateway controller
+# that connects to ACP, and a gateway runtime (router and policy
 # engine) that serves agents' traffic. README.md describes the settings; the
 # first block below is what a gateway needs, the rest tunes it.
 
@@ -35,9 +35,9 @@ serviceAccount:
   # Individual pods can override via gateway.<component>.deployment.automountServiceAccountToken.
   automountServiceAccountToken: true
 
-# Agent Manager's internal server, which the gateway controller connects to.
+# ACP's internal server, which the gateway controller connects to.
 controlPlane:
-  # https://<host>:<port>, for example https://amp.example.com:9243. Required.
+  # https://<host>:<port>, for example https://acp.example.com:9243. Required.
   # Passed through tpl, so a parent chart can set it from its release.
   url: ""
   # The registration token the console shows when you add the gateway.
@@ -50,19 +50,19 @@ controlPlane:
     # record. The chart's hook writes it to the Secret <fullname>-token and
     # rewrites that Secret when the value changes.
     value: ""
-  # A Secret with the CA bundle (key ca.crt) that signed Agent Manager's
+  # A Secret with the CA bundle (key ca.crt) that signed ACP's
   # internal certificate, for a private CA. Empty trusts the system store,
   # which covers a publicly trusted certificate.
   caSecret: ""
-  # Skip verifying Agent Manager's certificate (the internal server's and the
+  # Skip verifying ACP's certificate (the internal server's and the
   # key set's). Only for a self-signed certificate you cannot replace. Ignored
   # when caSecret is set. A template is rendered first, so a parent chart can
   # decide it from other values.
   insecureSkipVerify: false
 
-amp:
-  # Where the runtime fetches the keys Agent Manager signs agents' tokens with:
-  # <Agent Manager's public URL>/auth/external/jwks.json. Required.
+acp:
+  # Where the runtime fetches the keys ACP signs agents' tokens with:
+  # <ACP's public URL>/auth/external/jwks.json. Required.
   jwksUrl: ""
 
 # Also trust a ThunderID for agent identities. Set both or neither.
@@ -803,7 +803,7 @@ config:
     # Default (false) forwards to exactly the configured upstream path.
     append_resource_path_to_backend: false
 
-  # LLM cost tracking and budgets ([ai_cost.*]), both on: Agent Manager uses them, as the
+  # LLM cost tracking and budgets ([ai_cost.*]), both on: ACP uses them, as the
   # Compose gateway does. Without redis below they count in the controller's memory and
   # start from zero when it restarts.
   ai_cost:
@@ -847,7 +847,7 @@ config:
   #   jwks_endpoint_enabled: true
 
   # The policies' gateway-wide settings ([policy_configurations] in config.toml),
-  # Agent Manager's defaults. The chart puts Agent Manager's key manager (amp.jwksUrl)
+  # ACP's defaults. The chart puts ACP's key manager (acp.jwksUrl)
   # and ThunderID's (thunder.*) ahead of any jwtauth_v1.keymanagers given here, and mcpauth_v1.gatewayhost from listener.host when it is
   # empty. Numbers are left to the policies' own defaults: this table is written
   # with toToml, which writes them as floats. Keep in step with

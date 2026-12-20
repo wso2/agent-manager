@@ -121,7 +121,7 @@ export function SelfHostedSetupSteps({
   const release = helmReleaseName(gateway?.name || "gateway");
   const host = hostOf(gateway?.vhost ?? "") || "<gateway-host>";
   const chartVersion = getInstalledChartVersion() || "<version>";
-  const bundle = composeBundle(globalConfig.ampVersion ?? "");
+  const bundle = composeBundle(globalConfig.acpVersion ?? "");
   const settings = { cpUrl, jwksUrl, host };
   const helm = (secret: string) =>
     helmCommands({
@@ -231,8 +231,8 @@ export function SelfHostedSetupSteps({
       </Step>
       <Step number={2} title="Install the chart in gateway mode">
         <StepText>
-          The same chart Agent Manager is installed from, at its version: mode gateway installs
-          only the gateway. Agent Manager&apos;s certificate is verified: for a private CA, add
+          The same chart ACP is installed from, at its version: mode gateway installs
+          only the gateway. ACP&apos;s certificate is verified: for a private CA, add
           --set gateway.controlPlane.caSecret=&lt;a Secret with its ca.crt&gt;. If agents sign in
           with a ThunderID, also add --set gateway.thunder.issuer=&lt;its issuer&gt; --set
           gateway.thunder.jwksUrl=&lt;its key set URL&gt;.
@@ -268,7 +268,7 @@ export function SelfHostedSetupSteps({
               copyLabel="configure command"
             />
             <StepText>
-              The gateway verifies Agent Manager&apos;s certificate, which must name the host in
+              The gateway verifies ACP&apos;s certificate, which must name the host in
               GATEWAY_CONTROLPLANE_URL. If it is self-signed or from a private CA, put the
               CA&apos;s PEM file in a folder and, after running the command above (it rewrites
               .env), add GATEWAY_CONTROLPLANE_CA_DIR=./ca (or the folder&apos;s full path) to .env.

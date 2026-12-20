@@ -1,0 +1,109 @@
+{{- if .Values.clickhouse.bundled }}
+{{- $s := include "obs.secretNames" . | fromYaml -}}
+{{- $f := include "obs.fullname" . -}}
+{{- $ch := .Values.clickhouse -}}
+# The bundled trace store, for trials: one ClickHouse with the logins the
+# init Job writes into its users file, with password hashes only. Its image
+# keeps its default user to the pod's own loopback. Its volume stays after
+# helm uninstall.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $f }}-clickhouse
+  labels:
+    {{- include "obs.labels" . | nindent 4 }}
+    app.kubernetes.io/component: clickhouse
+spec:
+  serviceName: {{ $f }}-clickhouse
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "obs.selectorLabels" (list . "clickhouse") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "obs.selectorLabels" (list . "clickhouse") | nindent 8 }}
+      annotations:
+        {{- include "obs.podAnnotations" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "obs.podSecurity" 101 | nindent 8 }}
+      {{- with include "obs.podPlacement" . | trim }}{{ . | nindent 6 }}{{ end }}
+      containers:
+        - name: clickhouse
+          image: {{ include "obs.image" $ch.image | quote }}
+          imagePullPolicy: {{ $ch.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8123
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 6
+          {{- with $ch.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          # The image writes its logs and run files outside its volumes, so
+          # the root filesystem stays writable.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/clickhouse
+            - name: users-d
+              mountPath: /etc/clickhouse-server/users.d
+            - name: store-files
+              mountPath: /etc/clickhouse-server/users.d/observability-plane.xml
+              subPath: users.xml
+              readOnly: true
+      volumes:
+        - name: users-d
+          emptyDir: {}
+        - name: store-files
+          secret:
+            secretName: {{ $s.store }}
+            defaultMode: 0440
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "obs.selectorLabels" (list . "clickhouse") | nindent 10 }}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $ch.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $ch.persistence.size }}
+---
+# Reachable in the cluster only: from the schema Job, observability-controller
+# and the collector.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $f }}-clickhouse
+  labels:
+    {{- include "obs.labels" . | nindent 4 }}
+    app.kubernetes.io/component: clickhouse
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "obs.selectorLabels" (list . "clickhouse") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8123
+      targetPort: http
+{{- end }}

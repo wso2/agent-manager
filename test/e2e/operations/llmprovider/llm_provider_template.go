@@ -25,10 +25,10 @@ import (
 )
 
 // templatesPath is the LLM provider template collection.
-const templatesPath = "/api/v1/llm-provider-templates"
+const templatesPath = "/api/v2/llm-provider-templates"
 
 // CreateLLMProviderTemplate creates an LLM provider template from its document.
-func CreateLLMProviderTemplate(g Gomega, client *framework.AMPClient, doc framework.LLMProviderTemplateDocument) framework.LLMProviderTemplateDocument {
+func CreateLLMProviderTemplate(g Gomega, client *framework.ACPClient, doc framework.LLMProviderTemplateDocument) framework.LLMProviderTemplateDocument {
 	resp, err := client.Post(templatesPath, doc)
 	g.Expect(err).NotTo(HaveOccurred(), "create LLM provider template request failed")
 	defer resp.Body.Close()
@@ -38,7 +38,7 @@ func CreateLLMProviderTemplate(g Gomega, client *framework.AMPClient, doc framew
 }
 
 // ListLLMProviderTemplates returns all LLM provider templates.
-func ListLLMProviderTemplates(g Gomega, client *framework.AMPClient) framework.LLMProviderTemplateList {
+func ListLLMProviderTemplates(g Gomega, client *framework.ACPClient) framework.LLMProviderTemplateList {
 	resp, err := client.Get(templatesPath)
 	g.Expect(err).NotTo(HaveOccurred(), "list LLM provider templates request failed")
 	defer resp.Body.Close()
@@ -48,7 +48,7 @@ func ListLLMProviderTemplates(g Gomega, client *framework.AMPClient) framework.L
 }
 
 // DeleteLLMProviderTemplate deletes an LLM provider template by handle.
-func DeleteLLMProviderTemplate(g Gomega, client *framework.AMPClient, templateID string) {
+func DeleteLLMProviderTemplate(g Gomega, client *framework.ACPClient, templateID string) {
 	resp, err := client.Delete(templatesPath + "/" + url.PathEscape(templateID))
 	g.Expect(err).NotTo(HaveOccurred(), "delete LLM provider template request failed")
 	defer resp.Body.Close()

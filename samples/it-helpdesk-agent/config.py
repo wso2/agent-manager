@@ -70,7 +70,7 @@ class Config:
 
         # With MCP_OAUTH=true the proxy is reached with an AgentID bearer token
         # instead of an API key — for a proxy whose Security tab is set to OAuth.
-        # The AMP_AGENTID_* vars come from the agent's Agent ID page in the
+        # The ACP_AGENTID_* vars come from the agent's Agent ID page in the
         # console; they are not validated here because provisioning finishes
         # asynchronously after registration.
         mcp_oauth = _env("MCP_OAUTH", "false").lower() == "true"
@@ -110,9 +110,9 @@ class Config:
             mcp_url=mcp_url,
             mcp_api_key=mcp_api_key,
             mcp_oauth=mcp_oauth,
-            agentid_client_id=_env("AMP_AGENTID_CLIENT_ID", ""),
-            agentid_client_secret=_env("AMP_AGENTID_CLIENT_SECRET", ""),
-            agentid_token_endpoint=_env("AMP_AGENTID_TOKEN_ENDPOINT", ""),
-            agentid_scopes=_env("AMP_AGENTID_SCOPES", ""),
+            agentid_client_id=_env("ACP_AGENTID_CLIENT_ID", ""),
+            agentid_client_secret=_env("ACP_AGENTID_CLIENT_SECRET", ""),
+            agentid_token_endpoint=_env("ACP_AGENTID_TOKEN_ENDPOINT", ""),
+            agentid_scopes=_env("ACP_AGENTID_SCOPES", ""),
             issue_tracker_repo=issue_tracker_repo,
         )

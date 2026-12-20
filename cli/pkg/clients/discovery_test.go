@@ -28,9 +28,9 @@ import (
 
 func TestDiscoverUsesAPIProtectedResourceScopes(t *testing.T) {
 	wantScopes := []string{
-		"amp:agent:create",
-		"amp:agent:token_manage",
-		"amp:deployment-pipeline:read",
+		"acp:agent:create",
+		"acp:agent:token_manage",
+		"acp:deployment-pipeline:read",
 	}
 
 	var server *httptest.Server
@@ -136,21 +136,21 @@ func TestDiscoverAuthorizationServerLocations(t *testing.T) {
 			served: map[string]string{"/.well-known/oauth-authorization-server": ""},
 		},
 		"RFC 8414, issuer with a path": {
-			issuerPath: "/realms/amp",
-			served:     map[string]string{"/.well-known/oauth-authorization-server/realms/amp": "/realms/amp"},
+			issuerPath: "/realms/acp",
+			served:     map[string]string{"/.well-known/oauth-authorization-server/realms/acp": "/realms/acp"},
 		},
 		"OpenID Connect only, issuer without a path": {
 			served: map[string]string{"/.well-known/openid-configuration": ""},
 		},
 		"OpenID Connect only, issuer with a path": {
-			issuerPath: "/realms/amp",
-			served:     map[string]string{"/realms/amp/.well-known/openid-configuration": "/realms/amp"},
+			issuerPath: "/realms/acp",
+			served:     map[string]string{"/realms/acp/.well-known/openid-configuration": "/realms/acp"},
 		},
 		"RFC 8414 document for another issuer falls back to OpenID Connect": {
-			issuerPath: "/realms/amp",
+			issuerPath: "/realms/acp",
 			served: map[string]string{
-				"/.well-known/oauth-authorization-server/realms/amp": "/realms/other",
-				"/realms/amp/.well-known/openid-configuration":       "/realms/amp",
+				"/.well-known/oauth-authorization-server/realms/acp": "/realms/other",
+				"/realms/acp/.well-known/openid-configuration":       "/realms/acp",
 			},
 		},
 	} {
@@ -187,7 +187,7 @@ func TestDiscoverAuthorizationServerLocations(t *testing.T) {
 }
 
 // TestDiscoverRejectsMetadataForAnotherIssuer checks that a metadata document
-// cannot send the login to endpoints of an issuer AMP did not advertise.
+// cannot send the login to endpoints of an issuer ACP did not advertise.
 func TestDiscoverRejectsMetadataForAnotherIssuer(t *testing.T) {
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -214,7 +214,7 @@ func TestInsertWellKnown(t *testing.T) {
 	for issuer, want := range map[string]string{
 		"https://idp.example":            "https://idp.example/.well-known/oauth-authorization-server",
 		"https://idp.example/":           "https://idp.example/.well-known/oauth-authorization-server",
-		"https://idp.example/realms/amp": "https://idp.example/.well-known/oauth-authorization-server/realms/amp",
+		"https://idp.example/realms/acp": "https://idp.example/.well-known/oauth-authorization-server/realms/acp",
 		"https://idp.example/tenant/v2/": "https://idp.example/.well-known/oauth-authorization-server/tenant/v2",
 		"https://idp.example/a%2Fb":      "https://idp.example/.well-known/oauth-authorization-server/a%2Fb",
 	} {

@@ -28,7 +28,7 @@
 # and the gateway.
 #
 # Settings: the environment, else .env next to the compose files (as
-# smoke.sh reads them): AMP_API_PORT (9000), AMP_INTERNAL_PORT (9243). The
+# smoke.sh reads them): ACP_API_PORT (9000), ACP_INTERNAL_PORT (9243). The
 # gateway listens on STANDALONE_GATEWAY_PORT (19180); SMOKE_WORK_DIR is where
 # its copy goes (a temporary folder). The admin password as
 # smoke.sh finds it. Exits non-zero if the gateway does not connect.
@@ -51,26 +51,26 @@ setting() { # NAME DEFAULT: the environment, else .env, else DEFAULT
 	fi
 	printf '%s' "${v:-$2}"
 }
-API="http://localhost:$(setting AMP_API_PORT 9000)"
-INTERNAL_PORT="$(setting AMP_INTERNAL_PORT 9243)"
-API_PORT="$(setting AMP_API_PORT 9000)"
+API="http://localhost:$(setting ACP_API_PORT 9000)"
+INTERNAL_PORT="$(setting ACP_INTERNAL_PORT 9243)"
+API_PORT="$(setting ACP_API_PORT 9000)"
 # A name of its own each run, so the cleanup never removes a gateway it did not create.
 NAME="docker-remote-$(date +%s)-$$"
 # Its own Compose project too, so two runs never share containers or volumes.
 PROJECT="$NAME"
 registered=
 
-PASSWORD="${AMP_ADMIN_PASSWORD:-}"
+PASSWORD="${ACP_ADMIN_PASSWORD:-}"
 if [ -z "$PASSWORD" ]; then
-	for project in $(setting COMPOSE_PROJECT_NAME "") amp; do
+	for project in $(setting COMPOSE_PROJECT_NAME "") acp; do
 		api=$(docker ps -q --filter "label=com.docker.compose.project=$project" \
-			--filter "label=com.docker.compose.service=amp-api" | head -1)
-		[ -n "$api" ] && PASSWORD=$(docker exec "$api" amp secret show admin-password 2>/dev/null ||
+			--filter "label=com.docker.compose.service=acp" | head -1)
+		[ -n "$api" ] && PASSWORD=$(docker exec "$api" acp secret show admin-password 2>/dev/null ||
 			docker exec "$api" cat /var/lib/agent-manager/secrets/admin-password 2>/dev/null)
 		[ -n "$PASSWORD" ] && break
 	done
 fi
-[ -n "$PASSWORD" ] || { echo "AMP_ADMIN_PASSWORD is not set and the generated one could not be read" >&2; exit 2; }
+[ -n "$PASSWORD" ] || { echo "ACP_ADMIN_PASSWORD is not set and the generated one could not be read" >&2; exit 2; }
 TOKEN=$(jq -n --arg p "$PASSWORD" '{username: "admin", password: $p}' |
 	curl -fsS -X POST "$API/auth/login" -H 'Content-Type: application/json' -d @- | jq -r .access_token)
 A=(-H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json')
@@ -81,18 +81,18 @@ work="$(mktemp -d "${SMOKE_WORK_DIR:-${TMPDIR:-/tmp}}/gateway-standalone-smoke.X
 cleanup() {
 	(cd "$work/bundle/gateway-standalone" 2>/dev/null && docker compose -p "$PROJECT" down -v >/dev/null 2>&1) || true
 	if [ -n "$registered" ]; then
-		curl -s -o /dev/null -X DELETE "${A[@]}" "$API/api/v1/gateways/$NAME" || true
+		curl -s -o /dev/null -X DELETE "${A[@]}" "$API/api/v2/gateways/$NAME" || true
 	fi
 	rm -rf "$work"
 }
 trap cleanup EXIT
 
 code=$(jq -n --arg n "$NAME" --arg e "http://localhost:$(setting STANDALONE_GATEWAY_PORT 19180)" \
-	'{apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Gateway", metadata: {name: $n}, spec: {displayName: $n, endpoint: $e}}' |
-	curl -s -o /dev/null -w '%{http_code}' -X POST "${A[@]}" "$API/api/v1/gateways" -d @-)
+	'{apiVersion: "acp.choreolabs.com/v1", kind: "Gateway", metadata: {name: $n}, spec: {displayName: $n, endpoint: $e}}' |
+	curl -s -o /dev/null -w '%{http_code}' -X POST "${A[@]}" "$API/api/v2/gateways" -d @-)
 [ "$code" = 201 ] || { echo "FAIL registering gateway $NAME: HTTP $code" >&2; exit 1; }
 registered=yes
-GW_TOKEN=$(curl -fsS -X POST "${A[@]}" "$API/api/v1/gateways/$NAME/tokens" -d '{}' | jq -r .token)
+GW_TOKEN=$(curl -fsS -X POST "${A[@]}" "$API/api/v2/gateways/$NAME/tokens" -d '{}' | jq -r .token)
 [ -n "$GW_TOKEN" ] && [ "$GW_TOKEN" != null ] || { echo "FAIL no token for gateway $NAME" >&2; exit 1; }
 
 # The folder as a bundle ships it: gateway-standalone/ beside gateway/.
@@ -123,7 +123,7 @@ docker compose -p "$PROJECT" up -d --wait || {
 
 state=none
 for _ in $(seq 30); do
-	state=$(curl -fsS "${A[@]}" "$API/api/v1/gateways" |
+	state=$(curl -fsS "${A[@]}" "$API/api/v2/gateways" |
 		jq -r --arg n "$NAME" '[.list[]? | select(.metadata.name == $n) | .status.state] | first // "none"')
 	[ "$state" = ACTIVE ] && break
 	sleep 2

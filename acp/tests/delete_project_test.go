@@ -1,0 +1,242 @@
+//go:build integration
+
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package tests
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/acp/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/acp/pkg/httpx"
+	"github.com/wso2/agent-manager/acp/repositories/repomocks"
+	"github.com/wso2/agent-manager/acp/tests/apitestutils"
+	"github.com/wso2/agent-manager/acp/utils"
+	"github.com/wso2/agent-manager/acp/wiring"
+)
+
+var (
+	testDeleteProjectProjName = fmt.Sprintf("test-project-%s", uuid.New().String()[:5])
+	testProjectWithAgents     = fmt.Sprintf("project-with-agents-%s", uuid.New().String()[:5])
+	testFailingProjectName    = fmt.Sprintf("failing-project-%s", uuid.New().String()[:5])
+)
+
+func TestDeleteProject(t *testing.T) {
+	authMiddleware := jwtassertion.NewMockMiddleware(t)
+
+	t.Run("Deleting an empty project should return 204", func(t *testing.T) {
+		platformRepo := apitestutils.CreateMockPlatformRepository()
+		testClients := wiring.TestClients{
+			PlatformRepository: platformRepo,
+		}
+
+		app := apitestutils.MakeAppClientWithDeps(t, testClients, authMiddleware)
+
+		// Send the delete request
+		url := "/api/v2/projects/" + testDeleteProjectProjName
+		req := httptest.NewRequest(http.MethodDelete, url, nil)
+
+		rr := httptest.NewRecorder()
+		app.ServeHTTP(rr, req)
+
+		// Assert response
+		require.Equal(t, http.StatusNoContent, rr.Code)
+
+		// Validate service calls
+		require.Len(t, platformRepo.DeleteProjectCalls(), 1)
+
+		// Validate call parameters
+		deleteCall := platformRepo.DeleteProjectCalls()[0]
+		require.Equal(t, testDeleteProjectProjName, deleteCall.ProjectName)
+	})
+
+	t.Run("Deleting a project with agents should return 409", func(t *testing.T) {
+		platformRepo := apitestutils.CreateMockPlatformRepository()
+		platformRepo.CountProjectAgentsFunc = func(ctx context.Context, orgName string, projectName string) (int, error) {
+			if projectName == testProjectWithAgents {
+				return 1, nil
+			}
+			return 0, nil
+		}
+		testClients := wiring.TestClients{
+			PlatformRepository: platformRepo,
+		}
+
+		app := apitestutils.MakeAppClientWithDeps(t, testClients, authMiddleware)
+
+		// Send the delete request
+		url := "/api/v2/projects/" + testProjectWithAgents
+		req := httptest.NewRequest(http.MethodDelete, url, nil)
+
+		rr := httptest.NewRecorder()
+		app.ServeHTTP(rr, req)
+
+		// Assert response
+		require.Equal(t, http.StatusConflict, rr.Code)
+
+		// Validate that Repository delete was NOT called
+		require.Len(t, platformRepo.DeleteProjectCalls(), 0)
+	})
+
+	t.Run("Deleting non-existent project should return 204 (idempotent)", func(t *testing.T) {
+		platformRepo := apitestutils.CreateMockPlatformRepository()
+		// Override DeleteProjectFunc to return project not found for non-existent project
+		// ListComponents returns empty list (no agents), so DeleteProject will be called
+		platformRepo.DeleteProjectFunc = func(ctx context.Context, ouID string, projectName string) error {
+			if projectName == "nonexistent-project" {
+				return utils.ErrProjectNotFound
+			}
+			return nil
+		}
+		testClients := wiring.TestClients{
+			PlatformRepository: platformRepo,
+		}
+
+		app := apitestutils.MakeAppClientWithDeps(t, testClients, authMiddleware)
+
+		// Send the delete request for non-existent project
+		url := "/api/v2/projects/nonexistent-project"
+		req := httptest.NewRequest(http.MethodDelete, url, nil)
+
+		rr := httptest.NewRecorder()
+		app.ServeHTTP(rr, req)
+
+		// Assert response - DELETE should be idempotent
+		require.Equal(t, http.StatusNoContent, rr.Code)
+
+		// Validate that Repository delete was called and handled project not found gracefully
+		require.Len(t, platformRepo.DeleteProjectCalls(), 1)
+	})
+
+	validationTests := []struct {
+		name           string
+		authMiddleware jwtassertion.Middleware
+		wantStatus     int
+		wantErrMsg     string
+		url            string
+		setupMock      func() *repomocks.PlatformRepositoryMock
+	}{
+		{
+			name:           "return 404 on organization not found",
+			authMiddleware: jwtassertion.NewMockMiddlewareWithOUID(t, apitestutils.NonexistentOrgOUID),
+			wantStatus:     404,
+			wantErrMsg:     "Organization not found",
+			url:            "/api/v2/projects/" + testDeleteProjectProjName,
+			setupMock: func() *repomocks.PlatformRepositoryMock {
+				return apitestutils.CreateMockPlatformRepository()
+			},
+		},
+		{
+			name: "return 401 on missing authentication",
+			authMiddleware: func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					httpx.WriteErrorResponse(w, http.StatusUnauthorized, "missing header: Authorization")
+				})
+			},
+			wantStatus: 401,
+			wantErrMsg: "missing header: Authorization",
+			url:        "/api/v2/projects/" + testDeleteProjectProjName,
+			setupMock: func() *repomocks.PlatformRepositoryMock {
+				return apitestutils.CreateMockPlatformRepository()
+			},
+		},
+		{
+			name:           "return 500 on repository delete failure",
+			authMiddleware: authMiddleware,
+			wantStatus:     500,
+			wantErrMsg:     "Failed to delete project",
+			url:            "/api/v2/projects/" + testFailingProjectName,
+			setupMock: func() *repomocks.PlatformRepositoryMock {
+				mock := apitestutils.CreateMockPlatformRepository()
+				mock.DeleteProjectFunc = func(ctx context.Context, orgName string, projectName string) error {
+					return fmt.Errorf("repository error")
+				}
+				return mock
+			},
+		},
+	}
+
+	for _, tt := range validationTests {
+		t.Run(tt.name, func(t *testing.T) {
+			platformRepo := tt.setupMock()
+			testClients := wiring.TestClients{
+				PlatformRepository: platformRepo,
+			}
+
+			app := apitestutils.MakeAppClientWithDeps(t, testClients, tt.authMiddleware)
+
+			// Send the delete request
+			req := httptest.NewRequest(http.MethodDelete, tt.url, nil)
+
+			rr := httptest.NewRecorder()
+			app.ServeHTTP(rr, req)
+
+			// Assert response
+			require.Equal(t, tt.wantStatus, rr.Code)
+
+			// Check error message for error responses
+			if tt.wantStatus >= 400 {
+				body := rr.Body.String()
+				require.Contains(t, body, tt.wantErrMsg)
+			}
+		})
+	}
+}
+
+func TestDeleteProjectIdempotency(t *testing.T) {
+	authMiddleware := jwtassertion.NewMockMiddleware(t)
+
+	t.Run("Multiple deletes of same project should be handled gracefully", func(t *testing.T) {
+		platformRepo := apitestutils.CreateMockPlatformRepository()
+		testClients := wiring.TestClients{
+			PlatformRepository: platformRepo,
+		}
+
+		app := apitestutils.MakeAppClientWithDeps(t, testClients, authMiddleware)
+
+		// Create a project to delete
+		projectName := fmt.Sprintf("new-project-%s", uuid.New().String()[:7])
+
+		// Make multiple delete requests
+		numRequests := 2
+		responses := make([]*httptest.ResponseRecorder, numRequests)
+
+		for i := 0; i < numRequests; i++ {
+			responses[i] = httptest.NewRecorder()
+			url := "/api/v2/projects/" + projectName
+			req := httptest.NewRequest(http.MethodDelete, url, nil)
+
+			// Execute request
+			app.ServeHTTP(responses[i], req)
+		}
+
+		// All responses should be successful (204 No Content) due to idempotent nature
+		for i, rr := range responses {
+			require.Equal(t, http.StatusNoContent, rr.Code, "Request %d should succeed", i)
+		}
+
+		// Repository delete should be called at least once (but may be called multiple times due to race conditions)
+		require.GreaterOrEqual(t, len(platformRepo.DeleteProjectCalls()), 1)
+	})
+}

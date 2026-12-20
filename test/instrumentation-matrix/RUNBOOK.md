@@ -7,7 +7,7 @@ upstream gaps and schema concessions, see [`FINDINGS.md`](./FINDINGS.md).
 
 ## 1. What the matrix is (and isn't)
 
-The matrix validates AMP's **instrumentation contract** — "does a given
+The matrix validates ACP's **instrumentation contract** — "does a given
 `(provider × provider-version × framework × framework-version × python)` cell
 emit spans the observability module can parse" — across the combinations declared in
 [`matrix.yaml`](./matrix.yaml). It runs in two tiers:
@@ -17,7 +17,7 @@ emit spans the observability module can parse" — across the combinations decla
   cassettes replacing live LLM calls, and validates them against the
   JSON-schema contract.
 - **Heavy tier** (nightly / on-demand): runs a representative subset of cells
-  as external agents of a real Agent Manager stack (Docker Compose) and
+  as external agents of a real ACP stack (Docker Compose) and
   validates the spans that survive the full pipeline; see §7.
 
 It is **not** a correctness test of the agents themselves, a load test, or a
@@ -65,7 +65,7 @@ All three are edits to [`matrix.yaml`](./matrix.yaml):
     package: haystack-ai
     versions: ["2.8.0"]
     samplePath: cells/haystack_sample.py
-    spanKinds: [llm]             # what AMP should classify out of it
+    spanKinds: [llm]             # what ACP should classify out of it
     extras: [haystack-ai, openai]  # extra pip installs the sample needs
 ```
 
@@ -96,7 +96,7 @@ nox -s emission -k haystack                                             # by fra
 
 ## 3. Onboard a new Traceloop release (the canary workflow)
 
-The matrix shadow-tests a new Traceloop release *before* AMP baselines it:
+The matrix shadow-tests a new Traceloop release *before* ACP baselines it:
 
 1. `traceloop-release-watch.yaml` opens a `traceloop-release` issue when a new
    `traceloop-sdk` publishes — that's the trigger.
@@ -194,7 +194,7 @@ OpenTelemetry (`opentelemetry-sdk`/`-api`), and its sitecustomize wires a
 `TracerProvider` + `InMemorySpanExporter` directly — deliberately *not*
 calling `amp_instrumentation.init_otel()`, since that ships spans over OTLP
 and the in-memory harness replaces that path. It validates against the
-*same* `traceloop/v1` schema as the auto path — AMP reads one shape
+*same* `traceloop/v1` schema as the auto path — ACP reads one shape
 regardless of source.
 
 ## 6. The `known-broken` workflow
@@ -237,11 +237,11 @@ Pair every `known-broken` entry with an `F-NNN` entry in `FINDINGS.md` so the
 ## 7. Heavy tier (run contract + ops)
 
 The heavy tier (`nox -s heavy`, `heavy/driver.py`) is a **pipeline test**: per
-cell it registers an external agent with a real Agent Manager stack, runs the
+cell it registers an external agent with a real ACP stack, runs the
 cell's sample on the runner under `amp-instrument` from the cell's pinned
 `amp-instrumentation` release and Python (`heavy/local_agent.py`), invokes it,
-polls observability-query, and checks that the spans survive the full path
-(instrumentation → observability collector → trace store → observability-query)
+polls observability-controller, and checks that the spans survive the full path
+(instrumentation → observability collector → trace store → observability-controller)
 and validate against the `traceloop/v1` contract.
 
 It has a **per-framework axis for frameworks that ship a runnable sample**.
@@ -259,14 +259,13 @@ interpreter the agent runs on; `python<X.Y>` must be on PATH, otherwise the
 cell is skipped). So the subset (`harness/heavy_subset.py`) is one cell per
 (Traceloop version × python) for each runnable framework, pinned to that
 framework's representative version and restricted to that sample's supported
-Python versions from `harness/deployable_samples.py`. CrewAI requires Python
-3.11+; the customer-support sample retains Python 3.10 coverage. With one
-Traceloop version and Python 3.10–3.13, that's seven cells (four customer-support
-and three CrewAI). The dependency compatibility check uses the same runtime
-constraints.
+Python versions from `harness/deployable_samples.py`. Both the customer-support
+and CrewAI samples require Python 3.11+. With one Traceloop version and Python
+3.11–3.13, that's six cells (three per sample). The dependency compatibility
+check uses the same runtime constraints.
 
 The nightly and manual workflows run one heavy job per Traceloop version, each on its own stack
-(seven cells). A new Traceloop release in `matrix.yaml` adds a
+(six cells). A new Traceloop release in `matrix.yaml` adds a
 parallel shard automatically; it does not lengthen the existing ones.
 
 Frameworks without a runnable sample (`langgraph`, `llama-index`,
@@ -276,14 +275,14 @@ plus a `DEPLOYABLE_SAMPLES` entry is what brings a framework into the heavy axis
 
 ### Bring-up: build-from-source
 
-The CI heavy job stands up Agent Manager with Docker Compose from the
-**working tree** through the `.github/actions/amp-dev-stack` composite
-(`deployments/compose`, building `amp-api`), with file sign-in and the
+The CI heavy job stands up ACP with Docker Compose from the
+**working tree** through the `.github/actions/acp-dev-stack` composite
+(`deployments/compose`, building `acp`), with file sign-in and the
 observability profile (`auth_mode: file`, `observability: "true"`), and
 installs Python 3.10–3.13 for the cell agents. Locally,
 `COMPOSE_PROFILES=observability make up` does the same (file sign-in is the
-stack's default); set `AMP_ADMIN_PASSWORD` to the admin password it generated
-(`/var/lib/agent-manager/secrets/admin-password` in the `amp-api` container).
+stack's default); set `ACP_ADMIN_PASSWORD` to the admin password it generated
+(`/var/lib/agent-manager/secrets/admin-password` in the `acp` container).
 
 The matrix's job is to catch regressions in the PR's collector, observability
 module and instrumentation code, so it runs the PR's images, not a release.
@@ -297,19 +296,19 @@ values the dev bring-up exposes (overridable, never required):
 |---|---|---|
 | `OPENAI_API_KEY` | **secret** | passed to each local agent so it can make real calls |
 | `ANTHROPIC_API_KEY` | **secret** | for the anthropic-direct cell |
-| `AMP_API_BASE_URL` | default | `http://localhost:9000` |
-| `AMP_ADMIN_USERNAME` | default | `admin` |
-| `AMP_ADMIN_PASSWORD` | default | `admin`, the CI stack's (`.github/scripts/compose-ci-settings.sh`) |
+| `ACP_API_BASE_URL` | default | `http://localhost:9000` |
+| `ACP_ADMIN_USERNAME` | default | `admin` |
+| `ACP_ADMIN_PASSWORD` | default | `admin`, the CI stack's (`.github/scripts/compose-ci-settings.sh`) |
 | `HEAVY_PROVIDER_VERSION` | filter | run only this Traceloop version's cells; CI sets it per shard. Empty = every version |
 | `FILTER_TRACELOOP_VERSIONS`, `FILTER_FRAMEWORKS`, `FILTER_FRAMEWORK_VERSIONS`, `FILTER_PYTHON_VERSIONS` | filter | comma-separated or `all`; the manual workflow passes its filter inputs here so they narrow the heavy subset as well as the emission matrix. Empty = all |
 | `HEAVY_CELL_ID` | filter | run only this one heavy-subset cell, ignoring the `FILTER_*` vars. Empty = the whole (filtered) subset |
 
 The driver signs in as the admin with file sign-in (`POST /auth/login`), as
-observability-query reads traces only with a signed-in user's token; the
+observability-controller reads traces only with a signed-in user's token; the
 client refreshes the token before it expires. External agents are registered
-through `agent-manager-service`'s REST API, which also gives the collector's
-OTLP endpoint and observability-query's URL (`GET /api/v1/observability/setup`)
-and the project and agent IDs observability-query reads by.
+through `acp`'s REST API, which also gives the collector's
+OTLP endpoint and observability-controller's URL (`GET /api/v2/observability/setup`)
+and the project and agent IDs observability-controller reads by.
 
 ### Per-cell flow
 
@@ -327,8 +326,8 @@ teardown_agent(deployed)    # always (finally)
 validate(spans) + write report
 ```
 
-Span fetch reuses the emission validator: observability-query's span route
-(`GET /traces/{traceId}/spans/{spanId}`) returns a raw `attributes` map
+Span fetch reuses the emission validator: observability-controller's span route
+(`GET /api/v1/traces/{traceId}/spans/{spanId}`) returns a raw `attributes` map
 identical in shape to what the emission tier validates, so there's no
 separate heavy contract. The trace store keeps every attribute as a string,
 so the driver turns the schema's numeric attributes back into numbers first.
@@ -341,20 +340,20 @@ token, and every released `amp-instrumentation` the heavy subset pins
 `x-amp-api-key`, so every cell would be refused at ingest
 (`ingest-rejected`). Turn them on once the pins name a release that sends the
 bearer token: remove the manual workflow's "Heavy tier unavailable" step, and
-set the `AMP_MATRIX_HEAVY_TIER` repository variable for the nightly.
+set the `ACP_MATRIX_HEAVY_TIER` repository variable for the nightly.
 
 The client and the trace reads have mocked-HTTP unit tests
 (`tests/test_heavy_client.py`) but haven't run against a live stack. On the
 first run, confirm the agent's `/chat` route and `{session_id, message}` body,
-and that the collector and observability-query answer on the URLs the setup
+and that the collector and observability-controller answer on the URLs the setup
 route gives (`http://localhost:4318`, `http://localhost:9098`).
 
 ## 8. Where the schemas come from
 
 The JSON-schema contract under `contracts/traceloop/v1/` is **generated**,
-not hand-written, from `agent-manager-service/cmd/gen-instrumentation-contract`:
+not hand-written, from `acp/cmd/gen-instrumentation-contract`:
 an in-Go description of the attributes the observability module reads on each
-kind of span (`modules/observability/query/amp.go`), with the rationale in its
+kind of span (`modules/observability/controller/acp.go`), with the rationale in its
 `attribute-map.md`.
 
 ```bash

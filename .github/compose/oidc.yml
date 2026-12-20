@@ -24,14 +24,14 @@
 #   docker compose -f docker-compose.yml -f ../../.github/compose/oidc.yml \
 #     -f ci-settings.yml up -d --wait
 #
-# compose-ci-settings.sh oidc points amp-api at it. Relative paths below
+# compose-ci-settings.sh oidc points acp at it. Relative paths below
 # resolve against deployments/compose, the project directory.
 #
-# Its issuer is http://oidc.amp.localhost:OIDC_PORT/amp (OIDC_PORT 8090). The
-# mock builds the issuer from the host a request uses, so browsers and amp-api
+# Its issuer is http://oidc.acp.localhost:OIDC_PORT/acp (OIDC_PORT 8090). The
+# mock builds the issuer from the host a request uses, so browsers and acp
 # reach it by the same name: published on this machine, and the alias on
-# amp's network. oidc/config.json, beside this file, sets the claims of the
-# tokens it issues (the organization, the audience amp and every scope the
+# acp's network. oidc/config.json, beside this file, sets the claims of the
+# tokens it issues (the organization, the audience acp and every scope the
 # console requests); its login form takes any user name.
 
 services:
@@ -39,21 +39,21 @@ services:
     image: ${OIDC_IMAGE:-ghcr.io/navikt/mock-oauth2-server:8.1.0}
     environment:
       SERVER_PORT: ${OIDC_PORT:-8090}
-      JSON_CONFIG_PATH: /amp/oidc/config.json
+      JSON_CONFIG_PATH: /acp/oidc/config.json
     ports:
       - "${OIDC_PORT:-8090}:${OIDC_PORT:-8090}"
     volumes:
-      - ../../.github/compose/oidc:/amp/oidc:ro
+      - ../../.github/compose/oidc:/acp/oidc:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:${OIDC_PORT:-8090}/isalive"]
       interval: 3s
       retries: 40
     networks:
-      amp:
-        aliases: ["oidc.amp.localhost"]
+      acp:
+        aliases: ["oidc.acp.localhost"]
     restart: unless-stopped
 
-  amp-api:
+  acp:
     depends_on:
       oidc:
         condition: service_healthy

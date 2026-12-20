@@ -23,7 +23,7 @@
 import type { DocumentMetadata, ErrorResponse, ManagedStatus, OrgPathParams } from "./common";
 import type { GatewayPlacement } from "./llm-providers";
 
-export const MODEL_API_VERSION = "ai-control-plane.choreolabs.com/v1";
+export const MODEL_API_VERSION = "acp.choreolabs.com/v1";
 export const MODEL_KIND = "Model";
 export const MODEL_ENDPOINT_KIND = "ModelEndpoint";
 /** The endpoint every gateway provisions; read-only in the console. */
@@ -98,7 +98,11 @@ export interface ModelTarget {
   alias?: string;
 }
 
-export type ModelRoutingPolicyName = "model-round-robin" | "model-weighted-round-robin";
+/**
+ * A routing policy's name: any policy the routing catalog lists (for=routing). The routers the
+ * gateways ship, model-round-robin and model-weighted-round-robin, are named at v1.
+ */
+export type ModelRoutingPolicyName = string;
 
 /** One entry of a router's `models` param; `model` names a target by alias (or name). */
 export interface ModelRoutingTargetParam {
@@ -116,7 +120,8 @@ export interface ModelRoutingParams {
 
 /** Chooses a target per request. Required with 2+ targets. */
 export interface ModelRouting {
-  policy: { name: ModelRoutingPolicyName; version: "v1" };
+  /** version is the policy's major version, such as "v1". */
+  policy: { name: ModelRoutingPolicyName; version: string };
   params?: ModelRoutingParams;
 }
 
@@ -360,7 +365,7 @@ export interface ModelUpdateOptions {
 //   projectName: string;
 //   configurationName: string;
 //   endpointName: string;
-//   /** The Model key AMP issued the configuration. */
+//   /** The Model key ACP issued the configuration. */
 //   apiKeyName?: string;
 // }
 //

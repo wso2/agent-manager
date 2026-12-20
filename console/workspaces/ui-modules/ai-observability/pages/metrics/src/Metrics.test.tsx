@@ -93,10 +93,10 @@ describe("MetricsComponent", () => {
     expect(screen.getByText("Environment Suspended")).toBeInTheDocument();
   });
 
-  it("explains a missing observer instead of rendering controls", () => {
+  it("explains missing observability instead of rendering controls", () => {
     vi.mocked(isObserverConfigured).mockReturnValue(false);
     renderWithRouter();
-    expect(screen.getByText("Observer not configured.")).toBeInTheDocument();
+    expect(screen.getByText("Observability not configured.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Refresh")).not.toBeInTheDocument();
   });
 });

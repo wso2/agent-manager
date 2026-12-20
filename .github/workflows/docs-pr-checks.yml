@@ -7,11 +7,11 @@ on:
       - amp-2.x
     paths:
       - 'docs/platform/**'
-      - 'agent-manager-service/db_migrations/schema/**'
-      - 'agent-manager-service/modules/*/schema/**'
-      - 'agent-manager-service/internal/migrate/migrate.go'
-      - 'agent-manager-service/docs/database-er.md'
-      - 'agent-manager-service/modules/all/**'
+      - 'acp/db_migrations/schema/**'
+      - 'acp/modules/*/schema/**'
+      - 'acp/internal/migrate/migrate.go'
+      - 'acp/docs/database-er.md'
+      - 'acp/modules/all/**'
       - 'deployments/compose/docker-compose*.yml'
       - '.github/workflows/docs-pr-checks.yml'
 
@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   diagrams:
-    name: AMP 2.x Diagrams
+    name: ACP Diagrams
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

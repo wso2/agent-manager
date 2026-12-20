@@ -6,7 +6,7 @@ ID, the affected combo, the symptom, what was done about it, and what would let
 the concession be undone.
 
 The schema rules in `contracts/traceloop/v1/` and
-`agent-manager-service/cmd/gen-instrumentation-contract/contract.go` should
+`acp/cmd/gen-instrumentation-contract/contract.go` should
 never relax silently — every relaxation has an `F-NNN` entry justifying
 it. When upstream fixes a finding, drop the concession, regenerate the schemas
 via `make gen-instrumentation-contract`, and **remove the entry** — a fully
@@ -19,7 +19,7 @@ reused, so removed numbers just leave a gap.)
 - **ID**: `F-NNN`, monotonically increasing, never reused. Reference from
   commit messages, contract.go, and code comments.
 - **Status**: `open` (no fix yet) or `mitigated` (a workaround/concession on
-  the AMP side is in force without the upstream being fixed). A genuinely
+  the ACP side is in force without the upstream being fixed). A genuinely
   resolved finding is removed rather than kept.
 - **Combo**: `(provider × version) × (framework × version)` whose emission
   exhibits the gap. If the gap is provider-only, omit the framework half.
@@ -68,7 +68,7 @@ reused, so removed numbers just leave a gap.)
 - **Discovered**: 2026-05-27
 - **Symptom**: schemas required `crewai.task.name`; cells failed validation
   because the attribute is never emitted. The observability module's
-  `setCrewAITask` (`query/amp.go`) reads `crewai.task.name` and writes it to
+  `setCrewAITask` (`controller/acp.go`) reads `crewai.task.name` and writes it to
   `CrewAITaskData.Name` — leaving `Name` empty in practice.
 - **Suspected cause**: CrewAI Tasks are identified by `description` (the
   natural-language prompt), not by a `name` field. The `name` key was carried
@@ -80,7 +80,7 @@ reused, so removed numbers just leave a gap.)
 - **Re-tighten when**: either (a) the module is updated to derive
   `CrewAITaskData.Name` from the span name (stripping `.task` suffix) or from
   `crewai.task.description`, or (b) `CrewAITaskData.Name` is removed from the
-  module's data model (`query/types.go`).
+  module's data model (`controller/types.go`).
 
 ## F-003 — Traceloop's CrewAI does not emit separate tool spans
 

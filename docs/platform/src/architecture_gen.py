@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the AMP 2.x architecture diagram as draw.io XML and an HTML render.
+"""Generate the ACP (Choreo AI and Agent Management) architecture diagram as draw.io XML and an HTML render.
 
 Usage: python3 architecture_gen.py <out_dir>
 Logos are base64 SVGs in logos.json next to this script.
@@ -65,8 +65,8 @@ def comp(id, x, y, w, h, stroke, title, body, logos=(), prod=None, prod_color=No
 GREEN, RED, INDIGO, ORANGE, BLUE, REDIS, SLATE, GREY = "#059669", "#e11d48", "#4f46e5", "#d97706", "#336791", "#D82C20", "#334155", "#94a3b8"
 
 # ---------------------------------------------------------------- header
-image("hdr_logo", 40, 24, 260, 36, IMG["hdr_logo"])
-text("hdr_title", 320, 24, 900, 36, "AMP 2.x · Architecture (development preview)", size=22, color="#0f172a", bold=True, valign="middle")
+image("hdr_logo", 40, 22, 38, 40, IMG["amapi_logo0"])
+text("hdr_title", 94, 24, 1400, 36, "Choreo AI and Agent Management · ACP architecture (development preview)", size=22, color="#0f172a", bold=True, valign="middle")
 image("hdr_brand", 2096, 25, 194, 36, IMG["hdr_brand"])
 
 # ---------------------------------------------------------------- actors
@@ -83,7 +83,7 @@ def actor(id, x, w, title, subtitle, logos=()):
 actor("a_team", 300, 720, "Platform teams &amp; developers", "Console · CLI · AI coding assistants (MCP)")
 actor("a_llm", 1040, 260, "LLMs &amp; MCP", "model providers · MCP servers", logos=[IMG[f"a_llm_logo{i}"] for i in range(4)])
 actor("a_cons", 1320, 220, "Agent consumers", "apps, users, other agents")
-actor("a_ext", 1560, 480, "Your agents (hosted elsewhere)", "any cloud, on-prem or SaaS · registered in AMP as external agents")
+actor("a_ext", 1560, 480, "Your agents (hosted elsewhere)", "any cloud, on-prem or SaaS · registered in ACP as external agents")
 
 # ---------------------------------------------------------------- stack + ports
 box("cluster", 260, 230, 1800, 990, "#1D63ED", fill="none", arc=1, sw=2, dashed=True, dash="10 6")
@@ -102,20 +102,20 @@ for pid, x, w, lbl, fill in PILLS:
 
 # ---------------------------------------------------------------- control plane
 box("cp", 280, 290, 1060, 756, GREEN, fill="#F2FBF7", arc=2)
-text("cp_lbl", 300, 298, 820, 20, "CONTROL PLANE", size=13, color=GREEN, bold=True, valign="middle")
+text("cp_lbl", 744, 298, 580, 20, "ACP · AI AND AGENT CONTROL PLANE = CORE + MODULES", size=13, color=GREEN, bold=True, valign="middle")
 
-comp("amapi", 300, 330, 1020, 522, GREEN, "Agent Manager (amp-api)",
+comp("amapi", 300, 330, 1020, 522, GREEN, "The ACP service (acp): core + modules",
      "", logos=[IMG["amapi_logo0"]],
-     prod="one image, two distributions · amp = core + ai-gateway, ai-hub, observability and shadow-ai-discovery · amp-core = core only",
+     prod="one image, two distributions · acp = core + ai-gateway, ai-hub, observability and shadow-ai-discovery · acp-core = core only",
      prod_color=GREEN)
 sub("console", 318, 404, 190, 150,
     "<b>Embedded console</b><br/>served on :9000 with the API<br/><br/>"
-    "owns its pages and reads the modules that are on from GET /api/v1/config (config.modules)<br/><br/>"
+    "owns its pages and reads the modules that are on from GET /api/v2/config (config.modules)<br/><br/>"
     "a module that is off keeps its pages locked",
     GREEN, "#F2FBF7")
 reg("console", 318, 404, 190, 150)
 sub("core", 520, 404, 290, 234,
-    "<b>Core</b><br/>one REST API under /api/v1, from one OpenAPI spec, and an MCP server<br/><br/>"
+    "<b>Core</b><br/>one REST API under /api/v2, from one OpenAPI spec, and an MCP server<br/><br/>"
     "projects, external agents and their tokens, per org (from the token)<br/>"
     "LLM providers, LLM provider templates, MCP servers and subscription plans<br/>"
     "RBAC, audit log, events, secrets<br/>"
@@ -126,7 +126,7 @@ sub("core", 520, 404, 290, 234,
     GREEN, "#F2FBF7")
 reg("core", 520, 404, 290, 234)
 sub("modhost", 870, 404, 432, 432,
-    "<b>Modules</b> · chosen at boot: amp.yaml's modules list (in Compose, "
+    "<b>Modules</b> · chosen at boot: config.yaml's modules list (in Compose, "
     "COMPOSE_PROFILES in .env decides); each module starts once<br/>"
     "reach the core only through modkit: rt.Core() (CoreAPI, ReadCredential) · rt.Secrets · "
     "delete hooks (Validate, Finalize) · events · typed capabilities",
@@ -146,8 +146,8 @@ MODS = (
      "key requests, gateway key cancels and deletes to the data plane<br/>"
      "<i>provides observability.{span,gateway}-keys/v1 · never opens the trace store</i>"),
     ("mod_shadow", 756, "<b>shadow-ai-discovery</b> · on when COMPOSE_PROFILES names it<br/>"
-     "finds agents run outside Agent Manager in AI platforms and GitHub repositories and onboards them as "
-     "external agents; an admin runs the source code scan with the <b>amp-agent-discovery-scanner</b> image"),
+     "finds agents run outside ACP in AI platforms and GitHub repositories and onboards them as "
+     "external agents; an admin runs the source code scan with the <b>agent-discovery-scanner</b> image"),
 )
 for mid, my, mval in MODS:
     mh = 104 if mid == "mod_gw" else 68 if mid == "mod_shadow" else 76
@@ -155,9 +155,9 @@ for mid, my, mval in MODS:
     reg(mid, 882, my, 408, mh)
 
 comp("signin", 300, 896, 1020, 130, RED, "Sign-in and agent identities",
-     "<b>File sign-in</b> (the default): amp-api signs the console's, CLI's and MCP's tokens itself, for the users amp-init writes from amp.yaml<br/>"
-     "<b>Your identity provider</b> (AUTH_MODE=idp): amp-api accepts the tokens of the issuer idp.issuer names<br/>"
-     "<b>For agents:</b> identities are imported from an identity provider registered in Agent Manager",
+     "<b>File sign-in</b> (the default): acp signs the console's, CLI's and MCP's tokens itself, for the users acp-init writes from config.yaml<br/>"
+     "<b>Your identity provider</b> (AUTH_MODE=idp): acp accepts the tokens of the issuer idp.issuer names<br/>"
+     "<b>For agents:</b> identities are imported from an identity provider registered in ACP",
      prod="no identity provider in the stack · CI and development add ThunderID with .github/compose/thunder.yml",
      prod_color=RED)
 
@@ -167,11 +167,11 @@ text("dp_lbl", 1780, 298, 200, 20, "DATA PLANE", size=13, color=INDIGO, bold=Tru
 comp("gw", 1400, 330, 580, 180, INDIGO, "AI Gateway",
      "• inbound: entry point for agent endpoints; checks API keys and OAuth tokens<br/>"
      "• outbound: LLM and MCP proxies, guardrails, token and cost limits<br/>"
-     "• gateway-controller connects to amp-api's internal port (:9243) with the registration token "
+     "• gateway-controller connects to acp's internal port (:9243) with the registration token "
      "and receives its APIs over a WebSocket<br/>"
      "• gateway-runtime (Envoy) serves the traffic on :19080<br/>"
      "• with observability on, gateway-runtime reads gateway-runtime.toml (tracing on) and sends each LLM call's "
-     "span, with the gateway key amp-api writes, to the collector",
+     "span, with the gateway key acp writes, to the collector",
      logos=[IMG["gw_logo0"]],
      prod="the ai-gateway module registers the default gateway at startup · more per org",
      prod_color=INDIGO)
@@ -181,15 +181,15 @@ box("obs", 1380, 590, 620, 456, ORANGE, fill="#FFFBF2", arc=2, dashed=True)
 text("obs_lbl", 1400, 598, 580, 20, "OBSERVABILITY DATA PLANE", size=13, color=ORANGE, bold=True, valign="middle")
 text("obs_sub", 1400, 620, 580, 18,
      "profile observability (COMPOSE_PROFILES) · also turns the module on · settings in observability.yaml", size=11)
-sub("o_query", 1400, 650, 280, 120,
-    "<b>observability-query</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here), "
+sub("o_controller", 1400, 650, 280, 120,
+    "<b>observability-controller</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here), "
     "with the AI Gateway's spans joined in by trace ID; "
     "signs span and gateway keys and serves their public keys at /keys; "
-    "keeps a WebSocket to amp-api's internal port: told which keys to sign or cancel and whose spans to delete, reports the store's health",
+    "keeps a WebSocket to acp's internal port: told which keys to sign or cancel and whose spans to delete, reports the store's health",
     ORANGE, "#FFFFFF")
-reg("o_query", 1400, 650, 280, 120)
+reg("o_controller", 1400, 650, 280, 120)
 sub("o_coll", 1700, 650, 280, 120,
-    "<b>otel-collector</b> · :4318 OTLP/HTTP<br/>checks each span key against observability-query's keys URL, "
+    "<b>otel-collector</b> · :4318 OTLP/HTTP<br/>checks each span key against observability-controller's keys URL, "
     "then writes the spans<br/><br/>"
     ":4319 OTLP/gRPC, internal: takes only gateway keys, checked against the same keys URL",
     ORANGE, "#FFFFFF")
@@ -197,17 +197,17 @@ reg("o_coll", 1700, 650, 280, 120)
 comp("o_ch", 1400, 800, 580, 74, BLUE, "ClickHouse · trace store",
      "", logos=[DB_ICON], logo_size=22, title_size=13)
 text("o_ch_t", 1640, 808, 330, 60,
-     "bundled (BUNDLED_CLICKHOUSE=0 for your own); "
-     "only on internal networks, never reached by amp-api", size=11, valign="middle")
+     "your own, or bundled for a trial (BUNDLED_CLICKHOUSE=1); "
+     "only on internal networks, never reached by acp", size=11, valign="middle")
 reg("o_ch", 1400, 800, 580, 74)
 text("obs_helpers", 1400, 886, 580, 76,
      "<b>observability-init</b> writes each reader's files · <b>observability-migrate</b> applies the trace store's schema · "
-     "once amp-api is healthy, <b>observability-credential</b> mints observability-query's workload "
-     "credential; observability-query makes its signing key on a first start, and with file sign-in "
-     "fetches amp-api's public keys every 5 minutes · it schedules and serves monitor runs from "
+     "once acp is healthy, <b>observability-credential</b> mints observability-controller's workload "
+     "credential; observability-controller makes its signing key on a first start, and with file sign-in "
+     "fetches acp's public keys every 5 minutes · it schedules and serves monitor runs from "
      "<b>its own database</b> (SQLite in the observability-data volume, or your PostgreSQL) · "
      "with docker-compose.evaluation.yml, <b>evaluation-runner</b> asks its runner port for runs to score, "
-     "and observability-query keeps each score in ClickHouse beside the spans",
+     "and observability-controller keeps each score in ClickHouse beside the spans",
      size=11)
 
 # ---------------------------------------------------------------- startup order
@@ -221,16 +221,16 @@ def chip(id, x, y, w, h, value):
     reg(id, x, y, w, h)
 
 chip("s_init", 300, 1116, 260, 140,
-     "<b>amp-init</b> · one-shot, <i>amp init</i><br/>generates the secrets nothing sets; from amp.yaml, writes "
+     "<b>acp-init</b> · one-shot, <i>acp init</i><br/>generates the secrets nothing sets; from config.yaml, writes "
      "the file sign-in users and the AI Gateway's registration token")
-chip("s_api", 600, 1116, 260, 66, "<b>amp-api</b><br/>API, console and modules; registers the default gateway")
+chip("s_api", 600, 1116, 260, 66, "<b>acp</b><br/>API, console and modules; registers the default gateway")
 chip("s_gwcfg", 600, 1190, 260, 66,
      "<b>gateway-config</b> · one-shot<br/>renders the gateway's two settings files, keys and certificate, with the token")
 chip("s_ctl", 900, 1116, 250, 66, "<b>gateway-controller</b><br/>connects with the registration token")
 chip("s_rt", 1190, 1116, 250, 66, "<b>gateway-runtime</b><br/>Envoy, :19080")
 text("boot_thunder", 1480, 1116, 500, 140,
-     "With .github/compose/thunder.yml, the ThunderID overlay CI and development use, amp-init also writes "
-     "Agent Manager's ThunderID bootstrap resources, and thunder-setup then thunder start between amp-init and amp-api. "
+     "With .github/compose/thunder.yml, the ThunderID overlay CI and development use, acp-init also writes "
+     "ACP's ThunderID bootstrap resources, and thunder-setup then thunder start between acp-init and acp. "
      "The release bundle does not include it.",
      size=11)
 
@@ -278,13 +278,13 @@ edge("f_mod_core", [(870, 584), (810, 584)], GREEN, "modhost", "core")
 label("l_modkit", 812, 536, 56, "modkit", GREEN, align="center", fill="#F2FBF7", h=16)
 edge("f_gw_api", [(1400, 450), (1320, 450)], GREEN, "gw", "amapi")
 label("l_gwcfg", 1322, 410, 76, "internal<br/>:9243", GREEN, align="center", fill="#FFFFFF", h=30)
-edge("f_q_api", [(1400, 700), (1320, 700)], GREEN, "o_query", "amapi")
+edge("f_c_api", [(1400, 700), (1320, 700)], GREEN, "o_controller", "amapi")
 label("l_qapi", 1322, 660, 76, "internal<br/>:9243", GREEN, align="center", fill="#FFFFFF", h=30)
 edge("f_sso", [(420, 852), (420, 896)], RED, "amapi", "signin", dashed=True)
 label("l_sso", 428, 866, 100, "sign-in", RED)
 edge("f_api_db", [(300, 460), (226, 460)], BLUE, "amapi", "sqldb")
 label("l_data", 226, 426, 34, "read<br/>write", BLUE, align="center", fill="#FFFFFF", h=28)
-edge("f_q_ch", [(1540, 770), (1540, 800)], BLUE, "o_query", "o_ch")
+edge("f_c_ch", [(1540, 770), (1540, 800)], BLUE, "o_controller", "o_ch")
 edge("f_c_ch", [(1840, 770), (1840, 800)], BLUE, "o_coll", "o_ch")
 
 # startup order
@@ -317,10 +317,10 @@ text("lg_lb_t", 424, 1398, 1100, 18,
      size=11, color="#0f172a", valign="middle")
 
 text("footer", 40, 1446, 2250, 20,
-     "AMP 2.x (Choreo Agent Manager without OpenChoreo) as it runs in development today; not production-ready. "
+     "ACP (Choreo AI and Agent Management: Choreo Agent Manager rebuilt without OpenChoreo) as it runs in development today; not production-ready. "
      "Agents run outside the stack and are registered as external agents; each organization has one internal default environment. "
-     "amp-core (make up-core) runs without the AI Gateway's services. "
-     "The Helm chart runs Agent Manager and the AI Gateway on Kubernetes. Neither runs an identity provider. "
+     "acp-core (make up-core) runs without the AI Gateway's services. "
+     "The Helm chart runs ACP and the AI Gateway on Kubernetes. Neither runs an identity provider. "
      "Logos are trademarks of their respective owners.",
      size=10.5, valign="middle")
 
@@ -378,7 +378,7 @@ for kind, c in cells:
         out.append(f'<mxCell id="{c["id"]}" value="" style="{st}" parent="1" edge="1"{conn}>{geo}</mxCell>')
 
 drawio = f'''<mxfile host="drawio" version="22.1.2" type="device">
-  <diagram name="AMP 2.x — architecture (development preview)" id="platform-architecture">
+  <diagram name="ACP architecture (development preview)" id="platform-architecture">
     <mxGraphModel dx="1600" dy="1000" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="{W}" pageHeight="{H}" background="#ffffff" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -449,7 +449,7 @@ for kind, c in cells:
         parts.append(f'<div class="a sub" style="{pos}box-sizing:border-box;border:1px {bstyle} {c["stroke"]};background:{c["fill"]};color:{c["color"]}">{c["value"]}</div>')
 
 page = f'''<!doctype html>
-<html><head><meta charset="utf-8"><title>AMP 2.x Architecture</title>
+<html><head><meta charset="utf-8"><title>ACP Architecture</title>
 <style>
 :root {{ color-scheme: light; }}
 html,body {{ margin:0; background:#ffffff; }}

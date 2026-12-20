@@ -3,7 +3,7 @@
 `.well-known/agent-card.json` is a fixed A2A 1.0 agent card for e2e suites that
 need a card source, such as an agent's `spec.a2a.cardUrl` and `spec.a2aProxy`.
 
-Agent Manager fetches a user-supplied card URL server-side and accepts only
+ACP fetches a user-supplied card URL server-side and accepts only
 public addresses, so a card served next to the e2e stack is refused. Suites read
 this file from GitHub instead:
 

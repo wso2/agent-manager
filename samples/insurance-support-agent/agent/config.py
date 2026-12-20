@@ -64,10 +64,10 @@ class Config:
             raise RuntimeError("USE_MCP must be true or false")
         use_mcp = use_mcp_value == "true"
         mcp_url = _env("INSURANCE_MCP_URL") if use_mcp else ""
-        token_url = _env("AMP_AGENTID_TOKEN_ENDPOINT") if use_mcp else ""
+        token_url = _env("ACP_AGENTID_TOKEN_ENDPOINT") if use_mcp else ""
         for name, url in [
             ("INSURANCE_MCP_URL", mcp_url),
-            ("AMP_AGENTID_TOKEN_ENDPOINT", token_url),
+            ("ACP_AGENTID_TOKEN_ENDPOINT", token_url),
         ]:
             if url:
                 validate_endpoint(name, url)
@@ -78,10 +78,10 @@ class Config:
             company_name=_env("COMPANY_NAME", "O2 Insurance"),
             use_mcp=use_mcp,
             insurance_mcp_url=mcp_url,
-            agentid_client_id=_env("AMP_AGENTID_CLIENT_ID") if use_mcp else "",
-            agentid_client_secret=_env("AMP_AGENTID_CLIENT_SECRET") if use_mcp else "",
+            agentid_client_id=_env("ACP_AGENTID_CLIENT_ID") if use_mcp else "",
+            agentid_client_secret=_env("ACP_AGENTID_CLIENT_SECRET") if use_mcp else "",
             agentid_token_endpoint=token_url,
-            agentid_scopes=_env("AMP_AGENTID_SCOPES") if use_mcp else "",
+            agentid_scopes=_env("ACP_AGENTID_SCOPES") if use_mcp else "",
             model_provider=provider,
             bedrock_region=_env("BEDROCK_REGION", "us-east-1"),
             bedrock_model_id=_env("BEDROCK_MODEL_ID")

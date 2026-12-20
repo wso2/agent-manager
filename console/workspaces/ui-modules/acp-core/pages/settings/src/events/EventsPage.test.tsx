@@ -166,7 +166,7 @@ describe("EventsPage", () => {
   });
 
   it("keeps organization events from users without the events scopes", () => {
-    hoisted.tokenScopes = { enforced: true, resolved: true, scopes: new Set(["amp:project:update"]) };
+    hoisted.tokenScopes = { enforced: true, resolved: true, scopes: new Set(["acp:project:update"]) };
     renderAt("/org/acme/events");
 
     expect(screen.getByText("You don't have access to organization events")).toBeInTheDocument();
@@ -267,7 +267,7 @@ describe("EventsPage", () => {
   });
 
   it("links an agent's inherited subscriptions to the project and organization", () => {
-    hoisted.tokenScopes = { enforced: true, resolved: true, scopes: new Set(["amp:agent:update"]) };
+    hoisted.tokenScopes = { enforced: true, resolved: true, scopes: new Set(["acp:agent:update"]) };
     renderAt("/org/acme/project/shop/agents/bot/events?tab=deliveries");
 
     expect(screen.getByText("delivery log tab")).toBeInTheDocument();

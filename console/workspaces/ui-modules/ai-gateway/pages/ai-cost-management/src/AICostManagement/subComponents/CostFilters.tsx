@@ -186,13 +186,7 @@ export function CostFilterBar({ selection }: { selection: CostSelection }) {
                   : `All ${inSentence(dimension.plural)}`
               }
               slotProps={{
-                // TextInput takes slotProps.input over InputProps, which carries the
-                // picked chips, the popup button and the list's anchor.
-                input: params.InputProps,
-                htmlInput: {
-                  ...params.inputProps,
-                  "aria-label": `${dimension.plural} to show`,
-                },
+                htmlInput: { "aria-label": `${dimension.plural} to show` },
               }}
             />
           )}

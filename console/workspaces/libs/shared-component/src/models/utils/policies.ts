@@ -70,7 +70,7 @@ export function removeSelection(
 
 /**
  * Rate limits offered on a Model. llm-cost-based-ratelimit is left out: it needs
- * the llm-cost policy, which amp-api adds for providers but not for Models.
+ * the llm-cost policy, which acp adds for providers but not for Models.
  */
 export const MODEL_RATE_LIMIT_POLICIES: Record<string, string> = {
   "token-based-ratelimit": "Token-based rate limit",

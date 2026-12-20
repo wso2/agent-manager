@@ -25,7 +25,7 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
 
-// traces is a client for observability-query that reads one agent's traces
+// traces is a client for observability-controller that reads one agent's traces
 // with the signed-in user's token.
 func (f *Factory) traces(ctx context.Context, project, agent string) (*observersvc.Client, error) {
 	token, err := f.Token(ctx)
@@ -50,12 +50,12 @@ func (f *Factory) traces(ctx context.Context, project, agent string) (*observers
 	if err != nil {
 		return nil, err
 	}
-	// It follows no redirect, so the token goes only to the query URL.
+	// It follows no redirect, so the token goes only to
+	// observability-controller's URL.
 	hc := *f.HTTPClient()
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return observersvc.NewClient(queryURL,
 		observersvc.WithHTTPClient(&hc),
-		observersvc.WithAPIPrefix(""),
 		observersvc.WithAgent(projectID, agentID),
 		observersvc.WithRequestEditor(func(_ context.Context, req *http.Request) error {
 			req.Header.Set("Authorization", "Bearer "+token)
@@ -80,7 +80,7 @@ func traceQueryURL(ctx context.Context, client *amsvc.ClientWithResponses) (stri
 	return *resp.JSON200.QueryUrl, nil
 }
 
-// traceIDs looks up the IDs of the project and the agent, which observability-query takes.
+// traceIDs looks up the IDs of the project and the agent, which observability-controller takes.
 func traceIDs(ctx context.Context, client *amsvc.ClientWithResponses, project, agent string) (string, string, error) {
 	projResp, err := client.GetProjectWithResponse(ctx, project)
 	if err != nil {

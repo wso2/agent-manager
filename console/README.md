@@ -1,6 +1,6 @@
-# Agent Manager Console
+# ACP Console
 
-React/TypeScript web application for the Agent Manager platform, built as a pnpm workspaces monorepo.
+React/TypeScript web application for the ACP platform, built as a pnpm workspaces monorepo.
 
 ## Tech Stack
 
@@ -77,14 +77,14 @@ DISABLE_AUTH=true pnpm dev
 ```
 
 Because the process env wins, a generic variable already exported in your shell
-(`AMP_VERSION`, `API_BASE_URL`, `BASE_PATH`, ...) also changes the dev
+(`ACP_VERSION`, `API_BASE_URL`, `BASE_PATH`, ...) also changes the dev
 config. If `config.js` shows a value you didn't expect, check `env` first.
 
-Production builds don't use this: the console is embedded in the agent-manager-service
+Production builds don't use this: the console is embedded in the acp
 binary, which renders `config.js` from the same template. There each `$NAME` comes from
-`CONSOLE_<NAME>` (environment, or `console:` in `amp.yaml`), else a default the service
+`CONSOLE_<NAME>` (environment, or `console:` in `config.yaml`), else a default the service
 works out itself (its public URL, ThunderID, `AUTH_MODE`, the scopes of the active
-permissions). Which UI modules run comes from the API (the `modules` of `GET /api/v1/config`).
+permissions). Which UI modules run comes from the API (the `modules` of `GET /api/v2/config`).
 
 ## Available Commands
 

@@ -27,7 +27,7 @@ import type {
 import type { UpstreamAuth } from "./llm-providers";
 
 // -----------------------------------------------------------------------------
-// MCP servers: a core resource (/api/v1/mcp-servers)
+// MCP servers: a core resource (/api/v2/mcp-servers)
 // -----------------------------------------------------------------------------
 
 /** Where the MCP server is reached; the credential is redacted on reads. */
@@ -70,7 +70,7 @@ export interface MCPServerSpec {
 }
 
 export interface MCPServerDocument {
-  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  apiVersion: "acp.choreolabs.com/v1";
   kind: "McpServer";
   metadata: DocumentMetadata;
   spec: MCPServerSpec;

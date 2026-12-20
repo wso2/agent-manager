@@ -23,9 +23,9 @@ import type {
   PaginationMeta,
 } from "./common";
 
-// Budgets and AI costs (agent-manager-service/modules/aigateway/api/openapi.yaml).
+// Budgets and AI costs (acp/modules/aigateway/api/openapi.yaml).
 
-export const BUDGET_API_VERSION = "ai-control-plane.choreolabs.com/v1";
+export const BUDGET_API_VERSION = "acp.choreolabs.com/v1";
 
 export type BudgetPeriod = "day" | "week" | "month";
 export type BudgetAction = "block" | "allow";

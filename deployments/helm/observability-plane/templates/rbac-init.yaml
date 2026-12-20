@@ -1,0 +1,61 @@
+{{- $s := include "obs.secretNames" . | fromYaml -}}
+{{- $f := include "obs.fullname" . -}}
+# The init Job's account: it reads and updates the Secrets of files it writes,
+# by name, reads your ClickHouse's passwords, and creates the missing Secrets.
+# It can't read or change the signing key: it only creates it.
+# Hooks, removed once the Job succeeds.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $f }}-init
+  labels:
+    {{- include "obs.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade,pre-rollback
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $f }}-init
+  labels:
+    {{- include "obs.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade,pre-rollback
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ $s.controller }}, {{ $s.migrate }}, {{ $s.store }}, {{ $s.collector }}, {{ $s.runner }}]
+    verbs: [get, patch]
+  {{- if not .Values.clickhouse.bundled }}
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ .Values.clickhouse.existingSecret }}]
+    verbs: [get]
+  {{- end }}
+  # create cannot be limited to names.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $f }}-init
+  labels:
+    {{- include "obs.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade,pre-rollback
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $f }}-init
+subjects:
+  - kind: ServiceAccount
+    name: {{ $f }}-init
+    namespace: {{ .Release.Namespace }}

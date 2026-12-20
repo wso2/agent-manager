@@ -18,7 +18,7 @@
 
 // AI Observability UI module. Lists the module's page plugins; the console registers
 // modules and runs a module's pages while its server module is on
-// (GET /api/v1/config lists the modules that are on).
+// (GET /api/v2/config lists the modules that are on).
 //
 // Import only each page package's `/plugin` entry: the package root pulls in
 // its page components and would put them in the shell's main chunk.

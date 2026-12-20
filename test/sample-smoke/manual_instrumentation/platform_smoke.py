@@ -1,4 +1,4 @@
-"""Run the manual instrumentation sample as an external agent against Agent Manager.
+"""Run the manual instrumentation sample as an external agent against ACP.
 
 The sample exports its own spans through init_otel(), so it runs without the
 amp-instrument wrapper.
@@ -57,7 +57,7 @@ def model():
 
 
 def invoke(endpoint, marker):
-    result = request(endpoint + "/chat", {"session_id": marker, "message": f"What is Choreo Agent Manager? ({marker})"},
+    result = request(endpoint + "/chat", {"session_id": marker, "message": f"What is ACP? ({marker})"},
                      timeout=120)
     assert ANSWER in result["response"], result
     return result

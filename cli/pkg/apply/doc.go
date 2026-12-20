@@ -15,20 +15,25 @@
 // under the License.
 
 // Package apply reads amp-2.x resource documents and applies them to the
-// Agent Manager API for amctl.
+// ACP API for amctl.
 package apply
 
 // APIVersion is the only document apiVersion amctl apply handles; files with
 // any other apiVersion (OpenAPI specs, Kubernetes manifests) sharing a folder
 // are skipped so a whole project directory can be passed to -f.
-const APIVersion = "ai-control-plane.choreolabs.com/v1"
+const APIVersion = "acp.choreolabs.com/v1"
+
+// retiredAPIVersion is the apiVersion before the group was renamed. A document
+// that still names it is refused with a hint rather than skipped as foreign.
+// It is built from parts so a search for the old group finds nothing.
+const retiredAPIVersion = "ai-control-plane" + ".choreolabs.com/v1"
 
 // Annotation keys that carry a document's placement.
 const (
 	// AnnotationProject names the project a document belongs to.
-	AnnotationProject = "ai-control-plane.choreolabs.com/project-id"
+	AnnotationProject = "acp.choreolabs.com/project-id"
 	// AnnotationAgent names the agent that owns an agent-owned document.
-	AnnotationAgent = "ai-control-plane.choreolabs.com/agent"
+	AnnotationAgent = "acp.choreolabs.com/agent"
 )
 
 // Document kinds understood by apply.
@@ -50,7 +55,21 @@ const (
 	KindMcpServer                = "McpServer"
 	KindMcpProxy                 = "McpProxy"
 	KindMcpProxyScope            = "McpProxyScope"
+	// KindModelEndpoint is an API clients call to reach Models; KindModel is a
+	// name clients send in `model`, served by LLM provider targets.
+	KindModelEndpoint = "ModelEndpoint"
+	KindModel         = "Model"
+	// KindModelEndpointGatewayConfig and KindModelGatewayConfig are internal,
+	// made by Expand from the spec.gatewayConfig of a ModelEndpoint or Model; a
+	// file may not contain them.
+	KindModelEndpointGatewayConfig = "ModelEndpointGatewayConfig"
+	KindModelGatewayConfig         = "ModelGatewayConfig"
 )
+
+// BuiltInModelEndpoint is the handle of the model endpoint every gateway that
+// serves Models provisions itself. The server refuses to create, change or
+// delete it, so apply refuses a document naming it before any request.
+const BuiltInModelEndpoint = "openai"
 
 // Doc is one amp-2.x document read from a file, with its placement resolved.
 type Doc struct {

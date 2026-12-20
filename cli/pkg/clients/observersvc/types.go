@@ -14,8 +14,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package observersvc is a handwritten client for observability-query's trace
-// routes. Types mirror observability-query's response shapes.
+// Package observersvc is a handwritten client for
+// observability-controller's trace routes. Types mirror
+// observability-controller's response shapes.
 package observersvc
 
 import (
@@ -23,9 +24,10 @@ import (
 	"time"
 )
 
+// ErrorResponse is the error body observability-controller answers with, the core's.
 type ErrorResponse struct {
-	Error   string `json:"error"`
 	Message string `json:"message"`
+	Code    string `json:"code"`
 }
 
 type HTTPError struct {
@@ -37,7 +39,7 @@ type HTTPError struct {
 // Error returns the status code and message.
 func (e *HTTPError) Error() string {
 	if e.Body != nil && e.Body.Message != "" {
-		return fmt.Sprintf("observer: %d %s: %s", e.StatusCode, e.Body.Error, e.Body.Message)
+		return fmt.Sprintf("observer: %d %s: %s", e.StatusCode, e.Body.Code, e.Body.Message)
 	}
 	return fmt.Sprintf("observer: %d", e.StatusCode)
 }

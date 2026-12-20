@@ -28,11 +28,13 @@ import (
 	"time"
 )
 
+// apiPrefix is where observability-controller serves its trace routes, under its URL.
+const apiPrefix = "/api/v1"
+
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
 
 type Client struct {
 	baseURL    string
-	apiPrefix  string
 	httpClient *http.Client
 	editor     RequestEditorFn
 	projectID  string
@@ -55,14 +57,8 @@ func WithRequestEditor(fn RequestEditorFn) Option {
 	return func(c *Client) { c.editor = fn }
 }
 
-// WithAPIPrefix sets the path every request starts with: /api/v1 (the
-// default) on the observer, empty on observability-query.
-func WithAPIPrefix(prefix string) Option {
-	return func(c *Client) { c.apiPrefix = strings.TrimRight(prefix, "/") }
-}
-
 // WithAgent names the project and agent every request reads, by ID, as
-// observability-query needs.
+// observability-controller needs.
 func WithAgent(projectID, agentID string) Option {
 	return func(c *Client) { c.projectID, c.agentID = projectID, agentID }
 }
@@ -74,7 +70,6 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	}
 	c := &Client{
 		baseURL:    strings.TrimRight(baseURL, "/"),
-		apiPrefix:  "/api/v1",
 		httpClient: http.DefaultClient,
 	}
 	for _, o := range opts {
@@ -95,7 +90,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, out 
 		q.Set("projectId", c.projectID)
 		q.Set("agentId", c.agentID)
 	}
-	u := c.baseURL + c.apiPrefix + path
+	u := c.baseURL + apiPrefix + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
@@ -196,27 +191,27 @@ func (c *Client) ListTraces(ctx context.Context, p *ListTracesParams) (*TraceOve
 		q.Set("cursor", p.Cursor)
 	}
 	var out struct {
-		TraceOverviewResponse
-		Pagination *queryPaging `json:"pagination"`
+		List       []TraceOverview   `json:"list"`
+		Pagination *controllerPaging `json:"pagination"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/traces", q, &out); err != nil {
 		return nil, err
 	}
+	res := &TraceOverviewResponse{Traces: out.List, TotalCount: len(out.List)}
 	if pg := out.Pagination; pg != nil {
-		out.TotalCount, out.NextCursor = pg.totalCount(len(out.Traces)), pg.NextCursor
+		res.TotalCount, res.NextCursor = pg.totalCount(len(out.List)), pg.NextCursor
 	}
-	return &out.TraceOverviewResponse, nil
+	return res, nil
 }
 
-// queryPaging is the pagination object observability-query sends in place of
-// the observer's top-level paging fields.
-type queryPaging struct {
+// controllerPaging is the pagination object of an observability-controller list.
+type controllerPaging struct {
 	Total      *int   `json:"total"`
 	NextCursor string `json:"nextCursor"`
 }
 
 // totalCount is the total sent, or the page's count when the server doesn't know it.
-func (p *queryPaging) totalCount(page int) int {
+func (p *controllerPaging) totalCount(page int) int {
 	if p.Total == nil {
 		return page
 	}
@@ -228,16 +223,21 @@ func (c *Client) ExportTraces(ctx context.Context, p *ExportTracesParams) (*Trac
 	q := url.Values{}
 	setCommonParams(q, p)
 	var out struct {
-		TraceExportResponse
-		Pagination *queryPaging `json:"pagination"`
+		List           []FullTrace       `json:"list"`
+		Pagination     *controllerPaging `json:"pagination"`
+		SpansTruncated bool              `json:"spansTruncated"`
+		FailedTraceIDs []string          `json:"failedTraceIds"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/traces/export", q, &out); err != nil {
 		return nil, err
 	}
-	if pg := out.Pagination; pg != nil {
-		out.TotalCount = pg.totalCount(len(out.Traces))
+	res := &TraceExportResponse{
+		Traces: out.List, TotalCount: len(out.List), SpansTruncated: out.SpansTruncated, FailedTraceIDs: out.FailedTraceIDs,
 	}
-	return &out.TraceExportResponse, nil
+	if pg := out.Pagination; pg != nil {
+		res.TotalCount = pg.totalCount(len(out.List))
+	}
+	return res, nil
 }
 
 // GetTraceSpans lists a trace's spans.
@@ -249,16 +249,17 @@ func (c *Client) GetTraceSpans(ctx context.Context, traceID string, p *GetTraceS
 	}
 	setOptionalString(q, "sortOrder", p.SortOrder)
 	var out struct {
-		SpanListResponse
-		Pagination *queryPaging `json:"pagination"`
+		List       []SpanSummary     `json:"list"`
+		Pagination *controllerPaging `json:"pagination"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/traces/"+url.PathEscape(traceID)+"/spans", q, &out); err != nil {
 		return nil, err
 	}
+	res := &SpanListResponse{Spans: out.List, TotalCount: len(out.List)}
 	if pg := out.Pagination; pg != nil {
-		out.TotalCount = pg.totalCount(len(out.Spans))
+		res.TotalCount = pg.totalCount(len(out.List))
 	}
-	return &out.SpanListResponse, nil
+	return res, nil
 }
 
 // GetSpanDetail returns one span of a trace.

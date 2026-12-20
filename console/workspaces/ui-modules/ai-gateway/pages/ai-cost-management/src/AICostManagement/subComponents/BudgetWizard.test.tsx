@@ -139,7 +139,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   hoisted.create.mockClear();
   hoisted.pending = false;
-  hoisted.scopes = ["amp:events:read"];
+  hoisted.scopes = ["acp:events:read"];
   hoisted.update.mockClear();
   hoisted.apiKeys = { keys: [], isLoading: false };
   hoisted.providers = [
@@ -427,7 +427,7 @@ describe("BudgetWizard (create)", () => {
 
 describe("BudgetWizard (edit)", () => {
   const stored: Budget = {
-    apiVersion: "ai-control-plane.choreolabs.com/v1",
+    apiVersion: "acp.choreolabs.com/v1",
     kind: "Budget",
     metadata: { name: "org-monthly", labels: ["finance"] },
     spec: {
@@ -937,7 +937,7 @@ describe("BudgetWizard review follow-ups", () => {
 
 describe("BudgetWizard (edit) when the budget is loaded again", () => {
   const stored = (spent: string, description: string): Budget => ({
-    apiVersion: "ai-control-plane.choreolabs.com/v1",
+    apiVersion: "acp.choreolabs.com/v1",
     kind: "Budget",
     metadata: { name: "org-monthly" },
     spec: {

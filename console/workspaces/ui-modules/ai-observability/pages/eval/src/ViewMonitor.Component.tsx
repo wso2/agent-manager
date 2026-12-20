@@ -74,7 +74,7 @@ import { formatNextRun } from "./utils/monitorFormUtils";
 import PerformanceByEvaluatorCard from "./subComponents/PerformanceByEvaluatorCard";
 import ScoreBreakdownCard from "./subComponents/ScoreBreakdownCard";
 import {
-  isQueryUnreachable,
+  isControllerUnreachable,
   useGetMonitor,
   useGroupedScores,
   useListMonitorRuns,
@@ -88,6 +88,7 @@ import { PlaneUnavailableNotice } from "./subComponents/PlaneUnavailableNotice";
 import { useScoreAccess } from "./hooks/useScoreAccess";
 import {
   computeAverageScore,
+  unscoredEvaluators,
   computeLevelSummaries,
   getMean,
 } from "./utils/monitorScoreUtils";
@@ -230,13 +231,13 @@ export const ViewMonitorComponent: React.FC = () => {
 
   // Same query as the run summary's, so it adds no request.
   const { error: runsError } = useListMonitorRuns(readParams, { limit: 3 });
-  const planeAway = isQueryUnreachable(scoresError) || isQueryUnreachable(runsError);
+  const planeAway = isControllerUnreachable(scoresError) || isControllerUnreachable(runsError);
 
-  // The last ended run, as Agent Manager holds it.
+  // The last ended run, as ACP holds it.
   const latestFailure =
     monitorData?.latestRun?.status === "failed" ? monitorData.latestRun.errorMessage : undefined;
 
-  // Alert rules come from Agent Manager, so they show while observability-query is away.
+  // Alert rules come from ACP, so they show while observability-controller is away.
   const eventsEnabled = useEventsEnabled();
   const hasAlertRules =
     monitorData?.evaluators?.some((e) => e.alertBelow !== undefined) ?? false;
@@ -268,6 +269,8 @@ export const ViewMonitorComponent: React.FC = () => {
     [evaluators],
   );
 
+  const unscored = useMemo(() => unscoredEvaluators(evaluators), [evaluators]);
+
   // ── PerformanceByEvaluatorCard ───────────────────────────────────────────
   const evaluatorInfoList = useMemo(
     () => evaluators.map((e) => ({ name: e.evaluatorName, level: e.level })),
@@ -286,9 +289,11 @@ export const ViewMonitorComponent: React.FC = () => {
       evaluators.map((e) => {
         const mean = getMean(e);
         const scoredCount = e.count - e.skippedCount;
+        // An evaluator with no score is left off the shape rather than drawn at 0, which
+        // would read as a failing score; its axis says so instead.
         return {
-          metric: e.evaluatorName,
-          current: (mean ?? 0) * 100,
+          metric: mean === null ? `${e.evaluatorName} (no scores)` : e.evaluatorName,
+          current: mean === null ? null : mean * 100,
           _isNoData: mean === null,
           _scoredCount: scoredCount,
           _totalCount: e.count,
@@ -307,6 +312,7 @@ export const ViewMonitorComponent: React.FC = () => {
         fill: palette?.primary.main,
         fillOpacity: 0.2,
         strokeWidth: 2,
+        connectNulls: true,
         dot: (props: {
           cx?: number;
           cy?: number;
@@ -528,7 +534,7 @@ export const ViewMonitorComponent: React.FC = () => {
                     </Menu>
                   </>
                 )}
-                {/* While observability-query is away, the notice's Try again refreshes. */}
+                {/* While observability-controller is away, the notice's Try again refreshes. */}
                 {!planeAway && (
                   <IconButton
                     size="small"
@@ -633,6 +639,7 @@ export const ViewMonitorComponent: React.FC = () => {
                         <EvaluationSummaryCard
                           levels={levelSummaries}
                           averageScore={averageScore}
+                          unscoredEvaluators={unscored}
                         />
                         <RunSummaryCard monitor={readParams} />
                       </Stack>

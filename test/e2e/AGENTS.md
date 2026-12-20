@@ -45,11 +45,11 @@ testsetup/          suite-wide setup / teardown / stale cleanup
 ## Adding HTTP tests
 
 1. Put reusable HTTP helpers in `operations/<resource>/`. Each function should:
-   - Accept `g Gomega` and `*framework.AMPClient`.
+   - Accept `g Gomega` and `*framework.ACPClient`.
    - Use `client.Post|Get|Put|Delete` and `framework.ExpectStatus`.
    - Decode with `framework.DecodeBody[T]`.
 2. Add Ginkgo specs under `tests/<resource>/`.
-3. In `suite_test.go` create a package-level `*framework.AMPClient` in
+3. In `suite_test.go` create a package-level `*framework.ACPClient` in
    `BeforeSuite` (see `tests/project/suite_test.go`).
 4. Name test resources with the appropriate `framework.*Prefix` constant
    (`E2EProjectPrefix`, `E2EAgentPrefix`, etc.) so the stale sweep reaps them.
@@ -57,8 +57,8 @@ testsetup/          suite-wide setup / teardown / stale cleanup
 Example pattern:
 
 ```go
-func CreateWidget(g Gomega, client *framework.AMPClient, org, name string) framework.WidgetResponse {
-    resp, err := client.Post(fmt.Sprintf("/api/v1/orgs/%s/widgets", org), framework.CreateWidgetRequest{Name: name})
+func CreateWidget(g Gomega, client *framework.ACPClient, org, name string) framework.WidgetResponse {
+    resp, err := client.Post(fmt.Sprintf("/api/v2/orgs/%s/widgets", org), framework.CreateWidgetRequest{Name: name})
     g.Expect(err).NotTo(HaveOccurred())
     defer resp.Body.Close()
     framework.ExpectStatus(g, resp, 202)
@@ -158,7 +158,7 @@ var _ = Describe("amctl widget CRUD", Label("cli", "widget"), Ordered, func() {
 
 `framework.LoadConfig()` reads the usual environment variables:
 
-- `AMP_API_BASE_URL` (default `http://localhost:9000`)
+- `ACP_API_BASE_URL` (default `http://localhost:9000`)
 - `IDP_TOKEN_URL`, `IDP_CLIENT_ID`, `IDP_CLIENT_SECRET`
 - `DEFAULT_ORG`, `DEFAULT_PROJECT`, `DEFAULT_ENV`
 - `AMCTL_BIN` — optional pre-built CLI binary for CLI specs

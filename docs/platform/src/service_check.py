@@ -3,10 +3,10 @@
 
 Usage: python3 service_check.py <repo root> [<architecture_gen.py>]
 The services are those of deployments/compose/docker-compose*.yml, the
-modules those modules/all links into amp (their manifest Name). Each must
+modules those modules/all links into acp (their manifest Name). Each must
 appear in the generator's text as a whole word, in any case (the ClickHouse
 box names the clickhouse service). The other way round, every lowercase name
-the generator sets in bold (<b>amp-api</b>) must be a service or a module.
+the generator sets in bold (<b>acp</b>) must be a service or a module.
 """
 import glob
 import os
@@ -14,7 +14,7 @@ import re
 import sys
 
 REPO = sys.argv[1]
-SVC = os.path.join(REPO, "agent-manager-service")
+SVC = os.path.join(REPO, "acp")
 GEN = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "architecture_gen.py")
 
 
@@ -53,7 +53,7 @@ def module_name(directory):
             return m.group(1)
         m = re.search(r"^\s*(?:const\s+)?Name\s*=\s*(\w+)\.(\w+)", src, re.M)
         if m:
-            imp = re.search(r'"github\.com/wso2/agent-manager/agent-manager-service/([\w/]*\b%s)"' % m.group(1), src)
+            imp = re.search(r'"github\.com/wso2/agent-manager/acp/([\w/]*\b%s)"' % m.group(1), src)
             if imp:
                 for g in go_files(os.path.join(SVC, imp.group(1))):
                     c = re.search(r'^\s*(?:const\s+)?%s\s*=\s*"([a-z0-9-]+)"' % m.group(2), open(g).read(), re.M)
@@ -64,7 +64,7 @@ def module_name(directory):
 
 services = {s for f in sorted(glob.glob(os.path.join(REPO, "deployments/compose/docker-compose*.yml")))
             for s in compose_services(f)}
-linked = re.findall(r'"github\.com/wso2/agent-manager/agent-manager-service/(modules/\w+)"',
+linked = re.findall(r'"github\.com/wso2/agent-manager/acp/(modules/\w+)"',
                     open(os.path.join(SVC, "modules/all/all.go")).read())
 modules = {module_name(os.path.join(SVC, d)) for d in linked}
 if not services or not modules:

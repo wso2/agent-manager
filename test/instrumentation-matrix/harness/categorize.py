@@ -29,7 +29,7 @@ class FailureCategory(str, Enum):
     SCHEMA_VIOLATION = "schema-violation"  # emission tier — provider emits wrong shape
     CASSETTE_MISS = "cassette-miss"
     # Heavy-tier-specific: by the time spans are read back from
-    # observability-query they've been through the collector and the trace
+    # observability-controller they've been through the collector and the trace
     # store, so a contract failure on those spans is more likely a pipeline
     # issue than a provider bug. The
     # heavy driver maps schema violations to this category, not to

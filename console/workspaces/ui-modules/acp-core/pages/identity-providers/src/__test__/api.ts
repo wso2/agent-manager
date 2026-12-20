@@ -49,7 +49,7 @@ export const registeringIdentityProvider: IdentityProvider = {
     registrationEndpoint: "https://idp.example.com/register",
     supportedGrantTypes: ["client_credentials"],
     authMethod: "client_credentials",
-    clientId: "amp-provisioner",
+    clientId: "acp-provisioner",
     scopes: ["dcr"],
     resource: "https://idp.example.com/api",
     hasClientSecret: true,

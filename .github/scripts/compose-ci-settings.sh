@@ -9,10 +9,10 @@
 #   COMPOSE_FILE=docker-compose.yml:ci-settings.yml docker compose up -d --wait
 #
 # With a sign-in mode, the overlay also sets AUTH_MODE; the environment wins
-# over amp.yaml. oidc is idp sign-in through .github/compose/oidc.yml's mock
-# provider, with the issuer, audience and organizations to match it. LOG_ROUTE_HITS=true in the environment turns on amp-api's
+# over config.yaml. oidc is idp sign-in through .github/compose/oidc.yml's mock
+# provider, with the issuer, audience and organizations to match it. LOG_ROUTE_HITS=true in the environment turns on acp's
 # route-hit log, which the e2e job reads to report route coverage.
-# PRIVATE_EVENTS=true lets amp-api deliver events to private addresses and
+# PRIVATE_EVENTS=true lets acp deliver events to private addresses and
 # reach the host as host.docker.internal, for the e2e webhook sink.
 set -euo pipefail
 MODE="${1:-}"
@@ -24,29 +24,29 @@ AUTH_MODE="$MODE"
 OIDC_OU_ID=7b0d5c2e-3f41-4e8a-9c6d-2a1b8e4f5d10
 cat <<YAML
 services:
-  amp-init:
+  acp-init:
     environment: &ci
 YAML
 [ -n "$AUTH_MODE" ] && echo "      AUTH_MODE: ${AUTH_MODE}"
 if [ "$MODE" = "oidc" ]; then
   echo "      IDP_PROVIDER: oidc"
-  echo "      IDP_ISSUER: http://oidc.amp.localhost:\${OIDC_PORT:-8090}/amp"
-  echo "      IDP_AUDIENCE: amp"
+  echo "      IDP_ISSUER: http://oidc.acp.localhost:\${OIDC_PORT:-8090}/acp"
+  echo "      IDP_AUDIENCE: acp"
 fi
 cat <<YAML
-      IDP_CLIENT_SECRET: amp-api-client-secret
-      AMP_CONSOLE_CLIENT_SECRET: amp-console-client-secret
-      THUNDER_CLIENT_SECRET: amp-system-client-secret
-      AMP_ADMIN_PASSWORD: admin
+      IDP_CLIENT_SECRET: acp-api-client-secret
+      ACP_CONSOLE_CLIENT_SECRET: acp-console-client-secret
+      THUNDER_CLIENT_SECRET: acp-system-client-secret
+      ACP_ADMIN_PASSWORD: admin
 YAML
-# The observability credential step runs amp with amp-api's config, so it
+# The observability credential step runs acp with acp's config, so it
 # needs the same settings; while its profile is off, the service stays out of
 # the stack.
 cat <<YAML
   observability-credential:
     environment: *ci
 YAML
-echo "  amp-api:"
+echo "  acp:"
 echo "    environment:"
 echo "      <<: *ci"
 # With an identity provider the organization is the provider's (here

@@ -8,7 +8,7 @@ read spans synchronously.
 delivery-path parity. The matrix does NOT exercise the BatchSpanProcessor or
 the OTLP-HTTP transport from the prod sitecustomize; those should be covered
 by the heavy tier (v2) where the unmodified prod sitecustomize runs against a
-real AMP stack.
+real ACP stack.
 """
 import logging
 import os

@@ -20,7 +20,10 @@ import { act, render, renderHook, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls = vi.hoisted(() => ({ create: vi.fn(), deploy: vi.fn() }));
-vi.mock("@agent-management-platform/api-client", () => ({
+vi.mock("@agent-management-platform/api-client", async (importOriginal) => ({
+  modelErrorFromError: (
+    await importOriginal<typeof import("@agent-management-platform/api-client")>()
+  ).modelErrorFromError,
   useCreateModel: () => ({ mutateAsync: calls.create, isPending: false }),
   useUpdateModelGatewayConfig: () => ({ mutateAsync: calls.deploy, isPending: false }),
 }));
@@ -28,7 +31,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
 import { ModelNotDeployedAlert, useCreateModelFlow } from "./useCreateModelFlow";
 
 const body = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "Model",
   metadata: { name: "chat" },
   spec: { displayName: "Chat", version: "v1.0", modelName: "chat", targets: [] },
@@ -126,5 +129,23 @@ describe("ModelNotDeployedAlert", () => {
     ).toBeTruthy();
     act(() => screen.getByRole("button", { name: "Retry" }).click());
     expect(onRetry).toHaveBeenCalled();
+  });
+
+  it("says which LLM providers to deploy to which gateway when the gateway lacks them", () => {
+    const error = {
+      code: "PREREQUISITE_NOT_DEPLOYED",
+      message:
+        "the gateway lacks something the model needs: providers openai-backup, openai-main are " +
+        "not deployed on gateway default; deploy them first",
+      additionalData: { gateway: "default", providers: ["openai-backup", "openai-main"] },
+    };
+    const { container } = render(
+      <ModelNotDeployedAlert notDeployed={{ model: body, config, error }} onRetry={vi.fn()} />,
+    );
+    expect(container.textContent).toContain(
+      "Model Chat was created successfully, but its gateway settings could not be saved. " +
+        "Deploy the LLM providers (openai-backup, openai-main) to the default gateway and try again.",
+    );
+    expect(container.textContent).not.toContain("lacks something");
   });
 });

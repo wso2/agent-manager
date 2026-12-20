@@ -144,8 +144,9 @@ func FirstNonNil[E ServerError](errs ...*E) *E {
 	return nil
 }
 
-// TracesErrorFromResponse converts an error from observability-query into a
-// CLIError; a request that never reached it says it is not reachable.
+// TracesErrorFromResponse converts an error from observability-controller
+// into a CLIError; a request that never reached it says it is not
+// reachable.
 func TracesErrorFromResponse(err error) clierr.CLIError {
 	var herr *observersvc.HTTPError
 	if !errors.As(err, &herr) {
@@ -153,7 +154,7 @@ func TracesErrorFromResponse(err error) clierr.CLIError {
 		if errors.As(err, &uerr) {
 			return clierr.CLIError{
 				Code:           clierr.Transport,
-				Message:        fmt.Sprintf("observability-query is not reachable (is the observability data plane running?): %v", uerr.Err),
+				Message:        fmt.Sprintf("observability-controller is not reachable (is the observability data plane running?): %v", uerr.Err),
 				AdditionalData: map[string]any{},
 			}
 		}
@@ -161,7 +162,7 @@ func TracesErrorFromResponse(err error) clierr.CLIError {
 	}
 	e := ObserverErrorFromResponse(err)
 	if herr.Body == nil || herr.Body.Message == "" {
-		e.Message = fmt.Sprintf("observability-query returned %d", herr.StatusCode)
+		e.Message = fmt.Sprintf("observability-controller returned %d", herr.StatusCode)
 	}
 	return e
 }
@@ -188,7 +189,7 @@ func ObserverErrorFromResponse(err error) clierr.CLIError {
 	case http.StatusBadRequest:
 		code = clierr.Validation
 	}
-	msg := fmt.Sprintf("observer returned %d", herr.StatusCode)
+	msg := fmt.Sprintf("the trace service returned %d", herr.StatusCode)
 	if herr.Body != nil && herr.Body.Message != "" {
 		msg = herr.Body.Message
 	}

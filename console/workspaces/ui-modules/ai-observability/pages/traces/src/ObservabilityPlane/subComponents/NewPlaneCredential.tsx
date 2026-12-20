@@ -32,7 +32,7 @@ const Text = ({ children }: { children: ReactNode }) => (
  * lives only in the page's memory: leaving the page drops it.
  */
 export function NewPlaneCredential({ credential }: { credential: string }) {
-  const shown = planeCommands(CREDENTIAL_PLACEHOLDER);
+  const shown = planeCommands();
   return (
     <Stack spacing={1.5}>
       <Alert severity="warning">
@@ -49,7 +49,7 @@ export function NewPlaneCredential({ credential }: { credential: string }) {
         copyLabel=".env line"
         language="text"
       />
-      <Text>Then restart observability-query there:</Text>
+      <Text>Then restart observability-controller there:</Text>
       <CommandBlock display={shown.restart} copyLabel="restart command" />
     </Stack>
   );

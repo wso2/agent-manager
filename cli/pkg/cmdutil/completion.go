@@ -245,7 +245,48 @@ func CompleteMCPProxies(cmd *cobra.Command, f *Factory) []string {
 	})
 }
 
-// completionPageSize bounds how many names an MCP completion asks for.
+// CompleteModels returns sorted Model handles in the resolved org, from the
+// first 100. Returns nil if org cannot be resolved or on any API error.
+func CompleteModels(cmd *cobra.Command, f *Factory) []string {
+	return completeAIGatewayNames(cmd, f, "CompleteModels", func(ctx context.Context, c *amsvc.ClientWithResponses) ([]string, error) {
+		limit := int32(completionPageSize)
+		resp, err := c.ListModelsWithResponse(ctx, &amsvc.ListModelsParams{Limit: &limit})
+		if err != nil {
+			return nil, err
+		}
+		if resp.JSON200 == nil {
+			return nil, fmt.Errorf("status %d", resp.StatusCode())
+		}
+		out := make([]string, 0, len(resp.JSON200.List))
+		for _, m := range resp.JSON200.List {
+			out = append(out, m.Metadata.Name)
+		}
+		return out, nil
+	})
+}
+
+// CompleteModelEndpoints returns sorted model endpoint handles in the resolved
+// org, the built-in openai included, from the first 100. Returns nil if org
+// cannot be resolved or on any API error.
+func CompleteModelEndpoints(cmd *cobra.Command, f *Factory) []string {
+	return completeAIGatewayNames(cmd, f, "CompleteModelEndpoints", func(ctx context.Context, c *amsvc.ClientWithResponses) ([]string, error) {
+		limit := int32(completionPageSize)
+		resp, err := c.ListModelEndpointsWithResponse(ctx, &amsvc.ListModelEndpointsParams{Limit: &limit})
+		if err != nil {
+			return nil, err
+		}
+		if resp.JSON200 == nil {
+			return nil, fmt.Errorf("status %d", resp.StatusCode())
+		}
+		out := make([]string, 0, len(resp.JSON200.List))
+		for _, e := range resp.JSON200.List {
+			out = append(out, e.Metadata.Name)
+		}
+		return out, nil
+	})
+}
+
+// completionPageSize bounds how many names an MCP or Model completion asks for.
 const completionPageSize = 100
 
 // completeAIGatewayNames resolves the org, calls list with an AI Gateway

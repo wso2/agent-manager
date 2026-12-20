@@ -47,6 +47,7 @@ import {
   useObservabilityPlane,
   useRemoveObservabilityPlaneOrganization,
 } from "@agent-management-platform/api-client";
+import { useFeatureFlag } from "@agent-management-platform/feature-management";
 import {
   CommandBlock,
   formatRelativeTime,
@@ -133,12 +134,12 @@ function planeRows(plane: ObservabilityPlane): PlaneDetailRow[] {
 
 /** The status chip and line of a plane. */
 function PlaneStatus({ plane }: { plane: ObservabilityPlane }) {
-  let line = "Its channel to Agent Manager is open.";
+  let line = "Its channel to ACP is open.";
   if (!plane.serving)
     line = "It hasn't connected yet. Start it with the credential shown when it was connected.";
   else if (!plane.connected)
     line =
-      "Its channel to Agent Manager is closed. Check that observability-query runs with the current credential.";
+      "Its channel to ACP is closed. Check that observability-controller runs with the current credential.";
   return (
     <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
       <Chip
@@ -250,6 +251,7 @@ function PlaneOrganizations({ plane }: { plane: ObservabilityPlane }) {
 
 /** The plane the organization connected or joined, with the owner's or a member's actions. */
 function ConnectedPlane({ plane }: { plane: ObservabilityPlane }) {
+  const sharing = useFeatureFlag("enableObservabilityPlaneSharing");
   const { addConfirmation } = useConfirmationDialog();
   const rotate = useNewObservabilityPlaneCredential();
   const disconnect = useDisconnectObservabilityPlane();
@@ -263,7 +265,7 @@ function ConnectedPlane({ plane }: { plane: ObservabilityPlane }) {
       title: "Make a new credential?",
       description:
         "The current credential stops working at once, and the plane's channel closes. Until you put the new one in " +
-        "the plane's .env and restart observability-query, it gets no new work; spans and reads go on.",
+        "the plane's .env and restart observability-controller, it gets no new work; spans and reads go on.",
       confirmButtonText: "Make a new credential",
       onConfirm: () => {
         setError(undefined);
@@ -308,7 +310,7 @@ function ConnectedPlane({ plane }: { plane: ObservabilityPlane }) {
         <PlaneDetails rows={planeRows(plane)} />
         <Alert severity="info">{MOVE_NOTE}</Alert>
       </Section>
-      {plane.owner && <PlaneOrganizations plane={plane} />}
+      {plane.owner && sharing && <PlaneOrganizations plane={plane} />}
       {plane.owner && (
         <Section
           title="Credential"
@@ -324,7 +326,7 @@ function ConnectedPlane({ plane }: { plane: ObservabilityPlane }) {
           }
         >
           <Text>
-            The plane connects to Agent Manager with a credential. Make a new one if the old one may
+            The plane connects to ACP with a credential. Make a new one if the old one may
             have leaked.
           </Text>
           {credential && <NewPlaneCredential credential={credential} />}
@@ -412,6 +414,7 @@ export function PlaneOverview() {
   const location = useLocation();
   const navigate = useNavigate();
   const canManage = useCanManagePlane();
+  const sharing = useFeatureFlag("enableObservabilityPlaneSharing");
   const setup = useAgentSetup(true);
   const plane = useObservabilityPlane(canManage, POLL_MS);
   const connectHref = generatePath(
@@ -432,7 +435,7 @@ export function PlaneOverview() {
         icon={AlertTriangle}
         tone="error"
         title="Couldn't load the observability plane"
-        description="Agent Manager didn't answer. Try again in a moment."
+        description="ACP didn't answer. Try again in a moment."
         actions={
           <Button
             variant="contained"
@@ -465,8 +468,8 @@ export function PlaneOverview() {
           }
           description={
             (shared
-              ? "Agent Manager's shared observability plane keeps your organization's traces."
-              : "Traces are off until your organization connects a plane of its own, or joins one.") +
+              ? "ACP's shared observability plane keeps your organization's traces."
+              : `Traces are off until your organization connects a plane of its own${sharing ? ", or joins one" : ""}.`) +
             (canManage
               ? " Connect your own to keep them on your machines and your ClickHouse."
               : ` ${ADMIN_ONLY}`)
@@ -482,7 +485,7 @@ export function PlaneOverview() {
             ) : undefined
           }
         />
-        {canManage && <JoinPlane />}
+        {canManage && sharing && <JoinPlane />}
       </Stack>
     );
   }

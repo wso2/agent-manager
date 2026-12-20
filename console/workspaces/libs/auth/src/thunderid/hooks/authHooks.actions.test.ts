@@ -68,11 +68,11 @@ const signedIn = (overrides: Record<string, unknown> = {}) => ({
   isSignedIn: true,
   isInitialized: true,
   isLoading: false,
-  getAccessToken: vi.fn(() => Promise.resolve(jwt({ sub: "u", scope: "amp:agent:read" }))),
+  getAccessToken: vi.fn(() => Promise.resolve(jwt({ sub: "u", scope: "acp:agent:read" }))),
   signIn: vi.fn(),
   signOut: vi.fn(() => Promise.resolve()),
   signInSilently: vi.fn(() => Promise.resolve(true)),
-  signInOptions: { resource: "urn:wso2:amp" },
+  signInOptions: { resource: "urn:wso2:acp" },
   ...overrides,
 });
 
@@ -109,14 +109,14 @@ describe("useAuthHooks actions in the browser", () => {
 
     latest!.login();
 
-    expect(sdk.state.signIn).toHaveBeenCalledWith({ resource: "urn:wso2:amp" });
+    expect(sdk.state.signIn).toHaveBeenCalledWith({ resource: "urn:wso2:acp" });
   });
 
   it("returns the SDK's access token and silent sign-in result", async () => {
     sdk.state = signedIn();
     await mount();
 
-    expect(await latest!.getToken()).toBe(jwt({ sub: "u", scope: "amp:agent:read" }));
+    expect(await latest!.getToken()).toBe(jwt({ sub: "u", scope: "acp:agent:read" }));
     await expect(latest!.trySignInSilently()).resolves.toBe(true);
   });
 
@@ -177,7 +177,7 @@ describe("useAuthHooks access-token claims", () => {
       givenName: "Ada",
       familyName: "L",
       sub: "u",
-      scope: "amp:agent:read",
+      scope: "acp:agent:read",
     });
   });
 

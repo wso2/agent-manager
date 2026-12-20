@@ -1,9 +1,9 @@
 """Manual-instrumentation provider.
 
 The matrix's second provider — exercises the path where the *application*
-emits spans against AMP's contract via the standard OpenTelemetry API, with
+emits spans against ACP's contract via the standard OpenTelemetry API, with
 no monkey-patching SDK in the loop. Validates the same contract bundle as
-the Traceloop provider: AMP reads one shape regardless of source.
+the Traceloop provider: ACP reads one shape regardless of source.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class ManualProvider:
         return _HERE / "bootstrap" / "manual" / "sitecustomize.py"
 
     def contract_schema_id(self) -> str:
-        # Same schema bundle as the Traceloop provider: AMP's contract is
+        # Same schema bundle as the Traceloop provider: ACP's contract is
         # source-agnostic.
         return "traceloop/v1"
 

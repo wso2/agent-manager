@@ -42,16 +42,16 @@ const mocks = {
 } as unknown as HttpMocks;
 
 const params = { orgName: "acme corp", projName: "p/1", agentName: "bot", envId: "dev" };
-const ENV = "/api/v1/agents/bot";
+const ENV = "/api/v2/agents/bot";
 const IN_PROJECT = { project: "p/1" };
-const PROXY = "/api/v1/a2a-proxies/bot";
+const PROXY = "/api/v2/a2a-proxies/bot";
 const proxy = { kind: "A2aProxy", status: { state: "DEPLOYED", gatewayUrl: "https://gw.example/a2a" } };
 const auth = { header: "X-Key", value: "s3cret" };
 // The document a save sends: named after the agent, its project in the annotation.
 const proxyDoc = {
-  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  apiVersion: "acp.choreolabs.com/v1",
   kind: "A2aProxy",
-  metadata: { name: "bot", annotations: { "ai-control-plane.choreolabs.com/project-id": "p/1" } },
+  metadata: { name: "bot", annotations: { "acp.choreolabs.com/project-id": "p/1" } },
   spec: { agent: "bot", upstream: { auth } },
 };
 const card = { source: "external", status: "fetched", sourceUrl: "https://a.example/card" };
@@ -61,7 +61,7 @@ describeHttpCases("A2A proxy API", mocks, [
   {
     name: "listA2AProxies",
     call: () => listA2AProxies(params, { limit: 100, offset: 0 }, getToken),
-    method: "GET", url: "/api/v1/a2a-proxies",
+    method: "GET", url: "/api/v2/a2a-proxies",
     searchParams: { project: "p/1", limit: "100", offset: "0" },
     response: { count: 1, list: [proxy], pagination: { limit: 100, offset: 0, total: 1 } },
     checksOk: false,
@@ -72,7 +72,7 @@ describeHttpCases("A2A proxy API", mocks, [
   },
   {
     name: "createA2AProxy", call: () => createA2AProxy(params, { upstreamAuth: auth }, getToken),
-    method: "POST", url: "/api/v1/a2a-proxies", body: proxyDoc, returnsBody: false, checksOk: false,
+    method: "POST", url: "/api/v2/a2a-proxies", body: proxyDoc, returnsBody: false, checksOk: false,
   },
   {
     name: "updateA2AProxy", call: () => updateA2AProxy(params, { upstreamAuth: auth }, getToken),

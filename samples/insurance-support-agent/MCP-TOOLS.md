@@ -29,7 +29,7 @@ Run the task as an ECS service behind an HTTPS Application Load Balancer. Set
 its target group's health check path to `/health` and target port to `8001`.
 Use an ACM certificate for the HTTPS listener. Allow traffic to the task only
 from the load balancer security group. The resulting
-`https://<server-host>/mcp` endpoint must be reachable by the Agent Manager gateway.
+`https://<server-host>/mcp` endpoint must be reachable by the ACP gateway.
 The `/health` endpoint is public but returns only a static health status.
 Every other HTTP request requires `X-Insurance-Upstream-Key`.
 
@@ -39,7 +39,7 @@ does not replace an HTTPS endpoint the AI Gateway can reach.
 
 ## 2. Register and authorize the proxy in the console
 
-1. In Agent Manager's organization view, open **Resources → MCP Proxies** and
+1. In ACP's organization view, open **Resources → MCP Proxies** and
    add the server's HTTPS `/mcp` endpoint. Under **Advanced Configurations**, set
    **Header** to `X-Insurance-Upstream-Key` and **Value** to the upstream key.
    Use proxy handle `insurance-policies`. Fetch tools and save the proxy. Keep this key in the gateway
@@ -67,12 +67,12 @@ In the ECS task definition for the **agent**, add:
 ```text
 USE_MCP=true
 INSURANCE_MCP_URL=<exact proxy endpoint from Connect to MCP Server>
-AMP_AGENTID_CLIENT_ID=<client ID>
-AMP_AGENTID_TOKEN_ENDPOINT=<token endpoint>
-AMP_AGENTID_SCOPES=insurance-policies:read
+ACP_AGENTID_CLIENT_ID=<client ID>
+ACP_AGENTID_TOKEN_ENDPOINT=<token endpoint>
+ACP_AGENTID_SCOPES=insurance-policies:read
 ```
 
-Inject `AMP_AGENTID_CLIENT_SECRET` from Secrets Manager, then deploy a new task
+Inject `ACP_AGENTID_CLIENT_SECRET` from Secrets Manager, then deploy a new task
 revision. Preserve the existing model and telemetry settings. The proxy URL is
 not the upstream server URL. Do not add the upstream key to the agent container.
 
@@ -87,7 +87,7 @@ failed connection prevents startup. The MCP connection closes on shutdown.
 
 1. Send `List my insurance policies using your tools` to the agent's `/chat`
    endpoint using a new session ID. Confirm the fixture policies and inspect
-   the remote `list_policies` tool call in its Agent Manager trace.
+   the remote `list_policies` tool call in its ACP trace.
 2. Ask for `OZ-HOME-2280` and confirm that `lookup_policy` returns the fixture.
 3. Remove the agent from `policy-reader` and restart the agent task to discard
    its cached token and conversation history. Confirm that token acquisition or
@@ -113,7 +113,7 @@ PYTHONPATH=agent python tests/test_bedrock_gateway.py
 
 The MCP tests use the real server and client with a mock OAuth endpoint and
 proxy, including a model-to-MCP tool round trip. They do not validate a live
-Agent Manager role policy.
+ACP role policy.
 
 Remove the test service (or scale it to zero), load balancer and target group,
 test-only images/logs/secrets, proxy binding, scope, role, and proxy when no

@@ -1,11 +1,11 @@
 """Manual-instrumentation cell sample.
 
-Thin shim around the published AMP manual-instrumentation sample at
+Thin shim around the published ACP manual-instrumentation sample at
 samples/manual-instrumentation-agent/. The matrix exercises THAT sample so
 any drift between it and the contract surfaces here.
 
 The published sample's `run_agent` emits one trace covering every span kind
-AMP supports: agent → chain → (embedding, retriever, rerank, llm, tool, llm).
+ACP supports: agent → chain → (embedding, retriever, rerank, llm, tool, llm).
 Two OpenAI calls happen — the initial embedding and the final chat — both
 cassette-recorded.
 """
@@ -27,4 +27,4 @@ def run_scenario() -> str:
     # before resolution and our cell-bootstrap initializes OTel first.
     from agent import run_agent
 
-    return run_agent("What is AMP's approach to observability?")
+    return run_agent("What is ACP's approach to observability?")

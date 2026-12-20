@@ -35,7 +35,7 @@ import (
 // Files maps a file name inside the new folder to its content.
 type Files map[string][]byte
 
-const header = "apiVersion: ai-control-plane.choreolabs.com/v1\n"
+const header = "apiVersion: acp.choreolabs.com/v1\n"
 
 var (
 	nonAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
@@ -149,7 +149,7 @@ metadata:
   name: %[1]s
   # No project-id annotation: an org-level server. To make it a project's, add
   #   annotations:
-  #     ai-control-plane.choreolabs.com/project-id: <project handle>
+  #     acp.choreolabs.com/project-id: <project handle>
 spec:
   displayName: %[1]s
   upstream:
@@ -189,7 +189,7 @@ func McpProxy(name, url, project string) Files {
 	key := "CHOREO_AM_" + envName(name) + "_TOKEN"
 	meta := "  # No project-id annotation: an org-level proxy every project can use.\n"
 	if project != "" {
-		meta = fmt.Sprintf("  annotations:\n    ai-control-plane.choreolabs.com/project-id: %s\n", q(project))
+		meta = fmt.Sprintf("  annotations:\n    acp.choreolabs.com/project-id: %s\n", q(project))
 	}
 	text := header + fmt.Sprintf(`kind: McpProxy
 metadata:
@@ -217,7 +217,7 @@ metadata:
 // scopesExample is the commented scope an MCP proxy's folder starts with.
 var scopesExample = []byte(`# Scopes of this folder's MCP proxy, one McpProxyScope document each. They reach
 # the gateway as the mcp-authz policy when the proxy uses identity security.
-# apiVersion: ai-control-plane.choreolabs.com/v1
+# apiVersion: acp.choreolabs.com/v1
 # kind: McpProxyScope
 # metadata:
 #   name: read-issues
@@ -227,6 +227,66 @@ var scopesExample = []byte(`# Scopes of this folder's MCP proxy, one McpProxySco
 #   tools:
 #     - get_issue
 `)
+
+// ModelTarget is one target of a Model folder: an LLM provider and the model
+// name it knows.
+type ModelTarget struct {
+	Provider, Name string
+}
+
+// Model renders an org-level Model folder served by targets through the
+// built-in openai endpoint, placed on the gateway default. Two or more targets
+// get round-robin routing, which the server requires for them; one target gets
+// the routing as a comment.
+func Model(name string, targets []ModelTarget) Files {
+	aliases := targetAliases(targets)
+	var b strings.Builder
+	b.WriteString(header)
+	fmt.Fprintf(&b, `kind: Model
+metadata:
+  name: %[1]s
+spec:
+  displayName: %[1]s
+  version: v1.0
+  modelName: %[1]s                  # the name clients send in "model"; unique in the organization
+  endpoints:                        # model endpoints that serve it; openai is built into every gateway
+    - openai
+  targets:                          # the first is the default
+`, q(name))
+	for i, t := range targets {
+		fmt.Fprintf(&b, `    - provider: %s                 # the LLM provider folder, or one already on the server
+      name: %s                     # the model name that provider knows
+`, q(t.Provider), q(t.Name))
+		if a := aliases[i]; a != "" {
+			fmt.Fprintf(&b, "      alias: %s                    # another target has the name; routing names it by this\n", q(a))
+		}
+	}
+	if len(targets) > 1 {
+		b.WriteString(`  routing:                          # required with two or more targets
+    policy:
+      name: model-round-robin       # or model-weighted-round-robin, with params
+      version: v1
+    # params:
+    #   models:                     # each target by alias, or by name when it is unique
+    #     - model: <alias or name>
+    #       weight: 3
+`)
+	} else {
+		b.WriteString(`  # A second target needs routing:
+  # routing:
+  #   policy:
+  #     name: model-round-robin     # or model-weighted-round-robin, with params
+  #     version: v1
+`)
+	}
+	b.WriteString(`  gatewayConfig:                    # leave out to keep the server's gateway settings
+    # Where the control plane deploys it: handles from "amctl gateway list", one per environment.
+    # Each must already serve the Model's endpoints and target providers.
+    gateways:
+      - default
+`)
+	return withCommon("model.yaml", b.String())
+}
 
 // Agent renders a project-level Agent folder with one model config per LLM
 // provider and one MCP config per proxy. The lists are left out entirely when
@@ -238,7 +298,7 @@ func Agent(name, project string, llmProviders, mcpProxies []string) Files {
 metadata:
   name: %[1]s
   annotations:
-    ai-control-plane.choreolabs.com/project-id: %[2]s
+    acp.choreolabs.com/project-id: %[2]s
 spec:
   displayName: %[1]s
   provisioning:
@@ -307,4 +367,48 @@ func Write(dir string, f Files) error {
 		}
 	}
 	return nil
+}
+
+// aliasUnsafe is what a target alias may not hold: the server takes letters,
+// digits, '-' and '_' only.
+var aliasUnsafe = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+
+// targetAliases gives each target whose name an earlier target already has an
+// alias made from its provider and name, as the server requires targets to be
+// told apart by alias or name. Other targets get none.
+func targetAliases(targets []ModelTarget) []string {
+	used := map[string]bool{}
+	for _, t := range targets {
+		used[t.Name] = true
+	}
+	seen := map[string]bool{}
+	out := make([]string, len(targets))
+	for i, t := range targets {
+		if !seen[t.Name] {
+			seen[t.Name] = true
+			continue
+		}
+		out[i] = TargetAlias(t.Provider, t.Name, used)
+	}
+	return out
+}
+
+// TargetAlias makes an alias for a target from its provider and model name,
+// with what the server refuses in an alias replaced by '-', and a -2, -3, ...
+// suffix while the alias is in used. A provider and name that leave nothing
+// make the alias "target". The alias is added to used.
+func TargetAlias(provider, name string, used map[string]bool) string {
+	base := strings.Trim(aliasUnsafe.ReplaceAllString(provider+"-"+name, "-"), "-")
+	if len(base) > 90 {
+		base = strings.TrimRight(base[:90], "-")
+	}
+	if base == "" {
+		base = "target"
+	}
+	alias := base
+	for n := 2; used[alias]; n++ {
+		alias = fmt.Sprintf("%s-%d", base, n)
+	}
+	used[alias] = true
+	return alias
 }

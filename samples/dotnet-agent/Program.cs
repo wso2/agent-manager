@@ -16,19 +16,19 @@
 
 using System.Diagnostics;
 using System.Text.Json.Serialization;
-using AmpDotnetAgent;
+using AcpDotnetAgent;
 
-// Wire the OpenTelemetry exporter to AMP before creating the agent, exactly like
+// Wire the OpenTelemetry exporter to ACP before creating the agent, exactly like
 // the manual-instrumentation Python sample calls init_otel() in app.py.
-AmpTelemetry.Configure();
+AcpTelemetry.Configure();
 
 var agent = AgentFactory.Create();
 
 var builder = WebApplication.CreateBuilder(args);
 var app = builder.Build();
 
-// Flush buffered spans to AMP before the process exits.
-app.Lifetime.ApplicationStopping.Register(AmpTelemetry.Shutdown);
+// Flush buffered spans to ACP before the process exits.
+app.Lifetime.ApplicationStopping.Register(AcpTelemetry.Shutdown);
 
 app.MapGet("/healthz", () => Results.Ok("ok"));
 
@@ -36,7 +36,7 @@ app.MapGet("/healthz", () => Results.Ok("ok"));
 app.MapPost("/chat", async (ChatRequest req) =>
 {
     // Detach from ASP.NET Core's request activity. It isn't exported, so leaving
-    // it as the parent would make invoke_agent an orphan and AMP would find no
+    // it as the parent would make invoke_agent an orphan and ACP would find no
     // root span for the trace. With no current activity, invoke_agent is the root.
     Activity.Current = null;
 

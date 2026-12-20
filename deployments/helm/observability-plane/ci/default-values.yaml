@@ -1,0 +1,16 @@
+# What .github/scripts/helm-smoke-observability.sh installs: the bundled
+# ClickHouse, beside the acp chart's release acp in namespace acp, whose
+# internal server serves a certificate from the CA in the acp-ca Secret. The
+# smoke makes the credential Secret. The console's origin follows the smoke's
+# port-forward.
+clickhouse:
+  bundled: true
+agentManager:
+  internalUrl: https://acp.acp.svc:9243
+  caSecret: acp-ca
+  credential:
+    existingSecret: observability-controller-credential
+config:
+  controller:
+    keys_url: http://acp.acp.svc:8080/auth/external/jwks.json
+    allowed_origins: http://localhost:9000
