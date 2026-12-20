@@ -197,7 +197,7 @@ set them; this says which and to what.
        certificate is self-signed for localhost); a control plane anywhere else is verified.
        A host still at release acp's default is refused below by acp.checkReleaseNames, with the names to set. */ -}}
 {{- $hostName := regexReplaceAll ":[0-9]+$" $host "" -}}
-{{- $own := or (eq $hostName $svc) (eq $hostName (printf "%s.%s" $svc .Release.Namespace)) (hasPrefix (printf "%s.%s.svc" $svc .Release.Namespace) $hostName) -}}
+{{- $own := has $hostName (list $svc (printf "%s.%s" $svc .Release.Namespace) (printf "%s.%s.svc" $svc .Release.Namespace) (printf "%s.%s.svc.cluster.local" $svc .Release.Namespace)) -}}
 {{- if and (not $own) (not (hasPrefix "acp:" $host)) (dig "controller" "controlplane" "insecure_skip_verify" false .Values.aigw.gateway.config) -}}
 {{- fail (printf "aigw.gateway.controller.controlPlane.host is %q, not this release's Service, and aigw.gateway.config.controller.controlplane.insecure_skip_verify is true: set it to false and name the CA that signed that server's certificate (ci/gateway-values.yaml), or use mode gateway for a gateway of an ACP elsewhere." $host) -}}
 {{- end -}}
