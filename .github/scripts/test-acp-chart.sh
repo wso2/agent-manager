@@ -344,6 +344,10 @@ tok="$(helm template gw "$chart" -n gw -f "$gwci" --set aigw.registrationToken=t
 none "gateway mode: a token value is not rendered into any object" "$tok" -F tok-123-abc
 none "gateway mode: the hook does not write the token Secret" "$(doc "$tok" Job gw-gateway-secrets)" -e 'kubectl apply' -e 'dry-run' -e 'name: TOKEN'
 check "gateway mode: the hook checks the token Secret is there" grep -q 'if ! exists gw-token' <<<"$(doc "$tok" Job gw-gateway-secrets)"
+check "gateway mode: the hook reads the token under the key token" grep -q -F "jsonpath=\"{.data['token']}\"" <<<"$(doc "$tok" Job gw-gateway-secrets)"
+keyed="$(helm template gw "$chart" -n gw -f "$gwci" --set aigw.gateway.controller.controlPlane.token.key=my.key)"
+check "gateway mode: the hook reads the token under the key it is given, a dot escaped" grep -q -F "jsonpath=\"{.data['my\\.key']}\"" <<<"$(doc "$keyed" Job gw-gateway-secrets)"
+check "gateway mode: the hook names the key when it is missing" grep -q -F -e 'has no value under the key my.key' <<<"$(doc "$keyed" Job gw-gateway-secrets)"
 check "gateway mode: an explicit <release>-gateway-token Secret is fine" helm template gw "$chart" -n gw -f "$gwci" \
 	--set 'aigw.gateway.controller.controlPlane.token.secretName=gw-gateway-token' >/dev/null
 # The Service name limit holds in mode gateway too: the runtime Service is <release>-aigw-gateway-runtime.
@@ -377,6 +381,14 @@ check "mode full: the bundled gateway off: the token Secret name is not checked"
 	--set aigw.enabled=false --set aigw.gateway.controller.controlPlane.token.secretName=mine >/dev/null
 check "gateway mode: any token Secret name is fine" helm template gw "$chart" -n gw -f "$gwci" \
 	--set aigw.gateway.controller.controlPlane.token.secretName=edge-token >/dev/null
+# The init Job writes the gateway's token under the key token, and the gateway reads the key it is given.
+refuses "mode full: a token key the init Job does not write is refused" controlPlane.token.key \
+	--set aigw.gateway.controller.controlPlane.token.key=my-key
+check "mode full: the key token is fine" helm template acp "$chart" --set aigw.gateway.controller.controlPlane.token.key=token >/dev/null
+check "mode full: the bundled gateway off: the token key is not checked" helm template acp "$chart" \
+	--set aigw.enabled=false --set aigw.gateway.controller.controlPlane.token.key=my-key >/dev/null
+check "gateway mode: any token key is fine" helm template gw "$chart" -n gw -f "$gwci" \
+	--set aigw.gateway.controller.controlPlane.token.key=my-key >/dev/null
 refuses "unknown mode" mode --set mode=nope
 # NOTES.txt is not part of helm template; a client-side dry run prints it without a cluster.
 notes="$(KUBECONFIG=/nonexistent helm install gw "$chart" -n gw -f "$gwci" --dry-run=client 2>&1)"

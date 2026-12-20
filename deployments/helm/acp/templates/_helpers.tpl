@@ -287,13 +287,17 @@ unverified connection) are wrong.
 {{- fail (printf "mode is %q: set full (ACP with the bundled gateway) or gateway (one gateway for an ACP elsewhere)." (toString .Values.mode)) -}}
 {{- end -}}
 {{- if and (eq .Values.mode "full") .Values.aigw.enabled -}}
-{{- /* The init Job writes <release>-gateway-token and the Secrets hook looks for the name the
+{{- /* The init Job writes <release>-gateway-token, under the key token, and the Secrets hook looks for the name the
        gateway reads. The default of release acp is named with the other defaults, by
        acp.checkReleaseNames. */ -}}
 {{- $token := toString .Values.aigw.gateway.controller.controlPlane.token.secretName -}}
 {{- $written := printf "%s-gateway-token" (include "acp.name" .) -}}
 {{- if and (ne $token $written) (ne $token "acp-gateway-token") -}}
 {{- fail (printf "aigw.gateway.controller.controlPlane.token.secretName is %q, but in mode full the init Job writes the gateway's token to %s and the gateway has to read that one: set it to %s." $token $written $written) -}}
+{{- end -}}
+{{- $tokenKey := toString (default "token" .Values.aigw.gateway.controller.controlPlane.token.key) -}}
+{{- if ne $tokenKey "token" -}}
+{{- fail (printf "aigw.gateway.controller.controlPlane.token.key is %q, but in mode full the init Job writes the gateway's token under the key token: remove it or set it to token." $tokenKey) -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .Values.mode "gateway" -}}

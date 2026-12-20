@@ -224,6 +224,7 @@ aigw:
           # name); another name is refused. Mode gateway: the Secret you create
           # with the token from the console (key: token).
           secretName: acp-gateway-token
+          # Mode full: token, the key the init Job writes. Mode gateway: the key you create it under.
           key: token
       # The listener certificate: the Secret the install writes (self-signed for
       # aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost; release
