@@ -82,9 +82,10 @@ var _ = Describe("External agent registration:", Label("agent", "external-agent"
 		framework.CallError(Default, Client, http.MethodGet, gw("/api-keys"), nil, http.StatusNotFound)
 		framework.CallError(Default, Client, http.MethodPost, gw("/api-keys/test"), framework.Obj{}, http.StatusNotFound)
 
-		// The card source is fetched server-side, so a private address is refused.
+		// The card source is fetched server-side, so the metadata address is refused. It is
+		// refused whether or not private card URLs are allowed, as the dev stack allows them.
 		framework.CallError(Default, Client, http.MethodPut, gw("/agent-card/source"),
-			framework.Obj{"url": "http://127.0.0.1:9/.well-known/agent-card.json"}, http.StatusBadRequest)
+			framework.Obj{"url": "http://169.254.169.254/.well-known/agent-card.json"}, http.StatusBadRequest)
 		status, _ := framework.Send(Default, Client, http.MethodPut, gw("/a2a-proxy"), framework.Obj{})
 		Expect(status).To(BeNumerically(">=", 400), "an A2A proxy needs a card source")
 		for _, call := range []struct{ method, path string }{
