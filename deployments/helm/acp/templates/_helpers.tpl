@@ -105,13 +105,13 @@ capabilities:
 
 {{/*
 The bundled gateway's base name, as the gateway chart makes it: <release>-<name>
-where name is aigw.nameOverride (aigw, the dependency's alias, when empty), the bare release when it
+where name is aigw.nameOverride (gateway when empty), the bare release when it
 already contains the name, or aigw.fullnameOverride. (This chart renders without
 the gateway when aigw.enabled is false.)
 */}}
 {{- define "acp.gatewayFullname" -}}
 {{- $g := .Values.aigw -}}
-{{- $name := default "aigw" $g.nameOverride -}}
+{{- $name := default "gateway" $g.nameOverride -}}
 {{- if $g.fullnameOverride -}}
 {{- $g.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else if contains $name .Release.Name -}}
@@ -173,7 +173,7 @@ set them; this says which and to what.
 */}}
 {{- define "acp.checkGateway" -}}
 {{- if .Values.aigw.enabled -}}
-{{- $name := default "aigw" .Values.aigw.nameOverride -}}
+{{- $name := default "gateway" .Values.aigw.nameOverride -}}
 {{- if and (contains $name .Release.Name) (not .Values.aigw.fullnameOverride) -}}
 {{- fail (printf "release name %q contains %q, the name of the bundled gateway's objects, which would then share names with ACP's own: install under another release name, or set aigw.nameOverride to a word it does not contain." .Release.Name $name) -}}
 {{- end -}}

@@ -191,8 +191,9 @@ check "long release: vhost names the runtime Service ($svc)" grep -q "default_ga
 toolong43="$(printf 'a%.0s' $(seq 43))"
 out="$(render "$toolong43" 2>&1 || true)"
 check "a release of 43 characters is refused for the Service name limit" grep -q 'over the 63 characters' <<<"$out"
-# An empty aigw.nameOverride leaves the gateway chart its own name, the alias: ACP's host follows it.
-empty="$(helm template acp "$chart" --set aigw.nameOverride= 2>&1 || true)"
+# An empty aigw.nameOverride leaves the gateway chart its own name, gateway: ACP's host follows it. The
+# listener host in values.yaml names aigw, so it is set to the Service the refusal names.
+empty="$(helm template acp "$chart" --set aigw.nameOverride= --set aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost=acp-gateway-gateway-runtime 2>&1 || true)"
 svc="$(names "$empty" | awk '$1 == "Service" && $2 ~ /-gateway-runtime$/ {print $2}')"
 check "empty aigw.nameOverride: vhost names the runtime Service ($svc)" grep -q "default_gateway_vhost: http://$svc:8080" <<<"$empty"
 refuses "internal port drift" service.internalPort --set service.internalPort=9443
