@@ -18,33 +18,69 @@
 # check-gateway-policy-defaults.sh — fails when the gateway policy defaults
 # Docker and Helm write differ: [policy_configurations] jwtauth_v1, mcpauth_v1
 # and ratelimit_v1 in deployments/compose/gateway/config.toml.tmpl, against the
-# config.toml the gateway chart (deployments/helm/gateway) renders. The values
-# each side fills in from its settings (key set URLs, the listener host, TLS
-# verification) are compared as placeholders; the optional ThunderID key
-# manager must appear on both sides when it is set, and on neither otherwise.
+# config.toml the product chart (deployments/helm/acp, in mode gateway) renders
+# from its aigw.gateway.config settings. The values each side fills in from its
+# settings (key set URLs, the listener host, TLS verification) are compared as
+# placeholders; the optional ThunderID key manager must appear on both sides
+# when it is set, and on neither otherwise.
 #
 # Needs helm and Python 3.11+. Usage: check-gateway-policy-defaults.sh
 # (run from the repo root)
 set -euo pipefail
 
 TMPL="deployments/compose/gateway/config.toml.tmpl"
-CHART="deployments/helm/gateway"
+CHART="deployments/helm/acp"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # The chart's config.toml, with placeholder settings, with and without ThunderID.
-chart_toml() { # chart_toml <out> [helm args]
-    local out="$1"
-    shift
-    helm template gw "$CHART" \
-        --set controlPlane.url=https://acp.example.com:9243 \
-        --set controlPlane.token.existingSecret=gw-token \
-        --set acp.jwksUrl=ACP_JWKS_URL \
-        --set listener.host=GATEWAY_HOST "$@" |
+chart_toml() { # chart_toml <out> [thunder]
+    local out="$1" thunder="${2:-}"
+    {
+        cat <<'VALUES'
+mode: gateway
+aigw:
+  gateway:
+    controller:
+      controlPlane:
+        host: acp.example.com:9243
+        token:
+          secretName: gw-token
+    config:
+      controller:
+        controlplane:
+          insecure_skip_verify: false
+      policy_configurations:
+        jwtauth_v1:
+          keymanagers:
+            - issuer: acp
+              name: acp
+              jwks:
+                remote:
+                  uri: ACP_JWKS_URL
+                  skipTlsVerify: false
+VALUES
+        if [ -n "$thunder" ]; then
+            cat <<'VALUES'
+            - issuer: THUNDER_ISSUER
+              name: ThunderKeyManager
+              jwks:
+                remote:
+                  uri: THUNDER_JWKS_URL
+                  skipTlsVerify: false
+VALUES
+        fi
+        cat <<'VALUES'
+        mcpauth_v1:
+          gatewayhost: GATEWAY_HOST
+VALUES
+    } >"$work/values.yaml"
+    helm template gw "$CHART" -f "$work/values.yaml" |
         awk '/^  config.toml: \|/{p=1; next} p && /^  [^ ]/{p=0} p' | sed 's/^    //' >"$out"
 }
+helm dependency update "$CHART" >/dev/null
 chart_toml "$work/helm.toml"
-chart_toml "$work/helm-thunder.toml" --set thunder.issuer=THUNDER_ISSUER --set thunder.jwksUrl=THUNDER_JWKS_URL
+chart_toml "$work/helm-thunder.toml" thunder
 
 python3 - "$TMPL" "$work/helm.toml" "$work/helm-thunder.toml" <<'EOF'
 import re, sys, tomllib
@@ -113,7 +149,7 @@ for label, env, helm in (("", base, helm_path), (" (with ThunderID)", thunder, h
     chart = normalize(policies(tomllib.load(open(helm, "rb"))))
     bad += [f"policy_configurations.{d}{label}" for d in diff(docker, chart)]
 if bad:
-    print("The gateway policy defaults differ between deployments/compose/gateway/config.toml.tmpl (Docker) and deployments/helm/gateway (Helm):", file=sys.stderr)
+    print("The gateway policy defaults differ between deployments/compose/gateway/config.toml.tmpl (Docker) and deployments/helm/acp (Helm):", file=sys.stderr)
     for b in bad:
         print("  " + b, file=sys.stderr)
     sys.exit(1)

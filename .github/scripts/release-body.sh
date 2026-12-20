@@ -71,22 +71,20 @@ if [ -d deployments/helm/acp ]; then
     fi
 fi
 
-if [ -d deployments/helm/gateway ] || [ -d deployments/compose/gateway-standalone ]; then
+if [ -d deployments/helm/acp ] || [ -d deployments/compose/gateway-standalone ]; then
     echo ""
     echo "### Run your own gateway"
     echo "Add the gateway in the console to get its registration token."
-    if [ -d deployments/helm/gateway ]; then
+    if [ -d deployments/helm/acp ]; then
         echo "On Kubernetes, put the token in a Secret and install the same \`${DIST}\` chart in gateway mode:"
         echo '```bash'
         echo "kubectl create namespace gateways"
         echo "kubectl -n gateways create secret generic edge-token --from-literal=token=<token>"
         echo "helm install edge oci://${PREFIX}/agent-manager/helm-charts/${DIST} --version ${VERSION} -n gateways \\"
         echo "  --set mode=gateway \\"
-        echo "  --set gateway.controlPlane.url=https://<internal host>:9243 \\"
-        echo "  --set gateway.controlPlane.token.existingSecret=edge-token \\"
-        echo "  --set gateway.acp.jwksUrl=<public URL>/auth/external/jwks.json \\"
-        echo "  --set gateway.listener.host=<gateway host>"
+        echo "  -f gateway-values.yaml"
         echo '```'
+        echo "\`gateway-values.yaml\` points the gateway at your Agent Manager; \`helm show readme oci://${PREFIX}/agent-manager/helm-charts/${DIST} --version ${VERSION}\` has the full file under \"Run your own gateway\"."
     fi
     if [ -d deployments/compose/gateway-standalone ]; then
         echo "With Docker, from the Compose bundle above:"

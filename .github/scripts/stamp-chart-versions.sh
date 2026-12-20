@@ -15,35 +15,25 @@
 # specific language governing permissions and limitations
 # under the License.
 
-# stamp-chart-versions.sh — sets the Helm charts' version, and the product
-# chart's dependency on the gateway chart, to a release version: they are
-# released together at one version. The observability data plane's chart is
-# stamped too where the tree has it.
+# stamp-chart-versions.sh — sets the product chart's version to a release
+# version. The gateway it depends on is a release of its own, pinned by
+# stamp-gateway-version.sh. The observability data plane's chart is stamped too
+# where the tree has it.
 #
 # Usage: stamp-chart-versions.sh <version>   (run from the repo root)
 set -euo pipefail
 
 VERSION="${1:?usage: stamp-chart-versions.sh <version>}"
-GATEWAY_CHART="deployments/helm/gateway/Chart.yaml"
 PRODUCT_CHART="deployments/helm/acp/Chart.yaml"
 OBSERVABILITY_CHART="deployments/helm/observability-plane/Chart.yaml"
 
-for f in "$GATEWAY_CHART" "$PRODUCT_CHART"; do
-    [ -f "$f" ] || { echo "missing $f (run from the repo root)" >&2; exit 1; }
-    tmp="$(mktemp)"
-    sed -E "s/^version: .*/version: ${VERSION}/" "$f" >"$tmp"
-    cat "$tmp" >"$f"
-    rm -f "$tmp"
-done
+[ -f "$PRODUCT_CHART" ] || { echo "missing $PRODUCT_CHART (run from the repo root)" >&2; exit 1; }
 tmp="$(mktemp)"
-sed -E "/^  - name: gateway$/,/^    condition:/ s/^    version: .*/    version: ${VERSION}/" "$PRODUCT_CHART" >"$tmp"
+sed -E "s/^version: .*/version: ${VERSION}/" "$PRODUCT_CHART" >"$tmp"
 cat "$tmp" >"$PRODUCT_CHART"
 rm -f "$tmp"
-
-[ "$(grep -cx "version: ${VERSION}" "$GATEWAY_CHART")" = 1 ] \
-    || { echo "failed to set the version in $GATEWAY_CHART" >&2; exit 1; }
-[ "$(grep -cE "^(  )?  version: ${VERSION}\$|^version: ${VERSION}\$" "$PRODUCT_CHART")" = 2 ] \
-    || { echo "failed to set the version and the gateway dependency's in $PRODUCT_CHART" >&2; exit 1; }
+[ "$(grep -cx "version: ${VERSION}" "$PRODUCT_CHART")" = 1 ] \
+    || { echo "failed to set the version in $PRODUCT_CHART" >&2; exit 1; }
 
 if [ -f "$OBSERVABILITY_CHART" ]; then
     tmp="$(mktemp)"

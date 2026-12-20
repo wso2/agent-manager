@@ -21,7 +21,7 @@ on:
       - '.github/scripts/helm-smoke.sh'
       - '.github/scripts/helm-smoke-observability.sh'
       - '.github/scripts/test-observability-chart.sh'
-      - '.github/scripts/test-gateway-chart.sh'
+      - 'deployments/gateway-version'
       - '.github/scripts/test-acp-chart.sh'
       - '.github/actions/setup-helm-k3d/**'
       - '.github/workflows/helm-smoke.yaml'
@@ -51,19 +51,13 @@ jobs:
 
       - name: Lint
         run: |
-          helm lint --strict deployments/helm/gateway -f deployments/helm/gateway/ci/remote-values.yaml
-          helm dependency build deployments/helm/acp
+          helm dependency update deployments/helm/acp
           helm lint --strict deployments/helm/acp
           helm lint --strict deployments/helm/acp -f deployments/helm/acp/ci/observability-values.yaml
           helm lint --strict deployments/helm/acp -f deployments/helm/acp/ci/gateway-values.yaml
           for values in deployments/helm/observability-plane/ci/*.yaml; do
             helm lint --strict deployments/helm/observability-plane -f "$values"
           done
-        shell: bash
-
-      # What the gateway chart renders and refuses.
-      - name: Gateway chart
-        run: bash .github/scripts/test-gateway-chart.sh
         shell: bash
 
       # What the observability data plane's chart renders and refuses.

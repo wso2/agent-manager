@@ -1,6 +1,6 @@
 {{/*
 The name of ACP's resources: the release's. The bundled gateway's
-values refer to it (gateway.controlPlane.url), so it reads nothing but the
+values refer to it (aigw.gateway.controller.controlPlane.host), so it reads nothing but the
 release name, which the gateway chart sees too.
 */}}
 {{- define "acp.name" -}}{{- .Release.Name | trunc 63 | trimSuffix "-" -}}{{- end -}}
@@ -56,14 +56,14 @@ modules list holds every module's settings; ACP_MODULES decides which are on.
 {{- $vhost := include "acp.defaultGatewayVhost" . -}}
 {{- $obs := index .Values.modules "observability" | default dict -}}
 {{- $aiGateway := dict
-  "default_gateway_name" (ternary $gw.name "" .Values.gateway.enabled)
+  "default_gateway_name" (ternary $gw.name "" .Values.aigw.enabled)
   "default_gateway_vhost" $vhost
   "default_gateway_token" "${file:/acp/gateway-token/token:-}"
 -}}
 {{- /* Agent card fetches dial the bundled gateway's Service, whatever host
        agents reach it on: its plain HTTP port, so only for an http:// vhost.
        Otherwise they go to each card's own host, over TLS for https://. */ -}}
-{{- if and .Values.gateway.enabled (hasPrefix "http://" $vhost) -}}
+{{- if and .Values.aigw.enabled (hasPrefix "http://" $vhost) -}}
 {{- $_ := set $aiGateway "a2a_card_fetch_dial_addr" (include "acp.gatewayRuntimeAddr" .) -}}
 {{- end -}}
 {{- $observability := dict -}}
@@ -104,26 +104,32 @@ capabilities:
 {{- end -}}
 
 {{/*
-The bundled gateway's base name, as its chart's gateway.fullname makes it
-(this chart renders without it when gateway.enabled is false):
-<release>-gateway, or the gateway's fullnameOverride.
+The bundled gateway's base name, as the gateway chart makes it: <release>-<name>
+where name is aigw.nameOverride (gateway when empty), the bare release when it
+already contains the name, or aigw.fullnameOverride. (This chart renders without
+the gateway when aigw.enabled is false.)
 */}}
 {{- define "acp.gatewayFullname" -}}
-{{- $name := .Values.gateway.fullnameOverride -}}
-{{- if not $name -}}
-{{- $name = printf "%s-%s" .Release.Name (default "gateway" .Values.gateway.nameOverride) -}}
-{{- end -}}
-{{- if gt (len $name) 47 -}}
-{{- printf "%s-%s" ($name | trunc 41 | trimSuffix "-") (sha256sum $name | trunc 5) -}}
+{{- $g := .Values.aigw -}}
+{{- $name := default "gateway" $g.nameOverride -}}
+{{- if $g.fullnameOverride -}}
+{{- $g.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- else if contains $name .Release.Name -}}
+{{- .Release.Name | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
-{{- $name | trimSuffix "-" -}}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
+{{- end -}}
+
+{{/* The bundled gateway runtime's Service name: the gateway chart adds -gateway-runtime. */}}
+{{- define "acp.gatewayRuntimeName" -}}
+{{- printf "%s-gateway-runtime" (include "acp.gatewayFullname" .) -}}
 {{- end -}}
 
 {{/* The bundled gateway runtime's Service, as host:port. */}}
 {{- define "acp.gatewayRuntimeAddr" -}}
-{{- $port := dig "runtime" "service" "ports" "http" 8080 .Values.gateway -}}
-{{- printf "%s-runtime:%d" (include "acp.gatewayFullname" .) (int $port) -}}
+{{- $port := dig "gateway" "gatewayRuntime" "service" "ports" "http" 8080 .Values.aigw -}}
+{{- printf "%s:%d" (include "acp.gatewayRuntimeName" .) (int $port) -}}
 {{- end -}}
 
 {{/*
@@ -134,29 +140,71 @@ bundled gateway runtime's Service.
 {{- .Values.aiGateway.defaultGateway.vhost | default (printf "http://%s" (include "acp.gatewayRuntimeAddr" .)) -}}
 {{- end -}}
 
+{{/* The gateway's settings this chart reads, by their nested paths under aigw.gateway. */}}
+{{- define "acp.gatewayHost" -}}
+{{- dig "gateway" "config" "policy_configurations" "mcpauth_v1" "gatewayhost" "" .Values.aigw -}}
+{{- end -}}
+
+{{- define "acp.gatewayJwksUri" -}}
+{{- $kms := dig "gateway" "config" "policy_configurations" "jwtauth_v1" "keymanagers" (list) .Values.aigw -}}
+{{- if $kms -}}{{- dig "jwks" "remote" "uri" "" (index $kms 0) -}}{{- end -}}
+{{- end -}}
+
 {{/*
-The bundled gateway issues its listener certificate for gateway.listener.host,
-which follows the runtime's Service. An own vhost needs it set to the vhost's
-host, which the gateway chart cannot read from here.
+What the gateway Secrets hook writes: the three Secret names, the token's key,
+the listener host, and whether the hook makes the listener certificate (the
+Secret is this release's own default name and the provider is secret).
+*/}}
+{{- define "acp.gatewaySecrets" -}}
+{{- $c := .Values.aigw.gateway.controller -}}
+{{- $listener := tpl (toString $c.tls.secret.name) . -}}
+key: {{ tpl (toString $c.encryptionKeys.secretName) . | quote }}
+listener: {{ $listener | quote }}
+token: {{ tpl (toString $c.controlPlane.token.secretName) . | quote }}
+tokenKey: {{ default "token" $c.controlPlane.token.key | quote }}
+host: {{ include "acp.gatewayHost" . | quote }}
+selfSigned: {{ and $c.tls.enabled (eq (toString $c.tls.certificateProvider) "secret") (eq $listener (printf "%s-gateway-listener-tls" .Release.Name)) }}
+{{- end -}}
+
+{{/*
+The values that name this release's own Service are for the release name acp
+(values.yaml): the key set URL and the gateway host. Another release name must
+set them; this says which and to what.
 */}}
 {{- define "acp.checkGateway" -}}
-{{- if .Values.gateway.enabled -}}
+{{- if .Values.aigw.enabled -}}
+{{- $name := default "gateway" .Values.aigw.nameOverride -}}
+{{- if and (contains $name .Release.Name) (not .Values.aigw.fullnameOverride) -}}
+{{- fail (printf "release name %q contains %q, the name of the bundled gateway's objects, which would then share names with ACP's own: install under another release name, or set aigw.nameOverride to a word it does not contain." .Release.Name $name) -}}
+{{- end -}}
 {{- /* The gateway chart cannot read service.*: its addresses for this release's
        Service must carry the Service's ports. */ -}}
 {{- $svc := include "acp.name" . -}}
-{{- $url := tpl (toString .Values.gateway.controlPlane.url) . -}}
-{{- if and (hasPrefix (printf "https://%s:" $svc) $url) (ne (trimSuffix "/" $url) (printf "https://%s:%d" $svc (int .Values.service.internalPort))) -}}
-{{- fail (printf "gateway.controlPlane.url is %q but service.internalPort makes it https://%s:%d: set them together" $url $svc (int .Values.service.internalPort)) -}}
+{{- $host := tpl (toString .Values.aigw.gateway.controller.controlPlane.host) . -}}
+{{- if and (hasPrefix (printf "%s:" $svc) $host) (ne $host (printf "%s:%d" $svc (int .Values.service.internalPort))) -}}
+{{- fail (printf "aigw.gateway.controller.controlPlane.host is %q but service.internalPort makes it %s:%d: set them together" $host $svc (int .Values.service.internalPort)) -}}
 {{- end -}}
-{{- $jwks := tpl (toString .Values.gateway.acp.jwksUrl) . -}}
-{{- if and (hasPrefix (printf "http://%s:" $svc) $jwks) (not (hasPrefix (printf "http://%s:%d/" $svc (int .Values.service.port)) $jwks)) -}}
-{{- fail (printf "gateway.acp.jwksUrl is %q but service.port makes it http://%s:%d/auth/external/jwks.json: set them together" $jwks $svc (int .Values.service.port)) -}}
+{{- $uri := include "acp.gatewayJwksUri" . -}}
+{{- if and (hasPrefix (printf "http://%s:" $svc) $uri) (not (hasPrefix (printf "http://%s:%d/" $svc (int .Values.service.port)) $uri)) -}}
+{{- fail (printf "aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers[0].jwks.remote.uri is %q but service.port makes it http://%s:%d/auth/external/jwks.json: set them together" $uri $svc (int .Values.service.port)) -}}
+{{- end -}}
+{{- if eq .Values.mode "full" -}}
+{{- /* The defaults in values.yaml are for the release name acp. */ -}}
+{{- if and (ne $svc "acp") (hasPrefix "http://acp:" $uri) -}}
+{{- fail (printf "release name %q: aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers[0].jwks.remote.uri still has the default for release acp. Set it to http://%s:%d/auth/external/jwks.json." $svc $svc (int .Values.service.port)) -}}
+{{- end -}}
+{{- $vhost := .Values.aiGateway.defaultGateway.vhost -}}
+{{- $want := include "acp.gatewayRuntimeName" . -}}
+{{- if $vhost -}}
+{{- $want = regexReplaceAll ":[0-9]+$" (regexReplaceAll "/.*$" (regexReplaceAll "^[a-z]+://" $vhost "") "") "" -}}
+{{- end -}}
+{{- if ne (include "acp.gatewayHost" .) $want -}}
+{{- if $vhost -}}
+{{- fail (printf "aiGateway.defaultGateway.vhost is %q: set aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost to %q, the host the bundled gateway's certificate is issued for." $vhost $want) -}}
+{{- else -}}
+{{- fail (printf "release name %q: set aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost to %q, this release's gateway runtime Service." $svc $want) -}}
 {{- end -}}
 {{- end -}}
-{{- if and .Values.gateway.enabled .Values.aiGateway.defaultGateway.vhost -}}
-{{- $host := regexReplaceAll ":[0-9]+$" (regexReplaceAll "/.*$" (regexReplaceAll "^[a-z]+://" .Values.aiGateway.defaultGateway.vhost "") "") "" -}}
-{{- if ne (toString .Values.gateway.listener.host) $host -}}
-{{- fail (printf "aiGateway.defaultGateway.vhost is %q: set gateway.listener.host to %q, the host the bundled gateway's certificate is issued for." .Values.aiGateway.defaultGateway.vhost $host) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -164,30 +212,37 @@ host, which the gateway chart cannot read from here.
 {{/*
 Refuses a mode other than full or gateway, and a gateway-mode release still
 pointed at an ACP of its own: in mode gateway there is none, so the
-bundled defaults (this release's Service and the init Job's token) are wrong.
+bundled defaults (this release's Service, the init Job's token, the
+unverified connection) are wrong.
 */}}
 {{- define "acp.validateMode" -}}
 {{- if not (has .Values.mode (list "full" "gateway")) -}}
 {{- fail (printf "mode is %q: set full (ACP with the bundled gateway) or gateway (one gateway for an ACP elsewhere)." (toString .Values.mode)) -}}
 {{- end -}}
 {{- if eq .Values.mode "gateway" -}}
-{{- $g := .Values.gateway -}}
-{{- if not $g.enabled -}}
-{{- fail "gateway.enabled is false but mode is gateway: a gateway-mode release installs only the gateway." -}}
+{{- if not .Values.aigw.enabled -}}
+{{- fail "aigw.enabled is false but mode is gateway: a gateway-mode release installs only the gateway." -}}
 {{- end -}}
 {{- if .Values.ingress.enabled -}}
-{{- fail "ingress.enabled is for ACP's console and API: mode gateway installs no ACP. Expose the gateway with gateway.runtime.service." -}}
+{{- fail "ingress.enabled is for ACP's console and API: mode gateway installs no ACP. Expose the gateway with aigw.gateway.gatewayRuntime.service." -}}
 {{- end -}}
-{{- $self := printf "://%s:" .Release.Name -}}
-{{- if contains $self (tpl (toString $g.controlPlane.url) .) -}}
-{{- fail "gateway.controlPlane.url is required in mode gateway: ACP's internal server, https://<host>:<port>." -}}
+{{- $c := .Values.aigw.gateway.controller -}}
+{{- if hasPrefix (printf "%s:" .Release.Name) (tpl (toString $c.controlPlane.host) .) -}}
+{{- fail "aigw.gateway.controller.controlPlane.host is required in mode gateway: ACP's internal server, <host>:<port>." -}}
 {{- end -}}
-{{- if contains $self (tpl (toString $g.acp.jwksUrl) .) -}}
-{{- fail "gateway.acp.jwksUrl is required in mode gateway: <ACP's public URL>/auth/external/jwks.json." -}}
+{{- if hasPrefix "http://acp:" (include "acp.gatewayJwksUri" .) -}}
+{{- fail "aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers is required in mode gateway: an entry whose jwks.remote.uri is <ACP's public URL>/auth/external/jwks.json (ci/gateway-values.yaml)." -}}
+{{- end -}}
+{{- if eq (include "acp.gatewayHost" .) (printf "acp-%s-gateway-runtime" (default "gateway" .Values.aigw.nameOverride)) -}}
+{{- fail "aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost is required in mode gateway: the host name agents call the gateway at." -}}
 {{- end -}}
 {{- /* Still the default, the init Job's Secret: an explicit name, even the same one, is the user's. */ -}}
-{{- if and (not $g.controlPlane.token.value) (contains "{{ .Release.Name }}-gateway-token" (toString $g.controlPlane.token.existingSecret)) -}}
-{{- fail "gateway.controlPlane.token is required in mode gateway: set existingSecret to a Secret holding the token from the console, or set value." -}}
+{{- if and (not .Values.aigw.registrationToken) (contains "{{ .Release.Name }}-gateway-token" (toString $c.controlPlane.token.secretName)) -}}
+{{- fail "aigw.gateway.controller.controlPlane.token.secretName is required in mode gateway: a Secret holding the token from the console, or set aigw.registrationToken." -}}
+{{- end -}}
+{{- /* A gateway connecting anywhere but this release's own Service verifies. */ -}}
+{{- if dig "controller" "controlplane" "insecure_skip_verify" false .Values.aigw.gateway.config -}}
+{{- fail "aigw.gateway.config.controller.controlplane.insecure_skip_verify is true: in mode gateway the gateway verifies ACP's certificate. Set it to false and name the CA that signed it (ci/gateway-values.yaml)." -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

@@ -107,24 +107,31 @@ beforeEach(() => {
 });
 
 describe("SelfHostedSetupSteps", () => {
-  it("shows the Helm steps first: the token Secret and the chart in gateway mode", () => {
+  it("shows the Helm steps first: the token Secret, the values file and the chart in gateway mode", () => {
     renderSteps("tok-secret");
     expect(
       screen.getByRole("tab", { name: "Kubernetes (Helm)", selected: true }),
     ).toBeInTheDocument();
     expect(screen.getByText("1. Store the registration token")).toBeInTheDocument();
-    expect(screen.getByText("2. Install the chart in gateway mode")).toBeInTheDocument();
+    expect(screen.getByText("2. Write the gateway's settings")).toBeInTheDocument();
+    expect(screen.getByText("3. Install the chart in gateway mode")).toBeInTheDocument();
     expect(
-      screen.getByText(
-        /helm install edge oci:\/\/ghcr\.io\/wso2\/agent-manager\/helm-charts\/choreo-ai-gateway /,
-        { selector: "pre" },
-      ),
+      screen.getByText(/cat > edge-values\.yaml << 'VALUES'/, { selector: "pre" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/controlPlane\.url='https:\/\/localhost:9243'/)).toBeInTheDocument();
+    expect(screen.getByText(/host: "localhost:9243"/, { selector: "pre" })).toBeInTheDocument();
     expect(
-      screen.getByText(/acp\.jwksUrl='https:\/\/acp\.example\.com\/auth\/external\/jwks\.json'/),
+      screen.getByText(/uri: "https:\/\/acp\.example\.com\/auth\/external\/jwks\.json"/, {
+        selector: "pre",
+      }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/listener\.host='gw\.example\.com'/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/gatewayhost: "gw\.example\.com"/, { selector: "pre" }),
+    ).toBeInTheDocument();
+    const install = screen.getByText(/^helm install edge oci:\/\/ghcr\.io\//, { selector: "pre" });
+    expect(install).toHaveTextContent(
+      "/agent-manager/helm-charts/choreo-ai-gateway --version ",
+    );
+    expect(install).toHaveTextContent(/-n 'gateways' -f edge-values\.yaml$/);
     expect(
       screen.getByText(/kubectl rollout restart deployment .*component=controller/, {
         selector: "pre",

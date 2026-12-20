@@ -69,8 +69,8 @@ describe("helmCommands", () => {
 
   it("records the full gateway name, so two gateways sharing a release never share a token", () => {
     // Two names whose shortened releases collide: the Secret names the one it belongs to.
-    const a = `${"a".repeat(44)}e55mxqgvg2hoy23r`;
-    const b = `${"a".repeat(44)}eepv6t9i7w5tbvhe`;
+    const a = `${"a".repeat(33)}------yqfs`;
+    const b = `${"a".repeat(33)}------1wja`;
     expect(helmReleaseName(a)).toBe(helmReleaseName(b));
     const release = helmReleaseName(b);
     const { secret } = helmCommands({ ...HELM, gateway: b, release });
@@ -78,37 +78,106 @@ describe("helmCommands", () => {
     expect(secret).toContain(`--from-literal=gateway='${b}'`);
   });
 
-  it("installs the product chart in gateway mode at the release's version with the gateway's settings", () => {
+  it("installs the product chart at the release's version with the values file, and no settings on the command line", () => {
     const { install } = helmCommands(HELM);
-    expect(install).toContain(
-      "helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version 2.0.0-m1 -n 'gateways'",
+    expect(install).toBe(
+      "helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version 2.0.0-m1 " +
+        "-n 'gateways' -f edge-values.yaml",
     );
-    expect(install).toContain("--set mode=gateway");
-    expect(install).toContain("--set gateway.controlPlane.url='https://acp.example.com:9243'");
-    expect(install).toContain("--set gateway.controlPlane.token.existingSecret=edge-token");
-    expect(install).toContain(
-      "--set gateway.acp.jwksUrl='https://acp.example.com/auth/external/jwks.json'",
-    );
-    expect(install).toContain("--set gateway.listener.host='gw.example.com'");
-    expect(install).not.toContain("thunder");
     expect(install).not.toContain("tok-123");
   });
 
-  it("adds ThunderID only when given", () => {
-    const { install } = helmCommands({
+  it("writes the gateway's settings to a values file named after the release", () => {
+    expect(helmCommands(HELM).values).toBe(
+      [
+        "cat > edge-values.yaml << 'VALUES'",
+        "mode: gateway",
+        "aigw:",
+        "  gateway:",
+        "    controller:",
+        "      controlPlane:",
+        '        host: "acp.example.com:9243"',
+        "        token:",
+        "          secretName: edge-token",
+        "    config:",
+        "      controller:",
+        "        controlplane:",
+        "          insecure_skip_verify: false",
+        "      policy_configurations:",
+        "        jwtauth_v1:",
+        "          keymanagers:",
+        "            - issuer: acp",
+        "              name: acp",
+        "              jwks:",
+        "                remote:",
+        '                  uri: "https://acp.example.com/auth/external/jwks.json"',
+        "                  skipTlsVerify: false",
+        "        mcpauth_v1:",
+        '          gatewayhost: "gw.example.com"',
+        "VALUES",
+      ].join("\n"),
+    );
+  });
+
+  it("gives the control plane as host and port, whatever the scheme", () => {
+    expect(helmCommands(HELM).values).toContain('host: "acp.example.com:9243"');
+    expect(helmCommands({ ...HELM, cpUrl: "https://acp.example.com:443" }).values).toContain(
+      'host: "acp.example.com:443"',
+    );
+  });
+
+  it("adds ThunderID as a second key manager only when given", () => {
+    expect(helmCommands(HELM).values).not.toContain("Thunder");
+    const { values } = helmCommands({
       ...HELM,
       thunderIssuer: "https://thunder.example.com",
       thunderJwksUrl: "https://thunder.example.com/oauth2/jwks",
     });
-    expect(install).toContain("--set gateway.thunder.issuer='https://thunder.example.com'");
-    expect(install).toContain("--set gateway.thunder.jwksUrl='https://thunder.example.com/oauth2/jwks'");
+    expect(values).toContain(
+      [
+        '            - issuer: "https://thunder.example.com"',
+        "              name: ThunderKeyManager",
+        "              jwks:",
+        "                remote:",
+        '                  uri: "https://thunder.example.com/oauth2/jwks"',
+        "                  skipTlsVerify: false",
+      ].join("\n"),
+    );
+    // Beside ACP's entry: a list replaces the chart's default, so ACP's stays.
+    expect(values.indexOf("name: acp")).toBeLessThan(values.indexOf("ThunderKeyManager"));
   });
 
-  it("adds the CA Secret only when given", () => {
-    expect(helmCommands(HELM).install).not.toContain("caSecret");
-    expect(helmCommands({ ...HELM, caSecret: "acp-ca" }).install).toContain(
-      "--set gateway.controlPlane.caSecret='acp-ca'",
+  it("adds the CA Secret to the controller and the runtime only when given", () => {
+    expect(helmCommands(HELM).values).not.toContain("controlplane-ca");
+    const { values } = helmCommands({ ...HELM, caSecret: "acp-ca" });
+    expect(values).toContain(
+      [
+        "      deployment: &ca",
+        "        extraEnv:",
+        "          - name: SSL_CERT_DIR",
+        "            value: /etc/ssl/certs:/etc/gateway/controlplane-ca",
+        "        extraVolumes:",
+        "          - name: controlplane-ca",
+        "            secret:",
+        '              secretName: "acp-ca"',
+        "              items:",
+        "                - key: ca.crt",
+        "                  path: ca.crt",
+        "        extraVolumeMounts:",
+        "          - name: controlplane-ca",
+        "            mountPath: /etc/gateway/controlplane-ca",
+        "            readOnly: true",
+        "    gatewayRuntime:",
+        "      deployment: *ca",
+      ].join("\n"),
     );
+    // The controller defines the anchor before the runtime uses it.
+    expect(values.indexOf("&ca")).toBeLessThan(values.indexOf("*ca"));
+  });
+
+  it("quotes values for YAML", () => {
+    const { values } = helmCommands({ ...HELM, host: 'gw"x.example.com' });
+    expect(values).toContain('gatewayhost: "gw\\"x.example.com"');
   });
 
   it("restarts the controller by its labels, whatever the chart names it", () => {
@@ -190,23 +259,25 @@ describe("productChartRef", () => {
 });
 
 describe("helmReleaseName", () => {
-  it("keeps a name of up to 44 characters", () => {
+  // The chart's longest object name is <release>-aigw-gateway-runtime, which Kubernetes
+  // limits to 63 characters: a release of at most 42.
+  it("keeps a name of up to 41 characters", () => {
     expect(helmReleaseName("edge")).toBe("edge");
-    expect(helmReleaseName("a".repeat(44))).toBe("a".repeat(44));
+    expect(helmReleaseName("a".repeat(41))).toBe("a".repeat(41));
   });
-  it("gives a longer name its first 44 characters and a fingerprint of the whole: 53 in all", () => {
-    const name = `${"a".repeat(52)}-bcd`;
+  it("gives a longer name its first 33 characters and a fingerprint of the whole: 42 in all", () => {
+    const name = `${"a".repeat(40)}-bcd`;
     const release = helmReleaseName(name);
-    expect(release).toMatch(/^a{44}-[0-9a-f]{8}$/);
+    expect(release).toMatch(/^a{33}-[0-9a-f]{8}$/);
     expect(helmReleaseName(name)).toBe(release);
   });
-  it("gives names that share their first 53 characters different releases", () => {
-    expect(helmReleaseName(`${"a".repeat(53)}b`)).not.toBe(helmReleaseName(`${"a".repeat(53)}c`));
+  it("gives names that share their first 42 characters different releases", () => {
+    expect(helmReleaseName(`${"a".repeat(42)}b`)).not.toBe(helmReleaseName(`${"a".repeat(42)}c`));
   });
   it("never maps a name onto another gateway's shortened release", () => {
-    // A 53-character name spelled like a shortened one is shortened too.
+    // A 42-character name spelled like a shortened one is shortened too.
     const shortened = helmReleaseName("a".repeat(54));
-    expect(shortened).toHaveLength(53);
+    expect(shortened).toHaveLength(42);
     expect(helmReleaseName(shortened)).not.toBe(shortened);
   });
 });

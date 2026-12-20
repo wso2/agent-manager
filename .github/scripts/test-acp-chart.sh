@@ -20,13 +20,16 @@
 # turns on, the bundled gateway's names and settings, and the settings it
 # refuses.
 #
-# Needs helm. Builds the chart's dependencies (the gateway chart beside it)
-# and changes nothing else. Runs from any directory.
+# Needs helm and network access to the registry that holds the published
+# ai-gateway chart. Builds the chart's dependencies (that chart) and changes
+# nothing else. Runs from any directory.
 set -euo pipefail
 
 REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 chart="$REPO_ROOT/deployments/helm/acp"
-helm dependency build "$chart" >/dev/null
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+helm dependency update "$chart" >/dev/null
 fail=0
 pass=0
 
@@ -82,53 +85,92 @@ check "observability: the gateways' collector address" grep -q 'gateway_otlp_end
 unset_url="$(helm template acp "$chart" -f "$chart/ci/observability-values.yaml" --set modules.observability.gatewayOtlpEndpoint=)"
 none "observability: no gateways' collector address unless set" "$unset_url" gateway_otlp_endpoint
 
+# release_values <release> [vhost host]: the settings that name a release's own
+# Service (values.yaml has them for the release acp).
+release_values() {
+	local rel="$1" host="${2:-$1-aigw-gateway-runtime}"
+	cat <<EOF
+aigw:
+  gateway:
+    config:
+      policy_configurations:
+        jwtauth_v1:
+          keymanagers:
+            - {issuer: acp, name: acp, jwks: {remote: {uri: "http://$rel:8080/auth/external/jwks.json", skipTlsVerify: false}}}
+        mcpauth_v1: {gatewayhost: $host}
+EOF
+}
+render() { # render <release> [helm args]: the chart for a release, with its own Service's settings
+	local rel="$1"
+	shift
+	release_values "$rel" >"$work/$rel.yaml"
+	helm template "$rel" "$chart" -f "$work/$rel.yaml" "$@"
+}
+gwci="$chart/ci/gateway-values.yaml"
+# one_value <file> <yaml>: a values file with the one setting
+one_value() { printf '%s\n' "$2" >"$work/$1"; }
+
 # --- the bundled gateway left out ------------------------------------------
-off="$(helm template acp "$chart" --set gateway.enabled=false)"
+off="$(helm template acp "$chart" --set aigw.enabled=false)"
 none "gateway off: no gateway workload" "$(names "$off")" -E '^Deployment .*-(controller|runtime)$'
 none "gateway off: no gateway hook" "$(names "$off")" -E '^Job .*-gateway-secrets$'
 check "gateway off: no default gateway" grep -q 'default_gateway_name: ""' <<<"$off"
 
 # --- names follow the release ----------------------------------------------
-other="$(helm template other "$chart" --namespace ns)"
-none "names: no acp-gateway" "$other" acp-gateway
+other="$(render other --namespace ns)"
+none "names: no acp-aigw" "$other" acp-aigw
 check "names: ACP" grep -qx 'Deployment other' <<<"$(names "$other")"
-check "names: gateway controller" grep -qx 'Deployment other-gateway-controller' <<<"$(names "$other")"
-check "names: gateway runtime" grep -qx 'Deployment other-gateway-runtime' <<<"$(names "$other")"
+check "names: gateway controller" grep -qx 'Deployment other-aigw-controller' <<<"$(names "$other")"
+check "names: gateway runtime" grep -qx 'Deployment other-aigw-gateway-runtime' <<<"$(names "$other")"
 check "gateway connects to the release's Service" grep -qx '    host = "other:9243"' <<<"$other"
 check "gateway skips verifying the self-signed certificate" test "$(cpskip "$other")" = true
 check "gateway key set" grep -q 'uri = "http://other:8080/auth/external/jwks.json"' <<<"$other"
-check "gateway token from the init Job's Secret" grep -q 'secretName: "other-gateway-token"' <<<"$(doc "$other" Deployment other-gateway-controller)"
+check "gateway token from the init Job's Secret" grep -q 'secretName: "\?other-gateway-token"\?' <<<"$(doc "$other" Deployment other-aigw-controller)"
 check "gateway hook checks the init Job's Secret" grep -q 'exists other-gateway-token' <<<"$other"
-check "default vhost follows the release" grep -q 'default_gateway_vhost: http://other-gateway-runtime:8080' <<<"$other"
-check "a2a dial address follows the release" grep -q 'a2a_card_fetch_dial_addr: other-gateway-runtime:8080' <<<"$other"
-check "listener host follows the release" grep -q 'gatewayhost = "other-gateway-runtime"' <<<"$other"
-check "listener certificate host" grep -q 'value: "other-gateway-runtime"' <<<"$(grep -A1 'name: GATEWAY_HOST' <<<"$other")"
+check "gateway hook writes the key and certificate Secrets" grep -q 'create_missing other-gateway-encryption-key' <<<"$other"
+check "default vhost follows the release" grep -q 'default_gateway_vhost: http://other-aigw-gateway-runtime:8080' <<<"$other"
+check "a2a dial address follows the release" grep -q 'a2a_card_fetch_dial_addr: other-aigw-gateway-runtime:8080' <<<"$other"
+check "listener host follows the release" grep -q 'gatewayhost = "other-aigw-gateway-runtime"' <<<"$other"
+check "listener certificate host" grep -q 'value: "other-aigw-gateway-runtime"' <<<"$(grep -A1 'name: GATEWAY_HOST' <<<"$other")"
+check "the controller's data volume is not shared: it is replaced, not rolled" grep -q 'type: Recreate' <<<"$(doc "$other" Deployment other-aigw-controller)"
+check "ACP's cost tracking and budgets are on in the gateway" test "$(grep -cE '^    enabled = true$' <(awk '/^ *\[ai_cost\./{p=1;print;next} /^ *\[/{p=0} p' <<<"$other"))" = 2
 
-# A release named like a gateway: no name twice, and none shared with a
-# gateway release beside it.
-aig="$(helm template ai-gateway "$chart")"
+# A release this chart cannot name apart from its gateway is refused.
+out="$(helm template acp-aigw "$chart" 2>&1 || true)"
+check "release containing the gateway name is refused" grep -q 'aigw.nameOverride' <<<"$out"
+# A release named like a gateway: no name twice.
+aig="$(render ai-gateway)"
 dups="$(names "$aig" | sort | uniq -d)"
 check "release named like a gateway: rendered" test -n "$aig"
 check "release named like a gateway: unique names: $dups" test -z "$dups"
-gwchart="$REPO_ROOT/deployments/helm/gateway"
-beside="$(helm template acp-gateway "$gwchart" --set controlPlane.url=https://acp:9243 \
-	--set controlPlane.token.existingSecret=t --set acp.jwksUrl=http://acp:8080/j --set listener.host=h)"
+# A gateway release beside the product release: no shared names.
+beside="$(helm template acp-gateway "$chart" -f "$gwci")"
 product="$(helm template acp "$chart")"
 check "product and gateway rendered" test -n "$product" -a -n "$beside"
 shared="$(comm -12 <(names "$product" | sort -u) <(names "$beside" | sort -u))"
 check "product acp beside gateway acp-gateway: no shared names: $shared" test -z "$shared"
-long="$(printf 'a%.0s' $(seq 53))"
-toolong="$(names "$(helm template "$long" "$chart")" | awk '$1 ~ /^(Deployment|Service|Job)$/ && length($2) > 63' | tr '\n' ' ')"
-check "names fit 63 for the longest release: $toolong" test -z "$toolong"
-# The default vhost names the bundled runtime's Service, also for a long release.
-lr="$(helm template "$long" "$chart")"
-svc="$(names "$lr" | awk '$1 == "Service" && $2 ~ /-runtime$/ {print $2}')"
+# The longest release name every object name fits 63 characters for.
+long="$(printf 'a%.0s' $(seq 42))"
+toolong="$(names "$(render "$long")" | awk '$1 ~ /^(Deployment|Service|Job)$/ && length($2) > 63' | tr '\n' ' ')"
+check "names fit 63 for a release of 42 characters: $toolong" test -z "$toolong"
+lr="$(render "$long")"
+svc="$(names "$lr" | awk '$1 == "Service" && $2 ~ /-gateway-runtime$/ {print $2}')"
 check "long release: vhost names the runtime Service ($svc)" grep -q "default_gateway_vhost: http://$svc:8080" <<<"$lr"
 refuses "internal port drift" service.internalPort --set service.internalPort=9443
 refuses "API port drift" service.port --set service.port=8000
-check "ports moved together" helm template acp "$chart" --set service.internalPort=9443 --set service.port=8000 \
-	--set 'gateway.controlPlane.url=https://{{ .Release.Name }}:9443' \
-	--set 'gateway.acp.jwksUrl=http://{{ .Release.Name }}:8000/auth/external/jwks.json' >/dev/null
+one_value ports.yaml 'aigw:
+  gateway:
+    controller:
+      controlPlane:
+        host: "{{ .Release.Name }}:9443"
+    config:
+      policy_configurations:
+        jwtauth_v1:
+          keymanagers:
+            - {issuer: acp, name: acp, jwks: {remote: {uri: "http://acp:8000/auth/external/jwks.json", skipTlsVerify: false}}}'
+check "ports moved together" helm template acp "$chart" --set service.internalPort=9443 --set service.port=8000 -f "$work/ports.yaml" >/dev/null
+out="$(helm template other "$chart" 2>&1 || true)"
+check "another release without its key set is refused" grep -q 'jwks.remote.uri' <<<"$out"
 
 # --- the init Job writes only ACP's Secrets and the token --------
 init="$(doc "$other" Job other-init)"
@@ -138,19 +180,25 @@ check "init: admin" grep -q 'create other-admin generic' <<<"$init"
 check "init: secrets" grep -q 'create other-secrets generic' <<<"$init"
 
 # --- an own vhost needs the listener host ----------------------------------
-refuses "own vhost without the listener host" gateway.listener.host --set aiGateway.defaultGateway.vhost=https://gw.example.com
-own="$(helm template acp "$chart" --set aiGateway.defaultGateway.vhost=https://gw.example.com --set gateway.listener.host=gw.example.com)"
+refuses "own vhost without the listener host" gatewayhost --set aiGateway.defaultGateway.vhost=https://gw.example.com
+one_value vhost.yaml 'aigw:
+  gateway:
+    config:
+      policy_configurations:
+        mcpauth_v1: {gatewayhost: gw.example.com}'
+own="$(helm template acp "$chart" --set aiGateway.defaultGateway.vhost=https://gw.example.com -f "$work/vhost.yaml")"
 check "own vhost" grep -q 'default_gateway_vhost: https://gw.example.com' <<<"$own"
 check "own vhost: listener host" grep -q 'gatewayhost = "gw.example.com"' <<<"$own"
 
 # --- ACP's internal certificate ----------------------------------
-tls="$(helm template acp "$chart" --set internalTls.existingSecret=acp-int --set gateway.controlPlane.caSecret=acp-ca)"
+tls="$(helm template acp "$chart" --set internalTls.existingSecret=acp-int -f "$chart/ci/internal-ca-values.yaml")"
 dep="$(doc "$tls" Deployment acp)"
 check "internalTls: mounted" grep -q 'secretName: acp-int' <<<"$dep"
 check "internalTls: cert dir" grep -q 'value: /etc/acp-internal-tls' <<<"$(grep -A1 'name: INTERNAL_SERVER_CERT_DIR' <<<"$dep")"
 check "internalTls: cert.pem" grep -q 'path: cert.pem' <<<"$dep"
 check "internalTls: gateway verifies" test "$(cpskip "$tls")" = false
-check "internalTls: gateway trusts the CA" grep -q 'secretName: "acp-ca"' <<<"$(doc "$tls" Deployment acp-gateway-controller)"
+check "internalTls: gateway trusts the CA" grep -q 'secretName: acp-ca' <<<"$(doc "$tls" Deployment acp-aigw-controller)"
+check "internalTls: the runtime trusts the CA too" grep -q 'secretName: acp-ca' <<<"$(doc "$tls" Deployment acp-aigw-gateway-runtime)"
 none "internalTls off: no cert dir" "$(doc "$other" Deployment other)" INTERNAL_SERVER_CERT_DIR
 
 # --- the internal server behind an Ingress ---------------------------------
@@ -160,32 +208,42 @@ check "ingress.internal: backend" grep -q 'name: internal' <<<"$(doc "$ing" Ingr
 refuses "ingress.internal needs a host" ingress.internal.host --set ingress.internal.enabled=true
 
 # --- mode=gateway: the same chart runs one gateway for an ACP elsewhere ----
-gwmode=(--set mode=gateway
-	--set gateway.controlPlane.url=https://acp.example.com:9243
-	--set gateway.controlPlane.token.existingSecret=edge-token
-	--set gateway.acp.jwksUrl=https://acp.example.com/auth/external/jwks.json
-	--set gateway.listener.host=gw.example.com)
-edge="$(helm template edge "$chart" -n gateways "${gwmode[@]}")"
+edge="$(helm template gw "$chart" -n gw -f "$gwci")"
 check "gateway mode: rendered" test -n "$edge"
-none "gateway mode: no ACP" "$(names "$edge")" -E '^(Deployment|Service|ConfigMap|PersistentVolumeClaim|Job) edge(-config|-data|-init)?$'
-none "gateway mode: no init Job" "$(names "$edge")" -x 'Job edge-init'
-check "gateway mode: controller" grep -qx 'Deployment edge-gateway-controller' <<<"$(names "$edge")"
-check "gateway mode: runtime" grep -qx 'Deployment edge-gateway-runtime' <<<"$(names "$edge")"
-check "gateway mode: Secrets hook" grep -qx 'Job edge-gateway-secrets' <<<"$(names "$edge")"
-check "gateway mode: connects to the remote ACP" grep -qx '    host = "acp.example.com:9243"' <<<"$edge"
+none "gateway mode: no ACP" "$(names "$edge")" -E '^(Deployment|Service|ConfigMap|PersistentVolumeClaim|Job) gw(-config|-data|-init)?$'
+none "gateway mode: no init Job" "$(names "$edge")" -x 'Job gw-init'
+check "gateway mode: controller" grep -qx 'Deployment gw-aigw-controller' <<<"$(names "$edge")"
+check "gateway mode: runtime" grep -qx 'Deployment gw-aigw-gateway-runtime' <<<"$(names "$edge")"
+check "gateway mode: Secrets hook" grep -qx 'Job gw-gateway-secrets' <<<"$(names "$edge")"
+check "gateway mode: connects to the remote ACP" grep -qx '    host = "acp.acp.svc:9243"' <<<"$edge"
 check "gateway mode: verifies it" test "$(cpskip "$edge")" = false
+check "gateway mode: trusts the CA" grep -q 'secretName: acp-ca' <<<"$(doc "$edge" Deployment gw-aigw-controller)"
 check "full mode: the bundled hop skips verification" test "$(cpskip "$other")" = true
-refuses "gateway mode: needs the control plane URL" gateway.controlPlane.url --set mode=gateway \
-	--set gateway.controlPlane.token.existingSecret=t --set gateway.acp.jwksUrl=https://a/j
-refuses "gateway mode: needs the key set" gateway.acp.jwksUrl --set mode=gateway \
-	--set gateway.controlPlane.url=https://acp.example.com:9243 --set gateway.controlPlane.token.existingSecret=t
-refuses "gateway mode: needs a token" gateway.controlPlane.token --set mode=gateway \
-	--set gateway.controlPlane.url=https://acp.example.com:9243 --set gateway.acp.jwksUrl=https://a/j
-check "gateway mode: an explicit <release>-gateway-token Secret is fine" helm template edge "$chart" -n gateways \
-	--set mode=gateway --set gateway.controlPlane.url=https://acp.example.com:9243 \
-	--set gateway.controlPlane.token.existingSecret=edge-gateway-token --set gateway.acp.jwksUrl=https://a/j \
-	--set gateway.listener.host=gw.example.com
-refuses "gateway mode: needs the gateway" gateway.enabled "${gwmode[@]:2}" --set mode=gateway --set gateway.enabled=false
+one_value host.yaml 'aigw: {gateway: {controller: {controlPlane: {host: "{{ .Release.Name }}:9243"}}}}'
+one_value jwks.yaml 'aigw: {gateway: {config: {policy_configurations: {jwtauth_v1: {keymanagers: [{issuer: acp, name: acp, jwks: {remote: {uri: "http://acp:8080/auth/external/jwks.json", skipTlsVerify: false}}}]}}}}}'
+one_value token.yaml 'aigw: {gateway: {controller: {controlPlane: {token: {secretName: "{{ .Release.Name }}-gateway-token"}}}}}'
+one_value gwhost.yaml 'aigw: {gateway: {config: {policy_configurations: {mcpauth_v1: {gatewayhost: acp-aigw-gateway-runtime}}}}}'
+refuses_gw() { # refuses_gw <description> <text> <extra values file or --set args...>
+	local what="$1" want="$2" out
+	shift 2
+	if out="$(helm template gw "$chart" -n gw -f "$gwci" "$@" 2>&1)"; then
+		bad "$what: rendered"
+	elif [[ "$out" != *"$want"* ]]; then
+		bad "$what: the error does not name $want: $out"
+	else
+		ok
+	fi
+}
+refuses_gw "gateway mode: needs the control plane host" controlPlane.host -f "$work/host.yaml"
+refuses_gw "gateway mode: needs the key set" keymanagers -f "$work/jwks.yaml"
+refuses_gw "gateway mode: needs a token" controlPlane.token -f "$work/token.yaml"
+refuses_gw "gateway mode: needs the listener host" gatewayhost -f "$work/gwhost.yaml"
+refuses_gw "gateway mode: verifies ACP's certificate" insecure_skip_verify --set aigw.gateway.config.controller.controlplane.insecure_skip_verify=true
+refuses_gw "gateway mode: needs the gateway" aigw.enabled --set aigw.enabled=false
+refuses_gw "gateway mode: no console Ingress" ingress.enabled --set ingress.enabled=true
+check "gateway mode: an inline registration token is fine" helm template gw "$chart" -n gw -f "$gwci" -f "$work/token.yaml" --set aigw.registrationToken=t >/dev/null
+check "gateway mode: an explicit <release>-gateway-token Secret is fine" helm template gw "$chart" -n gw -f "$gwci" \
+	--set 'aigw.gateway.controller.controlPlane.token.secretName=gw-gateway-token' >/dev/null
 refuses "unknown mode" mode --set mode=nope
 
 echo "test-acp-chart: $pass passed, $fail failed"

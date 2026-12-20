@@ -17,10 +17,11 @@ keywords:
   - llm
 dependencies:
   # The bundled AI Gateway, registered as the AI Gateway module's default
-  # gateway; gateway.enabled=false leaves it out once your own gateways connect.
-  # The AI Gateway chart beside this one (deployments/helm/gateway), at the
-  # same version: the release stamps both.
-  - name: gateway
-    version: 0.0.0-dev
-    repository: file://../gateway
-    condition: gateway.enabled
+  # gateway: the AI gateway chart api-platform publishes, pinned to one
+  # release. aigw.enabled=false leaves it out once your own gateways connect.
+  # Its own settings are the nested ones, aigw.gateway.* (README.md).
+  - name: ai-gateway
+    version: 2.0.0-alpha
+    repository: oci://ghcr.io/wso2/api-platform/helm-charts
+    alias: aigw
+    condition: aigw.enabled

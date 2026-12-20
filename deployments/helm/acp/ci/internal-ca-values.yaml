@@ -1,0 +1,28 @@
+# The bundled gateway verifies ACP's internal certificate, signed by the CA in
+# the Secret acp-ca (key ca.crt): the controller for its connection to ACP, the
+# runtime for the key set it fetches. Used with internalTls.existingSecret, by
+# the Helm smoke and the chart tests.
+aigw:
+  gateway:
+    config:
+      controller:
+        controlplane:
+          insecure_skip_verify: false
+    controller:
+      deployment: &ca
+        extraEnv:
+          - name: SSL_CERT_DIR
+            value: /etc/ssl/certs:/etc/gateway/controlplane-ca
+        extraVolumes:
+          - name: controlplane-ca
+            secret:
+              secretName: acp-ca
+              items:
+                - key: ca.crt
+                  path: ca.crt
+        extraVolumeMounts:
+          - name: controlplane-ca
+            mountPath: /etc/gateway/controlplane-ca
+            readOnly: true
+    gatewayRuntime:
+      deployment: *ca

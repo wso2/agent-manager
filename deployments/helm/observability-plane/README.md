@@ -201,10 +201,10 @@ Evaluation runners score monitor runs: each asks observability-controller for a 
 
    ```bash
    helm upgrade acp <chart> -n acp --reuse-values \
-     --set aiGateway.defaultGateway.vhost=http://acp-gateway-runtime.acp.svc:8080 \
-     --set gateway.listener.host=acp-gateway-runtime.acp.svc
+     --set aiGateway.defaultGateway.vhost=http://acp-aigw-gateway-runtime.acp.svc:8080 \
+     --set aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost=acp-aigw-gateway-runtime.acp.svc
    helm upgrade observability-plane <chart> -n observability --reuse-values \
-     --set config.controller.judge_hosts=acp-gateway-runtime.acp.svc:8080
+     --set config.controller.judge_hosts=acp-aigw-gateway-runtime.acp.svc:8080
    ```
 
 What the chart runs, and where it differs from Compose:

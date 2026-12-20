@@ -99,7 +99,7 @@ fi
 acp_args=(upgrade --install "$ACP_RELEASE" "$ACP_CHART" -n "$ACP_NS" --create-namespace
     -f deployments/helm/acp/ci/default-values.yaml
     --set "publicUrl=http://localhost:$API_PORT"
-    --set internalTls.existingSecret=acp-int --set gateway.controlPlane.caSecret=acp-ca
+    --set internalTls.existingSecret=acp-int -f deployments/helm/acp/ci/internal-ca-values.yaml
     --set modules.observability.enabled=true
     --set "modules.observability.otlpEndpoint=http://localhost:$OTLP_PORT"
     --set "modules.observability.controllerUrl=http://localhost:$CONTROLLER_PORT"

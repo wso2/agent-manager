@@ -14,12 +14,14 @@
 # specific language governing permissions and limitations
 # under the License.
 
-# Watches ghcr.io for a newer AI Gateway image tag than
-# deployments/gateway-version and opens a pull request that moves every file
-# that runs the gateway to it (.github/scripts/stamp-gateway-version.sh). The
-# pull request's checks run the Helm and Compose smokes against the new tag;
-# its author still reads the gateway's changes and adapts the gateway chart and
-# the Compose gateway's config to them in the same pull request.
+# Watches ghcr.io for a newer AI Gateway release than deployments/gateway-version
+# (the ai-gateway chart and the ai-gateway-controller and ai-gateway-runtime
+# images api-platform publishes at one version) and opens a pull request that
+# moves every file that runs the gateway to it
+# (.github/scripts/stamp-gateway-version.sh). The pull request's checks run the
+# Helm and Compose smokes against the new release; its author still reads the
+# gateway's changes and adapts the product chart's gateway settings and the
+# Compose gateway's config to them in the same pull request.
 #
 # Scheduled runs use the default branch's copy of this file; run it by hand
 # (workflow_dispatch) against another branch. A pull request opened with the
@@ -33,7 +35,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Move to this tag instead of the newest on ghcr.io
+        description: Move to this release instead of the newest on ghcr.io
         required: false
         default: ''
         type: string
@@ -48,36 +50,38 @@ concurrency:
 
 jobs:
   watch:
-    name: Check for a newer gateway image
+    name: Check for a newer gateway release
     runs-on: ubuntu-latest
     if: github.repository == 'wso2/agent-manager'
     steps:
       - uses: actions/checkout@v6
 
-      - name: Find the newest gateway tag
+      - name: Find the newest gateway release
         id: find
         env:
           FORCE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           current="$(tr -d '[:space:]' < deployments/gateway-version)"
-          # tags <image>: the image's release tags (YYYY.MM.DD, or with a
-          # -rN re-release suffix), from the registry's anonymous pull token.
+          # tags <repository>: the release versions (1.2.3, or 1.2.3-alpha), from
+          # the registry's anonymous pull token, oldest first. A pre-release
+          # sorts before its release: "~" does that for sort -V.
           tags() {
             local repo="wso2/api-platform/$1" token
             token="$(curl -fsSL "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r .token)"
             curl -fsSL -H "Authorization: Bearer $token" "https://ghcr.io/v2/${repo}/tags/list?n=1000" |
-              jq -r '.tags[]' | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(-r[0-9]+)?$' | sort -V
+              jq -r '.tags[]' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' | sed 's/-/~/' | sort -V | sed 's/~/-/'
           }
+          newest_of() { sed 's/-/~/' | sort -V | tail -n1 | sed 's/~/-/'; }
           if [ -n "$FORCE_TAG" ]; then
             latest="$FORCE_TAG"
           else
-            # Only a tag both images have.
-            latest="$(comm -12 <(tags gateway-controller) <(tags gateway-runtime) | sort -V | tail -n1)"
+            # Only a release the chart and both images have.
+            latest="$(comm -12 <(tags ai-gateway-controller | sort) <(tags ai-gateway-runtime | sort) | comm -12 - <(tags helm-charts/ai-gateway | sort) | newest_of)"
           fi
-          [ -n "$latest" ] || { echo "::error::no gateway tag found on ghcr.io"; exit 1; }
+          [ -n "$latest" ] || { echo "::error::no gateway release found on ghcr.io"; exit 1; }
           newer=no
-          if [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n1)" = "$latest" ]; then
+          if [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | newest_of)" = "$latest" ]; then
             newer=yes
           fi
           echo "current $current, newest $latest, newer: $newer"
@@ -107,12 +111,12 @@ jobs:
             --title "Move the AI Gateway to ${LATEST}" \
             --body "$(cat <<EOF
           ## Purpose
-          A newer AI Gateway image is on ghcr.io: \`${LATEST}\` (this branch runs \`${CURRENT}\`).
+          A newer AI Gateway release is on ghcr.io: \`${LATEST}\` (this branch runs \`${CURRENT}\`).
 
           ## Approach
           Moves every file that runs the gateway to \`${LATEST}\` (\`.github/scripts/stamp-gateway-version.sh\`). Before merging, read what changed in the gateway between the two tags (api-platform's release notes, and the gateway's config schema at \`${LATEST}\`) and adapt in this pull request:
 
-          - \`deployments/helm/gateway/templates/config.yaml\`, the chart's \`values.yaml\` and its probes;
+          - \`deployments/helm/acp/values.yaml\`, its \`aigw\` block (the gateway's settings, as the published chart has them);
           - \`deployments/compose/gateway/config.toml.tmpl\`.
 
           ## Automation tests

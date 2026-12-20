@@ -47,9 +47,6 @@ INTERNAL_PORT="${INTERNAL_PORT:-9243}"
 VALUES="deployments/helm/acp/ci/default-values.yaml"
 # Helm's wait for the release, in seconds: the chart's acp-init Job has the same deadline.
 HELM_TIMEOUT=600
-# The bundled gateway's base name, read from its controller Deployment once
-# installed (a long release name or gateway.fullnameOverride changes it).
-GATEWAY=""
 SMOKE="deployments/compose/scripts/smoke.sh"
 REMOTE_GATEWAY="${REMOTE_GATEWAY:-1}"
 GATEWAY_NAMESPACE="${GATEWAY_NAMESPACE:-gw}"
@@ -96,7 +93,7 @@ helm_args=(upgrade --install "$RELEASE" "$CHART" -n "$NAMESPACE" --create-namesp
 if [ "$REMOTE_GATEWAY" = 1 ]; then
     # ACP serves the test CA's certificate; the bundled gateway
     # verifies it with the CA.
-    helm_args+=(--set internalTls.existingSecret=acp-int --set gateway.controlPlane.caSecret=acp-ca)
+    helm_args+=(--set internalTls.existingSecret=acp-int -f deployments/helm/acp/ci/internal-ca-values.yaml)
 fi
 helm_args+=(${EXTRA[@]+"${EXTRA[@]}"})
 
@@ -182,7 +179,7 @@ remote_gateways() {
     token="$(api_token)"
     for gw in "${REMOTES[@]}"; do
         if ! kubectl -n "$GATEWAY_NAMESPACE" get secret "$gw-token" >/dev/null 2>&1; then
-            code="$(jq -n --arg n "$gw" --arg e "http://$gw-gateway-runtime.$GATEWAY_NAMESPACE.svc:8080" \
+            code="$(jq -n --arg n "$gw" --arg e "http://$gw-aigw-gateway-runtime.$GATEWAY_NAMESPACE.svc:8080" \
                 '{apiVersion: "acp.choreolabs.com/v1", kind: "Gateway", metadata: {name: $n}, spec: {displayName: $n, endpoint: $e}}' |
                 curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$API_PORT/api/v2/gateways" \
                     -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d @-)"
@@ -193,14 +190,31 @@ remote_gateways() {
             [ -s "$certs/$gw-token" ] || { echo "no token for gateway $gw" >&2; return 1; }
             kubectl -n "$GATEWAY_NAMESPACE" create secret generic "$gw-token" --from-file=token="$certs/$gw-token" >/dev/null
         fi
+        cat >"$certs/$gw-values.yaml" <<EOF
+mode: gateway
+aigw:
+  gateway:
+    controller:
+      controlPlane:
+        host: $RELEASE.$NAMESPACE.svc:9243
+        token:
+          secretName: $gw-token
+    config:
+      policy_configurations:
+        jwtauth_v1:
+          keymanagers:
+            - issuer: acp
+              name: acp
+              jwks:
+                remote:
+                  uri: http://$RELEASE.$NAMESPACE.svc:8080/auth/external/jwks.json
+                  skipTlsVerify: false
+        mcpauth_v1:
+          gatewayhost: $gw-aigw-gateway-runtime.$GATEWAY_NAMESPACE.svc
+EOF
         # shellcheck disable=SC2086 # EXTRA_GATEWAY_ARGS is a list of arguments
         helm upgrade --install "$gw" "$CHART" -n "$GATEWAY_NAMESPACE" ${VERSION:+--version "$VERSION"} \
-            --set mode=gateway \
-            --set "gateway.controlPlane.url=https://$RELEASE.$NAMESPACE.svc:9243" \
-            --set "gateway.controlPlane.token.existingSecret=$gw-token" \
-            --set gateway.controlPlane.caSecret=acp-ca \
-            --set "gateway.acp.jwksUrl=http://$RELEASE.$NAMESPACE.svc:8080/auth/external/jwks.json" \
-            --set "gateway.listener.host=$gw-gateway-runtime.$GATEWAY_NAMESPACE.svc" \
+            -f deployments/helm/acp/ci/internal-ca-values.yaml -f "$certs/$gw-values.yaml" \
             ${EXTRA_GATEWAY_ARGS:-} --wait --timeout 5m
     done
 }
@@ -224,7 +238,7 @@ remotes_active() {
             echo "FAIL gateway $gw is $state, not ACTIVE" >&2
             return 1
         fi
-        toml="$(kubectl -n "$GATEWAY_NAMESPACE" get configmap "$gw-gateway-config" -o jsonpath='{.data.config\.toml}')"
+        toml="$(kubectl -n "$GATEWAY_NAMESPACE" get configmap "$gw-aigw-config" -o jsonpath='{.data.config\.toml}')"
         # [controller.controlplane]'s own setting, and every key set fetch.
         if [ "$(awk '/^ *\[/{s=($0 ~ /^ *\[controller\.controlplane\]$/)} s && /^ *insecure_skip_verify = /{print $3}' <<<"$toml")" != false ] ||
             grep -q 'skipTlsVerify = true' <<<"$toml"; then
@@ -235,7 +249,7 @@ remotes_active() {
         # Its runtime answers a request (an unknown route: the router's 404).
         code="$(kubectl -n "$GATEWAY_NAMESPACE" run "probe-$gw" --rm -i --restart=Never --quiet \
             --image=docker.io/alpine/k8s:1.33.4 --command -- \
-            curl -s -o /dev/null -w '%{http_code}' "http://$gw-gateway-runtime:8080/helm-smoke-unknown" 2>/dev/null || true)"
+            curl -s -o /dev/null -w '%{http_code}' "http://$gw-aigw-gateway-runtime:8080/helm-smoke-unknown" 2>/dev/null || true)"
         # kubectl run -i may print the pod's output twice: the first status counts.
         code="${code:0:3}"
         case "$code" in
@@ -276,12 +290,8 @@ smoke() {
 # its uid, version and data.
 secrets_state() {
     local gw
-    [ -n "$GATEWAY" ] || GATEWAY="$(kubectl -n "$NAMESPACE" get deployment \
-        -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=controller" \
-        -o jsonpath='{.items[0].metadata.name}')"
-    GATEWAY="${GATEWAY%-controller}"
     kubectl -n "$NAMESPACE" get secret "$RELEASE-secrets" "$RELEASE-admin" "$RELEASE-gateway-token" \
-        "$GATEWAY-encryption-key" "$GATEWAY-listener-tls" -o json |
+        "$RELEASE-gateway-encryption-key" "$RELEASE-gateway-listener-tls" -o json |
         jq -r '.items[] | "\(.metadata.name) \(.metadata.uid) \(.metadata.resourceVersion) \(.data | tostring | @base64)"'
     if [ "$REMOTE_GATEWAY" = 1 ]; then
         for gw in "${REMOTES[@]}"; do
