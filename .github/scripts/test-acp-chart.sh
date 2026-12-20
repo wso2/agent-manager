@@ -151,13 +151,16 @@ ctl_image() { first_image "$(doc "$1" Deployment acp-aigw-controller)"; }
 check "hook image: the controller's" test "$(hook_image "$dflt")" = "$(ctl_image "$dflt")"
 none "hook: no pull Secret without a subscription" "$(doc "$dflt" Job acp-gateway-secrets)" -e imagePullSecrets -e registry.wso2.com
 sub="$(helm template acp "$chart" --set aigw.wso2.subscription.imagePullSecret=wso2-creds)"
-check "subscription: the controller image is the WSO2 registry's" test "$(ctl_image "$sub")" = 'registry.wso2.com/wso2-api-platform/gateway-controller:latest'
+dimg="$(ctl_image "$dflt")" # <repository>:<tag>, the chart's default
+dtag="${dimg##*:}"
+drepo="${dimg%:*}"
+check "subscription: the controller image is the WSO2 registry's" test "$(ctl_image "$sub")" = "registry.wso2.com/wso2-api-platform/${drepo##*/}:$dtag"
 check "subscription: the hook's controller image is the same" test "$(hook_image "$sub")" = "$(ctl_image "$sub")"
 check "subscription: the hook pulls with the subscription Secret" grep -q 'name: wso2-creds' <<<"$(doc "$sub" Job acp-gateway-secrets)"
 # A repository of your own is used as it is, by the chart and by the hook.
-for repo in registry.example.com/gw/controller ghcr.io/wso2/api-platform/gateway-controller-custom; do
+for repo in registry.example.com/gw/controller "$drepo-custom"; do
 	own="$(helm template acp "$chart" --set aigw.wso2.subscription.imagePullSecret=wso2-creds --set "aigw.gateway.controller.image.repository=$repo")"
-	check "subscription: $repo is used as it is" test "$(ctl_image "$own")" = "$repo:latest"
+	check "subscription: $repo is used as it is" test "$(ctl_image "$own")" = "$repo:$dtag"
 	check "subscription: the hook uses $repo too" test "$(hook_image "$own")" = "$(ctl_image "$own")"
 done
 
