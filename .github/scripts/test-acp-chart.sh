@@ -333,6 +333,20 @@ check "mode full: this release's Service by its cluster.local name is still unve
 	--set aigw.gateway.controller.controlPlane.host=acp.acp.svc.cluster.local:9243 >/dev/null
 refuses "mode full: a host that only starts with this release's full Service name is verified" insecure_skip_verify -n acp \
 	--set aigw.gateway.controller.controlPlane.host=acp.acp.svc.example.com:9243
+# In mode full the init Job writes <release>-gateway-token and the hook looks for the name the gateway reads: any other name
+# would leave the hook waiting for a Secret nobody writes. (The default of release acp is named with the other defaults.)
+refuses "mode full: a token Secret the init Job does not write is refused" acp-gateway-token \
+	--set aigw.gateway.controller.controlPlane.token.secretName=mine
+if out="$(render other --namespace ns --set aigw.gateway.controller.controlPlane.token.secretName=mine 2>&1)"; then
+	bad "mode full: another release: a token Secret the init Job does not write: rendered"
+else
+	ok
+fi
+check "mode full: another release: the refusal names the Secret the init Job writes" grep -q -F 'other-gateway-token' <<<"$out"
+check "mode full: the bundled gateway off: the token Secret name is not checked" helm template acp "$chart" \
+	--set aigw.enabled=false --set aigw.gateway.controller.controlPlane.token.secretName=mine >/dev/null
+check "gateway mode: any token Secret name is fine" helm template gw "$chart" -n gw -f "$gwci" \
+	--set aigw.gateway.controller.controlPlane.token.secretName=edge-token >/dev/null
 refuses "unknown mode" mode --set mode=nope
 # NOTES.txt is not part of helm template; a client-side dry run prints it without a cluster.
 notes="$(KUBECONFIG=/nonexistent helm install gw "$chart" -n gw -f "$gwci" --dry-run=client 2>&1)"

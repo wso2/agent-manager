@@ -266,6 +266,16 @@ unverified connection) are wrong.
 {{- if and (eq .Values.mode "full") .Values.aigw.registrationToken -}}
 {{- fail "aigw.registrationToken is for mode gateway: in mode full the init Job writes the gateway's token Secret. Leave it empty." -}}
 {{- end -}}
+{{- if and (eq .Values.mode "full") .Values.aigw.enabled -}}
+{{- /* The init Job writes <release>-gateway-token and the Secrets hook looks for the name the
+       gateway reads. The default of release acp is named with the other defaults, by
+       acp.checkReleaseNames. */ -}}
+{{- $token := toString .Values.aigw.gateway.controller.controlPlane.token.secretName -}}
+{{- $written := printf "%s-gateway-token" (include "acp.name" .) -}}
+{{- if and (ne $token $written) (ne $token "acp-gateway-token") -}}
+{{- fail (printf "aigw.gateway.controller.controlPlane.token.secretName is %q, but in mode full the init Job writes the gateway's token to %s and the gateway has to read that one: set it to %s." $token $written $written) -}}
+{{- end -}}
+{{- end -}}
 {{- if eq .Values.mode "gateway" -}}
 {{- if not .Values.aigw.enabled -}}
 {{- fail "aigw.enabled is false but mode is gateway: a gateway-mode release installs only the gateway." -}}

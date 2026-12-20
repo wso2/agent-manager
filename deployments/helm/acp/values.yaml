@@ -226,8 +226,9 @@ aigw:
         host: "acp:9243"
         token:
           source: file
-          # Mode full: the init Job's Secret (release name). Mode gateway: a Secret
-          # holding the token from the console, or set aigw.registrationToken.
+          # Mode full: the init Job's Secret, <release>-gateway-token (release
+          # name); another name is refused. Mode gateway: a Secret holding the
+          # token from the console, or set aigw.registrationToken.
           secretName: acp-gateway-token
           key: token
       # The listener certificate: the Secret the install writes (self-signed for
