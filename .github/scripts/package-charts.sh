@@ -20,9 +20,9 @@
 # published ai-gateway chart at the version deployments/gateway-version pins,
 # and beside it the observability data plane's chart
 # (deployments/helm/observability-plane) at that version, where the tree has
-# it. The gateway chart is not published from here: mode gateway of the product
-# chart runs a gateway of your own. The release, the promotion and the Helm
-# smoke all package with it, so what is smoked is what is pushed.
+# it. The gateway chart is not published on its own: mode gateway of the
+# product chart runs a gateway of your own. The release, the promotion and
+# the Helm smoke all package with it, so what is smoked is what is pushed.
 #
 # Usage: package-charts.sh <version> <out-dir>   (run from the repo root)
 set -euo pipefail

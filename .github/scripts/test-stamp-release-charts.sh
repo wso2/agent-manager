@@ -66,8 +66,8 @@ check "bundle's scanner image pinned" \
 
 bash .github/scripts/package-charts.sh "$version" out >/dev/null
 check "product package" test -f "out/acp-$version.tgz"
-# The published gateway chart ships only inside the product chart; the
-# observability data plane's chart beside it.
+# The gateway chart ships only inside the product chart; the observability
+# data plane's chart beside it.
 check "the product and observability charts are packaged" test "$(ls out | tr '\n' ' ')" = "acp-$version.tgz observability-plane-$version.tgz "
 if [ -f "out/acp-$version.tgz" ]; then
 	check "product package bundles the gateway chart at the pinned release" \

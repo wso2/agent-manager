@@ -14,14 +14,13 @@
 # specific language governing permissions and limitations
 # under the License.
 
-# Watches ghcr.io for a newer AI Gateway release than deployments/gateway-version
-# (the ai-gateway chart and the ai-gateway-controller and ai-gateway-runtime
-# images api-platform publishes at one version) and opens a pull request that
-# moves every file that runs the gateway to it
-# (.github/scripts/stamp-gateway-version.sh). The pull request's checks run the
-# Helm and Compose smokes against the new release; its author still reads the
-# gateway's changes and adapts the product chart's gateway settings and the
-# Compose gateway's config to them in the same pull request.
+# Watches ghcr.io for a newer AI Gateway image tag than
+# deployments/gateway-version and opens a pull request that moves every file
+# that runs the gateway to it (.github/scripts/stamp-gateway-version.sh). The
+# pull request's checks run the Helm and Compose smokes against the new tag;
+# its author still reads the gateway's changes and adapts the product chart's
+# gateway settings and the Compose gateway's config to them in the same pull
+# request.
 #
 # Scheduled runs use the default branch's copy of this file; run it by hand
 # (workflow_dispatch) against another branch. A pull request opened with the
@@ -35,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Move to this release instead of the newest on ghcr.io
+        description: Move to this tag instead of the newest on ghcr.io
         required: false
         default: ''
         type: string
@@ -50,13 +49,13 @@ concurrency:
 
 jobs:
   watch:
-    name: Check for a newer gateway release
+    name: Check for a newer gateway image
     runs-on: ubuntu-latest
     if: github.repository == 'wso2/agent-manager'
     steps:
       - uses: actions/checkout@v6
 
-      - name: Find the newest gateway release
+      - name: Find the newest gateway tag
         id: find
         env:
           FORCE_TAG: ${{ inputs.tag }}

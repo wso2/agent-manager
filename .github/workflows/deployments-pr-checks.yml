@@ -58,7 +58,7 @@ jobs:
         with:
           version: v4.0.5
 
-      - name: Check every file runs the same gateway release
+      - name: Check every file runs the same gateway tag
         run: bash .github/scripts/check-gateway-version.sh
         shell: bash
 

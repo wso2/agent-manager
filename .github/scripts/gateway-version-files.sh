@@ -15,14 +15,12 @@
 # specific language governing permissions and limitations
 # under the License.
 
-# gateway-version-files.sh — where the AI Gateway release version is written,
-# for stamp-gateway-version.sh and check-gateway-version.sh. Sourced, not run.
+# gateway-version-files.sh — where the AI Gateway image tag is written, for
+# stamp-gateway-version.sh and check-gateway-version.sh. Sourced, not run.
 #
-# deployments/gateway-version holds the version of the AI gateway release that
-# api-platform publishes: the ai-gateway chart (the product chart's dependency)
-# and the ai-gateway-controller and ai-gateway-runtime images share it. Each
-# function below prints the versions one file holds (gateway_tags <file>), or
-# writes a version into it (set_gateway_tag <file> <version>).
+# deployments/gateway-version holds the tag; each function below prints the
+# tags one file holds (gateway_tags <file>), or writes a tag into it
+# (set_gateway_tag <file> <tag>).
 
 # shellcheck disable=SC2034 # used by the scripts that source this file
 GATEWAY_VERSION_FILE="deployments/gateway-version"
@@ -34,7 +32,7 @@ GATEWAY_TAG_FILES=(
     deployments/compose/gateway-standalone/.env.example
 )
 
-# gateway_tags <file>: the versions the file holds, one per line.
+# gateway_tags <file>: the tags the file holds, one per line.
 gateway_tags() {
     case "$1" in
     */helm/acp/Chart.yaml)
@@ -45,7 +43,7 @@ gateway_tags() {
     esac
 }
 
-# set_gateway_tag <file> <version>: writes the version into the file.
+# set_gateway_tag <file> <tag>: writes the tag into the file.
 set_gateway_tag() {
     local f="$1" tag="$2" tmp
     tmp="$(mktemp)"
