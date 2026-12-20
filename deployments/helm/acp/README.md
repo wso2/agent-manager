@@ -36,7 +36,7 @@ helm install acp deployments/helm/acp -n acp --create-namespace --set image.repo
 | Deployment `acp`, Service `acp`, PVC `acp-data` | ACP: the API and the console on port 8080 and the internal server on 9243 (TLS, with a certificate it generates or `internalTls`'s). On its first start it migrates the database and generates its encryption key and signing keys on the volume. |
 | ConfigMap `acp-config` | `config.yaml`, ACP's settings, rendered from the values below. A change restarts the pod. |
 | The `aigw` dependency | The `gateway` chart api-platform publishes (`oci://ghcr.io/wso2/api-platform/helm-charts`), at the version `Chart.yaml` pins, with its images at the tag `deployments/gateway-version` pins, as it is: its controller connects to `acp:9243` with the registration token, and its runtime serves agents' traffic. Its settings are `aigw.gateway.*` (see "The gateway's settings"). ACP registers it as the default gateway on startup. |
-| Job `acp-gateway-secrets` (a pre-install and pre-upgrade hook) | Writes the gateway's encryption key and listener certificate if they are missing, and the registration token when you give one (`aigw.registrationToken`). It runs openssl in the gateway's controller image, pulled the way the gateway pulls it: with `aigw.wso2.subscription.imagePullSecret` from the WSO2 registry, and with `aigw.imagePullSecrets`. |
+| Job `acp-gateway-secrets` (a pre-install and pre-upgrade hook) | Writes the gateway's encryption key and listener certificate if they are missing, and checks that the registration token's Secret is there (the init Job writes it in mode `full`; in mode `gateway` you do). It runs openssl in the gateway's controller image, pulled the way the gateway pulls it: with `aigw.wso2.subscription.imagePullSecret` from the WSO2 registry, and with `aigw.imagePullSecrets`. |
 
 Secrets:
 
@@ -101,7 +101,6 @@ Operators sign in with file sign-in (`auth.mode: file`): ACP keeps the accounts 
 | `mode` | `full` | `full`: ACP with the bundled gateway. `gateway`: only a gateway of your own, for an ACP elsewhere (see below); every setting but `aigw.*` is then unused, and `ingress.enabled` is refused. |
 | `aigw.enabled` | `true` | The bundled gateway. |
 | `aigw.nameOverride` | `aigw` | The gateway's base name: its objects are `<release>-aigw-controller`, `<release>-aigw-gateway-runtime` and so on. A release name must not contain it. |
-| `aigw.registrationToken` | `""` | Mode `gateway`: the token the console shows, written into the Secret `aigw.gateway.controller.controlPlane.token.secretName` names. Or give that Secret yourself. |
 | `aigw.secretsJob.image`, `.resources` | `alpine/k8s` | The gateway Secrets hook's kubectl step. |
 | `aigw.gateway.*` | see `values.yaml` | The published chart's values, as its own README lists them. The defaults here fit release `acp` (see "The gateway's settings"). |
 
@@ -112,7 +111,7 @@ The gateway is the published chart, unmodified, so its settings are its own, und
 Three things to know:
 
 - **Release name.** The defaults are for release `acp`; the gateway chart renders no template, so they are plain names. Another release name needs six settings to match, in a values file: `aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost` (`<release>-aigw-gateway-runtime`); ACP's entry in `aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers`; and, under `aigw.gateway.controller`, `controlPlane.host` (`<release>:9243`), `controlPlane.token.secretName` (`<release>-gateway-token`), `tls.secret.name` (`<release>-gateway-listener-tls`) and `encryptionKeys.secretName` (`<release>-gateway-encryption-key`), so that two releases in a namespace never share a Secret. A list replaces the default, so give ACP's whole entry, not `--set ...keymanagers[0].jwks.remote.uri`, which drops its issuer and name: `{issuer: acp, name: acp, jwks: {remote: {uri: http://<release>:8080/auth/external/jwks.json, skipTlsVerify: false}}}`. The install stops and names them. In mode `gateway` the host and the token are yours to set anyway. The release name must not contain `aigw`, and is at most 42 characters.
-- **A changed registration token** (mode `gateway`, `aigw.registrationToken`) reaches the controller when it restarts: `kubectl -n <namespace> rollout restart deployment/<release>-aigw-controller`.
+- **A new registration token** (mode `gateway`: the Secret you wrote it to) reaches the controller when it restarts: `kubectl -n <namespace> rollout restart deployment/<release>-aigw-controller`.
 - **ThunderID.** Add its key manager to `jwtauth_v1.keymanagers`, beside ACP's. A list replaces the default, so repeat ACP's entry and add `{issuer: <ThunderID issuer>, name: ThunderKeyManager, jwks: {remote: {uri: <its key set URL>, skipTlsVerify: false}}}`.
 
 ## Bring your own gateway
@@ -156,7 +155,7 @@ aigw:
           gatewayhost: edge-aigw-gateway-runtime.gateways.svc
 ```
 
-In mode `gateway` the chart installs only the gateway, and refuses a release that still points at an ACP of its own: it needs `controlPlane.host`, its own token Secret, `controlPlane.token.secretName`, which you create or `aigw.registrationToken` fills, the key set URL and the listener host above, `insecure_skip_verify: false`, and, for a release not named `acp`, its own `tls.secret.name` and `encryptionKeys.secretName` (named for the release, as above). The CA is for the controller (its connection to ACP) and the runtime (the key set it fetches); leave it out for a publicly trusted certificate. Once yours are connected, `--set aigw.enabled=false` leaves the bundled one out. The AI Gateway module stays on, and no default gateway is registered.
+In mode `gateway` the chart installs only the gateway, and refuses a release that still points at an ACP of its own: it needs `controlPlane.host`, its own token Secret, `controlPlane.token.secretName`, the Secret you create, the key set URL and the listener host above, `insecure_skip_verify: false`, and, for a release not named `acp`, its own `tls.secret.name` and `encryptionKeys.secretName` (named for the release, as above). The CA is for the controller (its connection to ACP) and the runtime (the key set it fetches); leave it out for a publicly trusted certificate. Once yours are connected, `--set aigw.enabled=false` leaves the bundled one out. The AI Gateway module stays on, and no default gateway is registered.
 
 ### Gateways outside the cluster
 

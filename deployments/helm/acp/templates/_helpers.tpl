@@ -279,9 +279,6 @@ unverified connection) are wrong.
 {{- if not (has .Values.mode (list "full" "gateway")) -}}
 {{- fail (printf "mode is %q: set full (ACP with the bundled gateway) or gateway (one gateway for an ACP elsewhere)." (toString .Values.mode)) -}}
 {{- end -}}
-{{- if and (eq .Values.mode "full") .Values.aigw.registrationToken -}}
-{{- fail "aigw.registrationToken is for mode gateway: in mode full the init Job writes the gateway's token Secret. Leave it empty." -}}
-{{- end -}}
 {{- if and (eq .Values.mode "full") .Values.aigw.enabled -}}
 {{- /* The init Job writes <release>-gateway-token and the Secrets hook looks for the name the
        gateway reads. The default of release acp is named with the other defaults, by
@@ -309,10 +306,9 @@ unverified connection) are wrong.
 {{- if eq (include "acp.gatewayHost" .) "acp-aigw-gateway-runtime" -}}
 {{- fail "aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost is required in mode gateway: the host name agents call the gateway at." -}}
 {{- end -}}
-{{- /* Still the default, the init Job's Secret of release acp: a token held there is
-       its token, and an inline one would be written over it. */ -}}
+{{- /* Still the default, the init Job's Secret of release acp: name the Secret you made. */ -}}
 {{- if eq (toString $c.controlPlane.token.secretName) "acp-gateway-token" -}}
-{{- fail "aigw.gateway.controller.controlPlane.token.secretName is required in mode gateway: the Secret that holds the token from the console, or that aigw.registrationToken is written to. Not acp-gateway-token, the bundled gateway's." -}}
+{{- fail "aigw.gateway.controller.controlPlane.token.secretName is required in mode gateway: the Secret that holds the token from the console. Not acp-gateway-token, the bundled gateway's." -}}
 {{- end -}}
 {{- /* A gateway connecting anywhere but this release's own Service verifies. */ -}}
 {{- if dig "controller" "controlplane" "insecure_skip_verify" false .Values.aigw.gateway.config -}}

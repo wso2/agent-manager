@@ -198,10 +198,6 @@ aigw:
   # The gateway's objects are named <release>-aigw-controller,
   # <release>-aigw-gateway-runtime and so on. A release name must not contain it.
   nameOverride: aigw
-  # Mode gateway: the registration token from the console, written into the
-  # Secret named by aigw.gateway.controller.controlPlane.token.secretName. Leave
-  # it empty to create that Secret yourself (key: token).
-  registrationToken: ""
   # The install's hook that writes the gateway's Secrets: openssl runs in the
   # controller image (aigw.gateway.controller.image), kubectl in this one.
   secretsJob:
@@ -227,8 +223,8 @@ aigw:
         token:
           source: file
           # Mode full: the init Job's Secret, <release>-gateway-token (release
-          # name); another name is refused. Mode gateway: a Secret holding the
-          # token from the console, or set aigw.registrationToken.
+          # name); another name is refused. Mode gateway: the Secret you create
+          # with the token from the console (key: token).
           secretName: acp-gateway-token
           key: token
       # The listener certificate: the Secret the install writes (self-signed for

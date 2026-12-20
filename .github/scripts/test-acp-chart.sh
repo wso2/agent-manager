@@ -328,17 +328,18 @@ refuses_gw "gateway mode: the default listener host is refused under another aig
 refuses_gw "gateway mode: verifies ACP's certificate" insecure_skip_verify --set aigw.gateway.config.controller.controlplane.insecure_skip_verify=true
 refuses_gw "gateway mode: needs the gateway" aigw.enabled --set aigw.enabled=false
 refuses_gw "gateway mode: no console Ingress" ingress.enabled --set ingress.enabled=true
-# The default Secret name is the bundled gateway's: an inline token written there would replace its token.
-refuses_gw "gateway mode: an inline registration token is not written to the default token Secret" controlPlane.token.secretName -f "$work/token.yaml" --set aigw.registrationToken=t
-check "gateway mode: an inline registration token with the release's own Secret name is fine" helm template gw "$chart" -n gw -f "$gwci" --set aigw.registrationToken=t >/dev/null
+# The token Secret is yours: nothing takes a token and writes it into a Job, where anyone who can read the Job sees it.
+# The hook only checks that the Secret is there.
+tok="$(helm template gw "$chart" -n gw -f "$gwci" --set aigw.registrationToken=tok-123-abc)"
+none "gateway mode: a token value is not rendered into any object" "$tok" -F tok-123-abc
+none "gateway mode: the hook does not write the token Secret" "$(doc "$tok" Job gw-gateway-secrets)" -e 'kubectl apply' -e 'dry-run' -e 'name: TOKEN'
+check "gateway mode: the hook checks the token Secret is there" grep -q 'if ! exists gw-token' <<<"$(doc "$tok" Job gw-gateway-secrets)"
 check "gateway mode: an explicit <release>-gateway-token Secret is fine" helm template gw "$chart" -n gw -f "$gwci" \
 	--set 'aigw.gateway.controller.controlPlane.token.secretName=gw-gateway-token' >/dev/null
 # The Service name limit holds in mode gateway too: the runtime Service is <release>-aigw-gateway-runtime.
 check "gateway mode: a release of 42 characters renders" helm template "$long" "$chart" -n gw -f "$gwci" >/dev/null
 out="$(helm template "$toolong43" "$chart" -n gw -f "$gwci" 2>&1 || true)"
 check "gateway mode: a release of 43 characters is refused for the Service name limit" grep -q 'over the 63 characters' <<<"$out"
-# In mode full the init Job writes the gateway's token Secret: aigw.registrationToken is for mode gateway.
-refuses "mode full: a registration token is refused" aigw.registrationToken --set aigw.registrationToken=t
 # In mode full the unverified hop is for this release's own Service only: any other host is verified.
 refuses "mode full: a control plane elsewhere is verified" insecure_skip_verify --set aigw.gateway.controller.controlPlane.host=other.example.com:9243
 check "mode full: a control plane elsewhere renders once it is verified" helm template acp "$chart" \
