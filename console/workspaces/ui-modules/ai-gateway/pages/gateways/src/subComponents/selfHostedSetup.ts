@@ -123,6 +123,12 @@ export function helmCommands(opts: HelmOptions): HelmCommands {
     `        host: ${yamlString(controlPlaneHost)}`,
     "        token:",
     `          secretName: ${tokenSecret}`,
+    // Named for the release: the chart's defaults are release acp's, and it stops on them.
+    "      tls:",
+    "        secret:",
+    `          name: ${opts.release}-gateway-listener-tls`,
+    "      encryptionKeys:",
+    `        secretName: ${opts.release}-gateway-encryption-key`,
     ...(opts.caSecret ? caWiring(opts.caSecret) : []),
     ...(opts.caSecret ? ["    gatewayRuntime:", "      deployment: *ca"] : []),
     "    config:",
