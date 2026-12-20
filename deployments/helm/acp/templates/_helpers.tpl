@@ -193,6 +193,14 @@ set them; this says which and to what.
 {{- if and (ne $svc "acp") (hasPrefix "http://acp:" $uri) -}}
 {{- fail (printf "release name %q: aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers[0].jwks.remote.uri still has the default for release acp. A list replaces the default, so set ACP's whole entry in a values file: {issuer: acp, name: acp, jwks: {remote: {uri: http://%s:%d/auth/external/jwks.json, skipTlsVerify: false}}}." $svc $svc (int .Values.service.port)) -}}
 {{- end -}}
+{{- /* Only the hop to this release's own Service is unverified (ACP's internal
+       certificate is self-signed for localhost); a control plane anywhere else is verified.
+       A host still at release acp's default is refused below by acp.checkReleaseNames, with the names to set. */ -}}
+{{- $hostName := regexReplaceAll ":[0-9]+$" $host "" -}}
+{{- $own := or (eq $hostName $svc) (eq $hostName (printf "%s.%s" $svc .Release.Namespace)) (hasPrefix (printf "%s.%s.svc" $svc .Release.Namespace) $hostName) -}}
+{{- if and (not $own) (not (hasPrefix "acp:" $host)) (dig "controller" "controlplane" "insecure_skip_verify" false .Values.aigw.gateway.config) -}}
+{{- fail (printf "aigw.gateway.controller.controlPlane.host is %q, not this release's Service, and aigw.gateway.config.controller.controlplane.insecure_skip_verify is true: set it to false and name the CA that signed that server's certificate (ci/gateway-values.yaml), or use mode gateway for a gateway of an ACP elsewhere." $host) -}}
+{{- end -}}
 {{- $vhost := .Values.aiGateway.defaultGateway.vhost -}}
 {{- $want := include "acp.gatewayRuntimeName" . -}}
 {{- if $vhost -}}
@@ -275,9 +283,10 @@ unverified connection) are wrong.
 {{- if eq (include "acp.gatewayHost" .) "acp-aigw-gateway-runtime" -}}
 {{- fail "aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost is required in mode gateway: the host name agents call the gateway at." -}}
 {{- end -}}
-{{- /* Still the default, the init Job's Secret of release acp. */ -}}
-{{- if and (not .Values.aigw.registrationToken) (eq (toString $c.controlPlane.token.secretName) "acp-gateway-token") -}}
-{{- fail "aigw.gateway.controller.controlPlane.token.secretName is required in mode gateway: a Secret holding the token from the console, or set aigw.registrationToken." -}}
+{{- /* Still the default, the init Job's Secret of release acp: a token held there is
+       its token, and an inline one would be written over it. */ -}}
+{{- if eq (toString $c.controlPlane.token.secretName) "acp-gateway-token" -}}
+{{- fail "aigw.gateway.controller.controlPlane.token.secretName is required in mode gateway: the Secret that holds the token from the console, or that aigw.registrationToken is written to. Not acp-gateway-token, the bundled gateway's." -}}
 {{- end -}}
 {{- /* A gateway connecting anywhere but this release's own Service verifies. */ -}}
 {{- if dig "controller" "controlplane" "insecure_skip_verify" false .Values.aigw.gateway.config -}}

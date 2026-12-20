@@ -309,7 +309,9 @@ refuses_gw "gateway mode: the default listener host is refused under another aig
 refuses_gw "gateway mode: verifies ACP's certificate" insecure_skip_verify --set aigw.gateway.config.controller.controlplane.insecure_skip_verify=true
 refuses_gw "gateway mode: needs the gateway" aigw.enabled --set aigw.enabled=false
 refuses_gw "gateway mode: no console Ingress" ingress.enabled --set ingress.enabled=true
-check "gateway mode: an inline registration token is fine" helm template gw "$chart" -n gw -f "$gwci" -f "$work/token.yaml" --set aigw.registrationToken=t >/dev/null
+# The default Secret name is the bundled gateway's: an inline token written there would replace its token.
+refuses_gw "gateway mode: an inline registration token is not written to the default token Secret" controlPlane.token.secretName -f "$work/token.yaml" --set aigw.registrationToken=t
+check "gateway mode: an inline registration token with the release's own Secret name is fine" helm template gw "$chart" -n gw -f "$gwci" --set aigw.registrationToken=t >/dev/null
 check "gateway mode: an explicit <release>-gateway-token Secret is fine" helm template gw "$chart" -n gw -f "$gwci" \
 	--set 'aigw.gateway.controller.controlPlane.token.secretName=gw-gateway-token' >/dev/null
 # The Service name limit holds in mode gateway too: the runtime Service is <release>-aigw-gateway-runtime.
@@ -318,6 +320,15 @@ out="$(helm template "$toolong43" "$chart" -n gw -f "$gwci" 2>&1 || true)"
 check "gateway mode: a release of 43 characters is refused for the Service name limit" grep -q 'over the 63 characters' <<<"$out"
 # In mode full the init Job writes the gateway's token Secret: aigw.registrationToken is for mode gateway.
 refuses "mode full: a registration token is refused" aigw.registrationToken --set aigw.registrationToken=t
+# In mode full the unverified hop is for this release's own Service only: any other host is verified.
+refuses "mode full: a control plane elsewhere is verified" insecure_skip_verify --set aigw.gateway.controller.controlPlane.host=other.example.com:9243
+check "mode full: a control plane elsewhere renders once it is verified" helm template acp "$chart" \
+	--set aigw.gateway.controller.controlPlane.host=other.example.com:9243 \
+	--set aigw.gateway.config.controller.controlplane.insecure_skip_verify=false >/dev/null
+check "mode full: this release's Service by its full name is still unverified" helm template acp "$chart" -n acp \
+	--set aigw.gateway.controller.controlPlane.host=acp.acp.svc:9243 >/dev/null
+refuses "mode full: a host that only starts with this release's Service name is verified" insecure_skip_verify \
+	--set aigw.gateway.controller.controlPlane.host=acp.example.com:9243
 refuses "unknown mode" mode --set mode=nope
 # NOTES.txt is not part of helm template; a client-side dry run prints it without a cluster.
 notes="$(KUBECONFIG=/nonexistent helm install gw "$chart" -n gw -f "$gwci" --dry-run=client 2>&1)"
