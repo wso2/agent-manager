@@ -105,13 +105,13 @@ capabilities:
 
 {{/*
 The bundled gateway's base name, as the gateway chart makes it: <release>-<name>
-where name is aigw.nameOverride (gateway when empty), the bare release when it
+where name is aigw.nameOverride (aigw, the dependency's alias, when empty), the bare release when it
 already contains the name, or aigw.fullnameOverride. (This chart renders without
 the gateway when aigw.enabled is false.)
 */}}
 {{- define "acp.gatewayFullname" -}}
 {{- $g := .Values.aigw -}}
-{{- $name := default "gateway" $g.nameOverride -}}
+{{- $name := default "aigw" $g.nameOverride -}}
 {{- if $g.fullnameOverride -}}
 {{- $g.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else if contains $name .Release.Name -}}
@@ -173,9 +173,13 @@ set them; this says which and to what.
 */}}
 {{- define "acp.checkGateway" -}}
 {{- if .Values.aigw.enabled -}}
-{{- $name := default "gateway" .Values.aigw.nameOverride -}}
+{{- $name := default "aigw" .Values.aigw.nameOverride -}}
 {{- if and (contains $name .Release.Name) (not .Values.aigw.fullnameOverride) -}}
 {{- fail (printf "release name %q contains %q, the name of the bundled gateway's objects, which would then share names with ACP's own: install under another release name, or set aigw.nameOverride to a word it does not contain." .Release.Name $name) -}}
+{{- end -}}
+{{- $runtime := include "acp.gatewayRuntimeName" . -}}
+{{- if gt (len $runtime) 63 -}}
+{{- fail (printf "release name %q: the bundled gateway runtime's Service would be named %q, %d characters, over the 63 characters Kubernetes allows. Use a shorter release name (at most 42 characters with the default aigw.nameOverride), or set aigw.fullnameOverride." .Release.Name $runtime (len $runtime)) -}}
 {{- end -}}
 {{- /* The gateway chart cannot read service.*: its addresses for this release's
        Service must carry the Service's ports. */ -}}
