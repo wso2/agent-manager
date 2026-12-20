@@ -329,6 +329,10 @@ check "mode full: this release's Service by its full name is still unverified" h
 	--set aigw.gateway.controller.controlPlane.host=acp.acp.svc:9243 >/dev/null
 refuses "mode full: a host that only starts with this release's Service name is verified" insecure_skip_verify \
 	--set aigw.gateway.controller.controlPlane.host=acp.example.com:9243
+check "mode full: this release's Service by its cluster.local name is still unverified" helm template acp "$chart" -n acp \
+	--set aigw.gateway.controller.controlPlane.host=acp.acp.svc.cluster.local:9243 >/dev/null
+refuses "mode full: a host that only starts with this release's full Service name is verified" insecure_skip_verify -n acp \
+	--set aigw.gateway.controller.controlPlane.host=acp.acp.svc.example.com:9243
 refuses "unknown mode" mode --set mode=nope
 # NOTES.txt is not part of helm template; a client-side dry run prints it without a cluster.
 notes="$(KUBECONFIG=/nonexistent helm install gw "$chart" -n gw -f "$gwci" --dry-run=client 2>&1)"
