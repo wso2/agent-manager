@@ -156,7 +156,7 @@ aigw:
           gatewayhost: edge-aigw-gateway-runtime.gateways.svc
 ```
 
-In mode `gateway` the chart installs only the gateway, and refuses a release that still points at an ACP of its own: it needs `controlPlane.host`, a token Secret (or `aigw.registrationToken`), the key set URL and the listener host above, `insecure_skip_verify: false`, and, for a release not named `acp`, its own `tls.secret.name` and `encryptionKeys.secretName` (named for the release, as above). The CA is for the controller (its connection to ACP) and the runtime (the key set it fetches); leave it out for a publicly trusted certificate. Once yours are connected, `--set aigw.enabled=false` leaves the bundled one out. The AI Gateway module stays on, and no default gateway is registered.
+In mode `gateway` the chart installs only the gateway, and refuses a release that still points at an ACP of its own: it needs `controlPlane.host`, its own token Secret, `controlPlane.token.secretName`, which you create or `aigw.registrationToken` fills, the key set URL and the listener host above, `insecure_skip_verify: false`, and, for a release not named `acp`, its own `tls.secret.name` and `encryptionKeys.secretName` (named for the release, as above). The CA is for the controller (its connection to ACP) and the runtime (the key set it fetches); leave it out for a publicly trusted certificate. Once yours are connected, `--set aigw.enabled=false` leaves the bundled one out. The AI Gateway module stays on, and no default gateway is registered.
 
 ### Gateways outside the cluster
 
@@ -167,7 +167,7 @@ A gateway verifies ACP's internal server certificate. The one ACP generates is s
 
 Set `internalUrl` to the address gateways use, with its port (`https://acp-internal.example.com:443` behind an Ingress): the console shows it in its setup steps.
 
-The bundled gateway skips verifying ACP's certificate (`aigw.gateway.config.controller.controlplane.insecure_skip_verify: true`) unless you set it to `false` and give it the CA as above, even when `internalTls` gives a publicly trusted certificate; that hop stays inside the namespace.
+The bundled gateway skips verifying ACP's certificate (`aigw.gateway.config.controller.controlplane.insecure_skip_verify: true`) unless you set it to `false` and give it the CA as above, even when `internalTls` gives a publicly trusted certificate; that hop stays inside the namespace. A `controlPlane.host` other than this release's Service is refused until it is set to `false`.
 
 ### Exposing the bundled gateway
 
