@@ -577,9 +577,11 @@ else
 fi
 
 # --- shadow runner image -----------------------------------------------------
-# The scan command names the runner's own version on the public registry: the
+# The scan command names the runner's own version on the public registry: a
 # version agent_discovery_scanner_image_release.yaml publishes from release-config.json.
-# A chart pin that differs from it names an image nobody publishes.
+# release-config.json names the next version first, and the chart keeps the
+# published one until that version's digest is known, so the chart pin may be
+# older than release-config.json but never newer.
 RUNNER_CONFIG="$CHART_DIR/../../../.github/release-config.json"
 RUNNER_VERSION="$(jq -r '.["agent-discovery-scanner"].version // empty' "$RUNNER_CONFIG")"
 if [[ -n "$RUNNER_VERSION" ]]; then
@@ -600,6 +602,24 @@ fi
 # tag pushed again later is never run.
 RUNNER_DIGEST="$(awk '/^ *repository: ghcr.io\/wso2\/amp-agent-discovery-scanner$/ {
   getline; getline; gsub(/[" ]|digest:/, ""); print; exit }' "$CHART_DIR/values.yaml")"
+RUNNER_TAG="$(awk '/^ *repository: ghcr.io\/wso2\/amp-agent-discovery-scanner$/ {
+  getline; gsub(/[" ]|tag:/, ""); print; exit }' "$CHART_DIR/values.yaml")"
+# X.Y.Z of the pin and of release-config.json: an older pin is fine, and so is
+# the same version, or a pre-release of the version release-config.json names.
+RUNNER_TAG_CORE="${RUNNER_TAG%%-*}"
+RUNNER_VERSION_CORE="${RUNNER_VERSION%%-*}"
+if [[ ! "$RUNNER_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+  printf 'FAIL - values.yaml runner tag %q is not X.Y.Z or X.Y.Z-<pre>\n' "$RUNNER_TAG"
+  FAILURES=$((FAILURES + 1))
+elif [[ "$RUNNER_TAG" == "$RUNNER_VERSION" ]] \
+  || [[ "$RUNNER_TAG_CORE" == "$RUNNER_VERSION_CORE" && "$RUNNER_VERSION" != *-* ]] \
+  || [[ "$RUNNER_TAG_CORE" != "$RUNNER_VERSION_CORE" \
+    && "$(printf '%s\n%s\n' "$RUNNER_TAG_CORE" "$RUNNER_VERSION_CORE" | sort -V | head -n1)" == "$RUNNER_TAG_CORE" ]]; then
+  printf 'ok   - values.yaml pins runner %s, not newer than release-config.json (%s)\n' "$RUNNER_TAG" "$RUNNER_VERSION"
+else
+  printf 'FAIL - values.yaml pins runner %q, newer than release-config.json %q\n' "$RUNNER_TAG" "$RUNNER_VERSION"
+  FAILURES=$((FAILURES + 1))
+fi
 if [[ "$RUNNER_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
   printf 'ok   - values.yaml pins the scanner digest\n'
 else
@@ -614,23 +634,23 @@ else
     "$SCHEMA_RUNNER_DIGEST" "$RUNNER_DIGEST"
   FAILURES=$((FAILURES + 1))
 fi
-assert_cm "the scan command uses the runner version release-config.json publishes, by digest" \
-  AMP_SHADOW_RUNNER_IMAGE "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}@${RUNNER_DIGEST}"
+assert_cm "the scan command uses the runner version values.yaml pins, by digest" \
+  AMP_SHADOW_RUNNER_IMAGE "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_TAG}@${RUNNER_DIGEST}"
 SCHEMA_RUNNER_TAG="$(jq -r '.properties.agentManagerService.properties.config.properties.shadowRunner.properties.image.properties.tag.default' "$CHART_DIR/values.schema.json")"
-if [[ "$SCHEMA_RUNNER_TAG" == "$RUNNER_VERSION" ]]; then
-  printf 'ok   - the schema default runner tag matches release-config.json\n'
+if [[ "$SCHEMA_RUNNER_TAG" == "$RUNNER_TAG" ]]; then
+  printf 'ok   - the schema default runner tag matches values.yaml\n'
 else
-  printf 'FAIL - the schema default runner tag is %q, release-config.json says %q\n' \
-    "$SCHEMA_RUNNER_TAG" "$RUNNER_VERSION"
+  printf 'FAIL - the schema default runner tag is %q, values.yaml says %q\n' \
+    "$SCHEMA_RUNNER_TAG" "$RUNNER_TAG"
   FAILURES=$((FAILURES + 1))
 fi
 # The customer's machine pulls it with no sign-in, so a private registry for the
 # chart's other images must not move it.
 assert_cm "the runner image stays public with global.ampImageRegistry" AMP_SHADOW_RUNNER_IMAGE \
-  "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}@${RUNNER_DIGEST}" \
+  "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_TAG}@${RUNNER_DIGEST}" \
   --set global.ampImageRegistry=registry.example.com/my-org
 assert_cm "the runner image can be mirrored" AMP_SHADOW_RUNNER_IMAGE \
-  "registry.example.com/my-org/amp-agent-discovery-scanner:${RUNNER_VERSION}@${RUNNER_DIGEST}" \
+  "registry.example.com/my-org/amp-agent-discovery-scanner:${RUNNER_TAG}@${RUNNER_DIGEST}" \
   --set agentManagerService.config.shadowRunner.image.repository=registry.example.com/my-org/amp-agent-discovery-scanner
 assert_cm "the runner image tag and digest can be set" AMP_SHADOW_RUNNER_IMAGE \
   "ghcr.io/wso2/amp-agent-discovery-scanner:0.2.0@sha256:$(printf 'a%.0s' {1..64})" \

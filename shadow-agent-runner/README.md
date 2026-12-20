@@ -180,10 +180,9 @@ The image runs as user 10001 by default, and as the caller's user with `--user`.
 
 The runner has its own version, separate from Agent Manager's, and is published only to `ghcr.io/wso2/amp-agent-discovery-scanner:<version>`. The scan command runs on the customer's machine, which pulls the image with no sign-in, so it stays public for every release, including builds whose other images go to a private registry. Every Agent Manager release pins a runner version, and older versions stay published.
 
-To release a change to the runner, bump the version in one PR, in three places that tests keep equal:
+To release a change to the runner, use two PRs. The image is built only from `main`, and its digest is known only once it is published:
 
-1. `"agent-discovery-scanner".version` in `.github/release-config.json`.
-2. `agentManagerService.config.shadowRunner.image.tag` in the `wso2-agent-manager` chart's `values.yaml` (and its default in `values.schema.json`).
-3. `shadowRunnerVersion` in `agent-manager-service/config/config_loader.go`.
+1. Bump `"agent-discovery-scanner".version` in `.github/release-config.json`. After it merges, run the **AMP Agent Discovery Scanner Image Release** workflow (`agent_discovery_scanner_image_release.yaml`) from `main`.
+2. Pin the published version and its digest in `shadowRunnerVersion` and `shadowRunnerDigest` in `agent-manager-service/config/config_loader.go`, and in `agentManagerService.config.shadowRunner.image.tag` and `.digest` in the `wso2-agent-manager` chart's `values.yaml` (and their defaults in `values.schema.json`). Tests keep these equal, and never newer than `release-config.json`.
 
-Run the **AMP Agent Discovery Scanner Image Release** workflow (`agent_discovery_scanner_image_release.yaml`) from `main` right after the PR merges: until then, charts and service builds name a version that is not published. The next Agent Manager release also runs it. It builds `linux/amd64` and `linux/arm64` and stamps the version into the image. It builds only from `main` or an `amp-patch-*` branch, only in `wso2/agent-manager`, and never rebuilds or overwrites a published version, so a release that did not bump the runner leaves it as it is. The first run creates the `amp-agent-discovery-scanner` package, which ghcr makes private: a `wso2` organization admin makes it public once, or customers cannot pull it.
+Merge the second PR before the next Agent Manager release, which also runs the workflow, so the release pins the new version. The workflow builds `linux/amd64` and `linux/arm64` and stamps the version into the image. It builds only from `main` or an `amp-patch-*` branch, only in `wso2/agent-manager`, and never rebuilds or overwrites a published version, so a release that did not bump the runner leaves it as it is. The first run creates the `amp-agent-discovery-scanner` package, which ghcr makes private: a `wso2` organization admin makes it public once, or customers cannot pull it.
