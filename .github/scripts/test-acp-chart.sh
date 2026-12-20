@@ -313,6 +313,12 @@ refuses_gw "gateway mode: no console Ingress" ingress.enabled --set ingress.enab
 check "gateway mode: an inline registration token is fine" helm template gw "$chart" -n gw -f "$gwci" -f "$work/token.yaml" --set aigw.registrationToken=t >/dev/null
 check "gateway mode: an explicit <release>-gateway-token Secret is fine" helm template gw "$chart" -n gw -f "$gwci" \
 	--set 'aigw.gateway.controller.controlPlane.token.secretName=gw-gateway-token' >/dev/null
+# The Service name limit holds in mode gateway too: the runtime Service is <release>-aigw-gateway-runtime.
+check "gateway mode: a release of 42 characters renders" helm template "$long" "$chart" -n gw -f "$gwci" >/dev/null
+out="$(helm template "$toolong43" "$chart" -n gw -f "$gwci" 2>&1 || true)"
+check "gateway mode: a release of 43 characters is refused for the Service name limit" grep -q 'over the 63 characters' <<<"$out"
+# In mode full the init Job writes the gateway's token Secret: aigw.registrationToken is for mode gateway.
+refuses "mode full: a registration token is refused" aigw.registrationToken --set aigw.registrationToken=t
 refuses "unknown mode" mode --set mode=nope
 # NOTES.txt is not part of helm template; a client-side dry run prints it without a cluster.
 notes="$(KUBECONFIG=/nonexistent helm install gw "$chart" -n gw -f "$gwci" --dry-run=client 2>&1)"
