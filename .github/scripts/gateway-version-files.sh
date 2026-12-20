@@ -25,7 +25,7 @@
 # shellcheck disable=SC2034 # used by the scripts that source this file
 GATEWAY_VERSION_FILE="deployments/gateway-version"
 GATEWAY_TAG_FILES=(
-    deployments/helm/acp/Chart.yaml
+    deployments/helm/acp/values.yaml
     deployments/compose/docker-compose.yml
     deployments/compose/.env.example
     deployments/compose/gateway-standalone/docker-compose.yml
@@ -35,9 +35,9 @@ GATEWAY_TAG_FILES=(
 # gateway_tags <file>: the tags the file holds, one per line.
 gateway_tags() {
     case "$1" in
-    */helm/acp/Chart.yaml)
-        sed -nE '/^  - name: ai-gateway$/,/^    condition:/s/^    version: "?([^"]*)"?$/\1/p' "$1" ;;
-    */docker-compose.yml) sed -nE 's#.*api-platform/ai-gateway-(controller|runtime):([^}]*)}.*#\2#p' "$1" ;;
+    */helm/acp/values.yaml)
+        sed -nE '/repository: ghcr.io\/wso2\/api-platform\/gateway-(controller|runtime)$/{n;s/^ *tag: "?([^"]*)"?$/\1/p;}' "$1" ;;
+    */docker-compose.yml) sed -nE 's#.*api-platform/gateway-(controller|runtime):([^}]*)}.*#\2#p' "$1" ;;
     */.env.example) sed -nE 's#^\#?GATEWAY_(CONTROLLER|RUNTIME)_IMAGE=.*:(.*)$#\2#p' "$1" ;;
     *) echo "gateway_tags: unknown file $1" >&2; return 1 ;;
     esac
@@ -48,9 +48,9 @@ set_gateway_tag() {
     local f="$1" tag="$2" tmp
     tmp="$(mktemp)"
     case "$f" in
-    */helm/acp/Chart.yaml)
-        sed -E "/^  - name: ai-gateway\$/,/^    condition:/s/^    version: .*/    version: $tag/" "$f" >"$tmp" ;;
-    */docker-compose.yml) sed -E "s#(api-platform/ai-gateway-(controller|runtime)):[^}]*}#\1:$tag}#" "$f" >"$tmp" ;;
+    */helm/acp/values.yaml)
+        sed -E "/repository: ghcr.io\/wso2\/api-platform\/gateway-(controller|runtime)$/{n;s/^( *tag: ).*/\1\"$tag\"/;}" "$f" >"$tmp" ;;
+    */docker-compose.yml) sed -E "s#(api-platform/gateway-(controller|runtime)):[^}]*}#\1:$tag}#" "$f" >"$tmp" ;;
     */.env.example) sed -E "s#^(\#?GATEWAY_(CONTROLLER|RUNTIME)_IMAGE=[^:]*):.*#\1:$tag#" "$f" >"$tmp" ;;
     *) rm -f "$tmp"; echo "set_gateway_tag: unknown file $f" >&2; return 1 ;;
     esac

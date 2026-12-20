@@ -46,6 +46,11 @@ aigw:
         host: acp.example.com:9243
         token:
           secretName: gw-token
+      tls:
+        secret:
+          name: gw-gateway-listener-tls
+      encryptionKeys:
+        secretName: gw-gateway-encryption-key
     config:
       controller:
         controlplane:

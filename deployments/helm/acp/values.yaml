@@ -183,7 +183,7 @@ aiGateway:
     # to that host.
     vhost: ""
 
-# The AI Gateway: the chart api-platform publishes (ai-gateway), under the alias
+# The AI Gateway: the chart api-platform publishes (gateway), under the alias
 # aigw. In mode full it is the bundled gateway, connected to this release's ACP
 # with the registration token the init Job writes; false leaves it out (the AI
 # Gateway module stays on) once your own gateways connect. In mode gateway it is
@@ -213,6 +213,8 @@ aigw:
   gateway:
     controller:
       image:
+        repository: ghcr.io/wso2/api-platform/gateway-controller
+        tag: "latest"
         pullPolicy: IfNotPresent
       deployment:
         # One SQLite volume, attached to one node: stop the old pod before the new one.
@@ -242,16 +244,21 @@ aigw:
         secretName: acp-gateway-encryption-key
     gatewayRuntime:
       image:
+        repository: ghcr.io/wso2/api-platform/gateway-runtime
+        tag: "latest"
         pullPolicy: IfNotPresent
       service:
         type: ClusterIP
+    # LLM cost tracking and budgets, both on: ACP uses them. The gateway chart has
+    # no settings for them, so they go in as TOML. A config_toml of your own
+    # replaces this one: include these tables in it.
+    config_toml: |
+      [ai_cost.tracking]
+      enabled = true
+
+      [ai_cost.budgets]
+      enabled = true
     config:
-      # LLM cost tracking and budgets, both on: ACP uses them.
-      ai_cost:
-        tracking:
-          enabled: true
-        budgets:
-          enabled: true
       controller:
         controlplane:
           # Mode full: ACP's internal certificate is self-signed for localhost,
