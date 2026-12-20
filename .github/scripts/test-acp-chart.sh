@@ -142,6 +142,25 @@ check "release acp: encryption key Secret" grep -q 'secretName: "\?acp-gateway-e
 check "release acp: hook writes the key and certificate Secrets" grep -q 'create_missing acp-gateway-encryption-key' <<<"$dflt"
 none "release acp: no release-name template text in an object" "$dflt" -F '.Release.Name'
 
+# --- the Secrets hook pulls the controller image the way the gateway chart does ---
+# With wso2.subscription.imagePullSecret set the gateway chart pulls its default images from the WSO2 registry,
+# with that Secret; the hook runs openssl in the controller image and has to do the same.
+first_image() { sed -n 's/^ *image: *"*\([^" ]*\)"*$/\1/p' <<<"$1" | head -n 1; }
+hook_image() { first_image "$(doc "$1" Job acp-gateway-secrets)"; }
+ctl_image() { first_image "$(doc "$1" Deployment acp-aigw-controller)"; }
+check "hook image: the controller's" test "$(hook_image "$dflt")" = "$(ctl_image "$dflt")"
+none "hook: no pull Secret without a subscription" "$(doc "$dflt" Job acp-gateway-secrets)" -e imagePullSecrets -e registry.wso2.com
+sub="$(helm template acp "$chart" --set aigw.wso2.subscription.imagePullSecret=wso2-creds)"
+check "subscription: the controller image is the WSO2 registry's" test "$(ctl_image "$sub")" = 'registry.wso2.com/wso2-api-platform/gateway-controller:latest'
+check "subscription: the hook's controller image is the same" test "$(hook_image "$sub")" = "$(ctl_image "$sub")"
+check "subscription: the hook pulls with the subscription Secret" grep -q 'name: wso2-creds' <<<"$(doc "$sub" Job acp-gateway-secrets)"
+# A repository of your own is used as it is, by the chart and by the hook.
+for repo in registry.example.com/gw/controller ghcr.io/wso2/api-platform/gateway-controller-custom; do
+	own="$(helm template acp "$chart" --set aigw.wso2.subscription.imagePullSecret=wso2-creds --set "aigw.gateway.controller.image.repository=$repo")"
+	check "subscription: $repo is used as it is" test "$(ctl_image "$own")" = "$repo:latest"
+	check "subscription: the hook uses $repo too" test "$(hook_image "$own")" = "$(ctl_image "$own")"
+done
+
 # --- names follow the release ----------------------------------------------
 other="$(render other --namespace ns)"
 none "names: no acp-aigw" "$other" acp-aigw

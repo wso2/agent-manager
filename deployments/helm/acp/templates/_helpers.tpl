@@ -151,6 +151,22 @@ bundled gateway runtime's Service.
 {{- end -}}
 
 {{/*
+The image the gateway Secrets hook runs openssl in: the controller's. With
+aigw.wso2.subscription.imagePullSecret set, the gateway chart pulls its default
+controller image from registry.wso2.com/wso2-api-platform instead of ghcr.io, and so
+does the hook; a repository of your own is used as it is, by both.
+*/}}
+{{- define "acp.gatewayControllerImage" -}}
+{{- $img := .Values.aigw.gateway.controller.image -}}
+{{- $default := "ghcr.io/wso2/api-platform/gateway-controller" -}}
+{{- if and (dig "wso2" "subscription" "imagePullSecret" "" .Values.aigw) (eq (toString $img.repository) $default) -}}
+{{- printf "registry.wso2.com/wso2-api-platform/gateway-controller:%s" (toString $img.tag) -}}
+{{- else -}}
+{{- printf "%s:%s" $img.repository (toString $img.tag) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 What the gateway Secrets hook writes: the three Secret names, the token's key,
 the listener host, and whether the hook makes the listener certificate (the
 Secret is this release's own default name and the provider is secret).
