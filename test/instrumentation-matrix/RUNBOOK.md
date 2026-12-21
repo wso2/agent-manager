@@ -76,21 +76,21 @@ call — copy `cells/langchain_sample.py`) and record its cassette:
 OPENAI_API_KEY=sk-... python scripts/record_cassette.py haystack llm
 ```
 
-**Example — add a Traceloop version (`0.62.0`):**
+**Example — add a Traceloop version (`0.65.0`):**
 
 ```yaml
 # matrix.yaml → providers.traceloop:
-    versions: ["0.61.0", "0.62.0"]          # add the new one
+    versions: ["0.64.1", "0.65.0"]          # add the new one
     instrumentationVersions:
-      "0.61.0": "0.3.0"
-      "0.62.0": "0.4.0"                      # ← the amp-instrumentation release
+      "0.64.1": "0.6.0"
+      "0.65.0": "0.7.0"                      # ← the amp-instrumentation release
 ```
 
 After any edit, sanity-check locally:
 
 ```bash
 cd test/instrumentation-matrix
-nox -s emission -- --cell-id=traceloop-0.62.0-langchain-0.3.27-py3.11   # one cell
+nox -s emission -- --cell-id=traceloop-0.65.0-langchain-0.3.27-py3.11   # one cell
 nox -s emission -k haystack                                             # by framework
 ```
 
