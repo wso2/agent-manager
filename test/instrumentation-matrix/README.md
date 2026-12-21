@@ -26,7 +26,7 @@ pip install nox pyyaml
 ```
 
 (`.venv/` is gitignored. Python 3.11 is the local default; CI fans out
-across 3.10–3.13.)
+across 3.11–3.13.)
 
 ## Run
 

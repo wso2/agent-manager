@@ -279,7 +279,7 @@ The CI heavy job stands up ACP with Docker Compose from the
 **working tree** through the `.github/actions/acp-dev-stack` composite
 (`deployments/compose`, building `acp`), with file sign-in and the
 observability profile (`auth_mode: file`, `observability: "true"`), and
-installs Python 3.10–3.13 for the cell agents. Locally,
+installs Python 3.11–3.13 for the cell agents. Locally,
 `COMPOSE_PROFILES=observability make up` does the same (file sign-in is the
 stack's default); set `ACP_ADMIN_PASSWORD` to the admin password it generated
 (`/var/lib/agent-manager/secrets/admin-password` in the `acp` container).

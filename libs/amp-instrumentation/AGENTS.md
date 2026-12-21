@@ -1,6 +1,6 @@
 # amp-instrumentation — agent guide
 
-Zero-code OpenTelemetry instrumentation for Python AI agents, built on the **Traceloop SDK**. Ships two activation paths (auto-inject CLI + manual helper) and exports OTLP/HTTP traces to the platform. Packaged with **hatchling**; Python ≥ 3.10.
+Zero-code OpenTelemetry instrumentation for Python AI agents, built on the **Traceloop SDK**. Ships two activation paths (auto-inject CLI + manual helper) and exports OTLP/HTTP traces to the platform. Packaged with **hatchling**; Python ≥ 3.11.
 
 ## Layout
 

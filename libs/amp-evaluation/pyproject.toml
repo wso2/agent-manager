@@ -10,7 +10,7 @@ maintainers = [
 ]
 name = "amp-evaluation"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 version = "0.0.0-dev"
 
 dependencies = [
@@ -54,11 +54,11 @@ packages = ["src/amp_evaluation"]
 
 [tool.black]
 line-length = 120
-target-version = ['py39', 'py310', 'py311']
+target-version = ["py311", "py312", "py313"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py39"
+target-version = "py311"
 
 [tool.mypy]
 exclude = ["samples/"]

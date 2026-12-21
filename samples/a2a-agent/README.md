@@ -51,7 +51,7 @@ What that means in code:
 
 ## Prerequisites
 
-- Python 3.10 to 3.13. The steps below use 3.11.
+- Python 3.11 to 3.13. The steps below use 3.11.
 - An OpenAI API key. Both skills call the model.
 - ACP running. From the repository root, `make up` starts it (see
   [`deployments/compose`](../../deployments/compose/README.md)).
