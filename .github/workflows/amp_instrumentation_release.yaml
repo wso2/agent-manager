@@ -6,7 +6,7 @@ on:
       branch:
         description: "Branch to release from"
         required: true
-        default: "main"
+        default: "amp-2.x"
         type: string
       target_version:
         description: "Target version for the release"
