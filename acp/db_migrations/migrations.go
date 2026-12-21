@@ -111,3 +111,30 @@ func TableExists(conn *gorm.DB, table string) (bool, error) {
 	}
 	return count > 0, nil
 }
+
+// TableColumns maps table's columns to whether they allow NULL; empty when there is no such table. It resolves the
+// table as TableExists does. Names are kept as the catalog spells them: schema.sql creates them in lower case, and
+// PostgreSQL, or SQL Server under a case-sensitive collation, treats another spelling as another column.
+func TableColumns(conn *gorm.DB, table string) (map[string]bool, error) {
+	query := `SELECT attname AS name, NOT attnotnull AS nullable FROM pg_attribute
+		WHERE attrelid = to_regclass(?) AND attnum > 0 AND NOT attisdropped`
+	switch conn.Name() {
+	case config.DBDriverSQLite:
+		// table_xinfo, unlike table_info, also lists generated columns.
+		query = `SELECT name, "notnull" = 0 AS nullable FROM pragma_table_xinfo(?)`
+	case config.DBDriverSQLServer:
+		query = `SELECT name, is_nullable AS nullable FROM sys.columns WHERE object_id = OBJECT_ID(?, 'U')`
+	}
+	var rows []struct {
+		Name     string
+		Nullable bool
+	}
+	if err := conn.Raw(query, table).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("reading the columns of %s: %w", table, err)
+	}
+	out := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		out[r.Name] = r.Nullable
+	}
+	return out, nil
+}

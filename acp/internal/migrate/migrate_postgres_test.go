@@ -73,6 +73,7 @@ func TestPostgresCheckRefusesChangedCoreTables(t *testing.T) {
 	for _, stmt := range []string{
 		`ALTER TABLE projects DROP COLUMN description`,
 		`ALTER TABLE projects ADD COLUMN rt_drift text`,
+		`ALTER TABLE projects RENAME COLUMN name TO "Name"`,
 		`ALTER TABLE projects ALTER COLUMN created_by SET NOT NULL`,
 		`ALTER TABLE environments ALTER COLUMN display_name DROP NOT NULL`,
 		`DROP TABLE agents CASCADE`,
@@ -84,8 +85,10 @@ func TestPostgresCheckRefusesChangedCoreTables(t *testing.T) {
 	require.ErrorAs(t, err, &tables)
 	assert.Equal(t, []string{
 		"environments.display_name allows NULL",
+		"projects.Name is not in the schema",
 		"projects.created_by is NOT NULL",
 		"projects.description is missing",
+		"projects.name is missing",
 		"projects.rt_drift is not in the schema",
 		"table agents is missing",
 	}, tables.Differences)

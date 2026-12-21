@@ -248,9 +248,14 @@ func TestCheckRefusesChangedCoreTables(t *testing.T) {
 
 	require.NoError(t, g.Exec(`ALTER TABLE projects DROP COLUMN description`).Error)
 	require.NoError(t, g.Exec(`ALTER TABLE projects ADD COLUMN rt_drift TEXT`).Error)
+	require.NoError(t, g.Exec(`ALTER TABLE projects ADD COLUMN rt_generated TEXT GENERATED ALWAYS AS (name) VIRTUAL`).Error)
 	err = migrate.Check(ctx, g, "sqlite", cs)
 	var tables *migrate.TablesError
 	require.ErrorAs(t, err, &tables)
-	assert.Equal(t, []string{"projects.description is missing", "projects.rt_drift is not in the schema"}, tables.Differences)
+	assert.Equal(t, []string{
+		"projects.description is missing",
+		"projects.rt_drift is not in the schema",
+		"projects.rt_generated is not in the schema",
+	}, tables.Differences)
 	assert.Contains(t, err.Error(), "reset the database")
 }

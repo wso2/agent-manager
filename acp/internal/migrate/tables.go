@@ -25,6 +25,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/acp/config"
+	dbmigrations "github.com/wso2/agent-manager/acp/db_migrations"
 	"github.com/wso2/agent-manager/acp/db_migrations/schema"
 )
 
@@ -57,7 +58,7 @@ func checkCoreTables(db *gorm.DB, driver string) error {
 	}
 	var diffs []string
 	for _, t := range core.Tables {
-		found, err := tableColumns(db, t.Name)
+		found, err := dbmigrations.TableColumns(db, t.Name)
 		if err != nil {
 			return err
 		}
@@ -86,29 +87,4 @@ func checkCoreTables(db *gorm.DB, driver string) error {
 		return &TablesError{Differences: diffs, Driver: driver}
 	}
 	return nil
-}
-
-// tableColumns maps table's columns to whether they allow NULL; empty when there is no such table. It resolves the
-// table as dbmigrations.TableExists does.
-func tableColumns(db *gorm.DB, table string) (map[string]bool, error) {
-	query := `SELECT attname AS name, NOT attnotnull AS nullable FROM pg_attribute
-		WHERE attrelid = to_regclass(?) AND attnum > 0 AND NOT attisdropped`
-	switch db.Name() {
-	case config.DBDriverSQLite:
-		query = `SELECT name, "notnull" = 0 AS nullable FROM pragma_table_info(?)`
-	case config.DBDriverSQLServer:
-		query = `SELECT name, is_nullable AS nullable FROM sys.columns WHERE object_id = OBJECT_ID(?, 'U')`
-	}
-	var rows []struct {
-		Name     string
-		Nullable bool
-	}
-	if err := db.Raw(query, table).Scan(&rows).Error; err != nil {
-		return nil, fmt.Errorf("reading the columns of %s: %w", table, err)
-	}
-	out := make(map[string]bool, len(rows))
-	for _, r := range rows {
-		out[strings.ToLower(r.Name)] = r.Nullable
-	}
-	return out, nil
 }
