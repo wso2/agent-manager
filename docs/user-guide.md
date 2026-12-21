@@ -75,7 +75,7 @@ Then sign in at http://localhost:8080 as `admin` with that password. Every name 
 | Switch on a module | `helm upgrade acp <chart> --version <installed-version> -n acp --reuse-values --set modules.ai-hub.enabled=true` |
 | Use your own `acp` image | `--set image.repository=<registry>/acp --set image.tag=<tag>` |
 | Expose the console | `--set ingress.enabled=true --set ingress.host=<host> --set publicUrl=https://<host>` |
-| Leave out the bundled gateway once yours connect | `--set gateway.enabled=false` |
+| Leave out the bundled gateway once yours connect | `--set aigw.enabled=false` |
 | Upgrade to a new release | `helm get values acp -n acp -o yaml > my-values.yaml`, then `helm upgrade acp oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <new-version> -n acp -f my-values.yaml`; this keeps your settings and takes the new release's defaults, such as its image (`--reuse-values` would keep the old ones) |
 | Remove it | `helm uninstall acp -n acp`; the generated Secrets and the `acp-data` volume stay, so a reinstall keeps the data |
 
@@ -366,15 +366,12 @@ On Kubernetes:
 ```bash
 kubectl create namespace gateways
 kubectl -n gateways create secret generic edge-token --from-literal=token=<token>
-helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <version> -n gateways \
-  --set mode=gateway \
-  --set gateway.controlPlane.url='<internal URL, with its port>' \
-  --set gateway.controlPlane.token.existingSecret=edge-token \
-  --set gateway.acp.jwksUrl=<public URL>/auth/external/jwks.json \
-  --set gateway.listener.host=<gateway host>
+helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <version> -n gateways -f gateway-values.yaml
 ```
 
-The internal URL is the one the console shows, with its port: `https://acp.example.com:9243` on the internal port, or `https://acp-internal.example.com:443` behind an Ingress. For a private CA, add `--set gateway.controlPlane.caSecret=<a Secret with its ca.crt>`. [The gateway chart's README](../deployments/helm/gateway/README.md) lists every `gateway.*` setting.
+`gateway-values.yaml` sets `mode: gateway`, `aigw.gateway.controller.controlPlane.host` (the internal URL's host and port) and `.token.secretName` (`edge-token`), `tls.secret.name` and `encryptionKeys.secretName` (`edge-gateway-listener-tls` and `edge-gateway-encryption-key`, named for the release), the key set URL (`<public URL>/auth/external/jwks.json`) in `aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers`, and `mcpauth_v1.gatewayhost` (the gateway's host); [Bring your own gateway](../deployments/helm/acp/README.md#bring-your-own-gateway) has the whole file.
+
+The internal URL is the one the console shows, with its port: `https://acp.example.com:9243` on the internal port, or `https://acp-internal.example.com:443` behind an Ingress. For a private CA, add the CA wiring from [Bring your own gateway](../deployments/helm/acp/README.md#bring-your-own-gateway). [The chart's README](../deployments/helm/acp/README.md#the-gateways-settings) lists the gateway's settings.
 
 On Docker, from the release's Compose bundle:
 

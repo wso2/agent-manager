@@ -59,6 +59,7 @@ vi.mock("@agent-management-platform/shared-component", () => ({
     </div>
   ),
   getAcpChartRegistry: () => "",
+  getAgentManagerUrl: () => "https://acp.example.com",
   getInstalledChartVersion: () => "2.1.0",
   shellQuote: (s: string) => s,
 }));
@@ -172,17 +173,24 @@ describe("GatewayIdentityProvidersCard", () => {
     );
     expect(within(drawer).getByTestId("Helm values").textContent).toBe(
       [
-        "gateway:",
-        "  config:",
-        "    policy_configurations:",
-        "      jwtauth_v1:",
-        "        keymanagers:",
-        '          - name: "internal"',
-        '            issuer: "https://internal.example.com"',
-        "            jwks:",
-        "              remote:",
-        '                uri: "https://internal.example.com/jwks"',
-        "                skipTlsVerify: true",
+        "aigw:",
+        "  gateway:",
+        "    config:",
+        "      policy_configurations:",
+        "        jwtauth_v1:",
+        "          keymanagers:",
+        "            - issuer: acp",
+        "              name: acp",
+        "              jwks:",
+        "                remote:",
+        '                  uri: "https://acp.example.com/auth/external/jwks.json"',
+        "                  skipTlsVerify: false",
+        '            - name: "internal"',
+        '              issuer: "https://internal.example.com"',
+        "              jwks:",
+        "                remote:",
+        '                  uri: "https://internal.example.com/jwks"',
+        "                  skipTlsVerify: true",
       ].join("\n"),
     );
     // The release, chart and namespace the setup steps installed it with.

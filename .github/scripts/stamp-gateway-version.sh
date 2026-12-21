@@ -16,7 +16,7 @@
 # under the License.
 
 # stamp-gateway-version.sh — writes an AI Gateway image tag into every file
-# that runs the gateway: the gateway chart's images and appVersion, the
+# that runs the gateway: the product chart's gateway images, the
 # Compose stack's defaults and .env.example, and the standalone gateway's.
 #
 # Usage: stamp-gateway-version.sh [<tag>]   (run from the repo root)

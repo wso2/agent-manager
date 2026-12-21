@@ -2,13 +2,13 @@
 # and the console, one image) and the bundled AI Gateway. One replica on
 # SQLite, its data on a PersistentVolumeClaim. README.md describes every
 # setting below. Every name follows the release: release acp runs the
-# Service acp, the Secrets acp-*, and the gateway acp-gateway-*.
+# Service acp, the Secrets acp-*, and the gateway acp-aigw-*.
 
 # What this release installs. full: ACP (the API and the console)
 # with the bundled AI Gateway. gateway: one AI Gateway only, connected to an
-# ACP that runs elsewhere; set gateway.controlPlane.url,
-# gateway.controlPlane.token and gateway.acp.jwksUrl (see "Run your own
-# gateway" in README.md). Every other setting but gateway.* is for full.
+# ACP that runs elsewhere; set aigw.gateway.controller.controlPlane.host, its
+# token, the key set URL and the listener host (see "Bring your own gateway"
+# in README.md). Every other setting but aigw.* is for full.
 mode: full
 
 # The product this chart is a distribution of (acp/config/
@@ -84,7 +84,7 @@ service:
   # The internal server, which gateways and module workloads connect to,
   # over TLS: with a certificate ACP generates for localhost, or
   # internalTls's. The bundled gateway connects to it at
-  # gateway.controlPlane.url: change the port there too.
+  # aigw.gateway.controller.controlPlane.host: change the port there too.
   internalPort: 9243
 
 # ACP's internal server certificate, for gateways that verify it:
@@ -92,7 +92,7 @@ service:
 # to: <release> for the bundled gateway, <release>.<namespace>.svc for gateways
 # in other namespaces, or your own host. Empty: a
 # self-signed certificate. The bundled gateway verifies it when
-# gateway.controlPlane.caSecret names the CA that signed it.
+# ci/internal-ca-values.yaml's wiring names the CA that signed it.
 internalTls:
   existingSecret: ""
 
@@ -173,56 +173,129 @@ initJob:
   resources: {}
 
 # The AI Gateway module's default gateway: the bundled one when
-# gateway.enabled, at the address agents reach it on.
+# aigw.enabled, at the address agents reach it on.
 aiGateway:
   defaultGateway:
     name: default
     # Where agents call the gateway. Empty: the bundled gateway's Service,
-    # http://<release>-gateway-runtime:8080, for agents in the cluster. Set
-    # your own host for others, and gateway.listener.host to that host.
+    # http://<release>-aigw-gateway-runtime:8080, for agents in the cluster. Set
+    # your own host for others, and aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost
+    # to that host.
     vhost: ""
 
-# The AI Gateway, from the gateway chart this chart carries
-# (deployments/helm/gateway, whose README lists every setting). In mode full it
-# is the bundled gateway, connected to this release's ACP with the
-# registration token the init Job writes; false leaves it out (the AI Gateway
-# module stays on) once your own gateways connect. In mode gateway it is the
-# only thing installed, and the settings marked below point it at an Agent
-# Manager elsewhere. Values holding names or URLs are templates, rendered with
-# the release.
-gateway:
+# The AI Gateway: the chart api-platform publishes (gateway), under the alias
+# aigw. In mode full it is the bundled gateway, connected to this release's ACP
+# with the registration token the init Job writes; false leaves it out (the AI
+# Gateway module stays on) once your own gateways connect. In mode gateway it is
+# the only thing installed, and the settings marked below point it at an Agent
+# Manager elsewhere. aigw.gateway.* is the gateway chart's own settings (its
+# README lists them all); the defaults below are for the release name acp, as in
+# the install command. The gateway chart renders no template, so the settings
+# marked "release name" are plain names. Another release name needs them set to
+# match (the install stops and names them).
+aigw:
   enabled: true
-  controlPlane:
-    # ACP's internal server. Mode full: this release's Service, on
-    # service.internalPort. Mode gateway: set it, https://<host>:<port>.
-    url: https://{{ .Release.Name }}:9243
-    token:
-      # Mode full: the init Job's Secret. Mode gateway: set this to a Secret
-      # holding the token from the console, or set value.
-      existingSecret: '{{ if not .Values.controlPlane.token.value }}{{ .Release.Name }}-gateway-token{{ end }}'
-    # A Secret (key ca.crt) with the CA that signed ACP's internal
-    # certificate. Mode full: name the CA that signed internalTls's
-    # certificate (which must name <release>) and the bundled gateway verifies it.
-    caSecret: ""
-    # Skip verifying ACP's certificate only for this release's own
-    # Service, whose certificate is self-signed for localhost: the bundled
-    # gateway's in-namespace hop. A gateway connecting anywhere else verifies.
-    insecureSkipVerify: '{{ hasPrefix (printf "https://%s:" .Release.Name) (tpl .Values.controlPlane.url .) }}'
-  acp:
-    # ACP's key set. Mode full: this release's Service, on
-    # service.port. Mode gateway: set it, <public URL>/auth/external/jwks.json.
-    jwksUrl: http://{{ .Release.Name }}:8080/auth/external/jwks.json
-  listener:
-    # The host agents call the gateway at. Mode full: the host of
-    # aiGateway.defaultGateway.vhost.
-    host: '{{ include "gateway.runtimeName" . }}'
-  # Where the controller reads policy definitions, and so the policies it
-  # reports to ACP's pickers: the gateway chart's default is the
-  # stock image's ./default-policies. A custom-built controller image
-  # (ap gateway image build) writes its policies, custom ones included, to
-  # ./policies; uncomment for such an image only, as the stock image has no
-  # ./policies.
-  # config:
-  #   controller:
-  #     policies:
-  #       definitions_path: ./policies
+  # The gateway's objects are named <release>-aigw-controller,
+  # <release>-aigw-gateway-runtime and so on. A release name must not contain it.
+  nameOverride: aigw
+  # The install's hook that writes the gateway's Secrets: openssl runs in the
+  # controller image (aigw.gateway.controller.image), kubectl in this one.
+  secretsJob:
+    image:
+      repository: docker.io/alpine/k8s
+      tag: "1.33.4"
+      pullPolicy: IfNotPresent
+    resources: {}
+  gateway:
+    controller:
+      image:
+        repository: ghcr.io/wso2/api-platform/gateway-controller
+        tag: "latest"
+        pullPolicy: IfNotPresent
+      deployment:
+        # One SQLite volume, attached to one node: stop the old pod before the new one.
+        strategy:
+          type: Recreate
+      controlPlane:
+        # ACP's internal server, <host>:<port>. Mode full: this release's
+        # Service, on service.internalPort (release name). Mode gateway: set it.
+        host: "acp:9243"
+        token:
+          source: file
+          # Mode full: the init Job's Secret, <release>-gateway-token (release
+          # name); another name is refused. Mode gateway: the Secret you create
+          # with the token from the console (key: token).
+          secretName: acp-gateway-token
+          # Mode full: token, the key the init Job writes. Mode gateway: the key you create it under.
+          key: token
+      # The listener certificate: the Secret the install writes (self-signed for
+      # aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost; release
+      # name), or your own kubernetes.io/tls Secret.
+      tls:
+        enabled: true
+        certificateProvider: secret
+        secret:
+          name: acp-gateway-listener-tls
+      # The encryption key the install writes, once (release name).
+      encryptionKeys:
+        enabled: true
+        secretName: acp-gateway-encryption-key
+    gatewayRuntime:
+      image:
+        repository: ghcr.io/wso2/api-platform/gateway-runtime
+        tag: "latest"
+        pullPolicy: IfNotPresent
+      service:
+        type: ClusterIP
+    # LLM cost tracking and budgets, both on: ACP uses them. The gateway chart has
+    # no settings for them, so they go in as TOML. A config_toml of your own
+    # replaces this one: include these tables in it.
+    config_toml: |
+      [ai_cost.tracking]
+      enabled = true
+
+      [ai_cost.budgets]
+      enabled = true
+    config:
+      controller:
+        controlplane:
+          # Mode full: ACP's internal certificate is self-signed for localhost,
+          # so the bundled gateway's in-namespace hop is not verified. Mode
+          # gateway: must be false (a gateway connecting anywhere else
+          # verifies), and the CA that signed ACP's certificate is named with
+          # aigw.gateway.controller.deployment and aigw.gateway.gatewayRuntime.deployment
+          # extraEnv, extraVolumes and extraVolumeMounts (ci/gateway-values.yaml).
+          insecure_skip_verify: true
+      policy_configurations:
+        jwtauth_v1:
+          allowedalgorithms: [RS256, ES256]
+          authheaderscheme: ""
+          errormessage: Authentication failed
+          errormessageformat: json
+          jwkscachettl: 5m
+          jwksfetchretryinterval: 2s
+          jwksfetchtimeout: 5s
+          leeway: 30s
+          validateissuer: true
+          # A list replaces the whole default: to also accept ThunderID's tokens,
+          # list this entry again and add {issuer, name: ThunderKeyManager,
+          # jwks: {remote: {uri, skipTlsVerify: false}}} (README.md).
+          keymanagers:
+            # ACP's key set. Mode full: this release's Service, on service.port
+            # (release name). Mode gateway: <ACP's public URL>/auth/external/jwks.json.
+            - issuer: acp
+              name: acp
+              jwks:
+                remote:
+                  uri: http://acp:8080/auth/external/jwks.json
+                  skipTlsVerify: false
+        mcpauth_v1:
+          # The host agents call the gateway at, and the host of the listener
+          # certificate. Mode full: the host of aiGateway.defaultGateway.vhost,
+          # this release's runtime Service (release name).
+          gatewayhost: acp-aigw-gateway-runtime
+        ratelimit_v1:
+          algorithm: fixed-window
+          backend: memory
+          memory:
+            cleanup_interval: 5m

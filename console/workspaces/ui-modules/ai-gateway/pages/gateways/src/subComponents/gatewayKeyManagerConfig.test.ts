@@ -77,18 +77,58 @@ describe("buildKeyManagerConfig", () => {
 });
 
 describe("buildKeyManagerValues", () => {
+  const acpJwksUri = "https://acp.example.com/auth/external/jwks.json";
+
+  it("sets ACP's entry first, then the provider's, under the product chart's gateway", () => {
+    expect(
+      buildKeyManagerValues(
+        {
+          name: "corp",
+          issuer: "https://idp.example.com",
+          jwksUri: "https://idp.example.com/oauth2/jwks",
+          skipTlsVerify: true,
+        },
+        acpJwksUri,
+      ),
+    ).toBe(
+      [
+        "aigw:",
+        "  gateway:",
+        "    config:",
+        "      policy_configurations:",
+        "        jwtauth_v1:",
+        "          keymanagers:",
+        "            - issuer: acp",
+        "              name: acp",
+        "              jwks:",
+        "                remote:",
+        '                  uri: "https://acp.example.com/auth/external/jwks.json"',
+        "                  skipTlsVerify: false",
+        '            - name: "corp"',
+        '              issuer: "https://idp.example.com"',
+        "              jwks:",
+        "                remote:",
+        '                  uri: "https://idp.example.com/oauth2/jwks"',
+        "                  skipTlsVerify: true",
+      ].join("\n"),
+    );
+  });
+
   it("quotes every string, escaping what would break the YAML", () => {
-    const out = buildKeyManagerValues({
-      name: 'a"b',
-      issuer: "https://idp.example.com/\nrealm",
-      jwksUri: "",
-      skipTlsVerify: false,
-    });
-    expect(out).toContain('          - name: "a\\"b"');
-    expect(out).toContain('            issuer: "https://idp.example.com/\\nrealm"');
-    expect(out).toContain('                uri: "<jwks-uri>"');
-    expect(out).toContain("                skipTlsVerify: false");
-    expect(out.split("\n")).toHaveLength(11);
+    const out = buildKeyManagerValues(
+      {
+        name: 'a"b',
+        issuer: "https://idp.example.com/\nrealm",
+        jwksUri: "",
+        skipTlsVerify: false,
+      },
+      acpJwksUri,
+    );
+    expect(out).toContain('            - name: "a\\"b"');
+    expect(out).toContain('              issuer: "https://idp.example.com/\\nrealm"');
+    expect(out).toContain('                  uri: "<jwks-uri>"');
+    expect(out).toContain("                  skipTlsVerify: false");
+    expect(out.split("\n")).toHaveLength(18);
   });
 });
 
