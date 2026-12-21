@@ -395,6 +395,8 @@ export function LeftNavigation({
             </Fragment>
           );
         })}
+        {/* Keeps them apart from the last group, so they don't read as its items. */}
+        {separatedItems.length > 0 && <Divider sx={{ mx: 2, mb: 1 }} />}
         {separatedItems.map((item) => (
           <Sidebar.Category key={navItemId(item)}>
             {renderItem(item, collapsed)}
