@@ -57,6 +57,17 @@ func TestSQLServerCheck(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, migrate.Check(ctx, g, config.DBDriverSQLServer, cs))
 
+	// SQL Server won't drop a column a CHECK constraint reads, so the length check goes first and comes back with it.
+	require.NoError(t, g.Exec(`ALTER TABLE projects DROP CONSTRAINT ck_projects_3`).Error)
+	require.NoError(t, g.Exec(`ALTER TABLE projects DROP COLUMN description`).Error)
+	var tables *migrate.TablesError
+	require.ErrorAs(t, migrate.Check(ctx, g, config.DBDriverSQLServer, cs), &tables, "a changed core table")
+	assert.Equal(t, []string{"projects.description is missing"}, tables.Differences)
+	require.NoError(t, g.Exec(`ALTER TABLE projects ADD description NVARCHAR(2000) COLLATE Latin1_General_100_BIN2 NULL
+		CONSTRAINT ck_projects_3 CHECK (description IS NULL OR
+			LEN(CONCAT(CAST(description AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 1000)`).Error)
+	require.NoError(t, migrate.Check(ctx, g, config.DBDriverSQLServer, cs), "restored")
+
 	admin := dbtest.AdminDB(t)
 	require.NoError(t, admin.Exec(`ALTER DATABASE `+name+` SET ALLOW_SNAPSHOT_ISOLATION OFF`).Error)
 	assert.ErrorContains(t, migrate.Check(ctx, g, config.DBDriverSQLServer, cs), "ALLOW_SNAPSHOT_ISOLATION")

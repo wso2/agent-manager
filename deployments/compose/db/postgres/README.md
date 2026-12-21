@@ -1,6 +1,6 @@
 # PostgreSQL schema
 
-ACP uses SQLite by default and creates its tables itself. On PostgreSQL it never creates or changes tables: you create them from [`schema.sql`](schema.sql), and ACP connects with a login that only reads and writes data. At startup it checks that the database matches its build, and refuses to start if it doesn't.
+ACP uses SQLite by default and creates its tables itself. On PostgreSQL it never creates or changes tables: you create them from [`schema.sql`](schema.sql), and ACP connects with a login that only reads and writes data. At startup it checks that the database matches its build, and refuses to start if it doesn't. It checks the schema changes recorded in `schema_migrations` (`schema.sql` records them), and compares the core's tables with its build: each table, its column names, and whether each column allows NULL. Column types, indexes and constraints aren't compared, and module tables (`mod_<module>_*`) are checked only by their recorded schema changes.
 
 `schema.sql` is generated from ACP's migrations. Don't edit it.
 
