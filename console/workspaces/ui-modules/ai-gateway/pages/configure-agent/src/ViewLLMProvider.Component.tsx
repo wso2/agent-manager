@@ -45,6 +45,7 @@ import { LLMProviderSection } from "./ViewLLMProvider/LLMProviderSection";
 import { GuardrailsSection } from "./ViewLLMProvider/GuardrailsSection";
 import { EnvironmentSelect } from "./ViewLLMProvider/EnvironmentSelect";
 import { ResilienceSection } from "./ViewLLMProvider/ResilienceSection";
+import { ConfigSaveActions } from "./ViewLLMProvider/ConfigSaveActions";
 
 export const ViewLLMProviderComponent: React.FC = () => {
   const { orgId, projectId, agentId, configId } = useParams<{
@@ -364,28 +365,15 @@ export const ViewLLMProviderComponent: React.FC = () => {
           )}
 
           {canWrite && isDirty && (
-            <Stack direction="row" spacing={1}>
-              <Button
-                variant="outlined"
-                size="small"
-                onClick={() => {
-                  draft.discardDraft();
-                  allowNavigation(() => navigate(backHref));
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="contained"
-                size="small"
-                onClick={handleSave}
-                disabled={
-                  updateConfig.isPending || hasEmptyEnvVarName || hasEmptyName || routingInvalid
-                }
-              >
-                {updateConfig.isPending ? "Saving…" : "Save"}
-              </Button>
-            </Stack>
+            <ConfigSaveActions
+              onCancel={() => {
+                draft.discardDraft();
+                allowNavigation(() => navigate(backHref));
+              }}
+              onSave={handleSave}
+              saving={updateConfig.isPending}
+              invalid={hasEmptyEnvVarName || hasEmptyName || routingInvalid}
+            />
           )}
 
         </Stack>
