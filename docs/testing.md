@@ -187,7 +187,7 @@ The e2e job also reports which API routes the e2e and live security suites calle
 ## What CI does not run on a pull request
 
 - The evaluation library's lint, type check and tests on Python 3.11 to 3.13 (`libs/amp-evaluation`): they run by hand. A change to the library does run its tests on Python 3.13, in the evaluation runner's checks.
-- The heavy tier of the instrumentation matrix: the nightly runs it when the repository variable `AMP_MATRIX_HEAVY_TIER` is `true`, and the manual matrix workflow runs it on request.
+- The heavy tier of the instrumentation matrix: the nightly runs it, and the manual matrix workflow runs it on request.
 - Sample platform smokes run only when their sample changes, apart from the manual-instrumentation sample.
 - `compose-smoke` builds the image without the console, so a change to how the API serves the console needs `make up` and `make smoke` locally.
 - Scheduled workflows run on `main` only, and PRs to `main` don't run the end-to-end suites.

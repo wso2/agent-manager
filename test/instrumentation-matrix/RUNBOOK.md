@@ -334,7 +334,7 @@ so the driver turns the schema's numeric attributes back into numbers first.
 
 ### Status (not yet run against a live stack)
 
-The collector takes the agent key only as a bearer token, so every release the heavy subset pins (`instrumentationVersions` in `matrix.yaml`) must send it that way; amp-instrumentation 0.6.0 and later do. A release that sends only `x-amp-api-key` fails every cell at ingest (`ingest-rejected`). The nightly runs the heavy jobs when the `AMP_MATRIX_HEAVY_TIER` repository variable is `true`.
+The collector takes the agent key only as a bearer token, so every release the heavy subset pins (`instrumentationVersions` in `matrix.yaml`) must send it that way; amp-instrumentation 0.6.0 and later do. A release that sends only `x-amp-api-key` fails every cell at ingest (`ingest-rejected`).
 
 The client and the trace reads have mocked-HTTP unit tests
 (`tests/test_heavy_client.py`) but haven't run against a live stack. On the
