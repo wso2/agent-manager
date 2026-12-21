@@ -73,22 +73,23 @@ func TestNewClientRevalidatesRedirects(t *testing.T) {
 }
 
 func TestDialContext(t *testing.T) {
-	d := &dialer{dialer: nil}
+	// The dialer NewClient dials through; none of these cases reach the network.
+	d := NewClient(time.Second).Transport.(*http.Transport).DialContext
 
-	if _, err := d.DialContext(context.Background(), "tcp", "no-port"); err == nil {
+	if _, err := d(context.Background(), "tcp", "no-port"); err == nil {
 		t.Fatal("address without a port was accepted")
 	}
 
-	_, err := d.DialContext(context.Background(), "tcp", "10.1.2.3:80")
+	_, err := d(context.Background(), "tcp", "10.1.2.3:80")
 	if !errors.Is(err, ErrInvalidURL) || !errors.Is(err, ErrHostNotPublic) {
 		t.Fatalf("private address: err = %v, want ErrInvalidURL wrapping ErrHostNotPublic", err)
 	}
 
-	_, err = d.DialContext(context.Background(), "tcp6", "8.8.8.8:443")
+	_, err = d(context.Background(), "tcp6", "8.8.8.8:443")
 	if err == nil || !strings.Contains(err.Error(), "no public IP addresses for network tcp6") {
 		t.Fatalf("IPv4 host on tcp6: err = %v", err)
 	}
-	_, err = d.DialContext(context.Background(), "tcp4", "[2606:4700:4700::1111]:443")
+	_, err = d(context.Background(), "tcp4", "[2606:4700:4700::1111]:443")
 	if err == nil || !strings.Contains(err.Error(), "no public IP addresses for network tcp4") {
 		t.Fatalf("IPv6 host on tcp4: err = %v", err)
 	}
