@@ -131,6 +131,23 @@ def test_an_anthropic_style_judge_sends_a_bearer_key_too(llm):
     assert request["model"] == "claude-sonnet-4-6"
 
 
+def test_an_anthropic_address_gets_the_key_only_in_x_api_key(llm):
+    judge = {"baseUrl": llm.url, "model": "anthropic/claude-sonnet-4-6", "apiKey": KEY, "apiKeyHeader": "x-api-key"}
+    score(body([{"name": "Helpful", "identifier": "helpfulness", "builtin": True}], [small_trace("t1")], judge))
+    headers = llm.requests[0][0]
+    assert headers["x-api-key"] == KEY and "authorization" not in headers
+
+
+@pytest.mark.parametrize("header", [None, "api-key"])
+def test_an_ai_gateway_proxy_gets_the_key_in_api_key(llm, header):
+    judge = {"baseUrl": llm.url, "model": "gpt-4o-mini", "apiKey": KEY}
+    if header:
+        judge["apiKeyHeader"] = header
+    score(body([custom_judge("Polite", "Rate: {trace.output}")], [small_trace("t1")], judge))
+    headers = llm.requests[0][0]
+    assert headers["api-key"] == KEY and KEY not in headers["authorization"]
+
+
 class Answers:
     """A server on 127.0.0.1 that keeps the headers of every request and answers each with the status, to the address."""
 
