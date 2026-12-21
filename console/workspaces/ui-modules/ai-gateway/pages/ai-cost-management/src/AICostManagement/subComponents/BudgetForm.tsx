@@ -86,6 +86,7 @@ import {
   LABEL_PATTERN,
   MAX_LABELS,
   budgetFromForm,
+  isGatewayFieldRefusal,
   EMPTY_FORM,
   exemptionKinds,
   expressionPlaceholder,
@@ -1389,6 +1390,16 @@ export function BudgetWizard({
 
   const onSaveError = (err: unknown, sent: BudgetFormState, name: string) => {
     savingRef.current = false;
+    // A gateway changed the budget since it was read: read it again, so the next
+    // Save sends the gateway's fields as they are now.
+    if (managed && isGatewayFieldRefusal(err)) {
+      void existing.refetch();
+      setServerErrors({
+        form: "This budget changed on its gateway since you opened it. It has been reloaded; save again.",
+      });
+      setFailedChecks((n) => n + 1);
+      return;
+    }
     const { field, message } = serverFieldError(
       err,
       existing.data

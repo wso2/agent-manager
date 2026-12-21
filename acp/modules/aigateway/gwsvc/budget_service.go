@@ -35,6 +35,7 @@ import (
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/common/types"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/acp/modkit"
 	"github.com/wso2/agent-manager/acp/modkit/contracts/notifyv1"
@@ -922,7 +923,7 @@ func (s *budgetService) updateImported(
 		return nil, err
 	}
 	b.Configuration.DisplayName, b.Configuration.Description, b.Configuration.Warnings = displayName, req.Description, warnings
-	// Only the columns ACP owns: a gateway push since the read must survive.
+	// Only the columns ACP owns: a gateway push since the read must survive, and the answer shows it.
 	if err := s.budgetRepo.UpdateLocalFields(ctx, ouID, b); err != nil {
 		if errors.Is(err, gwerr.ErrBudgetNotFound) {
 			return nil, budgetNotFound()
@@ -1001,11 +1002,11 @@ func (s *budgetService) Delete(ctx context.Context, ouID, name string) error {
 		return err
 	}
 	if b.Origin == gwmodels.BudgetOriginGateway {
-		if err := s.requireNotOnGateway(ctx, ouID, b); err != nil {
-			return err
-		}
+		err = s.deleteImported(ctx, ouID, b)
+	} else {
+		err = s.budgetRepo.Delete(ctx, ouID, name)
 	}
-	if err := s.budgetRepo.Delete(ctx, ouID, name); err != nil {
+	if err != nil {
 		if errors.Is(err, gwerr.ErrBudgetNotFound) {
 			return budgetNotFound()
 		}
@@ -1019,28 +1020,50 @@ func (s *budgetService) Delete(ctx context.Context, ouID, name string) error {
 	return nil
 }
 
-// requireNotOnGateway refuses while a gateway still holds a copy of the imported budget.
-func (s *budgetService) requireNotOnGateway(ctx context.Context, ouID string, b *gwmodels.Budget) error {
-	copies, err := s.imports.BudgetCopies(ctx, nil, ouID, []uuid.UUID{b.ID})
-	if err != nil {
+// deleteImported deletes a budget the gateways made once none of them holds it. A push can bring a copy back
+// after the first check; every import locks the budget first, so the check is repeated under that lock.
+func (s *budgetService) deleteImported(ctx context.Context, ouID string, b *gwmodels.Budget) error {
+	held, err := s.holdingGateways(ctx, nil, ouID, b.ID)
+	if err == nil && len(held) == 0 {
+		err = s.budgetRepo.Transaction(ctx, func(tx *gorm.DB) error {
+			if _, err := s.budgetRepo.GetForUpdate(ctx, tx, ouID, b.Name); err != nil {
+				return err
+			}
+			if held, err = s.holdingGateways(ctx, tx, ouID, b.ID); err != nil || len(held) > 0 {
+				return err
+			}
+			return s.budgetRepo.DeleteInTx(ctx, tx, ouID, b.Name)
+		})
+	}
+	if err != nil || len(held) == 0 {
 		return err
 	}
-	var names []string
-	for _, c := range copies[b.ID] {
-		if c.RemovedAt != nil {
-			continue
-		}
-		gateway, err := s.gatewayRepo.GetByUUID(c.GatewayID.String())
+	// Named after the transaction, so nothing else is read while the budget is locked.
+	names := make([]string, 0, len(held))
+	for _, id := range held {
+		gateway, err := s.gatewayRepo.GetByUUID(id.String())
 		if err != nil {
-			return fmt.Errorf("failed to read gateway %s: %w", c.GatewayID, err)
+			return fmt.Errorf("failed to read gateway %s: %w", id, err)
 		}
 		names = append(names, gateway.Name)
 	}
-	if len(names) > 0 {
-		slices.Sort(names)
-		return budgetOnGateway(names)
+	slices.Sort(names)
+	return budgetOnGateway(names)
+}
+
+// holdingGateways returns the gateways that still hold a copy of the imported budget, read in tx (nil: outside one).
+func (s *budgetService) holdingGateways(ctx context.Context, tx *gorm.DB, ouID string, id uuid.UUID) ([]uuid.UUID, error) {
+	copies, err := s.imports.BudgetCopies(ctx, tx, ouID, []uuid.UUID{id})
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	var held []uuid.UUID
+	for _, c := range copies[id] {
+		if c.RemovedAt == nil {
+			held = append(held, c.GatewayID)
+		}
+	}
+	return held, nil
 }
 
 // budgetListFilterTypes are the types a list filter can name.

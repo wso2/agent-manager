@@ -328,7 +328,7 @@ EOT
 
 The samples have no `api-key-auth` policy on the MCP servers, so anyone who can reach the gateway can call them. ACP refuses an item whose handle, or name and version, an MCP proxy created in ACP already holds.
 
-**A budget.** This one blocks requests through the gateway once they cost $100 in a day. It shows under **Cost > Budgets** with the gateway badge within a few seconds, and its page says which gateways hold it. You can change only its display name, description and warnings there. A budget with the same name on another gateway is the same budget, as long as it counts the same traffic (same period, split and filters; the budget key defaults to the name). The rules are in [Budgets made on a gateway](ai-cost-management.md#budgets-made-on-a-gateway). The gateway must have deployment sync on.
+**A budget.** This one blocks requests through the gateway once they cost $100 in a day. It shows under **Cost > Budgets** with the gateway badge within a few seconds, and its page says which gateways hold it. You can change only its display name, description and warnings there. A budget with the same name on another gateway is the same budget, as long as it counts the same traffic (same budget key, period, split and filters; the key defaults to the name). The rules are in [Budgets made on a gateway](ai-cost-management.md#budgets-made-on-a-gateway). The gateway must have deployment sync on.
 
 ```bash
 gw -X POST $GWM/budgets --data-binary @- <<'EOT'

@@ -25,6 +25,7 @@ import {
   exemptionKinds,
   duplicateNameWarning,
   isBudgetNameTaken,
+  isGatewayFieldRefusal,
   MAX_DESCRIPTION,
   limitCharacters,
   formFieldOf,
@@ -370,6 +371,14 @@ describe("budgetForm", () => {
     expect(isBudgetNameTaken({ status: 400, body: { code: "VALIDATION_ERROR" } })).toBe(false);
     expect(isBudgetNameTaken(new TypeError("Failed to fetch"))).toBe(false);
     expect(isBudgetNameTaken(null)).toBe(false);
+  });
+
+  it("tells a refused change to a gateway's field from other failures", () => {
+    expect(isGatewayFieldRefusal({ body: { code: "ARTIFACT_READ_ONLY" } })).toBe(true);
+    expect(isGatewayFieldRefusal({ code: "ARTIFACT_READ_ONLY" })).toBe(true);
+    expect(isGatewayFieldRefusal({ status: 403, body: { code: "FORBIDDEN" } })).toBe(false);
+    expect(isGatewayFieldRefusal({ status: 400, body: { code: "VALIDATION_ERROR" } })).toBe(false);
+    expect(isGatewayFieldRefusal(null)).toBe(false);
   });
 
   it("tells a missing budget from a failure", () => {

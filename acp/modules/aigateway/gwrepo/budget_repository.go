@@ -63,12 +63,16 @@ type BudgetRepository interface {
 	// Update replaces a budget's configuration and touches its updated_at.
 	Update(ctx context.Context, budget *gwmodels.Budget) error
 	// UpdateLocalFields replaces only the display name, description and warnings of the budget and touches its
-	// updated_at; the gateways' fields are not read or written. It returns gwerr.ErrBudgetNotFound when no
-	// budget has the ID.
+	// updated_at; the gateways' fields are not written. The budget's configuration is then read back as stored,
+	// with any gateway push since the caller's read. It returns gwerr.ErrBudgetNotFound when no budget has the ID.
 	UpdateLocalFields(ctx context.Context, ouID string, budget *gwmodels.Budget) error
 	// Delete deletes the organization's budget named name, or returns
 	// gwerr.ErrBudgetNotFound.
 	Delete(ctx context.Context, ouID, name string) error
+	// DeleteInTx deletes the organization's budget named name in tx, as Delete does.
+	DeleteInTx(ctx context.Context, tx *gorm.DB, ouID, name string) error
+	// Transaction runs fn in one transaction, for the *InTx and GetForUpdate calls that must commit together.
+	Transaction(ctx context.Context, fn func(tx *gorm.DB) error) error
 	// List returns the organization's budgets, ordered by name.
 	List(ctx context.Context, ouID string) ([]gwmodels.Budget, error)
 }
@@ -328,7 +332,15 @@ func (r *budgetRepository) UpdateLocalFields(ctx context.Context, ouID string, b
 	}
 	budget.OrgID = ouID
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return updateBudgetColumns(tx, budget, budgetLocalColumns)
+		if err := updateBudgetColumns(tx, budget, budgetLocalColumns); err != nil {
+			return err
+		}
+		var row budgetRow
+		if err := tx.Where("id = ? AND org_id = ?", budget.ID, ouID).Take(&row).Error; err != nil {
+			return fmt.Errorf("failed to read budget %q: %w", budget.Name, err)
+		}
+		budget.Configuration = row.budget().Configuration
+		return nil
 	})
 }
 
@@ -362,10 +374,14 @@ func updateBudgetColumns(tx *gorm.DB, budget *gwmodels.Budget, columns []string)
 }
 
 func (r *budgetRepository) Delete(ctx context.Context, ouID, name string) error {
+	return r.DeleteInTx(ctx, r.db, ouID, name)
+}
+
+func (r *budgetRepository) DeleteInTx(ctx context.Context, tx *gorm.DB, ouID, name string) error {
 	if ouID == "" {
 		return errNoOrganization
 	}
-	res := r.db.WithContext(ctx).Where("org_id = ? AND name = ?", ouID, name).Delete(&budgetRow{})
+	res := tx.WithContext(ctx).Where("org_id = ? AND name = ?", ouID, name).Delete(&budgetRow{})
 	if res.Error != nil {
 		return fmt.Errorf("failed to delete budget %q: %w", name, res.Error)
 	}
@@ -373,6 +389,10 @@ func (r *budgetRepository) Delete(ctx context.Context, ouID, name string) error 
 		return gwerr.ErrBudgetNotFound
 	}
 	return nil
+}
+
+func (r *budgetRepository) Transaction(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	return r.db.WithContext(ctx).Transaction(fn)
 }
 
 func (r *budgetRepository) List(ctx context.Context, ouID string) ([]gwmodels.Budget, error) {

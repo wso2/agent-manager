@@ -436,14 +436,22 @@ function exemptionsFor(rows: ExemptionRow[]): BudgetExemption[] {
 
 /**
  * The Budget kind to send. A new budget is named `name`; an edit keeps the existing
- * metadata and status.
+ * metadata and status. A budget made on a gateway sends the gateway's fields as last
+ * read, so a gateway change since the form opened isn't sent back as an edit.
  */
 export function budgetFromForm(
   form: BudgetFormState,
   opts: { name: string; existing?: Budget },
 ): Budget {
+  const fromGateway = opts.existing?.status?.managed
+    ? opts.existing
+    : undefined;
   const words = form.labels.map((l) => l.trim()).filter(Boolean);
-  const labels = words.length ? words : undefined;
+  const labels = fromGateway
+    ? fromGateway.metadata.labels
+    : words.length
+      ? words
+      : undefined;
   // Labels can change on an edit; the name and annotations stay.
   const base = opts.existing?.metadata ?? { name: opts.name };
   const metadata = {
@@ -469,18 +477,24 @@ export function budgetFromForm(
       ...(opts.existing?.spec.status
         ? { status: opts.existing.spec.status }
         : {}),
-      limit: {
-        amount: Number(form.amount).toFixed(2),
-        period: form.period,
-        action: form.action,
-        ...(form.action === "block" ? { blockAt: Number(form.blockAt) } : {}),
-        ...(splitBy ? { splitBy } : {}),
-      },
+      limit: fromGateway
+        ? fromGateway.spec.limit
+        : {
+            amount: Number(form.amount).toFixed(2),
+            period: form.period,
+            action: form.action,
+            ...(form.action === "block"
+              ? { blockAt: Number(form.blockAt) }
+              : {}),
+            ...(splitBy ? { splitBy } : {}),
+          },
       // Filters are fixed once created: an edit sends them as stored, not as the rows show them.
       filters: opts.existing
         ? (opts.existing.spec.filters ?? [])
         : filtersFor(form.filters),
-      exemptions: exemptionsFor(form.exemptions),
+      exemptions: fromGateway
+        ? (fromGateway.spec.exemptions ?? [])
+        : exemptionsFor(form.exemptions),
       ...(thresholds.length
         ? { warnings: { thresholds, channels: form.channels } }
         : {}),
@@ -788,6 +802,14 @@ export function isBudgetNotFound(error: unknown): boolean {
  * The name is taken: a 409, or the server's BUDGET_ALREADY_EXISTS body. The handle comes from
  * the budgets the page already has, so one taken since needs the list read again.
  */
+/** A save refused because it changes a field the budget's gateways own. */
+export function isGatewayFieldRefusal(error: unknown): boolean {
+  const e = error as { code?: unknown; body?: { code?: unknown } } | null;
+  return (
+    e?.code === "ARTIFACT_READ_ONLY" || e?.body?.code === "ARTIFACT_READ_ONLY"
+  );
+}
+
 export function isBudgetNameTaken(error: unknown): boolean {
   const e = error as {
     code?: unknown;

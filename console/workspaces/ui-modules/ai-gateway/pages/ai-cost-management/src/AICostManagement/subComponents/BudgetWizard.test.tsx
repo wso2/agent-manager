@@ -682,6 +682,73 @@ describe("BudgetWizard (imported from a gateway)", () => {
     expect(body.spec.exemptions).toEqual(imported.spec.exemptions);
     expect(body.metadata.labels).toEqual(["finance"]);
   });
+
+  const wizard = () => (
+    <ThemeProvider theme={createTheme()}>
+      <MemoryRouter>
+        <BudgetWizard
+          orgName="acme"
+          budgetName="team-a"
+          backHref="/budgets"
+          backLabel="Back to budgets"
+          onSaved={vi.fn()}
+        />
+      </MemoryRouter>
+    </ThemeProvider>
+  );
+
+  it("sends the gateway's fields as last read when a gateway changed them during the edit", async () => {
+    hoisted.existing.data = imported;
+    const view = render(wizard());
+    type("Description (optional)", "Mine");
+    const changed: Budget = {
+      ...imported,
+      metadata: { name: "team-a", labels: ["ops"] },
+      spec: {
+        ...imported.spec,
+        limit: { ...imported.spec.limit, amount: "400.00" },
+        exemptions: [{ type: "project", id: "p2" }],
+      },
+    };
+    hoisted.existing = { ...hoisted.existing, data: changed };
+    view.rerender(wizard());
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("Mine");
+
+    fireEvent.click(await screen.findByRole("button", { name: /Save changes/ }));
+
+    await waitFor(() => expect(hoisted.update).toHaveBeenCalledTimes(1));
+    const { body } = hoisted.update.mock.calls[0][0];
+    expect(body.spec.description).toBe("Mine");
+    expect(body.spec.limit).toEqual(changed.spec.limit);
+    expect(body.spec.exemptions).toEqual(changed.spec.exemptions);
+    expect(body.metadata.labels).toEqual(["ops"]);
+  });
+
+  it("loads the budget again and asks to save again when the gateway's fields changed on the server", async () => {
+    hoisted.existing.data = imported;
+    renderWizard({ budgetName: "team-a" });
+    type("Description (optional)", "Mine");
+    fireEvent.click(await screen.findByRole("button", { name: /Save changes/ }));
+    await waitFor(() => expect(hoisted.update).toHaveBeenCalledTimes(1));
+
+    act(() =>
+      hoisted.update.mock.calls[0][1].onError({
+        status: 403,
+        body: {
+          code: "ARTIFACT_READ_ONLY",
+          message: "spec.limit.amount is set on the budget's gateways and cannot be changed here",
+          additionalData: { field: "spec.limit.amount" },
+        },
+      }),
+    );
+
+    expect(hoisted.existing.refetch).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByText(/changed on its gateway since you opened it/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Amount")).not.toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("Mine");
+  });
 });
 
 describe("BudgetWizard input that must not be lost", () => {

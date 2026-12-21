@@ -23,6 +23,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -268,12 +269,15 @@ func TestImportedBudgetEditKeepsGatewayFields(t *testing.T) {
 	name := "Renamed"
 	kind.Spec.DisplayName = &name
 
-	_, err := f.svc.Update(context.Background(), f.ouID, "team-a", kind)
+	saved, err := f.svc.Update(context.Background(), f.ouID, "team-a", kind)
 
 	require.NoError(t, err)
 	got := f.budget(t, "team-a")
 	assert.Equal(t, "Renamed", got.Configuration.DisplayName)
 	assert.Equal(t, "250", got.Configuration.Limit.Amount, "the newer gateway amount stays")
+	require.NotNil(t, saved.Spec.DisplayName)
+	assert.Equal(t, "Renamed", *saved.Spec.DisplayName)
+	assert.Equal(t, "250", saved.Spec.Limit.Amount, "the answer shows the stored amount")
 }
 
 func TestImportedBudgetDeleteWhileOnGateway(t *testing.T) {
@@ -313,6 +317,76 @@ func TestImportedBudgetDeleteAfterRemoval(t *testing.T) {
 
 	assert.Equal(t, 0, f.count(t))
 	assert.Empty(t, f.sender.sent, "no event for a budget the gateways made")
+}
+
+// pushAfterCopiesCheck is an import repository whose first read of the copies outside a transaction is followed by a
+// gateway push, as when one lands between a delete's check and its lock.
+type pushAfterCopiesCheck struct {
+	gwrepo.GatewayImportRepository
+	push func()
+}
+
+func (r *pushAfterCopiesCheck) BudgetCopies(
+	ctx context.Context, tx *gorm.DB, ouID string, ids []uuid.UUID,
+) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error) {
+	copies, err := r.GatewayImportRepository.BudgetCopies(ctx, tx, ouID, ids)
+	if push := r.push; err == nil && tx == nil && push != nil {
+		r.push = nil
+		push()
+	}
+	return copies, err
+}
+
+// countedBudgetLocks counts the budget locks taken.
+type countedBudgetLocks struct {
+	gwrepo.BudgetRepository
+	locks int
+}
+
+func (r *countedBudgetLocks) GetForUpdate(ctx context.Context, tx *gorm.DB, ouID, name string) (*gwmodels.Budget, error) {
+	r.locks++
+	return r.BudgetRepository.GetForUpdate(ctx, tx, ouID, name)
+}
+
+func TestImportedBudgetDeleteRechecksUnderTheLock(t *testing.T) {
+	f := newImportedGuardFixture(t)
+	ctx := context.Background()
+	b := f.importBudget(t, "team-a", nil)
+	removedAt := time.Now().UTC().Add(-30 * time.Minute)
+	removed, err := f.imports.RemoveBudgetCopy(ctx, nil, f.ouID, b.ID, f.gateway.UUID, removedAt.UnixMicro(), removedAt)
+	require.NoError(t, err)
+	require.True(t, removed)
+	again := budgetImportItem(t, "team-a", removedAt.Add(time.Minute), func(spec map[string]any) {
+		spec["filters"] = []any{}
+		spec["exemptions"] = []any{
+			map[string]any{"type": "project", "id": "ops"},
+			map[string]any{"type": "apiKey", "id": "key-1"},
+			map[string]any{"type": "apiKey", "id": "key-2"},
+		}
+	})
+	imports := &pushAfterCopiesCheck{GatewayImportRepository: f.imports, push: func() {
+		requireBudgetImported(t, f.run(again), again)
+	}}
+	budgets := &countedBudgetLocks{BudgetRepository: f.budgets}
+	svc := NewBudgetService(budgets, imports, gwrepo.NewGatewayRepo(db.GetDB()), &gwrepomocks.ArtifactRepositoryMock{},
+		nil, &gwtest.Core{GetOrgFunc: func(_ context.Context, id string) (modkit.Org, error) {
+			return modkit.Org{ID: id, Handle: "acme"}, nil
+		}}, f.sender, gwrepo.NewBudgetUsageRepository(db.GetDB()), nil, NewPermissions())
+
+	err = svc.Delete(ctx, f.ouID, "team-a")
+
+	be := requireBudgetCode(t, err, gwerr.ErrCodeArtifactDeployed, "")
+	assert.Contains(t, be.Message, "still on gateway "+f.gateway.Name)
+	assert.Equal(t, 1, budgets.locks)
+	assert.Equal(t, 1, f.count(t), "the budget the gateway pushed again stays")
+
+	removedAt = removedAt.Add(2 * time.Minute)
+	removed, err = f.imports.RemoveBudgetCopy(ctx, nil, f.ouID, b.ID, f.gateway.UUID, removedAt.UnixMicro(), removedAt)
+	require.NoError(t, err)
+	require.True(t, removed)
+	require.NoError(t, svc.Delete(ctx, f.ouID, "team-a"))
+	assert.Equal(t, 2, budgets.locks)
+	assert.Equal(t, 0, f.count(t))
 }
 
 func TestCSVUpdateOfImportedBudgetRefused(t *testing.T) {
