@@ -423,14 +423,19 @@ func TestRunnerSettings(t *testing.T) {
 			t.Errorf("batch settings %v were accepted", bad)
 		}
 	}
-	if len(cfg.JudgeHosts) != 0 {
-		t.Errorf("judge hosts = %v; want none when unset", cfg.JudgeHosts)
+	if cfg.JudgeHosts.Allows("gateway.example.com:443") || cfg.JudgeHosts.All() {
+		t.Errorf("judge hosts = %+v; want none when unset", cfg.JudgeHosts)
 	}
-	cfg, err = workerSettings(config(map[string]string{"controller.judge_hosts": "Gateway.Example.com:443, [::1]:19080"}))
-	if want := map[string]bool{"gateway.example.com:443": true, "[::1]:19080": true}; err != nil || !maps.Equal(cfg.JudgeHosts, want) {
-		t.Errorf("judge hosts = %v, %v; want %v", cfg.JudgeHosts, err, want)
+	cfg, err = workerSettings(config(map[string]string{"controller.judge_hosts": "Gateway.Example.com:443, [::1]:19080, *.openai.com:443"}))
+	if err != nil {
+		t.Fatalf("judge hosts: %v", err)
 	}
-	for _, bad := range []string{"gateway.example.com", "https://gateway.example.com:443", ":443", "gateway.example.com:0", "gateway.example.com:http"} {
+	for hostPort, want := range map[string]bool{"gateway.example.com:443": true, "[::1]:19080": true, "api.openai.com:443": true, "openai.com:443": false} {
+		if cfg.JudgeHosts.Allows(hostPort) != want {
+			t.Errorf("judge hosts allow %s = %v; want %v", hostPort, !want, want)
+		}
+	}
+	for _, bad := range []string{"gateway.example.com", "https://gateway.example.com:443", ":443", "gateway.example.com:0", "gateway.example.com:http", "a.*.com:443", "*:443"} {
 		if _, err := workerSettings(config(map[string]string{"controller.judge_hosts": bad})); err == nil || !strings.Contains(err.Error(), "MODULE_OBSERVABILITY_CONTROLLER_JUDGE_HOSTS") {
 			t.Errorf("judge hosts %q: %v, want an error naming the setting", bad, err)
 		}

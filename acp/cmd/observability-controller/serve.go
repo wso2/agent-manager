@@ -207,6 +207,9 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return err
 	}
+	if batch.JudgeHosts.All() {
+		log.WarnContext(ctx, "observability-controller: controller.judge_hosts is *: runners may call a judge at any host")
+	}
 	runReports := controller.NewRunReports(db, channel.SendForConfirm, log)
 	worker, err := controller.NewRunWorker(db, scorer, b.Name, settings, traces, runners, runReports.Send, channel.Off, batch, log)
 	if err != nil {
