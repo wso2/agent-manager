@@ -370,6 +370,12 @@ var actionOverrides = map[string]Action{
 	"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/monitors/{monitorName}/runs/{runId}/rerun": "monitor:rerun",
 	"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}":                   "agent-config:update",
 	"DELETE /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}":                "agent-config:delete",
+	// An agent's LLM and MCP configs share one vocabulary, whichever route adds
+	// or changes them: the model-config routes also accept MCP configs.
+	"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs":            "agent-config:create",
+	"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs":              "agent-config:create",
+	"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}":    "agent-config:update",
+	"DELETE /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}": "agent-config:delete",
 
 	// Agent sub-resource updates, all gated by agent:update.
 	"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/build-parameters":                          "agent:update-build-parameters",
