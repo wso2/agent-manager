@@ -1,6 +1,6 @@
 # Console browser journeys (Playwright)
 
-Browser end-to-end tests for the ACP console, run with Playwright in Chromium against the Docker Compose stack (`deployments/compose`), where `acp-api` serves the console on the API's port. Each journey asserts what the user ends up seeing, and reads the result back through the API where the UI's word alone would not prove it.
+Browser end-to-end tests for the ACP console, run with Playwright in Chromium against the Docker Compose stack (`deployments/compose`), where `acp` serves the console on the API's port. Each journey asserts what the user ends up seeing, and reads the result back through the API where the UI's word alone would not prove it.
 
 This package has its own `package.json` and lockfile; it is not part of the console's pnpm workspace.
 
@@ -12,6 +12,7 @@ This package has its own `package.json` and lockfile; it is not part of the cons
 | `projects.spec.ts` | Create, edit and delete a project |
 | `external-agent.spec.ts` | Register an external agent and copy its token from the setup drawer |
 | `llm-provider.spec.ts` | Add an organization LLM provider and attach it to an agent; the LLM proxy that creates issues an API key and the provider lists the agent as a consumer |
+| `event-subscriptions.spec.ts` | Add a Slack destination, then an organization event subscription whose events are picked from the Events list; both read back through the API |
 | `gateways.spec.ts` | Register a self-hosted gateway, issue and revoke a registration token, remove the gateway |
 | `members.spec.ts` | Invite a user by email; add a user, assign a role, see both in the member list. Identity provider only: with file sign-in there are no users, groups or roles |
 | `subscription-plans.spec.ts` | Create a plan with a tool-call limit; edit its description and switch its status; an MCP server offers it but never a deprecated plan; deprecate it, after which it is read only and its offer stays; another plan is offered beside it, and removing the deprecated one asks first, then saves. The MCP server step is skipped when no active gateway serves the default environment |
@@ -58,8 +59,8 @@ With an identity provider, global setup signs the admin in through the console's
 |---|---|---|
 | `ACP_BASE_URL` | `http://localhost:$ACP_API_PORT` | Where the console and API are served |
 | `ACP_API_PORT` | `9000` | Used when `ACP_BASE_URL` is unset |
-| `ACP_ADMIN_PASSWORD` | read from the running `acp-api` container | The admin's password, found the way `deployments/compose/scripts/smoke.sh` finds it |
-| `COMPOSE_PROJECT_NAME` | `acp` | The Compose project whose `acp-api` holds the generated password |
+| `ACP_ADMIN_PASSWORD` | read from the running `acp` container | The admin's password, found the way `deployments/compose/scripts/smoke.sh` finds it |
+| `COMPOSE_PROJECT_NAME` | `acp` | The Compose project whose `acp` holds the generated password |
 | `ACP_ORG` | `default` | The organization the journeys run in |
 | `ACP_AUTH_MODE` | `file` | How the stack signs people in: `file`, `idp` or `oidc` |
 | `ACP_THUNDER_URL` | `http://thunder.acp.localhost:8080` | ThunderID, with `idp` |

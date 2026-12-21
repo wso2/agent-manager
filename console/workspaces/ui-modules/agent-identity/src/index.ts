@@ -41,6 +41,12 @@ export const agentIdentityModule: UIModuleManifest = {
   serverModule: "ai-gateway",
   description: "Agent IDs and the groups and roles agents can hold.",
   apiVersion: PLUGIN_API_VERSION,
-  installation: { useDetect: useDetectAgentIdentity },
+  installation: {
+    useDetect: useDetectAgentIdentity,
+    // The flag is on by default; it is off when the console doesn't sign in with ThunderID.
+    notInstalledText:
+      "Agent identities are kept in ThunderID, so they need the deployment to sign in with " +
+      "ThunderID. With file sign-in, or another OpenID Connect provider, they are not available.",
+  },
   plugins: [agentIdentityPlugin],
 };

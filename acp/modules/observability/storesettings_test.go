@@ -25,7 +25,7 @@ import (
 	"testing"
 )
 
-// TestWarnStoreSettingsNamesOnlyTheKeys: store settings set for acp-api get
+// TestWarnStoreSettingsNamesOnlyTheKeys: store settings set for acp get
 // one warning that names them and none of their values; none set, nothing.
 func TestWarnStoreSettingsNamesOnlyTheKeys(t *testing.T) {
 	var logs bytes.Buffer
@@ -33,7 +33,7 @@ func TestWarnStoreSettingsNamesOnlyTheKeys(t *testing.T) {
 	set := map[string]string{"clickhouse.url": "http://clickhouse:8123", "clickhouse.reader_password": "s3cret", "otlp_endpoint": "http://localhost:4318"}
 	warnStoreSettings(func(k string) string { return set[k] }, log)
 	out := logs.String()
-	if strings.Count(out, "\n") != 1 || !strings.Contains(out, "acp-api no longer reads the trace store's settings") {
+	if strings.Count(out, "\n") != 1 || !strings.Contains(out, "acp no longer reads the trace store's settings") {
 		t.Fatalf("want one warning, got:\n%s", out)
 	}
 	var line struct {

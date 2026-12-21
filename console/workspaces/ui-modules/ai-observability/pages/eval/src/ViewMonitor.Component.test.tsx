@@ -64,9 +64,23 @@ vi.mock("@agent-management-platform/views", () => ({
   MONITOR_TIME_RANGE_OPTIONS: [{ value: "7d", label: "Last 7 days" }],
   scoreColor: () => "inherit",
 }));
-vi.mock("./subComponents/AgentPerformanceCard", () => ({ default: () => <div>radar</div> }));
+vi.mock("./subComponents/AgentPerformanceCard", () => ({
+  default: (p: { radarChartData: Array<{ metric: string; current: number | null }> }) => (
+    <div>
+      radar
+      {p.radarChartData.map((d) => (
+        <span key={d.metric}>{`axis ${d.metric}: ${d.current}`}</span>
+      ))}
+    </div>
+  ),
+}));
 vi.mock("./subComponents/EvaluationSummaryCard", () => ({
-  default: (p: { averageScore: number | null }) => <div>{`average ${p.averageScore}`}</div>,
+  default: (p: { averageScore: number | null; unscoredEvaluators?: string[] }) => (
+    <div>
+      {`average ${p.averageScore}`}
+      <span>{`unscored ${(p.unscoredEvaluators ?? []).join(",")}`}</span>
+    </div>
+  ),
 }));
 vi.mock("./subComponents/RunSummaryCard", () => ({
   default: (p: { monitor: { monitorId?: string } }) => <div>{`run summary of ${p.monitor.monitorId}`}</div>,
@@ -236,6 +250,16 @@ describe("ViewMonitorComponent", () => {
     expect(screen.getByText("breakdown llm")).toBeInTheDocument();
     expect(screen.queryByText("Scores are hidden")).not.toBeInTheDocument();
     expect(vi.mocked(useMonitorScores).mock.lastCall?.[2]).toEqual({ enabled: true });
+  });
+
+  // An evaluator whose every result was skipped is named beside the average, which leaves it
+  // out, and is left off the radar's shape instead of drawn at 0.
+  it("names an evaluator with no scores and keeps it off the radar's shape", () => {
+    setUp({ scores: true, evaluators: EVALUATORS });
+    renderPage();
+    expect(screen.getByText("unscored Faith")).toBeInTheDocument();
+    expect(screen.getByText("axis Tone: 50")).toBeInTheDocument();
+    expect(screen.getByText("axis Faith (no scores): null")).toBeInTheDocument();
   });
 
   it("compares with another monitor of the agent", () => {

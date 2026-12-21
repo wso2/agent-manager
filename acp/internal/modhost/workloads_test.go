@@ -325,12 +325,12 @@ func workloadPlane(t *testing.T, d database) {
 		require.Equal(t, http.StatusOK, r.code)
 		assert.Equal(t, "http://example.com/m/t-run/internal", r.ok.Endpoints["rest"], "invalid forwarded values are ignored")
 
-		h1.Attach(modhost.Deps{Tokens: fakeTokens{}, InternalURL: "https://acp-api:9243/"})
+		h1.Attach(modhost.Deps{Tokens: fakeTokens{}, InternalURL: "https://acp:9243/"})
 		defer h1.Attach(modhost.Deps{Tokens: fakeTokens{}})
 		r = heartbeat(t, srv, beat(cred.Secret, runnerV1, "i1"), "X-Forwarded-Host", "ignored.example")
 		require.Equal(t, http.StatusOK, r.code)
-		assert.Equal(t, "https://acp-api:9243/m/t-run/internal", r.ok.Endpoints["rest"])
-		assert.Equal(t, "wss://acp-api:9243/m/t-run/internal/events", r.ok.Endpoints["events"])
+		assert.Equal(t, "https://acp:9243/m/t-run/internal", r.ok.Endpoints["rest"])
+		assert.Equal(t, "wss://acp:9243/m/t-run/internal/events", r.ok.Endpoints["events"])
 	})
 
 	t.Run("a workload gets only the endpoints it declares", func(t *testing.T) {

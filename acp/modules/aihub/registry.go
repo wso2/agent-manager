@@ -139,7 +139,7 @@ type portalSecretRemover interface {
 func NewRegistryService(repo PortalRepository, secrets modkit.Secrets, allowPrivate bool, logger *slog.Logger) RegistryService {
 	return &registryService{
 		repo: repo, secrets: secrets, allowPrivate: allowPrivate,
-		resolvePrivate: portalclient.ResolvePrivateAllowed, logger: logger,
+		resolvePrivate: ssrf.ResolvePrivateAllowed, logger: logger,
 	}
 }
 
@@ -413,7 +413,10 @@ func (s *registryService) validatePushURL(ctx context.Context, raw string) (stri
 	}
 	if !s.allowPrivate {
 		if err := ssrf.ValidateURL(ctx, u); err != nil {
-			return "", fmt.Errorf("%w: url must resolve to a public address (set MODULE_AI_HUB_ALLOW_PRIVATE_ADDRESSES for a portal on a private network)",
+			// One answer for a host that doesn't resolve and one that resolves to a private
+			// address, so the reply doesn't reveal internal DNS.
+			return "", fmt.Errorf("%w: url must resolve to a public address: check the host name, "+
+				"or set MODULE_AI_HUB_ALLOW_PRIVATE_ADDRESSES for a portal on a private network",
 				httpx.ErrInvalidInput)
 		}
 		return u, nil
@@ -423,7 +426,7 @@ func (s *registryService) validatePushURL(ctx context.Context, raw string) (stri
 	if err != nil {
 		return "", fmt.Errorf("%w: spec.url must be an absolute URL", httpx.ErrInvalidInput)
 	}
-	if _, err := s.resolvePrivate(ctx, parsed.Hostname()); errors.Is(err, portalclient.ErrAddressRefused) {
+	if _, err := s.resolvePrivate(ctx, parsed.Hostname()); errors.Is(err, ssrf.ErrAddressRefused) {
 		return "", fmt.Errorf("%w: url must not resolve to a link-local, unspecified, multicast or broadcast address",
 			httpx.ErrInvalidInput)
 	}

@@ -136,6 +136,24 @@ describe("ModuleRequiredPage", () => {
     expect(screen.getByText(/is not installed for this deployment/)).toBeInTheDocument();
   });
 
+  it("says a module's own reason in place of the generic sentence, on the page and in the dialog", () => {
+    render(
+      <MemoryRouter>
+        <ModuleRequiredPage title="Logs" module="Obs" reason="not-installed" text="Obs needs a log store." />
+        <ModuleRequiredDialog
+          itemLabel="Logs"
+          module="Obs"
+          adds={[]}
+          reason="not-installed"
+          text="Obs needs a log store."
+          onClose={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByText("Obs needs a log store.")).toHaveLength(2);
+    expect(screen.queryByText(/is not installed for this deployment/)).not.toBeInTheDocument();
+  });
+
   it("offers no docs link for a module that is not installed", () => {
     const { docsUrl } = globalConfig;
     globalConfig.docsUrl = "https://docs.example.com";

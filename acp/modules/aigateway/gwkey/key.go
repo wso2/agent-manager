@@ -29,7 +29,7 @@ import (
 )
 
 // Key is a gateway key as listed; the key itself is stored nowhere. Sent marks
-// a key acp-api made and sent over the gateway's connection.
+// a key acp made and sent over the gateway's connection.
 type Key struct {
 	ID        string    `gorm:"column:id;primaryKey"`
 	OrgID     string    `gorm:"column:org_id"`

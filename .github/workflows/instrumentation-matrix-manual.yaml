@@ -295,7 +295,7 @@ jobs:
         run: |
           set +e
           docker compose ps -a
-          for service in acp-api otel-collector observability-controller clickhouse; do
+          for service in acp otel-collector observability-controller clickhouse; do
             echo "=== $service ==="
             docker compose logs --no-color --tail 150 "$service"
           done

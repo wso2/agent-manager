@@ -16,10 +16,26 @@
  * under the License.
  */
 
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
+import { Autocomplete } from '@wso2/oxygen-ui';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test-utils/render';
-import { TextInput } from './TextInput';
+import { TextInput, type TextInputProps } from './TextInput';
+
+// TextInput as an Autocomplete's input, the way the console's pickers use it.
+function Picker({ inputProps = {} }: { inputProps?: Partial<TextInputProps> }) {
+  const [value, setValue] = useState<string[]>([]);
+  return (
+    <Autocomplete
+      multiple
+      options={['agent.created', 'agent.deleted']}
+      value={value}
+      onChange={(_, next) => setValue(next)}
+      renderInput={(params) => <TextInput {...params} label="Events" {...inputProps} />}
+    />
+  );
+}
 
 afterEach(() => {
   vi.useRealTimers();
@@ -149,5 +165,59 @@ describe('TextInput', () => {
   it('offers no copy button for an empty value', () => {
     renderWithProviders(<TextInput label="Key" value="" copyable onChange={() => {}} />);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('resolves slot props given as functions, keeping the length cap', () => {
+    renderWithProviders(
+      <TextInput
+        label="Key"
+        value="abc"
+        maxLength={10}
+        onChange={() => {}}
+        slotProps={{
+          htmlInput: () => ({ readOnly: true }),
+          input: () => ({ startAdornment: <span>key:</span> }),
+        }}
+      />,
+    );
+    const input = screen.getByRole('textbox', { name: 'Key' });
+    expect(input).toHaveAttribute('readonly');
+    expect(input).toHaveAttribute('maxlength', '10');
+    expect(screen.getByText('key:')).toBeInTheDocument();
+  });
+
+  describe('as an Autocomplete input', () => {
+    it('opens the list and picks an option', () => {
+      renderWithProviders(<Picker />);
+      expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
+
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Events' }));
+      const list = screen.getByRole('listbox');
+      expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual([
+        'agent.created',
+        'agent.deleted',
+      ]);
+
+      fireEvent.click(within(list).getByRole('option', { name: 'agent.deleted' }));
+      expect(screen.getByRole('button', { name: 'agent.deleted' })).toBeInTheDocument();
+    });
+
+    it("keeps the caller's slot props and the length cap beside the Autocomplete's", () => {
+      renderWithProviders(
+        <Picker
+          inputProps={{
+            maxLength: 30,
+            hideCharacterCount: true,
+            slotProps: { htmlInput: { 'aria-describedby': 'events-hint' } },
+          }}
+        />,
+      );
+      const input = screen.getByRole('combobox', { name: 'Events' });
+      expect(input).toHaveAttribute('maxlength', '30');
+      expect(input).toHaveAttribute('aria-describedby', 'events-hint');
+
+      fireEvent.mouseDown(input);
+      expect(screen.getByRole('listbox')).toBeInTheDocument();
+    });
   });
 });

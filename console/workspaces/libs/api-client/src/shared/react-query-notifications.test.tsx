@@ -118,7 +118,7 @@ describe("useApiQueries", () => {
     await hook.rerender();
     expect(ui.pushSnackBar).toHaveBeenCalledTimes(1);
     expect(ui.pushSnackBar).toHaveBeenCalledWith({
-      message: "Failed to fetch Llm Provider Api Keys",
+      message: "Failed to fetch LLM Provider API Keys",
       type: "error",
     });
   });
@@ -184,7 +184,7 @@ describe("useApiQuery", () => {
     [["project"], "Failed to fetch project"],
     [["environments"], "Failed to fetch environments"],
     [["environment"], "Failed to fetch environment"],
-    [["llm-providers", "x"], "Failed to fetch Llm Providers"],
+    [["llm-providers", "x"], "Failed to fetch LLM Providers"],
     [[{ scope: "x" }], "Failed to fetch data"],
   ])("names the resource in a failed fetch of %j", async (queryKey, message) => {
     await failingQuery(httpError(500), queryKey as QueryKey);
@@ -341,6 +341,15 @@ describe("useApiMutation success", () => {
     );
   });
 
+  it("writes an acronym in a title-cased target in capitals", async () => {
+    const hook = await mutation({
+      action: { verb: "create", target: "mcp server" },
+      mutationFn: async () => "ok",
+    });
+    await run(hook);
+    expect(ui.pushSnackBar.mock.calls[0][0].message).toBe("MCP Server created successfully");
+  });
+
   it("keeps a target written with its own capitals", async () => {
     const hook = await mutation({
       action: { verb: "rotate", target: "model endpoint API key" },
@@ -430,6 +439,14 @@ describe("useApiMutation errors", () => {
   it("falls back to a generic message rather than a transport status", async () => {
     expect(await failWith(httpError(500))).toEqual(["Failed to submit agent"]);
   });
+
+  it("writes an acronym in the generic message in capitals, keeping the raw target for analytics",
+    async () => {
+      const failure = { action: { verb: "create" as const, target: "mcp server" } };
+      expect(await failWith(httpError(500), failure)).toEqual(["Failed to submit MCP server"]);
+      expect(ui.track).toHaveBeenCalledWith("acp.console.friction.error-shown",
+        expect.objectContaining({ operation: "create:mcp server" }));
+    });
 
   it("uses the server body's message when the error message is a transport status", async () => {
     expect(await failWith(httpError(500, { body: { message: "Gateway down" } }))).toEqual([

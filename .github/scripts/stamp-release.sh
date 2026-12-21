@@ -2,7 +2,7 @@
 # stamp-release.sh — stamp a release version into the Compose bundle.
 #
 # Pins deployments/compose/.env.example and the Helm charts to the release's
-# images (acp-api, acp-observability and amp-evaluation-runner), writes the
+# images, tagged <image-tag> (pin-compose-images.sh), writes the
 # AI Gateway tag (deployments/gateway-version) into every file that runs the
 # gateway, sets both Helm charts' version to the release's,
 # and points the console's documentation links (console.docs_url in
@@ -10,11 +10,13 @@
 # the docs version this release ships with (release candidates and nightlies
 # keep following /docs/latest), after checking that docs version is published.
 #
-# Usage: stamp-release.sh <target-version> <registry/org>   (run from the repo root)
+# Usage: stamp-release.sh <target-version> <image-tag> <registry/org>   (run from the repo root)
 set -euo pipefail
 
-TARGET_VERSION="${1:?usage: stamp-release.sh <target-version> <registry/org>}"
-PREFIX="${2:?usage: stamp-release.sh <target-version> <registry/org>}"
+USAGE="usage: stamp-release.sh <target-version> <image-tag> <registry/org>"
+TARGET_VERSION="${1:?$USAGE}"
+IMAGE_TAG="${2:?$USAGE}"
+PREFIX="${3:?$USAGE}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_YAML="deployments/compose/config.yaml"
 CHART_VALUES="deployments/helm/acp/values.yaml"
@@ -22,7 +24,7 @@ CHART_VALUES="deployments/helm/acp/values.yaml"
 DOCS_VERSION="$(bash "$SCRIPT_DIR/resolve-docs-version.sh" "$TARGET_VERSION")"
 bash "$SCRIPT_DIR/assert-docs-version-published.sh" "$DOCS_VERSION" "$TARGET_VERSION"
 
-bash "$SCRIPT_DIR/pin-compose-images.sh" "v${TARGET_VERSION}" "$PREFIX"
+bash "$SCRIPT_DIR/pin-compose-images.sh" "$IMAGE_TAG" "$PREFIX"
 # A release tree from before the gateway chart has no gateway tag file.
 if [ -f deployments/gateway-version ]; then
     bash "$SCRIPT_DIR/stamp-gateway-version.sh"

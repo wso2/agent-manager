@@ -211,7 +211,7 @@ func (s *ModelEndpointAPIKeyService) create(ctx context.Context, ouID string, e 
 	id := e.UUID.String()
 	// A key with this name already exists: replace its value as a rotate does. The gateways apply the
 	// apikey.updated by name; an apikey.created would be refused there, as the name is taken by the stored key,
-	// leaving the gateway on the old value while acp-api reports the new one.
+	// leaving the gateway on the old value while acp reports the new one.
 	if name := createdKeyName(req); name != "" {
 		_, err := s.apiKeyRepo.GetByArtifactAndName(id, name)
 		switch {

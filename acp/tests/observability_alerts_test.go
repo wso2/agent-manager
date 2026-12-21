@@ -33,7 +33,7 @@ import (
 )
 
 // TestObservabilityAlertWaitsForAcpAPI: a monitor's alert rule and channel are saved with the monitor, under its
-// permission and in its audit record. A run that fails while acp-api is away alerts once it is back: one event for
+// permission and in its audit record. A run that fails while acp is away alerts once it is back: one event for
 // the monitor's channel in the core's outbox, showing the run's own time.
 func TestObservabilityAlertWaitsForAcpAPI(t *testing.T) {
 	cfg := config.GetConfig()
@@ -78,7 +78,7 @@ func TestObservabilityAlertWaitsForAcpAPI(t *testing.T) {
 	require.NotEmpty(t, updated)
 	assert.Equal(t, []string{"accuracy below 0.95"}, updated[len(updated)-1].Details["alertRules"])
 
-	// The run fails while acp-api is away, as in TestObservabilityRunReportWaitsForAcpAPI.
+	// The run fails while acp is away, as in TestObservabilityRunReportWaitsForAcpAPI.
 	p := newObsPlane(t)
 	stop := p.start(t, w)
 	eventually(t, "the monitor in the plane's copy", func() bool { return len(p.copied(t, planeMonitors, w.a.id)) == 1 })

@@ -64,14 +64,14 @@ func (a *acpAPI) send(_ context.Context, id, kind string, body any) error {
 	return nil
 }
 
-// confirm confirms a report as acp-api does.
+// confirm confirms a report as acp does.
 func confirm(t *testing.T, r *RunReports, runID string) {
 	t.Helper()
 	require.NoError(t, r.Confirmed(context.Background(), obsproto.Message{ID: runID, Kind: obsproto.KindConfirm}))
 }
 
 // TestRunReportWaitsUntilAcpAPIConfirmsIt: an ended run's report holds its state, window, error and totals. It waits
-// while acp-api is away, is sent again until acp-api confirms it, and never after. A run that hasn't ended has none.
+// while acp is away, is sent again until acp confirms it, and never after. A run that hasn't ended has none.
 func TestRunReportWaitsUntilAcpAPIConfirmsIt(t *testing.T) { eachDB(t, runReportWaits) }
 
 func runReportWaits(t *testing.T, db *gorm.DB) {
@@ -101,7 +101,7 @@ func runReportWaits(t *testing.T, db *gorm.DB) {
 		return failWaitingRuns(tx, orgOne, m.ID, errMonitorStopped, clock.now())
 	}))
 
-	require.ErrorIs(t, reports.Send(ctx), errNotConnected, "acp-api is away")
+	require.ErrorIs(t, reports.Send(ctx), errNotConnected, "acp is away")
 	require.Empty(t, api.got)
 
 	api.away = false
@@ -126,7 +126,7 @@ func runReportWaits(t *testing.T, db *gorm.DB) {
 	confirm(t, reports, "")
 	api.got = nil
 	require.NoError(t, reports.Send(ctx))
-	require.Len(t, api.got, 1, "only the report acp-api hasn't confirmed is sent again")
+	require.Len(t, api.got, 1, "only the report acp hasn't confirmed is sent again")
 	require.Equal(t, stopped, api.got[0].RunID)
 
 	confirm(t, reports, stopped)
@@ -165,7 +165,7 @@ func TestReportThatCannotBeSentDoesNotHoldBackTheOthers(t *testing.T) {
 
 // TestRunReportFitsOneMessage: the largest report a monitor's limits allow, 50 evaluators with the longest names and
 // the longest error, keeps its totals. One with more totals than fit is sent without them and says so. Both are
-// smaller than the largest message acp-api reads from a plane.
+// smaller than the largest message acp reads from a plane.
 func TestRunReportFitsOneMessage(t *testing.T) {
 	now := dbx.Now()
 	failed := strings.Repeat("<", maxRunError)

@@ -1,23 +1,23 @@
 {
   "images": [
     {
-      "name": "acp-api",
+      "name": "acp",
       "dir": "acp",
       "buildContexts": "console-src=./console"
     },
     {
-      "name": "acp-observability",
-      "dir": "acp/cmd/acp-observability",
+      "name": "observability-controller",
+      "dir": "acp/cmd/observability-controller",
       "context": "./acp"
     },
     {
-      "name": "amp-evaluation-runner",
+      "name": "evaluation-runner",
       "dir": "evaluation-job",
       "context": "."
     },
     {
-      "name": "acp-agent-discovery-scanner",
-      "dir": "shadow-agent-runner"
+      "name": "agent-discovery-scanner",
+      "dir": "agent-discovery-scanner"
     }
   ]
 }

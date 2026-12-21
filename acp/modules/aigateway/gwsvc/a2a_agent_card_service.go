@@ -24,6 +24,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/wso2/agent-manager/acp/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/acp/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/acp/modules/aigateway/gwutil"
 
@@ -39,7 +40,10 @@ import (
 const a2aCardSourceURLMaxLen = 2048
 
 // a2aCardHostNotPublicMsg replaces DNS detail that would reveal internal hosts and resolvers.
-const a2aCardHostNotPublicMsg = "url host must be publicly reachable"
+const a2aCardHostNotPublicMsg = "url host must be publicly reachable (set MODULE_AI_GATEWAY_A2A_ALLOW_PRIVATE_CARD_URLS for an agent on a private network)"
+
+// a2aCardHostRefusedMsg is what private card URLs still refuse.
+const a2aCardHostRefusedMsg = "url host must not resolve to a link-local, unspecified, multicast or broadcast address"
 
 // A2AAgentCardService reads and manages stored A2A agent cards.
 type A2AAgentCardService interface {
@@ -55,6 +59,8 @@ type a2aAgentCardService struct {
 	proxyHooks A2AProxyHooks
 	logger     *slog.Logger
 	perms      *Permissions
+	// allowPrivate lets card URLs resolve to private or loopback addresses (A2A_ALLOW_PRIVATE_CARD_URLS).
+	allowPrivate bool
 }
 
 // NewA2AAgentCardService creates an A2AAgentCardService.
@@ -64,8 +70,12 @@ func NewA2AAgentCardService(
 	proxyHooks A2AProxyHooks,
 	logger *slog.Logger,
 	perms *Permissions,
+	settings gwconfig.Settings,
 ) A2AAgentCardService {
-	return &a2aAgentCardService{ocClient: ocClient, cardRepo: cardRepo, proxyHooks: proxyHooks, logger: logger, perms: perms}
+	return &a2aAgentCardService{
+		ocClient: ocClient, cardRepo: cardRepo, proxyHooks: proxyHooks, logger: logger, perms: perms,
+		allowPrivate: settings.A2AAllowPrivateCardURLs,
+	}
 }
 
 func (s *a2aAgentCardService) GetA2AAgentCard(
@@ -125,7 +135,7 @@ func (s *a2aAgentCardService) SetA2ACardSource(
 		return err
 	}
 	sourceURL = strings.TrimSpace(sourceURL)
-	if err := validateCardSourceURL(ctx, sourceURL); err != nil {
+	if err := validateCardSourceURL(ctx, sourceURL, s.allowPrivate); err != nil {
 		return err
 	}
 	annotateAgent(ctx, agent)
@@ -238,13 +248,25 @@ func a2aCapable(agent *modkit.Agent) bool {
 	return isExternalProvisioned(agent)
 }
 
-// validateCardSourceURL wraps every rejection in ssrf.ErrInvalidURL.
-func validateCardSourceURL(ctx context.Context, sourceURL string) error {
+// validateCardSourceURL wraps every rejection in ssrf.ErrInvalidURL. With allowPrivate, the host may
+// resolve to a private or loopback address, but never to one ssrf.ResolvePrivateAllowed refuses; a host
+// that doesn't resolve yet is accepted, and fetching the card reports it.
+func validateCardSourceURL(ctx context.Context, sourceURL string, allowPrivate bool) error {
 	if sourceURL == "" {
 		return fmt.Errorf("%w: url is required", ssrf.ErrInvalidURL)
 	}
 	if utf8.RuneCountInString(sourceURL) > a2aCardSourceURLMaxLen {
 		return fmt.Errorf("%w: url must be at most %d characters", ssrf.ErrInvalidURL, a2aCardSourceURLMaxLen)
+	}
+	if allowPrivate {
+		u, err := ssrf.ValidateURLShape(sourceURL)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ssrf.ErrInvalidURL, err)
+		}
+		if _, err := ssrf.ResolvePrivateAllowed(ctx, u.Hostname()); errors.Is(err, ssrf.ErrAddressRefused) {
+			return fmt.Errorf("%w: %s", ssrf.ErrInvalidURL, a2aCardHostRefusedMsg)
+		}
+		return nil
 	}
 	if err := ssrf.ValidateURL(ctx, sourceURL); errors.Is(err, ssrf.ErrHostNotPublic) {
 		return fmt.Errorf("%w: %s", ssrf.ErrInvalidURL, a2aCardHostNotPublicMsg)

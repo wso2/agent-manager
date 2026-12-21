@@ -65,22 +65,30 @@ export function buildKeyManagerConfig(i: KeyManagerInputs): string {
 export const KEY_MANAGER_VALUES_FILE = "identity-providers.yaml";
 
 /**
- * The same entry as Helm values for the product chart, whose gateway puts it after Agent
- * Manager's own key managers. A JSON string is a valid YAML double-quoted scalar.
+ * The same entry as Helm values for the product chart's gateway, which is its `aigw`
+ * dependency. A values list replaces the chart's, so ACP's own entry comes first. A JSON
+ * string is a valid YAML double-quoted scalar.
  */
-export function buildKeyManagerValues(i: KeyManagerInputs): string {
+export function buildKeyManagerValues(i: KeyManagerInputs, acpJwksUri: string): string {
   return [
-    "gateway:",
-    "  config:",
-    "    policy_configurations:",
-    "      jwtauth_v1:",
-    "        keymanagers:",
-    `          - name: ${JSON.stringify(i.name || "<identity-provider-name>")}`,
-    `            issuer: ${JSON.stringify(i.issuer || "<issuer>")}`,
-    "            jwks:",
-    "              remote:",
-    `                uri: ${JSON.stringify(i.jwksUri || "<jwks-uri>")}`,
-    `                skipTlsVerify: ${i.skipTlsVerify ? "true" : "false"}`,
+    "aigw:",
+    "  gateway:",
+    "    config:",
+    "      policy_configurations:",
+    "        jwtauth_v1:",
+    "          keymanagers:",
+    "            - issuer: acp",
+    "              name: acp",
+    "              jwks:",
+    "                remote:",
+    `                  uri: ${JSON.stringify(acpJwksUri)}`,
+    "                  skipTlsVerify: false",
+    `            - name: ${JSON.stringify(i.name || "<identity-provider-name>")}`,
+    `              issuer: ${JSON.stringify(i.issuer || "<issuer>")}`,
+    "              jwks:",
+    "                remote:",
+    `                  uri: ${JSON.stringify(i.jwksUri || "<jwks-uri>")}`,
+    `                  skipTlsVerify: ${i.skipTlsVerify ? "true" : "false"}`,
   ].join("\n");
 }
 

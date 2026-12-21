@@ -243,14 +243,9 @@ func New(cfg Config) (Client, error) {
 		}
 		tlsConfig.RootCAs = pool
 	}
-	var httpClient *http.Client
+	httpClient := ssrf.NewClient(cfg.Timeout)
 	if cfg.AllowPrivateAddresses {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.Proxy = nil
-		transport.DialContext = newPrivateDialer(cfg.Timeout).DialContext
-		httpClient = &http.Client{Timeout: cfg.Timeout, Transport: transport}
-	} else {
-		httpClient = ssrf.NewClient(cfg.Timeout)
+		httpClient = ssrf.NewPrivateNetworkClient(cfg.Timeout)
 	}
 	transport, ok := httpClient.Transport.(*http.Transport)
 	if !ok {
@@ -413,7 +408,7 @@ func (c *client) send(
 		if err != nil {
 			lastErr = transportError(err)
 			// A refused address or a TLS failure fails the same way on a retry.
-			if isTLSFailure(err) || errors.Is(err, ssrf.ErrInvalidURL) || errors.Is(err, ErrAddressRefused) ||
+			if isTLSFailure(err) || errors.Is(err, ssrf.ErrInvalidURL) || errors.Is(err, ssrf.ErrAddressRefused) ||
 				ctx.Err() != nil {
 				return nil, lastErr
 			}

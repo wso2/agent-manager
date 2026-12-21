@@ -69,17 +69,22 @@ func TestGetAPIKeysServesBothAgentKinds(t *testing.T) {
 		gatewayService: gwsvc.NewPlatformGatewayService(gwrepo.NewGatewayRepo(gdb)),
 		apiKeyRepo:     gwrepo.NewAPIKeyRepo(gdb),
 	}
-	recorder := httptest.NewRecorder()
-	controller.getAgentAPIKeys(recorder, httptest.NewRequest(http.MethodGet, "/", nil), gatewayIdentity{ID: gatewayID.String(), OUID: ouID})
-
-	require.Equal(t, http.StatusOK, recorder.Code)
-	var keys []controlPlaneAPIKeyResponse
-	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &keys))
-	served := make([]string, 0, len(keys))
-	for _, key := range keys {
-		served = append(served, key.ArtifactUUID)
+	identity := gatewayIdentity{ID: gatewayID.String(), OUID: ouID}
+	served := func(kinds []string) []string {
+		recorder := httptest.NewRecorder()
+		controller.getAgentAPIKeys(recorder, httptest.NewRequest(http.MethodGet, "/", nil), identity, kinds)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		var keys []controlPlaneAPIKeyResponse
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &keys))
+		artifacts := make([]string, 0, len(keys))
+		for _, key := range keys {
+			artifacts = append(artifacts, key.ArtifactUUID)
+		}
+		return artifacts
 	}
-	assert.ElementsMatch(t, []string{agentArtifact.String(), restArtifact.String()}, served)
+	// /apis/api-keys: both kinds; /agents/api-keys: the A2A agents' only. Neither serves another environment's.
+	assert.ElementsMatch(t, []string{agentArtifact.String(), restArtifact.String()}, served(gwmodels.AgentArtifactKinds))
+	assert.ElementsMatch(t, []string{agentArtifact.String()}, served([]string{gwmodels.KindAgent}))
 }
 
 // pullFixture is an authenticated gateway holding one deployed RestApi artifact.

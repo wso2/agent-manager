@@ -597,6 +597,20 @@ describe("locked items of a plugin that is off", () => {
     expect(snapshot().nav).toEqual(["Gateways", "A", "B"]);
   });
 
+  it("carries a not-installed module's own reason to its locked items", () => {
+    listed();
+    const gateway = gatewayModule({
+      installation: { useDetect: () => "not-installed", notInstalledText: "Needs ThunderID sign-in." },
+    });
+    render(<Host modules={[coreModule(), gateway]} />);
+    expect(snapshot().lockedNav).toEqual([
+      {
+        label: "Gateways",
+        requires: { type: "ui-module", module: "gateway", name: "Gateway", text: "Needs ThunderID sign-in." },
+      },
+    ]);
+  });
+
   it("locks the items when a plugin with `requires` says no, not while pending", () => {
     listed();
     const requires = { type: "config-module" as const, module: "Edge" };

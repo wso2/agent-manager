@@ -709,7 +709,7 @@ tables:
   # The gateway keys made for each gateway, as listed. The observability
   # module signs each key and keeps its public half; no key is stored here.
   # No foreign key: a deleted gateway's rows stay until its keys' cancel is
-  # queued with the observability module. sent marks a key acp-api made and
+  # queued with the observability module. sent marks a key acp made and
   # sent over the gateway's connection; once it reaches the gateway, the sent
   # keys listed before it was made are cancelled.
   - name: mod_ai_gateway_gateway_keys

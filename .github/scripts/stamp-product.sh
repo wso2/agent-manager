@@ -4,8 +4,9 @@
 # A product (acp/config/products.yaml) is the core plus the
 # modules on by default. This writes its modules into docker-compose.yml's
 # x-modules default, names its optional modules in .env.example's
-# COMPOSE_PROFILES example, names the Helm chart after the product (Chart.yaml
-# name and description) and sets its values.yaml product and each module's
+# COMPOSE_PROFILES example, names the Helm charts after the product (the
+# product chart <dist>, the observability plane's <dist>-observability-plane:
+# Chart.yaml name and description) and sets its values.yaml product and each module's
 # enabled default (on for the product's modules, off for its optional ones),
 # and records the product in .github/release-product so a promotion rebuilds
 # the same distribution. Run it in the release commit, after stamp-release.sh.
@@ -73,6 +74,20 @@ if [ -f "$CHART_DIR/Chart.yaml" ]; then
     mv "$tmp" "$CHART_DIR/values.yaml"
     CHART_STAMPED="$DIST"
 fi
+# The observability plane's chart is published per product too, as
+# <dist>-observability-plane, so products released at the same version don't
+# overwrite each other's. Its resources keep the name observability-plane.
+PLANE_CHART="deployments/helm/observability-plane/Chart.yaml"
+if [ -f "$PLANE_CHART" ]; then
+    tmp="$(mktemp)"
+    sed -e "s/^name: .*/name: ${DIST}-observability-plane/" \
+        -e "s/^description: .*/description: The observability plane of ${TITLE}, part of Choreo AI and Agent Management, on Kubernetes/" \
+        "$PLANE_CHART" > "$tmp"
+    mv "$tmp" "$PLANE_CHART"
+    grep -qx "name: ${DIST}-observability-plane" "$PLANE_CHART" \
+        || { echo "failed to set the chart name in $PLANE_CHART" >&2; exit 1; }
+    CHART_STAMPED="${CHART_STAMPED} and ${DIST}-observability-plane"
+fi
 
 echo "$PRODUCT" > .github/release-product
-echo "Stamped product ${PRODUCT}: modules ${MODULES}, optional ${OPTIONAL:-none}, chart ${CHART_STAMPED}"
+echo "Stamped product ${PRODUCT}: modules ${MODULES}, optional ${OPTIONAL:-none}, charts ${CHART_STAMPED}"

@@ -59,37 +59,93 @@ export interface HelmOptions extends GatewaySettings {
 
 export interface HelmCommands {
   secret: string;
+  /** Writes the gateway's settings to <release>-values.yaml. */
+  values: string;
   install: string;
   /** Restarts the controller after a new token, by labels: a long release name is hashed. */
   restart: string;
 }
 
+/** A YAML double-quoted string: JSON's escapes are YAML's. */
+const yamlString = (value: string): string => JSON.stringify(value);
+
+/** The CA Secret's wiring: the controller (its connection to ACP) and the runtime (the key set). */
+const caWiring = (caSecret: string): string[] => [
+  "      deployment: &ca",
+  "        extraEnv:",
+  "          - name: SSL_CERT_DIR",
+  "            value: /etc/ssl/certs:/etc/gateway/controlplane-ca",
+  "        extraVolumes:",
+  "          - name: controlplane-ca",
+  "            secret:",
+  `              secretName: ${yamlString(caSecret)}`,
+  "              items:",
+  "                - key: ca.crt",
+  "                  path: ca.crt",
+  "        extraVolumeMounts:",
+  "          - name: controlplane-ca",
+  "            mountPath: /etc/gateway/controlplane-ca",
+  "            readOnly: true",
+];
+
+const keyManager = (name: string, issuer: string, uri: string): string[] => [
+  `            - issuer: ${issuer}`,
+  `              name: ${name}`,
+  "              jwks:",
+  "                remote:",
+  `                  uri: ${yamlString(uri)}`,
+  "                  skipTlsVerify: false",
+];
+
 /**
- * The token goes in a Secret, never on the helm command line, where it would land in
- * the shell history and the Helm release record. The Secret also records the gateway's
- * full name: a long name's release is shortened, and two gateways whose releases still
- * meet must not overwrite each other's token.
+ * The token goes in a Secret, never on the helm command line or in the values file,
+ * where it would land in the shell history, a file and the Helm release record. The
+ * Secret also records the gateway's full name: a long name's release is shortened, and
+ * two gateways whose releases still meet must not overwrite each other's token.
+ *
+ * The gateway's settings go in a values file, not --set: the key manager list and the CA
+ * wiring are lists, which --set writes badly. They are the AI gateway chart's own settings,
+ * under the product chart's `aigw` dependency.
  */
 export function helmCommands(opts: HelmOptions): HelmCommands {
   const tokenSecret = `${opts.release}-token`;
   const ns = shellQuote(opts.namespace);
   const gateway = shellQuote(opts.gateway);
-  const sets: [string, string][] = [
-    ["mode", "gateway"],
-    ["gateway.controlPlane.url", shellQuote(opts.cpUrl)],
-    ["gateway.controlPlane.token.existingSecret", tokenSecret],
-    ...(opts.caSecret
-      ? [["gateway.controlPlane.caSecret", shellQuote(opts.caSecret)] as [string, string]]
-      : []),
-    ["gateway.acp.jwksUrl", shellQuote(opts.jwksUrl)],
-    ["gateway.listener.host", shellQuote(opts.host)],
+  const valuesFile = `${opts.release}-values.yaml`;
+  const controlPlaneHost = opts.cpUrl.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "");
+  const values = [
+    `cat > ${valuesFile} << 'VALUES'`,
+    "mode: gateway",
+    "aigw:",
+    "  gateway:",
+    "    controller:",
+    "      controlPlane:",
+    `        host: ${yamlString(controlPlaneHost)}`,
+    "        token:",
+    `          secretName: ${tokenSecret}`,
+    // Named for the release: the chart's defaults are release acp's, and it stops on them.
+    "      tls:",
+    "        secret:",
+    `          name: ${opts.release}-gateway-listener-tls`,
+    "      encryptionKeys:",
+    `        secretName: ${opts.release}-gateway-encryption-key`,
+    ...(opts.caSecret ? caWiring(opts.caSecret) : []),
+    ...(opts.caSecret ? ["    gatewayRuntime:", "      deployment: *ca"] : []),
+    "    config:",
+    "      controller:",
+    "        controlplane:",
+    "          insecure_skip_verify: false",
+    "      policy_configurations:",
+    "        jwtauth_v1:",
+    "          keymanagers:",
+    ...keyManager("acp", "acp", opts.jwksUrl),
     ...(opts.thunderIssuer && opts.thunderJwksUrl
-      ? ([
-          ["gateway.thunder.issuer", shellQuote(opts.thunderIssuer)],
-          ["gateway.thunder.jwksUrl", shellQuote(opts.thunderJwksUrl)],
-        ] as [string, string][])
+      ? keyManager("ThunderKeyManager", yamlString(opts.thunderIssuer), opts.thunderJwksUrl)
       : []),
-  ];
+    "        mcpauth_v1:",
+    `          gatewayhost: ${yamlString(opts.host)}`,
+    "VALUES",
+  ].join("\n");
   return {
     secret: [
       `kubectl create namespace ${ns} --dry-run=client -o yaml | kubectl apply -f -`,
@@ -104,10 +160,8 @@ export function helmCommands(opts: HelmOptions): HelmCommands {
         `--from-literal=gateway=${gateway} --dry-run=client -o yaml | kubectl apply -f -`,
       "fi",
     ].join("\n"),
-    install: [
-      `helm install ${opts.release} ${opts.chartRef} --version ${opts.version} -n ${ns} \\`,
-      ...sets.map(([key, value], i) => `  --set ${key}=${value}${i < sets.length - 1 ? " \\" : ""}`),
-    ].join("\n"),
+    values,
+    install: `helm install ${opts.release} ${opts.chartRef} --version ${opts.version} -n ${ns} -f ${valuesFile}`,
     restart:
       `kubectl rollout restart deployment -n ${ns} ` +
       `-l app.kubernetes.io/instance=${opts.release},app.kubernetes.io/component=controller`,
@@ -166,15 +220,17 @@ function fingerprint(value: string): string {
 }
 
 /**
- * A gateway's name as a Helm release name: Helm takes at most 53 characters. A name of
- * up to 44 is kept; a longer one becomes its first 44 characters, "-" and a fingerprint
- * of the whole name, always 53. A kept name is never 53 long, so it never matches another
- * gateway's shortened one. Two long names can still, rarely, share a fingerprint and so a
- * release: helmCommands' token Secret records the full name and refuses the other gateway.
+ * A gateway's name as a Helm release name. The chart's longest object name is
+ * <release>-aigw-gateway-runtime, which Kubernetes limits to 63 characters: a release of
+ * at most 42. A name of up to 41 is kept; a longer one becomes its first 33 characters,
+ * "-" and a fingerprint of the whole name, always 42. A kept name is never 42 long, so it
+ * never matches another gateway's shortened one. Two long names can still, rarely, share a
+ * fingerprint and so a release: helmCommands' token Secret records the full name and
+ * refuses the other gateway.
  */
 export function helmReleaseName(gatewayName: string): string {
-  if (gatewayName.length <= 44) return gatewayName;
-  return `${gatewayName.slice(0, 44)}-${fingerprint(gatewayName)}`;
+  if (gatewayName.length <= 41) return gatewayName;
+  return `${gatewayName.slice(0, 33)}-${fingerprint(gatewayName)}`;
 }
 
 /**

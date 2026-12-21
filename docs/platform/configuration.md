@@ -267,6 +267,7 @@ modules:
 | `default_gateway_secret_delivery` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SECRET_DELIVERY` | `reference` | The gateway fetches credentials into its encrypted secret store by default. Setting inline embeds plaintext credentials in artifacts. |
 | `policy_hub_base_url` | `MODULE_AI_GATEWAY_POLICY_HUB_BASE_URL` | `https://db720294-98fd-40f4-85a1-cc6a3b65bc9a-prod.e1-us-east-azure.choreoapis.dev/api-platform/policy-hub-api/policy-hub-public/v1.0/policies` | The public policy hub's policies endpoint, merged into the LLM guardrail and MCP policy pickers; none disables it. |
 | `a2a_card_fetch_dial_addr` | `MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR` |  | host:port every A2A agent card fetch dials instead of the card URL's host. |
+| `a2a_allow_private_card_urls` | `MODULE_AI_GATEWAY_A2A_ALLOW_PRIVATE_CARD_URLS` | `false` | Let an external agent's A2A card URL resolve to a private or loopback address (an agent on an internal network); link-local (cloud metadata), unspecified, multicast and broadcast addresses stay refused. Off, a card URL must reach a public address. |
 | `manifest_cache_backend` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_BACKEND` | `memory` | Where deployment manifests are cached: memory or redis. |
 | `manifest_cache_redis_host` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_HOST` |  | Redis host for the manifest cache. |
 | `manifest_cache_redis_port` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_PORT` | `6379` | Redis port for the manifest cache. |
@@ -330,8 +331,8 @@ modules:
 | Key | Variable | Default | Description |
 |---|---|---|---|
 | `otlp_endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` |  | The shared plane's OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v2/observability/setup). An http(s) URL with no login, query or fragment. Set it and controller_url to have a shared plane, which every organization that connected no plane of its own uses; leave both unset for none. |
-| `controller_url` | `MODULE_OBSERVABILITY_CONTROLLER_URL` |  | The shared plane's observability-controller URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v2/observability/setup). Its base URL, without /api/v1, with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). acp-api does not start with plain http to another host. Set together with otlp_endpoint. |
-| `gateway_otlp_endpoint` | `MODULE_OBSERVABILITY_GATEWAY_OTLP_ENDPOINT` |  | The shared plane's OTel collector OTLP/gRPC address as AI gateways reach it, its port 4319: http://<host>:<port>, or https:// when TLS is in front of it, with no path, login, query or fragment (GET /api/v2/observability/setup). acp-api sends it, with a gateway key, to each gateway controller that accepts it. Unset, the setup leaves it out and gateways keep their own settings. Needs otlp_endpoint and controller_url. |
+| `controller_url` | `MODULE_OBSERVABILITY_CONTROLLER_URL` |  | The shared plane's observability-controller URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v2/observability/setup). Its base URL, without /api/v1, with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). acp does not start with plain http to another host. Set together with otlp_endpoint. |
+| `gateway_otlp_endpoint` | `MODULE_OBSERVABILITY_GATEWAY_OTLP_ENDPOINT` |  | The shared plane's OTel collector OTLP/gRPC address as AI gateways reach it, its port 4319: http://<host>:<port>, or https:// when TLS is in front of it, with no path, login, query or fragment (GET /api/v2/observability/setup). acp sends it, with a gateway key, to each gateway controller that accepts it. Unset, the setup leaves it out and gateways keep their own settings. Needs otlp_endpoint and controller_url. |
 
 ## Module: shadow-ai-discovery
 
@@ -347,4 +348,4 @@ modules:
 | Key | Variable | Default | Description |
 |---|---|---|---|
 | `allow_private_endpoints` | `MODULE_SHADOW_AI_DISCOVERY_ALLOW_PRIVATE_ENDPOINTS` | `false` | true lets AI platform connections reach private, loopback or link-local addresses and use plain http://. Leave it off unless the platforms run on this network. **Advanced.** |
-| `scanner_image` | `MODULE_SHADOW_AI_DISCOVERY_SCANNER_IMAGE` |  | The container image of the source code scan command (GitHub), which runs on the customer's machine; for example, an image built from shadow-agent-runner. Unset, source code scans are refused. |
+| `scanner_image` | `MODULE_SHADOW_AI_DISCOVERY_SCANNER_IMAGE` |  | The container image of the source code scan command (GitHub), which runs on the customer's machine; for example, an image built from agent-discovery-scanner. Unset, source code scans are refused. |

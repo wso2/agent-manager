@@ -1,6 +1,6 @@
 # evaluation-job — agent guide
 
-The folder holds **evaluation-runner** (image `amp-evaluation-runner`, Python 3.13). It asks
+The folder holds **evaluation-runner** (image `evaluation-runner`, Python 3.13). It asks
 observability-controller for work, scores a batch of traces with built-in, custom judge and custom code
 evaluators, and sends the result back. See [README.md](README.md) for the settings and
 [PROTOCOL.md](PROTOCOL.md) for the three calls and their JSON.

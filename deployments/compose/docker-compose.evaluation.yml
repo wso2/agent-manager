@@ -25,7 +25,7 @@ services:
   # It has no published port and no fixed name, so it scales, and reaches
   # only the networks below.
   evaluation-runner:
-    image: ${ACP_EVALUATION_RUNNER_IMAGE:-amp-evaluation-runner:dev}
+    image: ${EVALUATION_RUNNER_IMAGE:-evaluation-runner:dev}
     profiles: [observability]
     environment:
       # observability-controller's runner port, on the network the two alone

@@ -120,7 +120,7 @@ type noDefaultOrg struct{}
 
 func (noDefaultOrg) DefaultOrgID(context.Context) string { return "" }
 
-// replica is one acp-api's share of the work: its event hub, its gateway
+// replica is one acp's share of the work: its event hub, its gateway
 // connections and its pusher, over the shared database.
 type replica struct {
 	hub     *eventhub.SQLBackend
@@ -129,7 +129,7 @@ type replica struct {
 	pusher  *Pusher
 }
 
-// newReplica is an acp-api whose observability module is on as iss, or off
+// newReplica is an acp whose observability module is on as iss, or off
 // when on is false.
 func newReplica(t *testing.T, iss *issuer, on bool, log *slog.Logger) *replica {
 	t.Helper()
@@ -194,7 +194,7 @@ func noKeyStored(t *testing.T, logs *syncBuffer, iss *issuer, gateways ...string
 	}
 }
 
-// A sent key cancelled on one acp-api has the gateway connected to the other
+// A sent key cancelled on one acp has the gateway connected to the other
 // sent a new key; a key a user makes or cancels sends nothing. Other
 // gateways, and a controller that doesn't accept the event, get nothing.
 func TestAChangeOnOneAcpAPIReachesTheGatewayOnTheOther(t *testing.T) {

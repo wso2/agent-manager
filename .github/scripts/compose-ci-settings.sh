@@ -10,9 +10,9 @@
 #
 # With a sign-in mode, the overlay also sets AUTH_MODE; the environment wins
 # over config.yaml. oidc is idp sign-in through .github/compose/oidc.yml's mock
-# provider, with the issuer, audience and organizations to match it. LOG_ROUTE_HITS=true in the environment turns on acp-api's
+# provider, with the issuer, audience and organizations to match it. LOG_ROUTE_HITS=true in the environment turns on acp's
 # route-hit log, which the e2e job reads to report route coverage.
-# PRIVATE_EVENTS=true lets acp-api deliver events to private addresses and
+# PRIVATE_EVENTS=true lets acp deliver events to private addresses and
 # reach the host as host.docker.internal, for the e2e webhook sink.
 set -euo pipefail
 MODE="${1:-}"
@@ -39,14 +39,14 @@ cat <<YAML
       THUNDER_CLIENT_SECRET: acp-system-client-secret
       ACP_ADMIN_PASSWORD: admin
 YAML
-# The observability credential step runs acp with acp-api's config, so it
+# The observability credential step runs acp with acp's config, so it
 # needs the same settings; while its profile is off, the service stays out of
 # the stack.
 cat <<YAML
   observability-credential:
     environment: *ci
 YAML
-echo "  acp-api:"
+echo "  acp:"
 echo "    environment:"
 echo "      <<: *ci"
 # With an identity provider the organization is the provider's (here

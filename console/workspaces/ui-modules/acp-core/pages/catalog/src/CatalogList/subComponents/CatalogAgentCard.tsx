@@ -19,7 +19,7 @@
 import { alpha, Box, Card, CardActionArea, Chip, Divider, Stack, Typography } from "@wso2/oxygen-ui";
 import { Users } from "@wso2/oxygen-ui-icons-react";
 import { exactDate, formatRelativeTime } from "@agent-management-platform/shared-component";
-import { returnToState } from "@agent-management-platform/views";
+import { markdownToPlainText, returnToState } from "@agent-management-platform/views";
 import { absoluteRouteMap, type CatalogItem } from "@agent-management-platform/types";
 import { generatePath, useLocation, useNavigate } from "react-router-dom";
 
@@ -119,7 +119,7 @@ export function CatalogAgentCard({ orgId, item }: { orgId: string; item: Catalog
               overflow: "hidden",
             }}
           >
-            {item.description || "No description"}
+            {(item.description && markdownToPlainText(item.description, { oneLine: true })) || "No description"}
           </Typography>
           <Divider />
           <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">

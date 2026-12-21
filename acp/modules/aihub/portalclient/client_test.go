@@ -277,3 +277,16 @@ func TestFindPlansRefusesAnUnreadableListing(t *testing.T) {
 	require.ErrorAs(t, err, &portalErr)
 	assert.Equal(t, FailureUnexpectedStatus, portalErr.Failure)
 }
+
+// The client dials through the guard with private addresses allowed: the metadata endpoint is
+// refused before any connection is made.
+func TestClientRefusesMetadataWithPrivateAllowed(t *testing.T) {
+	c, err := New(Config{AllowPrivateAddresses: true, Timeout: 2 * time.Second})
+	require.NoError(t, err)
+	start := time.Now()
+	_, err = c.Exists(context.Background(), Target{BaseURL: "https://169.254.169.254", Authorization: "Bearer k"}, MCPServer, "x")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ssrf.ErrAddressRefused)
+	// Refused once, not retried with backoff.
+	assert.Less(t, time.Since(start), 400*time.Millisecond)
+}

@@ -30,9 +30,9 @@ import (
 )
 
 const (
-	// lookupWait bounds the wait for acp-api's answer to a names lookup.
+	// lookupWait bounds the wait for acp's answer to a names lookup.
 	lookupWait = 5 * time.Second
-	// maxWaitingLookups caps the names lookups waiting for acp-api at once.
+	// maxWaitingLookups caps the names lookups waiting for acp at once.
 	maxWaitingLookups = 32
 	// keepFound and keepNotFound are how long an answer is remembered.
 	keepFound    = time.Minute
@@ -44,15 +44,15 @@ const (
 var (
 	// errNameNotFound is a project or agent the organization doesn't have.
 	errNameNotFound = errors.New("no such project and agent")
-	// errNamesUnavailable is a lookup acp-api didn't answer.
-	errNamesUnavailable = errors.New("acp-api didn't answer the names lookup")
+	// errNamesUnavailable is a lookup acp didn't answer.
+	errNamesUnavailable = errors.New("acp didn't answer the names lookup")
 )
 
-// namePattern is a name acp-api may give a project or an agent.
+// namePattern is a name acp may give a project or an agent.
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 // Names turns a project's and an agent's names into their IDs, for the MCP
-// tools: it asks acp-api on the channel, sending only the organization and
+// tools: it asks acp on the channel, sending only the organization and
 // the two names, and remembers each answer for a short while.
 type Names struct {
 	send func(ctx context.Context, kind string, body any) error
@@ -60,7 +60,7 @@ type Names struct {
 	now  func() time.Time
 
 	mu sync.Mutex
-	// waiting are the lookups waiting for acp-api, by ID.
+	// waiting are the lookups waiting for acp, by ID.
 	waiting map[string]chan obsproto.NamesFound
 	known   map[nameKey]named
 	// asking are the lookups sent and not answered yet, by names.
@@ -76,7 +76,7 @@ type named struct {
 	until              time.Time
 }
 
-// flight is one lookup sent to acp-api, which every lookup of the same names waits for.
+// flight is one lookup sent to acp, which every lookup of the same names waits for.
 type flight struct {
 	done chan struct{}
 	// waiters are the lookups waiting for it; the last to give up ends it.
@@ -86,7 +86,7 @@ type flight struct {
 	err     error
 }
 
-// NewNames asks acp-api with send, the channel's SendContext.
+// NewNames asks acp with send, the channel's SendContext.
 func NewNames(send func(ctx context.Context, kind string, body any) error) *Names {
 	return &Names{
 		send: send, wait: lookupWait, now: time.Now,
@@ -157,7 +157,7 @@ func (n *Names) ask(ctx context.Context, key nameKey, id string, answer chan obs
 	close(f.done)
 }
 
-// exchange sends the lookup id for key and reads acp-api's answer, remembering it.
+// exchange sends the lookup id for key and reads acp's answer, remembering it.
 func (n *Names) exchange(ctx context.Context, key nameKey, id string, answer chan obsproto.NamesFound) (named, error) {
 	sent := make(chan error, 1)
 	go func() {
@@ -207,7 +207,7 @@ func (n *Names) remember(key nameKey, k named) {
 	n.known[key] = k
 }
 
-// Found handles acp-api's names.found: the lookup waiting for it gets it. An
+// Found handles acp's names.found: the lookup waiting for it gets it. An
 // answer no lookup waits for, or that isn't readable, is dropped.
 func (n *Names) Found(_ context.Context, msg obsproto.Message) error {
 	var found obsproto.NamesFound

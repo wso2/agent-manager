@@ -147,7 +147,7 @@ docker run -d --name evaluation-runner \
   --tmpfs /dev/mqueue:ro,size=4k,mode=0755 \
   -e EVALUATION_CONTROLLER_URL=http://observability-controller:8081 \
   -e EVALUATION_RUNNER_TOKEN \
-  amp-evaluation-runner:0.0.0-dev
+  evaluation-runner:0.0.0-dev
 ```
 
 `-e EVALUATION_RUNNER_TOKEN` takes the token from your shell, so it is not written in the command.
@@ -171,6 +171,6 @@ another machine needs an `https` address, or the token travels unencrypted.
 ```bash
 make test          # unit tests, against a fake server; run them on Python 3.13
 make lint format-check type-check
-make docker-build  # amp-evaluation-runner:$(TAG), from the local libs/amp-evaluation
+make docker-build  # evaluation-runner:$(TAG), from the local libs/amp-evaluation
 make sandbox-test  # attacks the sandbox in the built image: containers named amp-eval-sandbox-*, 1 GB, no network
 ```

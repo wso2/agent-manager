@@ -30,7 +30,7 @@ import (
 const (
 	// lookupTimeout bounds one names lookup.
 	lookupTimeout = 5 * time.Second
-	// maxLookups caps the names lookups this acp-api copy runs at once.
+	// maxLookups caps the names lookups this acp copy runs at once.
 	maxLookups = 8
 )
 

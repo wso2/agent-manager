@@ -180,6 +180,7 @@ func intAllRoutes(gateway uuid.UUID) []intRoute {
 		{http.MethodGet, "/llm-providers/api-keys", nil},
 		{http.MethodGet, "/llm-proxies/api-keys", nil},
 		{http.MethodGet, "/apis/api-keys", nil},
+		{http.MethodGet, "/agents/api-keys", nil},
 		{http.MethodGet, "/apis/" + id, nil},
 		{http.MethodGet, "/subscription-plans", nil},
 		{http.MethodGet, "/apis/" + id + "/subscriptions", nil},

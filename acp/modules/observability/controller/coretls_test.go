@@ -40,7 +40,7 @@ import (
 )
 
 // selfSignedServer serves 200 with a self-signed certificate for localhost,
-// as acp-api makes its internal one.
+// as acp makes its internal one.
 func selfSignedServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -105,12 +105,12 @@ func TestCoreTLSSkipsTheCheckOnlyWhenTold(t *testing.T) {
 
 func TestCoreTLSRefusals(t *testing.T) {
 	for name, url := range map[string]string{
-		"ws":       "ws://acp-api:9243/api/internal/v1/ws/observability/connect",
-		"https":    "https://acp-api:9243/api/internal/v1/ws/observability/connect",
+		"ws":       "ws://acp:9243/api/internal/v1/ws/observability/connect",
+		"https":    "https://acp:9243/api/internal/v1/ws/observability/connect",
 		"no host":  "wss:///connect",
-		"a login":  "wss://u:p@acp-api:9243/",
-		"a query":  "wss://acp-api:9243/connect?credential=x",
-		"a hash":   "wss://acp-api:9243/connect#x",
+		"a login":  "wss://u:p@acp:9243/",
+		"a query":  "wss://acp:9243/connect?credential=x",
+		"a hash":   "wss://acp:9243/connect#x",
 		"garbage":  "://",
 		"no value": "",
 	} {
@@ -177,7 +177,7 @@ func TestCoreTLSTrustsACAInTheCertFolder(t *testing.T) {
 	}
 	now := time.Now()
 	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "acp-api"},
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "acp"},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},

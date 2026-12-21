@@ -109,6 +109,12 @@ describe("AgentFrameHeader", { timeout: 30000 }, () => {
     expect(screen.getByText("jdoe")).toBeInTheDocument();
   });
 
+  it("shows a Markdown description as one line of plain text", () => {
+    mocks.agent.data.description = "## Support bot\n\nAnswers **support** tickets.";
+    renderHeader();
+    expect(screen.getByText("Support bot Answers support tickets.")).toBeInTheDocument();
+  });
+
   it("prefers the creator's resolved profile name", () => {
     mocks.displayName = "Jane Doe";
     renderHeader();

@@ -171,6 +171,14 @@ export const ViewGateway: React.FC = () => {
             setup steps keep polling. */}
         {gateway && (
           <Stack spacing={3}>
+            {/* A managed gateway has nothing to set up, so it says so rather than showing an
+                empty page. */}
+            {!isSelfHosted && (
+              <Alert severity="info">
+                The platform runs and configures this gateway, so it needs no setup, tokens or
+                identity provider entries here.
+              </Alert>
+            )}
             {isSelfHosted && (
               <>
                 {/* Setup is only needed until the gateway connects; once it is active,

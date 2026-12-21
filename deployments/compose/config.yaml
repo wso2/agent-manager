@@ -15,19 +15,19 @@
 # under the License.
 
 # ACP's settings for the Compose stack, read by acp-init and
-# acp-api. Every setting lives here; an environment variable of the same
+# acp. Every setting lives here; an environment variable of the same
 # name overrides it (for secrets). The configuration reference lists every
 # key.
 #
 # What Compose runs (the optional modules in COMPOSE_PROFILES, and the bundled
 # gateway and ClickHouse), images and host ports are in .env (optional); the observability data plane's settings are in
-# observability.yaml. What acp-api needs of .env, docker-compose.yml passes as
+# observability.yaml. What acp needs of .env, docker-compose.yml passes as
 # STACK_* variables, read below as ${env:STACK_...:-default}.
 # server.public_url repeats ACP_API_PORT: change them together.
 #
 # Secrets other than the admin password (admin unless set below) are
 # generated on first start and kept in the acp-secrets volume.
-# Read one with: docker compose exec acp-api acp secret show <name>
+# Read one with: docker compose exec acp acp secret show <name>
 # To bring your own, set it here, for example as a reference:
 #   idp: {client_secret: "${file:/run/secrets/acp-api-client-secret}"}
 
@@ -36,13 +36,13 @@ server:
   public_url: http://localhost:9000
 
 internal:
-  # Where gateways and module workloads connect, inside the acp-api
+  # Where gateways and module workloads connect, inside the acp
   # container. docker-compose.yml publishes it as ACP_INTERNAL_PORT and
-  # names it as acp-api:9243 (gateway-config, observability-init).
+  # names it as acp:9243 (gateway-config, observability-init).
   server_port: 9243
   # The internal server's certificate: cert.pem and key.pem from
   # ACP_INTERNAL_TLS_DIR in .env, for gateways that verify it. Unset: a
-  # self-signed one, generated into acp-api's data.
+  # self-signed one, generated into acp's data.
   server_cert_dir: ${env:STACK_INTERNAL_CERT_DIR:-}
 
 db:
@@ -70,7 +70,7 @@ auth:
 
 thunder:
   # ThunderID, which the stack runs only with .github/compose/thunder.yml:
-  # its public URL, the issuer of its tokens, and where acp-api dials it.
+  # its public URL, the issuer of its tokens, and where acp dials it.
   # Empty without the overlay.
   base_url: ${env:STACK_THUNDER_PUBLIC_URL:-}
   resolve_to_host: ${env:STACK_THUNDER_DIAL:-}
@@ -156,6 +156,10 @@ modules:
       default_gateway_token: ${file:/acp/gw/registration-token:-}
       # Agent card fetches dial the gateway's service.
       a2a_card_fetch_dial_addr: gateway-runtime:19080
+      # An external agent on this machine or your network registers its A2A
+      # card only with this on (cloud metadata addresses stay refused). The
+      # dev overlay (docker-compose.dev.yml) turns it on.
+      a2a_allow_private_card_urls: ${env:STACK_A2A_ALLOW_PRIVATE_CARD_URLS:-false}
       # Gateway spans: where the module writes the bundled gateway's key,
       # which the observability module signs, for gateway-runtime
       # (docker-compose.yml sets it). Empty writes none.
@@ -179,10 +183,10 @@ modules:
     # An API portal on your own network or behind a private CA:
     #config:
     #  allow_private_addresses: true
-    #  ca_cert_path: /etc/acp/portal-ca.pem   # mounted into acp-api
+    #  ca_cert_path: /etc/acp/portal-ca.pem   # mounted into acp
   # Agent Discovery: the image of the source code scan command, which runs on
   # this machine's Docker. A checkout builds it; a release bundle names the
-  # released image (ACP_AGENT_DISCOVERY_SCANNER_IMAGE in .env).
+  # released image (AGENT_DISCOVERY_SCANNER_IMAGE in .env).
   - name: shadow-ai-discovery
     config:
-      scanner_image: ${env:STACK_SHADOW_SCANNER_IMAGE:-acp-agent-discovery-scanner:dev}
+      scanner_image: ${env:STACK_SHADOW_SCANNER_IMAGE:-agent-discovery-scanner:dev}

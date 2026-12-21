@@ -48,7 +48,7 @@ const (
 	PermMonitorDelete      = "monitor:delete"
 	// PermMonitorExecute starts and stops a monitor, and runs it again on observability-controller.
 	PermMonitorExecute = "monitor:execute"
-	// PermScoreRead reads scores from observability-controller; no acp-api route needs it.
+	// PermScoreRead reads scores from observability-controller; no acp route needs it.
 	PermScoreRead = "score:read"
 )
 

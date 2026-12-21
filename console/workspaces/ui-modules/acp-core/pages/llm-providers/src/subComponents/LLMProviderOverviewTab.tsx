@@ -284,7 +284,7 @@ export function LLMProviderOverviewTab({
           <Alert severity="info">{managedLockReason(providerData.managed)}</Alert>
         ) : (
           <Typography variant="body2" color="text.secondary">
-            Enter a URL and Click Save to
+            Enter a URL and click Save to
             persist changes to the provider.
           </Typography>
         )}

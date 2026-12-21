@@ -50,7 +50,7 @@ func randomHex() string {
 	return hex.EncodeToString(b)
 }
 
-// fakeAcp is acp-api's end of the channel over TLS: it refuses or accepts, and keeps what the plane sends.
+// fakeAcp is acp's end of the channel over TLS: it refuses or accepts, and keeps what the plane sends.
 type fakeAcp struct {
 	srv *httptest.Server
 	url string
@@ -68,7 +68,7 @@ type fakeAcp struct {
 	got    chan obsproto.Message
 }
 
-// newFakeAcp starts a fake acp-api and a channel to it that trusts its certificate and waits little.
+// newFakeAcp starts a fake acp and a channel to it that trusts its certificate and waits little.
 func newFakeAcp(t *testing.T) (*fakeAcp, *Channel, *lockedBuffer) {
 	t.Helper()
 	f := &fakeAcp{opened: make(chan *websocket.Conn, 100), got: make(chan obsproto.Message, 100)}
@@ -255,7 +255,7 @@ func TestChannelRetriesSoonAfterAnOffRefusal(t *testing.T) {
 	}
 }
 
-// TestChannelStaysOnForOtherFailures: another refusal, or an acp-api that can't be reached, doesn't turn the module off, and names no credential.
+// TestChannelStaysOnForOtherFailures: another refusal, or an acp that can't be reached, doesn't turn the module off, and names no credential.
 func TestChannelStaysOnForOtherFailures(t *testing.T) {
 	f, c, logs := newFakeAcp(t)
 	for _, refusal := range []struct {
@@ -277,7 +277,7 @@ func TestChannelStaysOnForOtherFailures(t *testing.T) {
 	f.srv.Close()
 	for range 3 {
 		if err := tryOpen(c); err == nil || strings.Contains(err.Error(), testCredential) {
-			t.Fatalf("acp-api down: open = %v, want an error that names no credential", err)
+			t.Fatalf("acp down: open = %v, want an error that names no credential", err)
 		}
 	}
 	if c.Off() {
@@ -290,7 +290,7 @@ func TestChannelStaysOnForOtherFailures(t *testing.T) {
 
 // TestChannelSaysOnceWhenItsCredentialIsRefused: a refused credential is logged once each time it starts being refused.
 func TestChannelSaysOnceWhenItsCredentialIsRefused(t *testing.T) {
-	const refused = "acp-api doesn't accept observability-controller's credential; rerun observability-credential"
+	const refused = "acp doesn't accept observability-controller's credential; rerun observability-credential"
 	f, c, logs := newFakeAcp(t)
 	f.answer(http.StatusUnauthorized, obsproto.CredentialRefused)
 	for range 3 {
@@ -317,7 +317,7 @@ func TestChannelSaysOnceWhenItsCredentialIsRefused(t *testing.T) {
 
 // TestChannelSaysWhenItsURLAnswers404: a 404 is logged as its own case, once until the channel opens, and never as a refused credential.
 func TestChannelSaysWhenItsURLAnswers404(t *testing.T) {
-	const notFound = "the channel URL answered 404: the observability module is off in acp-api, or controller.channel_url is wrong"
+	const notFound = "the channel URL answered 404: the observability module is off in acp, or controller.channel_url is wrong"
 	f, c, logs := newFakeAcp(t)
 	f.answer(http.StatusNotFound, "")
 	for range 3 {
@@ -345,7 +345,7 @@ func TestChannelSaysWhenItsURLAnswers404(t *testing.T) {
 	}
 }
 
-// TestChannelTakesAConfirmationSilently: a confirmation from acp-api is taken with no answer and no log line.
+// TestChannelTakesAConfirmationSilently: a confirmation from acp is taken with no answer and no log line.
 func TestChannelTakesAConfirmationSilently(t *testing.T) {
 	f, c, logs := newFakeAcp(t)
 	c.Handle("test.work", func(context.Context, obsproto.Message) error { return nil })
@@ -399,7 +399,7 @@ func TestChannelHandlesAMessageOnce(t *testing.T) {
 		t.Fatalf("a repeat got %s %s, want its confirmation again", got.Kind, got.ID)
 	}
 
-	// acp-api drops the connection: the plane opens it again and is sent what acp-api holds unconfirmed.
+	// acp drops the connection: the plane opens it again and is sent what acp holds unconfirmed.
 	_ = ws.Close()
 	again := f.accepted(t)
 	_ = again.WriteJSON(work("m3"))

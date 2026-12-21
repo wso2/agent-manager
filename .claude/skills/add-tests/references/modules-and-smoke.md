@@ -17,9 +17,9 @@ The full and core stacks share ports, so stop one before starting the other, and
 
 ```bash
 make up && make smoke                       # full stack
-(cd deployments/compose && ACP_MODULES=none docker compose up -d --wait acp-api)   # every module off
+(cd deployments/compose && ACP_MODULES=none docker compose up -d --wait acp)   # every module off
 deployments/compose/scripts/smoke.sh acp-off
-(cd deployments/compose && docker compose up -d --wait acp-api)                     # back to config.yaml's list
+(cd deployments/compose && docker compose up -d --wait acp)                     # back to config.yaml's list
 make down && make up-core && make smoke-core  # core only
 make down-core
 ```

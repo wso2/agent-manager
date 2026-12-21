@@ -96,7 +96,7 @@ func cancelsWaiting(t *testing.T, db *gorm.DB, plane string) []obsproto.KeyCance
 	return out
 }
 
-// TestGatewayKeyComesBackNamedAfterItsRequest: through another acp-api copy, the waiting call gets a gateway key for its gateway and organization, with the gateway issuer and audience, whose ID and key ID are the request's; nothing is left, nothing is cancelled, and the key is in no log.
+// TestGatewayKeyComesBackNamedAfterItsRequest: through another acp copy, the waiting call gets a gateway key for its gateway and organization, with the gateway issuer and audience, whose ID and key ID are the request's; nothing is left, nothing is cancelled, and the key is in no log.
 func TestGatewayKeyComesBackNamedAfterItsRequest(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}

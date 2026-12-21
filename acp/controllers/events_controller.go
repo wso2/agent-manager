@@ -540,7 +540,7 @@ func writeEventsError(w http.ResponseWriter, r *http.Request, err error, fallbac
 	case errors.Is(err, utils.ErrEventDestinationHandleTaken):
 		httpx.WriteErrorResponse(w, http.StatusConflict, "An event destination with this handle already exists")
 	case errors.Is(err, httpx.ErrInvalidInput):
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, httpx.ErrorMessage(err))
 	case errors.Is(err, audit.ErrRecorderUnavailable):
 		logger.GetLogger(r.Context()).Error(fallback, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusServiceUnavailable, "Audit trail unavailable; the change was not applied")

@@ -46,10 +46,17 @@ func GetConfig() *Config {
 	return config
 }
 
+// earlyLoad is set while init loads the settings before the configuration
+// file is read: warnings then describe a file not read yet, so they are kept
+// back, and the load that reads it gives them.
+var earlyLoad bool
+
 func init() {
 	// The configuration file is not known yet (--config is parsed later), so
 	// errors here wait for the first reader; see pendingErrors.
+	earlyLoad = true
 	loadSettings(false)
+	earlyLoad = false
 }
 
 // loadEnvs reads every setting and exits on an invalid one.
@@ -223,7 +230,7 @@ func loadSettings(strict bool) {
 		r.errors = append(r.errors, err)
 	}
 	if identityProviderMissing(config.AuthMode, d.idpIssuer, config.KeyManagerConfigurations.JWKSUrl) {
-		slog.Warn("AUTH_MODE is idp but none of IDP_ISSUER, THUNDER_BASE_URL or KEY_MANAGER_JWKS_URL is set: there is no key set to check sign-in tokens against, so every one will be refused; set idp.issuer, or use AUTH_MODE=file")
+		r.warn("AUTH_MODE is idp but none of IDP_ISSUER, THUNDER_BASE_URL or KEY_MANAGER_JWKS_URL is set: there is no key set to check sign-in tokens against, so every one will be refused; set idp.issuer, or use AUTH_MODE=file")
 	}
 	if config.AuthMode == AuthModeIDP && !d.bundledIdP {
 		// Another provider's key set is found through its discovery document,
@@ -281,7 +288,7 @@ func loadSettings(strict bool) {
 		// the operator set is dropped too, so say so: otherwise nothing tells
 		// them why discovery answers 503.
 		if v, set := lookupSet("OAUTH_AUTHORIZATION_SERVERS"); set && strings.TrimSpace(v) != "" {
-			slog.Warn("OAUTH_AUTHORIZATION_SERVERS is ignored with auth.mode: file; this service issues its own tokens, " +
+			r.warn("OAUTH_AUTHORIZATION_SERVERS is ignored with auth.mode: file; this service issues its own tokens, " +
 				"so its protected-resource metadata advertises no authorization server and clients sign in with POST /auth/login")
 		}
 		config.OAuthAuthorizationServers = nil
@@ -355,7 +362,7 @@ func loadSettings(strict bool) {
 		config.PlatformAdminOUID = strings.TrimSpace(v)
 	}
 	if config.PlatformAdminOUID == "" {
-		slog.Warn("PLATFORM_ADMIN_OU_ID is not set; cross-organization platform routes will deny every request")
+		r.warn("PLATFORM_ADMIN_OU_ID is not set; cross-organization platform routes will deny every request")
 	}
 	// Audit defaults to on. A deployment that wants no audit trail has to say
 	// so explicitly, rather than acquiring one by omission.
@@ -400,10 +407,16 @@ func loadSettings(strict bool) {
 	validateOAuthAuthorizationServers(config, r)
 	validateServerPublicURL(config, r)
 	validatePublicURL("INTERNAL_SERVER_PUBLIC_URL", config.InternalServerPublicURL, r)
-	validateGrowthAnalyticsConfig(config)
+	validateGrowthAnalyticsConfig(config, r)
 	validateDatabaseConfig(config, r)
 	validateDBTLSConfig(config, r)
 	validateSecretManagerConfig(config, r)
+
+	if !earlyLoad {
+		for _, w := range r.warnings {
+			slog.Warn(w.msg, w.args...)
+		}
+	}
 
 	pendingErrors = nil
 	if !strict {
@@ -675,10 +688,10 @@ func validatePublicURL(key, value string, r *configReader) {
 // no events and no log entries at all, and "why is Moesif empty" can only be
 // answered by reading the pod's environment. One INFO line at boot answers it
 // from the logs instead.
-func validateGrowthAnalyticsConfig(cfg *Config) {
+func validateGrowthAnalyticsConfig(cfg *Config, r *configReader) {
 	warned := false
 	disable := func(msg string, args ...any) {
-		slog.Warn("configReader: "+msg+"; feature-usage tracking is disabled, the service is unaffected", args...)
+		r.warn("configReader: "+msg+"; feature-usage tracking is disabled, the service is unaffected", args...)
 		cfg.GrowthAnalytics.MoesifCollectorBaseURL = ""
 		warned = true
 	}
@@ -738,7 +751,8 @@ func isLoopbackHost(host string) bool {
 // before it wraps a route. alreadyWarned suppresses the redundant "disabled"
 // line when a WARN above has already said so and given the real reason.
 func logGrowthAnalyticsState(ga GrowthAnalyticsConfig, alreadyWarned bool) {
-	if alreadyWarned {
+	// The early load hasn't read the configuration file, so its state may not be the real one.
+	if alreadyWarned || earlyLoad {
 		return
 	}
 	switch {

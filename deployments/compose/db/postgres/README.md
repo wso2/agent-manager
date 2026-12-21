@@ -69,19 +69,19 @@ db:
 
 `host`, `name`, `user` and `password` are required. The configuration reference lists the pool and timeout settings.
 
-A `${file:...}` path is read inside the container, so the file must exist there. With Docker Compose, mount it read-only into both services that read `config.yaml`, `acp-init` and `acp-api`, for example in a `docker-compose.override.yml` next to `docker-compose.yml`:
+A `${file:...}` path is read inside the container, so the file must exist there. With Docker Compose, mount it read-only into both services that read `config.yaml`, `acp-init` and `acp`, for example in a `docker-compose.override.yml` next to `docker-compose.yml`:
 
 ```yaml
 services:
   acp-init:
     volumes:
       - ./secrets/acp-db-password:/run/secrets/acp-db-password:ro
-  acp-api:
+  acp:
     volumes:
       - ./secrets/acp-db-password:/run/secrets/acp-db-password:ro
 ```
 
-Or leave `password` out of `config.yaml` and set `DB_PASSWORD` in the `acp-api` environment instead.
+Or leave `password` out of `config.yaml` and set `DB_PASSWORD` in the `acp` environment instead.
 
 ## Upgrades
 

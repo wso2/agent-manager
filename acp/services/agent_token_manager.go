@@ -34,7 +34,7 @@ import (
 	"github.com/wso2/agent-manager/acp/pkg/apiv1"
 )
 
-// AgentTokenManagerService serves the public keys of acp-api's signing key.
+// AgentTokenManagerService serves the public keys of acp's signing key.
 type AgentTokenManagerService interface {
 	// GetJWKS returns the JSON Web Key Set for token verification
 	GetJWKS(ctx context.Context) (*apiv1.JWKS, error)

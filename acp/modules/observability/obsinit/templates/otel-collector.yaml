@@ -1,4 +1,4 @@
-# The OTel collector's configuration, written by `acp-observability init`
+# The OTel collector's configuration, written by `observability-controller init`
 # from the data plane's settings. The collector mounts its folder
 # at /etc/otelcol-contrib, where its image reads config.yaml.
 #

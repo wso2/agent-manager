@@ -39,9 +39,9 @@
 # never use it.
 #
 # Startup order: acp-init generates the secrets and writes the gateway's
-# registration token, acp-api registers the default gateway, gateway-config
+# registration token, acp registers the default gateway, gateway-config
 # writes the gateway's configuration with that token, and the gateway
-# connects and receives its APIs from acp-api. The observability data plane's
+# connects and receives its APIs from acp. The observability data plane's
 # own order is described with its services below.
 
 name: acp
@@ -57,7 +57,7 @@ x-bundled-gateway: &bundled-gateway
   replicas: ${BUNDLED_GATEWAY:-1}
 
 x-observability-image: &observability-image
-  image: ${ACP_OBSERVABILITY_IMAGE:-acp-observability:dev}
+  image: ${OBSERVABILITY_CONTROLLER_IMAGE:-observability-controller:dev}
   profiles: [observability]
 
 services:
@@ -65,9 +65,9 @@ services:
   # Generates the secrets nothing sets, and writes the AI Gateway's
   # registration token, from config.yaml. Reruns regenerate the configuration
   # and keep generated secrets and tokens.
-  # The same image and binary as acp-api, run as `acp init`.
+  # The same image and binary as acp, run as `acp init`.
   acp-init:
-    image: ${ACP_API_IMAGE:-acp-api:dev}
+    image: ${ACP_IMAGE:-acp:dev}
     # Writes into fresh named volumes and hands each file to the uid that reads it.
     user: "0:0"
     # acp from the image's PATH, so an image built on another base works too.
@@ -76,22 +76,22 @@ services:
     environment:
       ACP_CONFIG: /etc/acp/config.yaml
       ACP_DATA_DIR: /var/lib/agent-manager
-      # acp-api's user, which reads the registration token.
+      # acp's user, which reads the registration token.
       ACP_FILE_OWNER: "1000:1000"
     volumes:
       - ./config.yaml:/etc/acp/config.yaml:ro
       - ./secrets:/run/secrets:ro
       - acp-secrets:/var/lib/agent-manager/secrets
       - gateway-config:/out/gateway
-      # The bundled gateway's key folder, which it gives to acp-api.
+      # The bundled gateway's key folder, which it gives to acp.
       - gateway-key:/out/gateway/gateway-key
       - fileauth-config:/out/fileauth
     networks: [acp]
 
   # --- ACP ------------------------------------------------------------
   # The API, and the console on the same port. Its settings are in config.yaml.
-  acp-api:
-    image: ${ACP_API_IMAGE:-acp-api:dev}
+  acp:
+    image: ${ACP_IMAGE:-acp:dev}
     command: ["serve"]
     ports:
       - "${ACP_API_PORT:-9000}:8080"
@@ -104,8 +104,8 @@ services:
       ACP_MODULES: *modules
       # What config.yaml reads of .env (${env:STACK_...}).
       STACK_CONSOLE_ORIGIN: http://localhost:${CONSOLE_PORT:-3000}
-      # Agent Discovery's scanner image (ACP_AGENT_DISCOVERY_SCANNER_IMAGE): config.yaml reads it.
-      STACK_SHADOW_SCANNER_IMAGE: ${ACP_AGENT_DISCOVERY_SCANNER_IMAGE:-acp-agent-discovery-scanner:dev}
+      # Agent Discovery's scanner image (AGENT_DISCOVERY_SCANNER_IMAGE): config.yaml reads it.
+      STACK_SHADOW_SCANNER_IMAGE: ${AGENT_DISCOVERY_SCANNER_IMAGE:-agent-discovery-scanner:dev}
       STACK_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
       # The internal server as self-hosted gateways and API portals reach it.
       STACK_INTERNAL_URL: https://localhost:${ACP_INTERNAL_PORT:-9243}
@@ -151,19 +151,19 @@ services:
   # settings below. Runs the controller's image, which has the tools it needs.
   gateway-config:
     image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:latest}
-    # Reads acp-init's registration token, which only root and acp-api may, and
+    # Reads acp-init's registration token, which only root and acp may, and
     # gives each file to the gateway's user.
     user: "0:0"
     entrypoint: ["/bin/sh", "/acp/gateway/render.sh"]
     deploy: *bundled-gateway
     environment:
-      # acp-api's internal server (internal.server_port in config.yaml) and its
+      # acp's internal server (internal.server_port in config.yaml) and its
       # API's key set, on the API's port in the container (8080): change them
       # with config.yaml. Its certificate is self-signed for localhost unless
       # ACP_INTERNAL_TLS_DIR gives one, so the bundled gateway does not verify it.
-      GATEWAY_CONTROLPLANE_URL: https://acp-api:9243
+      GATEWAY_CONTROLPLANE_URL: https://acp:9243
       GATEWAY_CONTROLPLANE_INSECURE: "true"
-      GATEWAY_AMP_JWKS_URL: http://acp-api:8080/auth/external/jwks.json
+      GATEWAY_AMP_JWKS_URL: http://acp:8080/auth/external/jwks.json
       GATEWAY_HOST: ${GATEWAY_HOST:-default-default.gateway.localhost}
       GATEWAY_FILE_OWNER: "10001:10001"
       # Where the controller reads policy definitions, and so the policies it
@@ -180,8 +180,8 @@ services:
         condition: service_completed_successfully
     networks: [acp]
 
-  # Uses config.toml from gateway-config and connects to acp-api with the
-  # registration token acp-api registered at startup; acp-api pushes its APIs
+  # Uses config.toml from gateway-config and connects to acp with the
+  # registration token acp registered at startup; acp pushes its APIs
   # over that connection.
   gateway-controller:
     image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:latest}
@@ -197,7 +197,7 @@ services:
     depends_on:
       gateway-config:
         condition: service_completed_successfully
-      acp-api:
+      acp:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:9092/api/admin/v1/health >/dev/null"]
@@ -209,7 +209,7 @@ services:
   # With the observability profile, the policy engine reads
   # gateway-runtime.toml, with its tracing on, and sends its spans with the
   # bundled gateway's key to the collector's port 4319; it waits up to a
-  # minute for acp-api to write the key, and with none by then starts as
+  # minute for acp to write the key, and with none by then starts as
   # without the profile until it is restarted. Otherwise it reads config.toml,
   # with tracing off.
   gateway-runtime:
@@ -238,7 +238,7 @@ services:
     deploy: *bundled-gateway
     ports:
       - "${GATEWAY_PORT:-19080}:19080"
-    # acp-api's group, the only one besides acp-api that may read the bundled
+    # acp's group, the only one besides acp that may read the bundled
     # gateway's key.
     group_add: ["1000"]
     environment:
@@ -265,25 +265,25 @@ services:
 
   # --- Observability data plane (profile: observability) -------------------------
   # The OTel collector receives agents' spans and writes them to the trace
-  # store, and observability-controller serves them to signed-in users. acp-api
+  # store, and observability-controller serves them to signed-in users. acp
   # keeps only the control part: it tells agents where to send spans and
   # tells observability-controller of a deleted agent, and never opens the trace store.
   # Its settings are in observability.yaml, which names your ClickHouse; for a
   # trial, BUNDLED_CLICKHOUSE=1 runs the bundled one.
   #
-  # observability-init runs `acp-observability init`, which writes each
+  # observability-init runs `observability-controller init`, which writes each
   # reader's files into a folder of its own; each folder is a volume that only
-  # its reader mounts, so no container gets another's password. acp-api and
+  # its reader mounts, so no container gets another's password. acp and
   # acp-init mount none of them and hold no store setting.
   #
   # Startup order: observability-init writes the files; ClickHouse starts with
   # its users file and observability-migrate applies the trace store's schema;
-  # once acp-api is healthy (with the observability module on, which the same
+  # once acp is healthy (with the observability module on, which the same
   # profile turns on), observability-credential mints observability-controller's
   # workload credential; then observability-controller starts, makes its signing
   # key on a first start, and serves its public keys at its keys URL. The
   # collector starts once it answers and checks agent keys against that URL.
-  # observability-controller reaches acp-api's internal port over TLS.
+  # observability-controller reaches acp's internal port over TLS.
 
   # Writes the data plane's files from observability.yaml and the settings
   # below. Runs as root, to give each folder to its reader's user; it reaches
@@ -293,17 +293,17 @@ services:
     user: "0:0"
     command: ["init", "/out", "--config", "/etc/acp/observability.yaml"]
     environment:
-      # Who reads each folder and where acp-api is: what only Compose knows.
+      # Who reads each folder and where acp is: what only Compose knows.
       MODULE_OBSERVABILITY_CONTROLLER_FILE_OWNER: &controller-user "1000:1000"
       MODULE_OBSERVABILITY_MIGRATE_FILE_OWNER: &migrate-user "65532:65532"
       MODULE_OBSERVABILITY_COLLECTOR_FILE_OWNER: "10001:10001"
       MODULE_OBSERVABILITY_STORE_FILE_OWNER: "101:101"
-      MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL: wss://acp-api:9243/api/internal/v1/ws/observability/connect
-      MODULE_OBSERVABILITY_CONTROLLER_KEYS_URL: http://acp-api:8080/auth/external/jwks.json
+      MODULE_OBSERVABILITY_CONTROLLER_CHANNEL_URL: wss://acp:9243/api/internal/v1/ws/observability/connect
+      MODULE_OBSERVABILITY_CONTROLLER_KEYS_URL: http://acp:8080/auth/external/jwks.json
       MODULE_OBSERVABILITY_CONTROLLER_CREDENTIAL_FILE: /acp/credential/observability-controller
       # The consoles that may read traces.
       MODULE_OBSERVABILITY_CONTROLLER_ALLOWED_ORIGINS: ${CONSOLE_ORIGINS:-http://localhost:${ACP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}}
-      # acp-api's internal certificate is self-signed for localhost.
+      # acp's internal certificate is self-signed for localhost.
       MODULE_OBSERVABILITY_CONTROLLER_CORE_INSECURE_SKIP_VERIFY: "true"
     volumes:
       - ./observability.yaml:/etc/acp/observability.yaml:ro
@@ -316,7 +316,7 @@ services:
   # The bundled trace store, for a trial: off unless BUNDLED_CLICKHOUSE=1. It starts
   # with the users file observability-init writes, with password hashes, and
   # is reachable only on internal networks: from the schema step and
-  # observability-controller on one, and from the collector on another. acp-api
+  # observability-controller on one, and from the collector on another. acp
   # reaches neither.
   clickhouse:
     image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:25.8.33.6}
@@ -329,7 +329,7 @@ services:
       # writes its own default-user.xml into users.d at start.
       - type: volume
         source: observability-store-files
-        target: /etc/clickhouse-server/users.d/acp-observability.xml
+        target: /etc/clickhouse-server/users.d/observability-controller.xml
         read_only: true
         volume:
           subpath: users.xml
@@ -366,18 +366,18 @@ services:
 
   # Mints observability-controller's workload credential into a volume only
   # observability-controller reads, 0600 and owned by 1000, the user both
-  # run as. The acp image as acp-api's user, with acp-api's database: it
+  # run as. The acp image as acp's user, with acp's database: it
   # must stay that user to write the SQLite database. A credential already
   # in the volume is kept, so it runs on every start.
   observability-credential:
-    image: ${ACP_API_IMAGE:-acp-api:dev}
+    image: ${ACP_IMAGE:-acp:dev}
     profiles: [observability]
     user: "1000:1000"
     entrypoint: ["acp"]
     command: ["module", "credential", "observability", "observability-controller", "--out", "/acp/credential/observability-controller"]
     environment:
       ACP_CONFIG: /etc/acp/config.yaml
-      # The same modules list as acp-api: the credential is only issued for a
+      # The same modules list as acp: the credential is only issued for a
       # module that is on.
       ACP_MODULES: *modules
       ACP_DATA_DIR: /var/lib/agent-manager
@@ -391,13 +391,13 @@ services:
       - acp-secrets:/var/lib/agent-manager/secrets
       - observability-controller-credential:/acp/credential
     depends_on:
-      acp-api:
+      acp:
         condition: service_healthy
     networks: [acp]
 
   # Serves traces to signed-in users on 127.0.0.1 only
   # (ACP_OBSERVABILITY_CONTROLLER_PORT, 9098 by default). Opens one WebSocket
-  # to acp-api's internal port with its credential, and downloads acp-api's
+  # to acp's internal port with its credential, and downloads acp's
   # public keys, which check file login's user tokens. Signs agents' span keys
   # with its own key, made on the first start in its signing folder, and each
   # gateway key with a key pair of its own, and serves their public keys at
@@ -405,7 +405,7 @@ services:
   # whose spans to delete, which span keys and gateway keys to sign and which
   # gateway keys to cancel, and reports the store's health. The only holder of
   # the store's reader, cleaner and scorer logins and of the signing key; it
-  # never mounts acp-api's data.
+  # never mounts acp's data.
   observability-controller:
     <<: *observability-image
     user: *controller-user
@@ -494,7 +494,7 @@ volumes:
 
 networks:
   acp:
-  # observability-controller with acp-api, for its WebSocket and acp-api's
+  # observability-controller with acp, for its WebSocket and acp's
   # public keys. Internal.
   observability-core:
     internal: true

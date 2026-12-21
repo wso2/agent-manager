@@ -55,7 +55,7 @@ logger = logging.getLogger(__name__)
 
 CONVERSATION_ID_KEY = "gen_ai.conversation.id"
 
-# Same keys, same order as ConversationIDKeys in agent-manager-service/modules/observability/store/attrs.go.
+# Same keys, same order as ConversationIDKeys in acp/modules/observability/store/attrs.go.
 CONVERSATION_ID_KEYS = (
     CONVERSATION_ID_KEY,
     "session.id",

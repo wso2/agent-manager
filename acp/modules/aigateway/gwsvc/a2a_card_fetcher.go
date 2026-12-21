@@ -58,15 +58,20 @@ type a2aCardFetcher struct {
 
 // NewA2ACardFetcher creates an A2ACardFetcher with the spec's 5s timeout, dialling the settings' card fetch
 // address when one is set.
+// With A2AAllowPrivateCardURLs, user-supplied card URLs may reach private and loopback addresses.
 func NewA2ACardFetcher(s gwconfig.Settings) A2ACardFetcher {
-	return newA2ACardFetcher(a2aCardFetchTimeout, s.A2ACardFetchDialAddr)
+	return newA2ACardFetcher(a2aCardFetchTimeout, s.A2ACardFetchDialAddr, s.A2AAllowPrivateCardURLs)
 }
 
-func newA2ACardFetcher(timeout time.Duration, dialAddr string) *a2aCardFetcher {
+func newA2ACardFetcher(timeout time.Duration, dialAddr string, allowPrivate bool) *a2aCardFetcher {
+	guarded := ssrf.NewClient(timeout)
+	if allowPrivate {
+		guarded = ssrf.NewPrivateNetworkClient(timeout)
+	}
 	return &a2aCardFetcher{
 		// Platform URLs resolve to loopback in local setups, which the SSRF guard rejects.
 		plain:   &http.Client{Timeout: timeout, Transport: plainTransport(dialAddr), CheckRedirect: sameHostRedirectOnly},
-		guarded: ssrf.NewClient(timeout),
+		guarded: guarded,
 	}
 }
 
@@ -155,7 +160,7 @@ func (f *a2aCardFetcher) fetch(
 
 	resp, err := client.Do(req)
 	if err != nil {
-		if guarded && errors.Is(err, ssrf.ErrInvalidURL) {
+		if guarded && (errors.Is(err, ssrf.ErrInvalidURL) || errors.Is(err, ssrf.ErrAddressRefused)) {
 			return nil, refusedCardURL(err)
 		}
 		// The dial error can name internal addresses; the cause is logged via a2aLogError, never shown.
@@ -189,6 +194,9 @@ func (f *a2aCardFetcher) fetch(
 func refusedCardURL(err error) error {
 	if errors.Is(err, ssrf.ErrHostNotPublic) {
 		return newA2APublicError("agent card URL is not allowed: "+a2aCardHostNotPublicMsg, err)
+	}
+	if errors.Is(err, ssrf.ErrAddressRefused) {
+		return newA2APublicError("agent card URL is not allowed: "+a2aCardHostRefusedMsg, err)
 	}
 	return newA2APublicError("agent card URL is not allowed: "+err.Error(), err)
 }

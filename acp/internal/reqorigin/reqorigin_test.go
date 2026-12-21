@@ -25,12 +25,12 @@ import (
 
 func TestOriginFollowsForwardedHeaders(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/config.js", nil)
-	req.Host = "acp-api:8080"
-	if got := Of(req); got != "http://acp-api:8080" {
+	req.Host = "acp:8080"
+	if got := Of(req); got != "http://acp:8080" {
 		t.Fatalf("plain: %s", got)
 	}
 	req.TLS = &tls.ConnectionState{}
-	if got := Of(req); got != "https://acp-api:8080" {
+	if got := Of(req); got != "https://acp:8080" {
 		t.Fatalf("tls: %s", got)
 	}
 	req.TLS = nil
@@ -41,7 +41,7 @@ func TestOriginFollowsForwardedHeaders(t *testing.T) {
 	}
 	req.Header.Set("X-Forwarded-Proto", "javascript")
 	req.Header.Set("X-Forwarded-Host", "evil.example/'x")
-	if got := Of(req); got != "http://acp-api:8080" {
+	if got := Of(req); got != "http://acp:8080" {
 		t.Fatalf("bad forwarded values must be ignored: %s", got)
 	}
 }

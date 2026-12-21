@@ -482,7 +482,7 @@ func runIsScored(t *testing.T, db *gorm.DB) {
 	assert.Nil(t, s.ask(t, "runner-1", 0), "a batch was left after the run ended")
 }
 
-// TestRunIsScoredWhileAcpAPIIsDownAndItsReportWaits: with no channel to acp-api a run is scored to its end, and its
+// TestRunIsScoredWhileAcpAPIIsDownAndItsReportWaits: with no channel to acp a run is scored to its end, and its
 // report, made from the same totals, is sent once the channel is back.
 func TestRunIsScoredWhileAcpAPIIsDownAndItsReportWaits(t *testing.T) {
 	db := planeDB(t)
@@ -507,7 +507,7 @@ func TestRunIsScoredWhileAcpAPIIsDownAndItsReportWaits(t *testing.T) {
 	require.Equal(t, runSuccess, run.State, deref(run.Error))
 	require.ErrorIs(t, reports.Send(context.Background()), errNotConnected)
 	assert.False(t, runNow(t, db, runID).Reported)
-	assert.Len(t, s.savedScores(t), 2, "the scores were not saved while acp-api was down")
+	assert.Len(t, s.savedScores(t), 2, "the scores were not saved while acp was down")
 
 	down = false
 	require.NoError(t, reports.Send(context.Background()))

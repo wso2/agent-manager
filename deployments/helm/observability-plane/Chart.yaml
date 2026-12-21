@@ -1,0 +1,16 @@
+apiVersion: v2
+# The release stamps its version here (.github/scripts/stamp-chart-versions.sh)
+# and packages it at that version and appVersion, beside the product chart.
+name: observability-plane
+description: The observability data plane of Choreo AI and Agent Management on Kubernetes
+type: application
+version: 0.0.0-dev
+appVersion: 0.0.0-dev
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/wso2/agent-manager
+sources:
+  - https://github.com/wso2/agent-manager
+keywords:
+  - observability
+  - opentelemetry
+  - traces

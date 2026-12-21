@@ -186,7 +186,7 @@ func TestAlertWhenAMeanIsUnderItsRule(t *testing.T) {
 	assert.Len(t, n.sent(), 1)
 }
 
-// TestAlertOnceFromTwoAcpAPICopies: two acp-api copies that get the same report at once send its alert once.
+// TestAlertOnceFromTwoAcpAPICopies: two acp copies that get the same report at once send its alert once.
 func TestAlertOnceFromTwoAcpAPICopies(t *testing.T) {
 	w := newEvalWorld(t)
 	w.rt.notifier = newNotifier()
@@ -402,7 +402,7 @@ func TestAlertRulesOnTheMonitor(t *testing.T) {
 	assert.Equal(t, "evaluators[0]: alertBelow needs at least one notification channel in alertChannels", answer.Message)
 }
 
-// TestPlaneCopyCarriesNoAlerts: the monitor the plane gets has no rule or channel: alerts are decided in acp-api.
+// TestPlaneCopyCarriesNoAlerts: the monitor the plane gets has no rule or channel: alerts are decided in acp.
 func TestPlaneCopyCarriesNoAlerts(t *testing.T) {
 	w := newEvalWorld(t)
 	w.rt.notifier = newNotifier()

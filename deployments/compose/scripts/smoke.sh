@@ -13,7 +13,7 @@
 # Settings come from the environment, else from .env next to the compose
 # files: ACP_API_PORT and ACP_INTERNAL_PORT. The admin password is
 # ACP_ADMIN_PASSWORD if set, else the one acp-init generated, read from the
-# acp-api container. Sign-in uses the admin account, so the stack must run
+# acp container. Sign-in uses the admin account, so the stack must run
 # with file sign-in (auth.mode: file). The token is never
 # printed. Exits non-zero if any check fails.
 set -uo pipefail
@@ -33,7 +33,15 @@ ENV_FILE="$(cd "$(dirname "$0")/.." && pwd)/.env"
 setting() { # NAME DEFAULT: the environment, else .env, else DEFAULT
   local v="${!1:-}"
   if [ -z "$v" ] && [ -f "$ENV_FILE" ]; then
-    v=$(grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2-)
+    v=$(grep -E "^[[:space:]]*(export[[:space:]]+)?$1=" "$ENV_FILE" | tail -1 | cut -d= -f2-)
+    # As Compose reads it: a quoted value is taken inside its quotes; an unquoted one ends
+    # at " #" and loses surrounding space.
+    v=$(printf '%s' "$v" | sed 's/^[[:space:]]*//')
+    case "$v" in
+      \"*) v=${v#\"}; v=${v%%\"*} ;;
+      \'*) v=${v#\'}; v=${v%%\'*} ;;
+      *) v=${v%%[[:space:]]#*}; v=$(printf '%s' "$v" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//') ;;
+    esac
   fi
   printf '%s' "${v:-$2}"
 }
@@ -41,19 +49,25 @@ API_PORT=$(setting ACP_API_PORT 9000)
 API=http://localhost:$API_PORT
 INT=https://localhost:$(setting ACP_INTERNAL_PORT 9243)
 GW_VHOST=http://$(setting GATEWAY_HOST default-default.gateway.localhost):$(setting GATEWAY_PORT 19080)
-PASSWORD=${ACP_ADMIN_PASSWORD:-}
-if [ -z "$PASSWORD" ]; then
-  # make runs acp-core as its own project; CI runs either under the file's.
+# The acp container this distribution runs in, if it runs on this machine: make runs
+# acp-core as its own project; CI runs either under the file's.
+acp_container() {
+  command -v docker >/dev/null || return 0
+  local project api
   for project in $(setting COMPOSE_PROJECT_NAME "") acp-core acp; do
     [ "$DIST" != acp-core ] && [ "$project" = acp-core ] && continue
     api=$(docker ps -q --filter "label=com.docker.compose.project=$project" \
-      --filter "label=com.docker.compose.service=acp-api" | head -1)
-    # acp prints it, which works on an image with no shell or cat; the dev
-    # container (air) has no acp on its PATH, so fall back to the file.
-    [ -n "$api" ] && PASSWORD=$(docker exec "$api" acp secret show admin-password 2>/dev/null ||
-      docker exec "$api" cat /var/lib/agent-manager/secrets/admin-password 2>/dev/null)
-    [ -n "$PASSWORD" ] && break
+      --filter "label=com.docker.compose.service=acp" | head -1)
+    [ -n "$api" ] && { echo "$api"; return 0; }
   done
+}
+API_C=$(acp_container)
+PASSWORD=${ACP_ADMIN_PASSWORD:-}
+if [ -z "$PASSWORD" ] && [ -n "$API_C" ]; then
+  # acp prints it, which works on an image with no shell or cat; the dev
+  # container (air) has no acp on its PATH, so fall back to the file.
+  PASSWORD=$(docker exec "$API_C" acp secret show admin-password 2>/dev/null ||
+    docker exec "$API_C" cat /var/lib/agent-manager/secrets/admin-password 2>/dev/null)
 fi
 [ -n "$PASSWORD" ] || { echo "ACP_ADMIN_PASSWORD is not set and the generated one could not be read" >&2; exit 2; }
 
@@ -68,6 +82,31 @@ trap 'rm -f "$BODY"' EXIT
 code() { curl -s -o "$BODY" -w '%{http_code}' "$@"; }
 # The value for acp, or for acp-core (and acp-off).
 pick() { if [ "$DIST" = acp ]; then echo "$1"; else echo "$2"; fi; }
+# The modules this stack turns on, sorted. acp-core links none, whatever the settings name.
+# Otherwise the ACP_MODULES setting, else the one the running acp started with (which
+# COMPOSE_PROFILES on make up's command line leaves only there), read as the server reads it:
+# "none" in any case is no modules, and separators alone are no list, so the server starts
+# its default, the AI Gateway. With neither, as docker-compose.yml has it: the AI Gateway and
+# the optional modules COMPOSE_PROFILES names.
+names() { printf '%s' "$1" | tr ',' '\n' | sed 's/[[:space:]]//g; /^$/d' | sort -u | paste -sd, -; }
+MODULES=""
+if [ "$DIST" != acp-core ]; then
+  RAW=$(setting ACP_MODULES "")
+  # Only from the container that serves the API under test: another project may run beside it.
+  if [ -z "$RAW" ] && [ -n "$API_C" ] && docker port "$API_C" | grep -q ":$API_PORT\$"; then
+    RAW=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$API_C" |
+      sed -n 's/^ACP_MODULES=//p')
+  fi
+  if [ -z "$RAW" ]; then
+    MODULES=$(pick "ai-gateway,$(setting COMPOSE_PROFILES "")" "")
+  elif [ "$(printf '%s' "$RAW" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' |
+    tr '[:upper:]' '[:lower:]')" != none ]; then
+    MODULES=$(names "$RAW")
+    [ -z "$MODULES" ] && MODULES=ai-gateway
+  fi
+fi
+MODULES=$(names "$MODULES")
+module_on() { case ",$MODULES," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 has() { if grep -q "$1" "$BODY"; then echo yes; else echo no; fi; }
 
 # --- Sign-in ---------------------------------------------------------------------
@@ -138,7 +177,7 @@ if [ "$DIST" = acp ]; then
     sleep 2
   done
   check gateway-connected yes "$connected"
-  # The bundled gateway acp-api registers at startup, at the host agents reach
+  # The bundled gateway acp registers at startup, at the host agents reach
   # it on.
   check default-gateway-vhost "$GW_VHOST" "$(jq -r '[.list[]? | select(.metadata.name == "default") | .spec.endpoint] | first // "none"' "$BODY" 2>/dev/null)"
 fi
@@ -148,7 +187,7 @@ check ws-internal "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/ws/gateways
 check gateway-import "$(pick 401 404)" "$(code -k -X POST "$INT/api/internal/v1/artifacts/import-gateway-artifacts")"
 # Where a gateway fetches an organization's own LLM provider template; it needs the gateway's api-key.
 check gateway-llm-template "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/llm-provider-templates/smoke")"
-# Trace content is served by observability-controller, outside acp: acp-api
+# Trace content is served by observability-controller, outside acp: acp
 # has no trace routes, whether or not the observability module is on.
 OBS=$API/api/v2/observability/traces
 WINDOW="startTime=2026-01-01T00:00:00Z&endTime=2026-01-02T00:00:00Z"
@@ -156,7 +195,9 @@ check traces-not-in-acp 404 "$(code "${A[@]}" "$OBS?project=$P&agent=$AG&$WINDOW
 check traces-export-not-in-acp 404 "$(code "${A[@]}" "$OBS/export?project=$P&agent=$AG&$WINDOW")"
 check trace-spans-not-in-acp 404 "$(code "${A[@]}" "$OBS/t/spans?$WINDOW")"
 check trace-span-not-in-acp 404 "$(code "${A[@]}" "$OBS/t/spans/s")"
-check setup-module-off 501 "$(code "${A[@]}" "$API/api/v2/observability/setup")"
+# The observability module's setup page: served while it is on, 501 while it is off.
+check observability-setup "$(module_on observability && echo 200 || echo 501)" \
+  "$(code "${A[@]}" "$API/api/v2/observability/setup")"
 check workload-heartbeat-bad 401 "$(code -k -X POST "$INT/api/internal/v1/workloads/heartbeat" -d '{"credential":"x.y","protocol":"p/v1"}')"
 
 check agent-delete 204 "$(code "${A[@]}" -X DELETE "$AGS/$AG?project=$P")"
@@ -187,7 +228,7 @@ else
 fi
 
 # --- Modules that are on ------------------------------------------------------------------
-check config-modules "$(pick ai-gateway "")" "$(curl -s "$API/api/v2/config" | jq -r '.modules | join(",")')"
+check config-modules "$MODULES" "$(curl -s "$API/api/v2/config" | jq -r '.modules | sort | join(",")')"
 
 echo "== $DIST: $pass passed, $fail failed, $skipped skipped"
 [ "$fail" -eq 0 ]

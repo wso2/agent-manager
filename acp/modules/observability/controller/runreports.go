@@ -31,21 +31,21 @@ import (
 )
 
 const (
-	// reportTick is how often the reports acp-api hasn't confirmed are sent again.
+	// reportTick is how often the reports acp hasn't confirmed are sent again.
 	reportTick = 15 * time.Second
 	// maxReportsPerSend bounds the reports one send takes, oldest first; the rest go with the next.
 	maxReportsPerSend = 100
-	// maxRunReportBytes is the largest a run report may be as JSON: with its ID and kind it fits one message to acp-api.
+	// maxRunReportBytes is the largest a run report may be as JSON: with its ID and kind it fits one message to acp.
 	maxRunReportBytes = obsproto.MaxPlaneMessageBytes - 1024
 	// errTotalsTooLarge is the error of a report whose totals were left out.
 	errTotalsTooLarge = "the run's totals are too large to report"
 )
 
-// RunReports tells acp-api how each run ended. An ended run's report is made from the run in the plane's database and
-// sent until acp-api confirms it, so a report made while acp-api is away arrives once it is back.
+// RunReports tells acp how each run ended. An ended run's report is made from the run in the plane's database and
+// sent until acp confirms it, so a report made while acp is away arrives once it is back.
 type RunReports struct {
 	db *gorm.DB
-	// send sends acp-api a message it confirms with the same ID.
+	// send sends acp a message it confirms with the same ID.
 	send func(ctx context.Context, id, kind string, body any) error
 	log  *slog.Logger
 }
@@ -61,7 +61,7 @@ func (r *RunReports) Run(ctx context.Context) {
 	defer t.Stop()
 	for {
 		if err := r.Send(ctx); err != nil && ctx.Err() == nil && !errors.Is(err, errNotConnected) {
-			r.log.WarnContext(ctx, "observability-controller: sending run reports to acp-api failed; trying again", "error", err)
+			r.log.WarnContext(ctx, "observability-controller: sending run reports to acp failed; trying again", "error", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -71,7 +71,7 @@ func (r *RunReports) Run(ctx context.Context) {
 	}
 }
 
-// Send sends the report of each ended run acp-api hasn't confirmed, oldest first. A report that can't be sent waits
+// Send sends the report of each ended run acp hasn't confirmed, oldest first. A report that can't be sent waits
 // for the next send and those after it still go; only a closed channel stops the send.
 func (r *RunReports) Send(ctx context.Context) error {
 	db := r.db.WithContext(ctx)
@@ -104,7 +104,7 @@ func (r *RunReports) Send(ctx context.Context) error {
 	return failed
 }
 
-// Confirmed handles acp-api's confirm of a run report: the run's report is sent no more.
+// Confirmed handles acp's confirm of a run report: the run's report is sent no more.
 func (r *RunReports) Confirmed(ctx context.Context, msg obsproto.Message) error {
 	if !isUUID(msg.ID) {
 		return nil
@@ -135,7 +135,7 @@ func nextRuns(db *gorm.DB, runs []runRow) (map[string]*time.Time, error) {
 }
 
 // report is the ended run's report, with its totals and when its monitor runs next. Totals that would make it larger
-// than maxRunReportBytes are left out and its error says so, so a report always fits one message to acp-api.
+// than maxRunReportBytes are left out and its error says so, so a report always fits one message to acp.
 func (row runRow) report(totals []runTotalRow, next *time.Time) obsproto.RunReport {
 	out := obsproto.RunReport{
 		RunID: row.ID, OrgID: row.OrgID, MonitorID: row.MonitorID, State: row.State, TraceStart: row.TraceStart.UTC(), TraceEnd: row.TraceEnd.UTC(),

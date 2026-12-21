@@ -49,7 +49,7 @@ var (
 	errNoKeys = errors.New("no public keys yet")
 )
 
-// Keys are the public keys that verify user tokens: acp-api's or an identity
+// Keys are the public keys that verify user tokens: acp's or an identity
 // provider's, in memory only. Each good key set fetched replaces them. A
 // token's key is looked up in memory only, so an unknown kid never makes the
 // service fetch.

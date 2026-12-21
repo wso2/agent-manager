@@ -133,9 +133,9 @@ var clickHouseSettings = []Setting{
 	{Key: "clickhouse.cleaner_password", Description: "The cleaner login's password.", Secret: true},
 	{Key: "clickhouse.scorer_user", Description: "The login observability-controller saves monitor runs' scores as; it may only insert into the score table. Required with url."},
 	{Key: "clickhouse.scorer_password", Description: "The scorer login's password.", Secret: true},
-	{Key: "clickhouse.migrator_user", Description: "The login that applies the schema; used only by `acp-observability migrate`."},
+	{Key: "clickhouse.migrator_user", Description: "The login that applies the schema; used only by `observability-controller migrate`."},
 	{Key: "clickhouse.migrator_password", Description: "The migrator login's password.", Secret: true},
-	{Key: "clickhouse.ttl_days", Default: strconv.Itoa(defaultTTLDays), Description: "Days ClickHouse keeps spans; applied by `acp-observability migrate`. A change applies only to spans and scores written or merged after the next migrate. Scores are kept as long, counted from their trace's start; observability-controller keeps ended runs and their totals 400 days, or as long if that is longer."},
+	{Key: "clickhouse.ttl_days", Default: strconv.Itoa(defaultTTLDays), Description: "Days ClickHouse keeps spans; applied by `observability-controller migrate`. A change applies only to spans and scores written or merged after the next migrate. Scores are kept as long, counted from their trace's start; observability-controller keeps ended runs and their totals 400 days, or as long if that is longer."},
 }
 
 // defaultTTLDays is how long ClickHouse keeps spans when clickhouse.ttl_days is unset.

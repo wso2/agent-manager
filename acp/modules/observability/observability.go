@@ -107,7 +107,7 @@ var workloads = []modkit.WorkloadSpec{
 		Name: ControllerWorkload, Kind: modkit.WorkloadService, Trusted: true,
 		Scopes:      []string{obsproto.ScopeChannel},
 		Protocols:   []string{obsproto.Protocol},
-		Description: "The shared plane's observability-controller: serves traces, deletes a deleted agent's spans and scores, reports the trace store's health and signs the span keys and gateway keys acp-api asks for, over the one WebSocket it opens to acp-api, and serves the public keys the collector checks them with; schedules, keeps and serves monitor runs from its copy of the evaluation settings, in a database of its own, and keeps their scores beside the spans; the only holder of the store's reader, cleaner and scorer logins and of the signing key",
+		Description: "The shared plane's observability-controller: serves traces, deletes a deleted agent's spans and scores, reports the trace store's health and signs the span keys and gateway keys acp asks for, over the one WebSocket it opens to acp, and serves the public keys the collector checks them with; schedules, keeps and serves monitor runs from its copy of the evaluation settings, in a database of its own, and keeps their scores beside the spans; the only holder of the store's reader, cleaner and scorer logins and of the signing key",
 	},
 	{
 		Name: PlaneWorkload, Kind: modkit.WorkloadService, Trusted: true,

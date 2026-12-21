@@ -321,6 +321,7 @@ export function LeftNavigation({
       adds={moduleAdds}
       docsPath={moduleRequirement?.type === "config-module" ? moduleRequirement.docsPath : undefined}
       reason={requirementReason(moduleRequirement)}
+      text={notInstalled?.text}
       onClose={() => setModuleItem(null)}
     />
     <Sidebar

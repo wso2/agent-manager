@@ -51,12 +51,12 @@ const (
 var errNotDue = errors.New("the monitor is no longer due")
 
 // Scheduler adds a pending run for each due monitor of the plane's copy, ends runs whose lease or deadline passed,
-// and once an hour deletes old runs. It needs no acp-api. Of several observability-controller
+// and once an hour deletes old runs. It needs no acp. Of several observability-controller
 // copies on one database, the one holding the scheduler lock does it.
 type Scheduler struct {
 	db    *gorm.DB
 	queue runQueue
-	// off reports whether acp-api refuses this plane: while it does, no run is made.
+	// off reports whether acp refuses this plane: while it does, no run is made.
 	off   func() bool
 	log   *slog.Logger
 	owner string
@@ -67,12 +67,12 @@ type Scheduler struct {
 	expiredAt time.Time
 }
 
-// NewScheduler schedules from the copy of the monitors in db; off reports whether acp-api refuses this plane.
+// NewScheduler schedules from the copy of the monitors in db; off reports whether acp refuses this plane.
 func NewScheduler(db *gorm.DB, off func() bool, log *slog.Logger) *Scheduler {
 	return &Scheduler{db: db, queue: runQueue{db: db, now: dbx.Now}, off: off, log: log, owner: "controller-" + uuid.NewString(), now: dbx.Now}
 }
 
-// ExpireOld has the scheduler delete, once an hour, the ended runs acp-api confirmed that were made more than
+// ExpireOld has the scheduler delete, once an hour, the ended runs acp confirmed that were made more than
 // runRetention ago, or retention if longer.
 func (s *Scheduler) ExpireOld(retention time.Duration) *Scheduler {
 	s.retention = retention

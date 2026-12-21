@@ -97,7 +97,7 @@ db:
 
 `ssl_root_cert` is the CA certificate (PEM) that signed the server's certificate, when the system trust store doesn't have it.
 
-A `${file:...}` path is read inside the container, so the file must exist there. With Docker Compose, mount it read-only into both services that read `config.yaml`, `acp-init` and `acp-api`, as the [PostgreSQL guide](../postgres/README.md#configure-agent-manager) shows.
+A `${file:...}` path is read inside the container, so the file must exist there. With Docker Compose, mount it read-only into both services that read `config.yaml`, `acp-init` and `acp`, as the [PostgreSQL guide](../postgres/README.md#configure-agent-manager) shows.
 
 ## Upgrades
 
