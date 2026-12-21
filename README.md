@@ -10,7 +10,7 @@ An open control plane for enterprises to register, govern and observe AI agents.
 
 Choreo AI and Agent Management is the AI and Agent Control Plane (ACP). Organizations register the AI agents they run, govern how those agents reach models, tools and other agents, and trace what they do.
 
-This branch is a development preview of ACP: Choreo Agent Manager rebuilt without OpenChoreo. ACP connects external agents only: agents run wherever you host them and are registered in ACP, which issues their identities and fronts their traffic through the AI Gateway. Each organization has one internal `default` environment that the console never shows. Hosted agents (builds and deployments) are deferred; their API routes are not served (404). It stores traces only with the observability module's data plane (`COMPOSE_PROFILES=observability`, see [Traces](docs/platform/observability.md)) and runs no evaluations; evaluation is planned to return as a module. It is not production-ready.
+This branch is a development preview of ACP: Choreo Agent Manager rebuilt without OpenChoreo. ACP connects external agents only: agents run wherever you host them and are registered in ACP, which issues their identities and fronts their traffic through the AI Gateway. Each organization has one internal `default` environment that the console never shows. Hosted agents (builds and deployments) are deferred; their API routes are not served (404). It stores traces only with the observability module's data plane (`COMPOSE_PROFILES=observability`), whose evaluation runners score them with monitors; [Set up traces and evaluation](docs/observability-setup.md) has the steps. It is not production-ready.
 
 The API is one binary with a module host. It comes in two distributions built from the same image: `acp` (the core plus every first-party module: the AI Gateway, AI Hub and observability; the modules list in `config.yaml`, or `ACP_MODULES`, chooses at boot which are on; with no list, the AI Gateway is) and `acp-core` (organizations, projects, agents and identities, with no modules).
 
@@ -37,7 +37,7 @@ The API is one binary with a module host. It comes in two distributions built fr
 | **acp** ([acp](acp)) | Backend API, MCP server and module host powering the control plane; built as `acp` or `acp-core` |
 | **amctl** ([cli](cli)) | Command-line client for the ACP API |
 | **amp-instrumentation** ([libs/amp-instrumentation](libs/amp-instrumentation)) | Python auto-instrumentation package for AI frameworks |
-| **amp-evaluation** ([libs/amp-evaluation](libs/amp-evaluation)) | Python library for scoring agent traces; ACP does not run evaluations, and the library is not released from this branch |
+| **amp-evaluation** ([libs/amp-evaluation](libs/amp-evaluation)) | Python library for scoring agent traces; the evaluation runner uses it, and the library is not released from this branch |
 
 ## Deployment
 
@@ -56,6 +56,7 @@ make up
 This builds the images and starts the stack; the console and the API are at http://localhost:9000, or the port set as `ACP_API_PORT` in `deployments/compose/.env`. Sign in as `admin` with the password `admin`, or set your own as `acp.admin_password` in `deployments/compose/config.yaml` before the first start. `make up-core` starts the `acp-core` distribution instead, without the AI Gateway. For development, `make dev-up` runs the API from source with hot reload and the console with Vite. Run `make help` for the rest.
 
 - [User guide](docs/user-guide.md): install a release and register agents
+- [Set up traces and evaluation](docs/observability-setup.md): see your agents' traces and score them
 - [Developer guide](docs/developer-guide.md): run from source, change the code and run the tests
 
 For the released Agent Manager, which runs on OpenChoreo, see the [Quick Start Guide](https://choreolabs.com/agent-platform/docs/latest/get-started/quick-start/).

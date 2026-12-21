@@ -18,7 +18,7 @@ under the License.
 
 # Observability data plane on Kubernetes
 
-This chart runs the observability module's data plane on Kubernetes, on its own: in another namespace or another cluster than ACP. It is the Kubernetes form of [`deployments/compose/observability`](../../compose/observability/docker-compose.yml), which runs the same data plane on a host of its own. [Traces](../../../docs/platform/observability.md) explains what each part does.
+This chart runs the observability module's data plane on Kubernetes, on its own: in another namespace or another cluster than ACP. It is the Kubernetes form of [`deployments/compose/observability`](../../compose/observability/docker-compose.yml), which runs the same data plane on a host of its own. [Traces](../../../docs/platform/observability.md) explains what each part does, and [Set up traces and evaluation](../../../docs/observability-setup.md#kubernetes) lists the setup in order.
 
 It runs:
 

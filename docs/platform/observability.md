@@ -1,5 +1,7 @@
 # Traces
 
+For the setup steps in order, see [Set up traces and evaluation](../observability-setup.md). This page is the reference.
+
 The observability module stores your agents' traces and shows them in the console. It is split the way the AI Gateway is: ACP keeps only the control part, and everything that touches span content runs outside it, in the observability data plane.
 
 - **The control part**, in `acp`: it tells agents where to send spans, and the console and amctl where to read them (`GET /api/v2/observability/setup`), asks the data plane for span keys ([Span keys](#span-keys)), tells it of a deleted agent over [the channel](#the-channel-to-acp), and holds the evaluation settings ([Evaluation settings](#evaluation-settings)). It never opens the trace store, holds none of its passwords and signs no span key.

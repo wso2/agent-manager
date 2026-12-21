@@ -9,7 +9,7 @@ How to install and run ACP and register your agents. ACP (Choreo AI and Agent Ma
 | ACP (`acp`) | Console, REST API and MCP server | http://localhost:9000 |
 | AI Gateway | Agent traffic, LLM and MCP calls | port 19080 |
 
-Your agents run wherever you host them. You register them in ACP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. Agents send traces to the observability module's data plane when it runs (`COMPOSE_PROFILES=observability` in `.env`, with `BUNDLED_CLICKHOUSE=1` for a trial or your own ClickHouse in `observability.yaml`; with `ACP_MODULES` set there, as when the gateway is off, list `observability` in it too), and you read them on the agent's **Traces** page; see [Traces](platform/observability.md).
+Your agents run wherever you host them. You register them in ACP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. Agents send traces to the observability module's data plane when it runs, and you read them on the agent's **Traces** page; see [Traces and evaluation](#traces-and-evaluation).
 
 ![ACP architecture](platform/architecture.png)
 
@@ -354,6 +354,10 @@ docker compose exec acp acp module health ai-gateway
 ```
 
 While it is off, its operations (gateways, a provider's gateway settings, MCP proxies, an agent's LLM and MCP configurations) answer `501 module_disabled`, its console pages show locked, and its data is kept. LLM providers and MCP servers are the core's and still work, and one a gateway proxy uses still can't be deleted. Its scopes stay registered, so roles keep them. To turn it back on, remove both lines from `.env` (or list `ai-gateway` in `ACP_MODULES` and set `BUNDLED_GATEWAY=1`) and run `docker compose up -d --wait`: the bundled gateway starts again, connects and receives its configuration. Without `BUNDLED_GATEWAY=0` the bundled gateway's controller restarts in a loop while the module is off, and the runtime keeps serving its last configuration. `acp module health ai-gateway` lists each gateway and whether it is connected.
+
+## Traces and evaluation
+
+The observability module stores your agents' traces and scores them. Turn it on with `COMPOSE_PROFILES=observability` in `.env`; with `ACP_MODULES` set there, as when the gateway is off, list `observability` in it too. Each agent then sends spans with its span key, and monitors score its traces with evaluators. [Set up traces and evaluation](observability-setup.md) has the steps, from a trial on one machine to the plane on its own machine or on Kubernetes.
 
 ## Run your own gateway
 
