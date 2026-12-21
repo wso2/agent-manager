@@ -126,6 +126,13 @@ gwci="$chart/ci/gateway-values.yaml"
 # one_value <file> <yaml>: a values file with the one setting
 one_value() { printf '%s\n' "$2" >"$work/$1"; }
 
+# --- the cost tables are the gateway chart's to write -----------------------
+one_value cost.yaml 'aigw: {gateway: {config_toml: "[ai_cost.tracking]\nenabled = true\n"}}'
+refuses "a cost table in config_toml" aigw.gateway.config.ai_cost -f "$work/cost.yaml"
+refuses "a cost table in config_toml, mode gateway" aigw.gateway.config.ai_cost -f "$gwci" -f "$work/cost.yaml"
+one_value other.yaml 'aigw: {gateway: {config_toml: "# no [ai_cost.tracking] here\n[my_section]\n"}}'
+check "config_toml: other tables render" helm template acp "$chart" -f "$work/other.yaml" >/dev/null
+
 # --- the bundled gateway left out ------------------------------------------
 off="$(helm template acp "$chart" --set aigw.enabled=false)"
 none "gateway off: no gateway workload" "$(names "$off")" -E '^Deployment .*-(controller|runtime)$'
