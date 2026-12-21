@@ -18,15 +18,24 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/acp/clients/secretmanagersvc"
+	"github.com/wso2/agent-manager/acp/config"
+	"github.com/wso2/agent-manager/acp/db"
 	"github.com/wso2/agent-manager/acp/internal/modhost"
+	"github.com/wso2/agent-manager/acp/models"
 	"github.com/wso2/agent-manager/acp/modkit"
+	"github.com/wso2/agent-manager/acp/repositories"
+	"github.com/wso2/agent-manager/acp/vault"
 )
 
 func TestUsageErrors(t *testing.T) {
@@ -202,6 +211,37 @@ func TestSecretShowUnknown(t *testing.T) {
 	err := secretCmd([]string{"show", "../etc/passwd"}, &b)
 	assert.ErrorContains(t, err, "admin-password")
 	assert.Empty(t, b.String())
+}
+
+func TestSecretReencryptCommand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secrets.db")
+	oldKey := bytes.Repeat([]byte{1}, vault.KeySize)
+	newKey := bytes.Repeat([]byte{2}, vault.KeySize)
+	t.Setenv("DB_DRIVER", "sqlite")
+	t.Setenv("DB_PATH", path)
+	t.Setenv("SECRET_VAULT_PROVIDER", "local")
+	t.Setenv("ENCRYPTION_KEY", hex.EncodeToString(newKey))
+	t.Setenv("ENCRYPTION_KEY_PREVIOUS", hex.EncodeToString(oldKey))
+	require.NoError(t, config.Load(""))
+
+	gdb, err := db.Open(config.DatabaseConfig{Driver: config.DBDriverSQLite, SQLitePath: path}, config.DBServer{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		sqlDB, closeErr := gdb.DB()
+		if closeErr == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	require.NoError(t, gdb.AutoMigrate(&models.Secret{}))
+	oldVault, err := vault.NewLocal(oldKey)
+	require.NoError(t, err)
+	store := repositories.NewSecretStore(vault.Of(oldVault))
+	id := uuid.New()
+	require.NoError(t, store.Write(context.Background(), gdb, uuid.NewString(), "test", uuid.New(), id, []byte("credential")))
+
+	var out bytes.Buffer
+	require.NoError(t, reencryptSecrets(&out))
+	assert.Equal(t, "reencrypted 1 local secrets\n", out.String())
 }
 
 // The modules list is read at boot: the help must not promise live changes.
