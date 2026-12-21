@@ -23891,7 +23891,7 @@ components:
             The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to
             `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol. Absent with no plane.
           example: http://localhost:4318
-        queryUrl:
+        controllerUrl:
           type: string
           format: uri
           description: observability-controller's URL, where traces are read with the sign-in token. Absent with no plane.
@@ -23931,7 +23931,7 @@ components:
     ObservabilityPlaneSpec:
       type: object
       additionalProperties: false
-      required: [name, otlpEndpoint, gatewayOtlpEndpoint, queryUrl]
+      required: [name, otlpEndpoint, gatewayOtlpEndpoint, controllerUrl]
       properties:
         name:
           type: string
@@ -23949,7 +23949,7 @@ components:
           maxLength: 2048
           description: The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
           example: https://gateway-otel.acme.example.com:4319
-        queryUrl:
+        controllerUrl:
           type: string
           format: uri
           maxLength: 2048

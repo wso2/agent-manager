@@ -25,7 +25,7 @@ export interface TraceScope {
 
 /** Where one agent's traces are read, and the IDs that name the agent there. */
 export interface TraceSource {
-  queryUrl: string;
+  controllerUrl: string;
   projectId: string;
   agentId: string;
 }

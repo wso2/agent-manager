@@ -106,7 +106,7 @@ const plane = (over: Partial<Plane> = {}): Plane => ({
   name: "Acme EU plane",
   otlpEndpoint: "https://otel.acme.example.com",
   gatewayOtlpEndpoint: "",
-  queryUrl: "https://traces.acme.example.com",
+  controllerUrl: "https://traces.acme.example.com",
   owner: true,
   serving: true,
   connectedBy: "admin",
@@ -173,7 +173,7 @@ describe("ObservabilityPlane", () => {
     state.setup = {
       plane: "shared",
       otlpEndpoint: "http://localhost:4318",
-      queryUrl: "http://localhost:9098",
+      controllerUrl: "http://localhost:9098",
     };
     render(page());
     expect(screen.getByText("Your organization uses the shared plane")).toBeInTheDocument();
@@ -212,7 +212,7 @@ describe("ObservabilityPlane", () => {
           name: "Acme EU plane",
           otlpEndpoint: "https://otel.acme.example.com",
           gatewayOtlpEndpoint: "",
-          queryUrl: "https://traces.acme.example.com",
+          controllerUrl: "https://traces.acme.example.com",
         },
       ],
     ]);
@@ -239,7 +239,7 @@ describe("ObservabilityPlane", () => {
     state.setup = {
       plane: "shared",
       otlpEndpoint: "http://localhost:4318",
-      queryUrl: "http://localhost:9098",
+      controllerUrl: "http://localhost:9098",
     };
     const code = crypto.randomUUID();
     render(sharingPage());
@@ -301,7 +301,7 @@ describe("ObservabilityPlane", () => {
     state.setup = {
       plane: "own",
       otlpEndpoint: "https://otel.acme.example.com",
-      queryUrl: "https://traces.acme.example.com",
+      controllerUrl: "https://traces.acme.example.com",
     };
     render(page());
     expect(screen.getByText("Your organization uses its own plane")).toBeInTheDocument();
@@ -312,7 +312,7 @@ describe("ObservabilityPlane", () => {
   it("shows why a connect failed and keeps what the admin typed", () => {
     state.scopes = ADMIN;
     state.setup = { plane: "none" };
-    state.fail = "queryUrl must be https unless its host is this machine";
+    state.fail = "controllerUrl must be https unless its host is this machine";
     render(page("/org/acme/observability-plane/connect"));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Acme EU plane" } });
     fireEvent.change(screen.getByLabelText("Agents send spans to"), {

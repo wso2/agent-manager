@@ -71,12 +71,12 @@ import {
 const SHARED: AgentSetup = {
   plane: "shared",
   otlpEndpoint: "http://localhost:4318",
-  queryUrl: "http://localhost:9098",
+  controllerUrl: "http://localhost:9098",
 };
 const ADDRESSES = {
   otlpEndpoint: "https://otel.acme.example.com",
   gatewayOtlpEndpoint: "https://gateway-otel.acme.example.com:4319",
-  queryUrl: "https://traces.acme.example.com",
+  controllerUrl: "https://traces.acme.example.com",
 };
 const OWN: AgentSetup = { plane: "own", ...ADDRESSES };
 const PLANE: ObservabilityPlane = {
@@ -222,7 +222,7 @@ describe("useConnectObservabilityPlane", () => {
 
   it("leaves a failure to the page, with no toast and nothing changed", async () => {
     api.connectObservabilityPlane.mockRejectedValue(
-      Object.assign(new Error("queryUrl must be https unless its host is this machine"), {
+      Object.assign(new Error("controllerUrl must be https unless its host is this machine"), {
         status: 400,
       }),
     );
@@ -235,7 +235,7 @@ describe("useConnectObservabilityPlane", () => {
         .mutateAsync({ name: PLANE.name, ...ADDRESSES })
         .catch((e: unknown) => e);
     });
-    expect((failure as Error).message).toMatch(/queryUrl must be https/);
+    expect((failure as Error).message).toMatch(/controllerUrl must be https/);
     expect(ui.pushSnackBar).not.toHaveBeenCalled();
     expect(client.getQueryState(["observability-setup"])?.isInvalidated).toBe(false);
   });

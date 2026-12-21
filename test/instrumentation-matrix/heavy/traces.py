@@ -39,7 +39,7 @@ _SETTLE_POLLS = 2
 class TraceScope:
     """Where one agent's traces are read: observability-controller's URL and the
     IDs of the agent and its project."""
-    query_url: str
+    controller_url: str
     project_id: str
     agent_id: str
 
@@ -61,7 +61,7 @@ def poll_traces(client: AcpClient, scope: TraceScope, timeout_s: int = 120) -> l
         "startTime": _rfc3339(now - timedelta(minutes=5)),
         "endTime": _rfc3339(now + timedelta(minutes=5)),
     }
-    base = scope.query_url.rstrip("/") + "/api/v1"
+    base = scope.controller_url.rstrip("/") + "/api/v1"
     ids = {"projectId": scope.project_id, "agentId": scope.agent_id}
     session = requests.Session()
 

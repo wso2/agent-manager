@@ -39,7 +39,7 @@ func TestAgentSetupReadsBothURLs(t *testing.T) {
 	}
 	got, err = agentSetup(func(k string) string { return set[k] })
 	if err != nil || got != (AgentSetup{
-		Plane: setupShared, OTLPEndpoint: "https://otel.example.com", QueryURL: "https://traces.example.com:8443/q",
+		Plane: setupShared, OTLPEndpoint: "https://otel.example.com", ControllerURL: "https://traces.example.com:8443/q",
 		GatewayOTLPEndpoint: "https://gateway-otel.example.com:4319",
 	}) {
 		t.Errorf("set = %+v, %v; want them with no trailing slash", got, err)
@@ -68,8 +68,8 @@ func TestSetupNamesTheGatewayAddressOnlyWhenSet(t *testing.T) {
 		gw   string
 		want string
 	}{
-		{both, "", `{"plane":"shared","otlpEndpoint":"http://localhost:4318","queryUrl":"http://localhost:9098"}`},
-		{both, "http://otel-collector:4319", `{"plane":"shared","otlpEndpoint":"http://localhost:4318","queryUrl":"http://localhost:9098","gatewayOtlpEndpoint":"http://otel-collector:4319"}`},
+		{both, "", `{"plane":"shared","otlpEndpoint":"http://localhost:4318","controllerUrl":"http://localhost:9098"}`},
+		{both, "http://otel-collector:4319", `{"plane":"shared","otlpEndpoint":"http://localhost:4318","controllerUrl":"http://localhost:9098","gatewayOtlpEndpoint":"http://otel-collector:4319"}`},
 		{nil, "", `{"plane":"none"}`},
 	} {
 		shared, err := agentSetup(func(k string) string {

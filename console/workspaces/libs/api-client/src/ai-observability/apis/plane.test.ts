@@ -47,7 +47,7 @@ const PLANE = {
   apiVersion: "acp.choreolabs.com/v1",
   kind: "ObservabilityPlane",
   metadata: { name: "p-1", uid: "p-1" },
-  spec: { name: "EU plane", otlpEndpoint: "https://otel", gatewayOtlpEndpoint: "", queryUrl: "https://q" },
+  spec: { name: "EU plane", otlpEndpoint: "https://otel", gatewayOtlpEndpoint: "", controllerUrl: "https://q" },
   status: { owner: true, serving: true, connected: false },
 };
 
@@ -65,7 +65,7 @@ describe("observability plane API", () => {
   });
 
   it("connects a plane and returns its credential", async () => {
-    const body = { name: "EU plane", otlpEndpoint: "https://otel", gatewayOtlpEndpoint: "", queryUrl: "https://q" };
+    const body = { name: "EU plane", otlpEndpoint: "https://otel", gatewayOtlpEndpoint: "", controllerUrl: "https://q" };
     const credential = crypto.randomUUID();
     mockPOST.mockResolvedValue(json({ plane: PLANE, credential }));
     await expect(connectObservabilityPlane(body, token)).resolves.toMatchObject({

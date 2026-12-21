@@ -65,8 +65,8 @@ const AGENT: AgentDocument = {
   metadata: { name: "bot", uid: "a-1" },
   spec: { displayName: "Bot", provisioning: { type: "external" }, agentType: { type: "external-agent-api" } },
 };
-const SETUP: AgentSetup = { plane: "shared", otlpEndpoint: "http://localhost:4318", queryUrl: "http://localhost:9098" };
-const ACCESS = { queryUrl: "http://localhost:9098", projectId: "p-1", agentId: "a-1" };
+const SETUP: AgentSetup = { plane: "shared", otlpEndpoint: "http://localhost:4318", controllerUrl: "http://localhost:9098" };
+const ACCESS = { controllerUrl: "http://localhost:9098", projectId: "p-1", agentId: "a-1" };
 
 const mockProject = vi.mocked(getProject);
 const mockAgent = vi.mocked(getAgent);
@@ -161,11 +161,11 @@ describe("useTraceReader", () => {
     const own = "https://traces.acme.example.com";
     mockAgent.mockResolvedValue({ ...AGENT, metadata: { name: "bot", uid: "a-2" } });
     // The organization moved to its own plane meanwhile.
-    mockSetup.mockResolvedValue({ ...SETUP, plane: "own", queryUrl: own });
+    mockSetup.mockResolvedValue({ ...SETUP, plane: "own", controllerUrl: own });
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(Date.now() + 9000);
-      await expect(reader()).resolves.toMatchObject({ projectId: "p-1", agentId: "a-2", queryUrl: own });
+      await expect(reader()).resolves.toMatchObject({ projectId: "p-1", agentId: "a-2", controllerUrl: own });
     } finally {
       vi.useRealTimers();
     }
@@ -193,7 +193,7 @@ describe("useTraceReader", () => {
   it.each([
     ["the project's ID", () => mockProject.mockResolvedValue({ ...PROJECT, metadata: { name: "proj" } })],
     ["the agent's ID", () => mockAgent.mockResolvedValue({ ...AGENT, metadata: { name: "bot" } })],
-    ["observability-controller's URL", () => mockSetup.mockResolvedValue({ ...SETUP, queryUrl: "" })],
+    ["observability-controller's URL", () => mockSetup.mockResolvedValue({ ...SETUP, controllerUrl: "" })],
   ])("fails without %s", async (_what, omit) => {
     omit();
     render(SCOPE);

@@ -64,7 +64,7 @@ func addPlane(t *testing.T, db *gorm.DB, core *fakeCore, owner string) (string, 
 	id, subject := uuid.NewString(), planeSubjectPrefix+uuid.NewString()
 	row := plane{
 		ID: id, Name: "plane of " + owner[:2], OwnerOrgID: owner, OTLPEndpoint: "https://otel-" + owner[:2] + ".example.com",
-		GatewayOTLPEndpoint: "https://gateway-otel-" + owner[:2] + ".example.com:4319", QueryURL: "https://traces-" + owner[:2] + ".example.com",
+		GatewayOTLPEndpoint: "https://gateway-otel-" + owner[:2] + ".example.com:4319", ControllerURL: "https://traces-" + owner[:2] + ".example.com",
 		CredentialID: uuid.NewString(), Subject: subject, ConnectedAt: dbx.Now(),
 	}
 	require.NoError(t, db.Create(&row).Error)
@@ -217,7 +217,7 @@ func planeDoc(spec string) string {
 
 // connectBodyOf is a connect body for a plane named after org.
 func connectBodyOf(org string) string {
-	return planeDoc(fmt.Sprintf(`{"name":"plane of %[1]s","otlpEndpoint":"https://otel-%[1]s.example.com","gatewayOtlpEndpoint":"https://gateway-otel-%[1]s.example.com:4319","queryUrl":"https://traces-%[1]s.example.com"}`, org[:2]))
+	return planeDoc(fmt.Sprintf(`{"name":"plane of %[1]s","otlpEndpoint":"https://otel-%[1]s.example.com","gatewayOtlpEndpoint":"https://gateway-otel-%[1]s.example.com:4319","controllerUrl":"https://traces-%[1]s.example.com"}`, org[:2]))
 }
 
 // connectPlane connects a plane as org's admin and returns its ID and credential.
@@ -390,7 +390,7 @@ func TestNoSharedPlaneQueuesNothing(t *testing.T) {
 	assert.Equal(t, []string{orgA}, a.moved())
 	got := a.setupOf(t, none, orgA)
 	assert.Equal(t, AgentSetup{
-		Plane: setupOwn, OTLPEndpoint: "https://otel-0a.example.com", QueryURL: "https://traces-0a.example.com",
+		Plane: setupOwn, OTLPEndpoint: "https://otel-0a.example.com", ControllerURL: "https://traces-0a.example.com",
 		GatewayOTLPEndpoint: "https://gateway-otel-0a.example.com:4319",
 	}, got)
 	assert.Equal(t, none, a.setupOf(t, none, orgB), "another organization still has none")
@@ -412,7 +412,7 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
 	a := planesOn(t, db, core, true)
-	shared := AgentSetup{Plane: setupShared, OTLPEndpoint: "http://localhost:4318", QueryURL: "http://localhost:9098"}
+	shared := AgentSetup{Plane: setupShared, OTLPEndpoint: "http://localhost:4318", ControllerURL: "http://localhost:9098"}
 	sharedConn := a.open(t, core.newCredential(ControllerWorkload, ""), "q-shared")
 
 	got := a.call(a.p.connect, orgA, connectBodyOf(orgA), "")
@@ -470,7 +470,7 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 		Metadata: &DocumentMetadata{Name: made.Plane.Metadata.UID, UID: made.Plane.Metadata.UID, CreationTimestamp: connected},
 		Spec: PlaneSpec{
 			Name: "plane of " + orgA[:2], OTLPEndpoint: "https://otel-" + orgA[:2] + ".example.com",
-			GatewayOTLPEndpoint: "https://gateway-otel-" + orgA[:2] + ".example.com:4319", QueryURL: "https://traces-" + orgA[:2] + ".example.com",
+			GatewayOTLPEndpoint: "https://gateway-otel-" + orgA[:2] + ".example.com:4319", ControllerURL: "https://traces-" + orgA[:2] + ".example.com",
 		},
 		Status: doc.Status,
 	}, doc)
@@ -752,13 +752,13 @@ func TestConnectChecksItsBody(t *testing.T) {
 	a := planesOn(t, db, &fakeCore{}, true)
 	good := map[string]string{
 		"name": "Acme", "otlpEndpoint": "https://otel.example.com", "gatewayOtlpEndpoint": "https://gw.example.com:4319",
-		"queryUrl": "https://traces.example.com",
+		"controllerUrl": "https://traces.example.com",
 	}
 	for field, bad := range map[string]string{
 		"name":                "",
 		"otlpEndpoint":        "https://user:s3cret@otel.example.com",
 		"gatewayOtlpEndpoint": "https://gw.example.com:4319/v1?token=s3cret",
-		"queryUrl":            "http://traces.example.com/s3cret",
+		"controllerUrl":       "http://traces.example.com/s3cret",
 		"extra":               "s3cret",
 	} {
 		spec := map[string]string{}
@@ -1105,7 +1105,7 @@ func TestPlaneRoutesRefuseACallerThatNamesNoOrganization(t *testing.T) {
 func TestConnectRefusesAMissingOrOverlongAddress(t *testing.T) {
 	a := planesOn(t, queueDB(t), &fakeCore{}, true)
 	body := func(otlp string) string {
-		return planeDoc(fmt.Sprintf(`{"name":"plane","otlpEndpoint":%q,"gatewayOtlpEndpoint":"https://gw.example.com:4319","queryUrl":"https://traces.example.com"}`, otlp))
+		return planeDoc(fmt.Sprintf(`{"name":"plane","otlpEndpoint":%q,"gatewayOtlpEndpoint":"https://gw.example.com:4319","controllerUrl":"https://traces.example.com"}`, otlp))
 	}
 	got := a.call(a.p.connect, orgA, body(""), "")
 	assert.Equal(t, http.StatusBadRequest, got.code)

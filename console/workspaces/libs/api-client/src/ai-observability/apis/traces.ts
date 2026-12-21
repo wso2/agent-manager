@@ -57,13 +57,13 @@ export async function controllerGET(
   searchParams: Record<string, string | string[]>,
   reader: TraceReader,
 ): Promise<Response> {
-  const { queryUrl, projectId, agentId, token } = await reader();
+  const { controllerUrl, projectId, agentId, token } = await reader();
   const query = new URLSearchParams({ projectId, agentId });
   // A list sends its key once per value.
   for (const [key, value] of Object.entries(searchParams)) {
     for (const item of Array.isArray(value) ? value : [value]) query.append(key, item);
   }
-  const res = await fetchWithBackendToken(`${queryUrl.replace(/\/+$/, "")}${CONTROLLER_API}${path}?${query.toString()}`, {
+  const res = await fetchWithBackendToken(`${controllerUrl.replace(/\/+$/, "")}${CONTROLLER_API}${path}?${query.toString()}`, {
     method: "GET",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     credentials: "omit",

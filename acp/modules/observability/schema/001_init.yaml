@@ -210,7 +210,7 @@ tables:
       - {name: owner_org_id, type: id}
       - {name: otlp_endpoint, type: text, size: 2048}
       - {name: gateway_otlp_endpoint, type: text, size: 2048}
-      - {name: query_url, type: text, size: 2048}
+      - {name: controller_url, type: text, size: 2048}
       - {name: credential_id, type: id}
       - {name: subject, type: text, size: 255}
       - {name: connected_by, type: text, size: 255, nullable: true}
