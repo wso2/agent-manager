@@ -40,7 +40,7 @@ The `observability` profile starts the data plane, with the bundled ClickHouse w
 | `otel-collector` | Receives spans over OTLP/HTTP on `http://localhost:4318` (`ACP_OTLP_PORT`, on `127.0.0.1` only); starts once observability-controller is healthy |
 | `clickhouse` | The bundled trace store, with `BUNDLED_CLICKHOUSE=1`, on internal networks only |
 
-`observability-init` runs on every start and keeps what an earlier run generated, so the passwords stay valid. Running containers keep the files they started with: after changing `observability.yaml`, run `make down` (or `docker compose down`) and start again. The bundled ClickHouse needs Docker Engine 26 or later (it mounts one file of a volume with `subpath`).
+`observability-init` runs on every start and keeps what an earlier run generated, so the passwords stay valid. Running containers keep the files they started with: after changing `observability.yaml`, run `make down` (or `docker compose down`) and start again. The bundled ClickHouse needs Docker Engine 26.0 or later and Docker Compose v2.26.0 or later (it mounts one file of a volume with `subpath`).
 
 `make smoke-observability` checks a running stack; `make smoke-observability KEY_CHECKS=1` also checks span keys and user tokens with `acp` down, and a rotation of `acp`'s signing key, which signs user tokens (about 3 minutes; it stops and recreates `acp`). With your own ClickHouse, `STORE_CONTAINER=<its container>` lets it count spans there with `clickhouse-client` as that container's default user; otherwise it skips those checks.
 
