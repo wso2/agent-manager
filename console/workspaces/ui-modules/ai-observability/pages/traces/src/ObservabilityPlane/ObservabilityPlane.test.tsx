@@ -211,20 +211,17 @@ describe("ObservabilityPlane", () => {
     expect(screen.queryByText("The shared plane isn't connected")).not.toBeInTheDocument();
   });
 
-  it("requires the gateways' address, fills it from the agents' one and keeps one the admin typed", () => {
+  it("requires the gateways' address, and suggests one from the agents' without filling it in", () => {
     state.scopes = ADMIN;
     state.setup = { plane: "none" };
     render(page("/org/acme/observability-plane/connect"));
     const agents = screen.getByLabelText("Agents send spans to");
     const gateways = screen.getByLabelText("AI gateways send spans to");
+    expect(gateways).toHaveAttribute("placeholder", "e.g. https://gateway-otel.example.com:4319");
     fireEvent.change(agents, { target: { value: "http://localhost:4318" } });
-    expect(gateways).toHaveValue("http://localhost:4319");
+    expect(gateways).toHaveAttribute("placeholder", "e.g. http://localhost:4319");
+    expect(gateways).toHaveValue("");
 
-    fireEvent.change(gateways, { target: { value: "http://otel-collector:4319" } });
-    fireEvent.change(agents, { target: { value: "https://otel.acme.example.com" } });
-    expect(gateways).toHaveValue("http://otel-collector:4319");
-
-    fireEvent.change(gateways, { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Acme EU plane" } });
     fireEvent.change(screen.getByLabelText("The console reads traces from"), {
       target: { value: "https://traces.acme.example.com" },
@@ -281,6 +278,9 @@ describe("ObservabilityPlane", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Acme EU plane" } });
     fireEvent.change(screen.getByLabelText("Agents send spans to"), {
       target: { value: "https://otel.acme.example.com/" },
+    });
+    fireEvent.change(screen.getByLabelText("AI gateways send spans to"), {
+      target: { value: "https://otel.acme.example.com:4319" },
     });
     fireEvent.change(screen.getByLabelText("The console reads traces from"), {
       target: { value: "https://traces.acme.example.com" },
@@ -481,6 +481,9 @@ describe("ObservabilityPlane", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Acme EU plane" } });
     fireEvent.change(screen.getByLabelText("Agents send spans to"), {
       target: { value: "https://otel.acme.example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("AI gateways send spans to"), {
+      target: { value: "https://otel.acme.example.com:4319" },
     });
     fireEvent.change(screen.getByLabelText("The console reads traces from"), {
       target: { value: "http://traces.acme.example.com" },

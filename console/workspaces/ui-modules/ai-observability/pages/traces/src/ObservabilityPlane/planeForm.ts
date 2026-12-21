@@ -52,7 +52,7 @@ export const PLANE_FIELDS: Record<
   gatewayOtlpEndpoint: {
     label: "AI gateways send spans to",
     placeholder: "e.g. https://gateway-otel.example.com:4319",
-    hint: "The collector's OTLP/gRPC address (port 4319), as your AI gateways reach it: http(s)://host:port, with no path. Filled in from the agents' address; change it if gateways reach the collector elsewhere.",
+    hint: "The collector's OTLP/gRPC address (port 4319), as your AI gateways reach it: http(s)://host:port, with no path.",
   },
   controllerUrl: {
     label: "The console reads traces from",
@@ -97,8 +97,8 @@ const address = () =>
 const GATEWAY_OTLP_PORT = "4319";
 
 /**
- * The gateways' address the agents' one suggests: the same scheme and host on port 4319, since one
- * collector serves both. Empty when the agents' address isn't a URL yet.
+ * The gateways' address the agents' one suggests, as the form's example: the same scheme and host
+ * on port 4319, since one collector serves both. Empty when the agents' address isn't a URL yet.
  */
 export function gatewayFromOtlp(otlp: string): string {
   try {

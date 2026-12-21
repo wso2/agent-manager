@@ -63,6 +63,7 @@ import {
   PLANE_FIELDS,
   PLANE_NAME_MAX_LENGTH,
   planeCommands,
+  type PlaneAddressField,
   planeSchema,
 } from "../planeForm";
 
@@ -118,7 +119,6 @@ export function ConnectPlane() {
 
   const [values, setValues] = useState<ConnectObservabilityPlaneRequest>(EMPTY_PLANE);
   // The gateways' address follows the agents' one until the admin types their own.
-  const [gatewayTyped, setGatewayTyped] = useState(false);
   // Fills the observability.yaml lines only: ACP doesn't take it.
   const [clickhouseUrl, setClickhouseUrl] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -143,22 +143,16 @@ export function ConnectPlane() {
 
   const onChange =
     (field: keyof ConnectObservabilityPlaneRequest) => (e: ChangeEvent<HTMLInputElement>) => {
-      const value = e.target.value;
-      const next = { ...values, [field]: value };
-      if (field === "gatewayOtlpEndpoint") setGatewayTyped(value.trim() !== "");
-      const follows = field === "otlpEndpoint" && !gatewayTyped;
-      if (follows) next.gatewayOtlpEndpoint = gatewayFromOtlp(value);
-      setValues(next);
-      if (submitted) {
-        setFieldError(field, validateField(field, value));
-        if (follows) {
-          setFieldError(
-            "gatewayOtlpEndpoint",
-            validateField("gatewayOtlpEndpoint", next.gatewayOtlpEndpoint),
-          );
-        }
-      }
+      setValues({ ...values, [field]: e.target.value });
+      if (submitted) setFieldError(field, validateField(field, e.target.value));
     };
+
+  // The gateways' address the agents' one suggests, shown as an example and never filled in.
+  const gatewayGuess = gatewayFromOtlp(values.otlpEndpoint);
+  const placeholderOf = (field: PlaneAddressField) =>
+    field === "gatewayOtlpEndpoint" && gatewayGuess
+      ? `e.g. ${gatewayGuess}`
+      : PLANE_FIELDS[field].placeholder;
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -235,7 +229,7 @@ export function ConnectPlane() {
                   PLANE_FIELDS[field].label,
                   PLANE_FIELDS[field].hint,
                   PLANE_ADDRESS_MAX_LENGTH,
-                  PLANE_FIELDS[field].placeholder,
+                  placeholderOf(field),
                 ),
               )}
               <Grid size={{ xs: 12, xl: 8 }}>
