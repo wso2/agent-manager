@@ -18,11 +18,14 @@
 
 /// <reference types="vitest" />
 import { defineConfig } from "vite";
+import { configDefaults } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
   test: {
+    // tsc emits compiled tests into dist/; Vitest 4 no longer skips it by default.
+    exclude: [...configDefaults.exclude, "dist/**"],
     globals: true,
     environment: "jsdom",
   },

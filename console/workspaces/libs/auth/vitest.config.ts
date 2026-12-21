@@ -16,10 +16,12 @@
  * under the License.
  */
 
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    // tsc emits compiled tests into dist/; Vitest 4 no longer skips it by default.
+    exclude: [...configDefaults.exclude, "dist/**"],
     environment: "jsdom",
     setupFiles: "./setupTests.ts",
   },
