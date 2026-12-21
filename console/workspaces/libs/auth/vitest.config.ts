@@ -16,11 +16,13 @@
  * under the License.
  */
 
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import { coverage } from "../../../vitest.coverage";
 
 export default defineConfig({
   test: {
+    // tsc emits compiled tests into dist/; Vitest 4 no longer skips it by default.
+    exclude: [...configDefaults.exclude, "dist/**"],
     coverage,
     environment: "jsdom",
     setupFiles: ["./setupTests.ts", "../../../vitest.jsdom-storage.ts"],
