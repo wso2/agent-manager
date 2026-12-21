@@ -105,13 +105,13 @@ capabilities:
 
 {{/*
 The bundled gateway's base name, as the gateway chart makes it: <release>-<name>
-where name is aigw.nameOverride (aigw, the dependency's alias, when empty), the bare release when it
+where name is aigw.nameOverride (gateway when empty), the bare release when it
 already contains the name, or aigw.fullnameOverride. (This chart renders without
 the gateway when aigw.enabled is false.)
 */}}
 {{- define "acp.gatewayFullname" -}}
 {{- $g := .Values.aigw -}}
-{{- $name := default "aigw" $g.nameOverride -}}
+{{- $name := default "gateway" $g.nameOverride -}}
 {{- if $g.fullnameOverride -}}
 {{- $g.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else if contains $name .Release.Name -}}
@@ -158,9 +158,9 @@ does the hook; a repository of your own is used as it is, by both.
 */}}
 {{- define "acp.gatewayControllerImage" -}}
 {{- $img := .Values.aigw.gateway.controller.image -}}
-{{- $default := "ghcr.io/wso2/api-platform/gateway-controller" -}}
+{{- $default := "ghcr.io/wso2/api-platform/ai-gateway-controller" -}}
 {{- if and (dig "wso2" "subscription" "imagePullSecret" "" .Values.aigw) (eq (toString $img.repository) $default) -}}
-{{- printf "registry.wso2.com/wso2-api-platform/gateway-controller:%s" (toString $img.tag) -}}
+{{- printf "registry.wso2.com/wso2-api-platform/ai-gateway-controller:%s" (toString $img.tag) -}}
 {{- else -}}
 {{- printf "%s:%s" $img.repository (toString $img.tag) -}}
 {{- end -}}
@@ -189,7 +189,7 @@ set them; this says which and to what.
 */}}
 {{- define "acp.checkGateway" -}}
 {{- if .Values.aigw.enabled -}}
-{{- $name := default "aigw" .Values.aigw.nameOverride -}}
+{{- $name := default "gateway" .Values.aigw.nameOverride -}}
 {{- if and (contains $name .Release.Name) (not .Values.aigw.fullnameOverride) -}}
 {{- fail (printf "release name %q contains %q, the name of the bundled gateway's objects, which would then share names with ACP's own: install under another release name, or set aigw.nameOverride to a word it does not contain." .Release.Name $name) -}}
 {{- end -}}
