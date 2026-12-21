@@ -244,8 +244,8 @@ connected or joined, else `shared` for the plane the install's settings name, el
 agent key as `Authorization: Bearer`, the URL of observability-controller, where traces are
 read with a sign-in token, and, when known, the OTLP/gRPC address AI gateways send their
 spans to with their gateway key. The shared plane's come from the module's
-`otlp_endpoint`, `controller_url` and `gateway_otlp_endpoint` settings. Any signed-in user of
-the organization may read it.
+`otlp_endpoint`, `controller_url` and `gateway_otlp_endpoint` settings, and `connected`
+says whether that plane is connected now. Any signed-in user of the organization may read it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiGetAgentSetupRequest

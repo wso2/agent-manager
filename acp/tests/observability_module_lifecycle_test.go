@@ -19,6 +19,7 @@
 package tests
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -42,7 +43,11 @@ func TestObservabilityModuleSwitchesOffAndOn(t *testing.T) {
 	results := func() map[string]any {
 		out := map[string]any{"channel": w.channelStatus(t, "Bearer "+credential), "waiting": w.waitingDeletes(t)}
 		code, body := w.call(t, w.a.full, http.MethodGet, "/api/v2/observability/setup", nil)
-		out["setup"] = []any{code, string(body)}
+		// Whether the plane is connected depends on when the channel was last seen, not on the restart.
+		var setup map[string]any
+		_ = json.Unmarshal(body, &setup)
+		delete(setup, "connected")
+		out["setup"] = []any{code, setup}
 		return out
 	}
 

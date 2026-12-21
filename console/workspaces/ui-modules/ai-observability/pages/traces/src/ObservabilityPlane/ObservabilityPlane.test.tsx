@@ -27,7 +27,7 @@ const state = vi.hoisted(() => {
   w.__RUNTIME_CONFIG__ ??= {};
   return {
     scopes: new Set<string>(),
-    setup: undefined as Record<string, string> | undefined,
+    setup: undefined as Record<string, unknown> | undefined,
     plane: null as unknown,
     credential: "",
     calls: [] as unknown[][],
@@ -179,6 +179,33 @@ describe("ObservabilityPlane", () => {
     expect(screen.getByText("Your organization uses the shared plane")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Connect your own" })).not.toBeInTheDocument();
     expect(screen.queryByText("Join a plane another organization runs")).not.toBeInTheDocument();
+  });
+
+  it("says when the shared plane isn't connected, and still offers Connect your own", () => {
+    state.scopes = ADMIN;
+    state.setup = {
+      plane: "shared",
+      otlpEndpoint: "http://localhost:4318",
+      controllerUrl: "http://localhost:9098",
+      connected: false,
+    };
+    render(page());
+    expect(screen.getByText("The shared plane isn't connected")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Shared Observability plane not connected by admin. Connect your own to keep them on " +
+          "your machines and your ClickHouse.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Your organization uses the shared plane")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect your own" })).toBeInTheDocument();
+  });
+
+  it("says the shared plane keeps the traces while it is connected", () => {
+    state.setup = { plane: "shared", otlpEndpoint: "http://localhost:4318", connected: true };
+    render(page());
+    expect(screen.getByText("Your organization uses the shared plane")).toBeInTheDocument();
+    expect(screen.queryByText("The shared plane isn't connected")).not.toBeInTheDocument();
   });
 
   it("keeps the connect steps from a user without the permission", () => {

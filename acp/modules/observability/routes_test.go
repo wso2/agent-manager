@@ -17,15 +17,19 @@
 package observability
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/acp/modkit"
+	"github.com/wso2/agent-manager/acp/modules/observability/obsproto"
 )
 
 func TestAgentSetupReadsBothURLs(t *testing.T) {
@@ -68,8 +72,8 @@ func TestSetupNamesTheGatewayAddressOnlyWhenSet(t *testing.T) {
 		gw   string
 		want string
 	}{
-		{both, "", `{"plane":"shared","otlpEndpoint":"http://localhost:4318","controllerUrl":"http://localhost:9098"}`},
-		{both, "http://otel-collector:4319", `{"plane":"shared","otlpEndpoint":"http://localhost:4318","controllerUrl":"http://localhost:9098","gatewayOtlpEndpoint":"http://otel-collector:4319"}`},
+		{both, "", `{"plane":"shared","otlpEndpoint":"http://localhost:4318","controllerUrl":"http://localhost:9098","connected":false}`},
+		{both, "http://otel-collector:4319", `{"plane":"shared","otlpEndpoint":"http://localhost:4318","controllerUrl":"http://localhost:9098","gatewayOtlpEndpoint":"http://otel-collector:4319","connected":false}`},
 		{nil, "", `{"plane":"none"}`},
 	} {
 		shared, err := agentSetup(func(k string) string {
@@ -92,6 +96,29 @@ func TestSetupNamesTheGatewayAddressOnlyWhenSet(t *testing.T) {
 			t.Errorf("gateway_otlp_endpoint=%q: %d %s, want %s", tc.gw, rec.Code, got, tc.want)
 		}
 	}
+}
+
+// The setup says whether the shared plane is connected, so the console does not promise traces no plane keeps.
+func TestSetupSaysWhetherTheSharedPlaneIsConnected(t *testing.T) {
+	shared := AgentSetup{Plane: setupShared, OTLPEndpoint: "http://localhost:4318", ControllerURL: "http://localhost:9098"}
+	db := queueDB(t)
+	h := newHub(func() *gorm.DB { return db }, slog.New(slog.DiscardHandler), nil)
+	h.shared = true
+	setup := setupRoute{shared: shared, db: h.db, hub: h, log: h.log}
+	ctx := context.Background()
+
+	got, err := setup.of(ctx, orgA)
+	require.NoError(t, err)
+	require.NotNil(t, got.Connected)
+	assert.False(t, *got.Connected, "no plane has connected")
+
+	h.mark(ctx, obsproto.SharedPlane, true)
+	got, err = setup.of(ctx, orgA)
+	require.NoError(t, err)
+	require.NotNil(t, got.Connected)
+	assert.True(t, *got.Connected, "the shared plane was just seen")
+	got.Connected = nil
+	assert.Equal(t, shared, got, "the addresses are the shared plane's either way")
 }
 
 func TestGatewayEndpointIsHostAndPortOnly(t *testing.T) {

@@ -414,6 +414,9 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 	a := planesOn(t, db, core, true)
 	shared := AgentSetup{Plane: setupShared, OTLPEndpoint: "http://localhost:4318", ControllerURL: "http://localhost:9098"}
 	sharedConn := a.open(t, core.newCredential(ControllerWorkload, ""), "q-shared")
+	// What the organization sees of the shared plane, which is connected.
+	sharedSeen, seen := shared, true
+	sharedSeen.Connected = &seen
 
 	got := a.call(a.p.connect, orgA, connectBodyOf(orgA), "")
 	require.Equal(t, http.StatusCreated, got.code, got.body)
@@ -424,7 +427,7 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 	assert.False(t, made.Plane.Status.Serving)
 	assert.Nil(t, made.Plane.Status.FirstOpenedAt)
 	assert.Equal(t, "admin-0a", made.Plane.Status.ConnectedBy)
-	assert.Equal(t, shared, a.setupOf(t, shared, orgA), "connecting alone moves nothing")
+	assert.Equal(t, sharedSeen, a.setupOf(t, shared, orgA), "connecting alone moves nothing")
 	assert.Empty(t, a.moved())
 	require.Len(t, a.host.issued, 1)
 	assert.Equal(t, modkit.CredentialRequest{Workload: PlaneWorkload, Subject: a.host.issued[0].Subject}, a.host.issued[0], "the credential names no organization")
@@ -453,7 +456,7 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 	assert.Equal(t, obsproto.KindKeyCancel, cancel.Kind, "the shared plane cancels the gateway keys of the organization that left it")
 	assert.JSONEq(t, `{"orgId":"`+orgA+`"}`, string(cancel.Body))
 	assert.Equal(t, setupOwn, a.setupOf(t, shared, orgA).Plane)
-	assert.Equal(t, shared, a.setupOf(t, shared, orgB))
+	assert.Equal(t, sharedSeen, a.setupOf(t, shared, orgB))
 	require.Eventually(t, func() bool { return a.planeStatus(t, orgA).Connected }, 5*time.Second, 10*time.Millisecond)
 	v := a.planeStatus(t, orgA)
 	assert.True(t, v.Serving)
@@ -485,7 +488,7 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 
 	gone := a.call(a.p.disconnect, orgA, "", "")
 	require.Equal(t, http.StatusNoContent, gone.code, gone.body)
-	assert.Equal(t, shared, a.setupOf(t, shared, orgA), "disconnecting moves the organization back at once")
+	assert.Equal(t, sharedSeen, a.setupOf(t, shared, orgA), "disconnecting moves the organization back at once")
 	assert.Equal(t, []string{orgA, orgA}, a.moved())
 	assert.Equal(t, websocket.ClosePolicyViolation, p.gone())
 	assert.Equal(t, websocket.ClosePolicyViolation, second.gone())

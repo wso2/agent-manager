@@ -457,19 +457,24 @@ export function PlaneOverview() {
     );
   } else {
     const shared = setup.data.plane === "shared";
+    const offline = shared && setup.data.connected === false;
+    let title = "No observability plane serves your organization";
+    let text = `Traces are off until your organization connects a plane of its own${sharing ? ", or joins one" : ""}.`;
+    if (offline) {
+      title = "The shared plane isn't connected";
+      text = "Shared Observability plane not connected by admin.";
+    } else if (shared) {
+      title = "Your organization uses the shared plane";
+      text = "ACP's shared observability plane keeps your organization's traces.";
+    }
     body = (
       <Stack spacing={3}>
         <StateNotice
-          icon={ServerCog}
-          title={
-            shared
-              ? "Your organization uses the shared plane"
-              : "No observability plane serves your organization"
-          }
+          icon={offline ? AlertTriangle : ServerCog}
+          tone={offline ? "warning" : "info"}
+          title={title}
           description={
-            (shared
-              ? "ACP's shared observability plane keeps your organization's traces."
-              : `Traces are off until your organization connects a plane of its own${sharing ? ", or joins one" : ""}.`) +
+            text +
             (canManage
               ? " Connect your own to keep them on your machines and your ClickHouse."
               : ` ${ADMIN_ONLY}`)

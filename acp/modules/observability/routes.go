@@ -32,6 +32,7 @@ import (
 
 	"github.com/wso2/agent-manager/acp/modkit"
 	"github.com/wso2/agent-manager/acp/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/acp/pkg/dbx"
 	"github.com/wso2/agent-manager/acp/pkg/httpx"
 )
 
@@ -139,6 +140,8 @@ type AgentSetup struct {
 	OTLPEndpoint        string `json:"otlpEndpoint,omitempty"`
 	ControllerURL       string `json:"controllerUrl,omitempty"`
 	GatewayOTLPEndpoint string `json:"gatewayOtlpEndpoint,omitempty"`
+	// Connected says whether the shared plane is connected to acp; set for the shared plane only.
+	Connected *bool `json:"connected,omitempty"`
 }
 
 // agentSetup is the shared plane from config: its addresses when otlp_endpoint
@@ -208,7 +211,13 @@ func (s setupRoute) of(ctx context.Context, org string) (AgentSetup, error) {
 	case id == "":
 		return AgentSetup{Plane: setupNone}, nil
 	case id == obsproto.SharedPlane:
-		return s.shared, nil
+		setup := s.shared
+		connected, err := seenConnected(ctx, s.db(), obsproto.SharedPlane, dbx.Now())
+		if err != nil {
+			return AgentSetup{}, fmt.Errorf("reading the shared plane's connection: %w", err)
+		}
+		setup.Connected = &connected
+		return setup, nil
 	}
 	var row plane
 	if err := s.db().WithContext(ctx).Where("id = ?", id).Take(&row).Error; err != nil {

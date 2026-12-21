@@ -292,9 +292,12 @@ func TestObservabilitySetup(t *testing.T) {
 	for _, h := range []http.Handler{w.a.full, w.a.limited, w.b.limited} {
 		code, body := w.call(t, h, http.MethodGet, "/api/v2/observability/setup", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
-		var setup map[string]string
+		var setup map[string]any
 		require.NoError(t, json.Unmarshal(body, &setup))
-		assert.Equal(t, map[string]string{"plane": "shared", "otlpEndpoint": "https://otel.example.com", "controllerUrl": "https://traces.example.com"}, setup)
+		assert.Equal(t, map[string]any{
+			"plane": "shared", "otlpEndpoint": "https://otel.example.com", "controllerUrl": "https://traces.example.com",
+			"connected": false,
+		}, setup, "no observability-controller has connected")
 	}
 
 	w = w.restart()

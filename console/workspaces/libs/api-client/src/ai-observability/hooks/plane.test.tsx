@@ -174,7 +174,7 @@ describe("useAgentSetup", () => {
     expect(drawer.result.current.data?.otlpEndpoint).toBe(OWN.otlpEndpoint);
   });
 
-  it("reads the setup again on a timer only while no plane serves the organization", async () => {
+  it("reads the setup again on a timer only while no plane keeps the organization's traces", async () => {
     const client = testQueryClient();
     setupApi.getAgentSetup.mockResolvedValue({ plane: "none" });
     keep(await renderHook(() => useAgentSetup(true), { client }));
@@ -184,6 +184,10 @@ describe("useAgentSetup", () => {
     const every = options?.refetchInterval as (q: unknown) => number | false;
     expect(every(query)).toBeGreaterThan(0);
     client.setQueryData(["observability-setup"], OWN);
+    expect(every(query)).toBe(false);
+    client.setQueryData(["observability-setup"], { ...SHARED, connected: false });
+    expect(every(query)).toBeGreaterThan(0);
+    client.setQueryData(["observability-setup"], { ...SHARED, connected: true });
     expect(every(query)).toBe(false);
   });
 

@@ -25,6 +25,7 @@ import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
   PLUGIN_MOUNT_POINTS,
+  planeServes,
   type PluginActivationState,
   type PluginManifest,
 } from "@agent-management-platform/types";
@@ -47,8 +48,9 @@ export function useObservabilityModule(): PluginActivationState {
 }
 
 /**
- * Whether a plane serves the organization, with the module active: the trace pages and the setup
- * drawer's trace steps show only then. A setup that fails to load leaves them to show their error.
+ * Whether a plane keeps the organization's traces, with the module active: the trace pages and the
+ * setup drawer's trace steps show only then, not for a shared plane that isn't connected. A setup
+ * that fails to load leaves them to show their error.
  */
 export function useObservabilityPlaneServes(): PluginActivationState {
   const on = useObservabilityModule();
@@ -56,7 +58,7 @@ export function useObservabilityPlaneServes(): PluginActivationState {
   if (on !== true) return on;
   if (isError) return true;
   if (!data) return undefined;
-  return data.plane !== "none";
+  return planeServes(data);
 }
 
 export const tracesPlugin: PluginManifest = {
@@ -123,14 +125,14 @@ export const observabilityPlanePlugin: PluginManifest = {
   id: "observability-plane",
   name: "Observability plane",
   apiVersion: PLUGIN_API_VERSION,
-  contributions: [
-    {
   // While the module is off, the shell keeps the menu item locked and links to the setup guide.
   requires: {
     type: "config-module",
     module: "AI Observability",
     docsPath: "/guides/set-up-traces-and-evaluation/",
   },
+  contributions: [
+    {
       // Every user sees which plane the organization uses; only an admin changes it.
       type: "route",
       id: "page",
