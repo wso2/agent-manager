@@ -104,6 +104,14 @@ func TestConfigJSRendersSettings(t *testing.T) {
 	}
 }
 
+// The console names the release bundle after the product this binary serves, as release tags do.
+func TestConsoleKnowsTheProductsReleaseName(t *testing.T) {
+	got := defaultValues(httptest.NewRequest(http.MethodGet, "/config.js", nil))["ACP_DIST"]
+	if want := config.MustLookupProduct(config.DefaultProduct).Dist; got == "" || got != want {
+		t.Errorf("ACP_DIST = %q, want %q", got, want)
+	}
+}
+
 func TestPlaceholderWithoutConsole(t *testing.T) {
 	rec := get(t, handler(nil), "/org/x")
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "built without the console") {

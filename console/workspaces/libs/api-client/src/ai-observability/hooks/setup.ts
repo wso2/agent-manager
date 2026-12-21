@@ -17,11 +17,11 @@
  */
 
 import { useAuthHooks } from "@agent-management-platform/auth";
-import type { AgentSetup } from "@agent-management-platform/types";
+import { planeServes, type AgentSetup } from "@agent-management-platform/types";
 import { useApiQuery } from "../../shared/react-query-notifications";
 import { getAgentSetup } from "../apis/setup";
 
-/** How often the setup is read again while no plane serves the organization. */
+/** How often the setup is read again while no plane keeps the organization's traces. */
 const NO_PLANE_POLL_MS = 15_000;
 
 /**
@@ -34,6 +34,7 @@ export function useAgentSetup(enabled: boolean) {
     queryKey: ["observability-setup"],
     queryFn: () => getAgentSetup(getToken),
     enabled,
-    refetchInterval: (query) => (query.state.data?.plane === "none" ? NO_PLANE_POLL_MS : false),
+    refetchInterval: (query) =>
+      query.state.data && !planeServes(query.state.data) ? NO_PLANE_POLL_MS : false,
   });
 }

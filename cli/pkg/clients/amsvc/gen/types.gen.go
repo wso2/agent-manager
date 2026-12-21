@@ -3988,6 +3988,11 @@ type AgentRevokeSecretResponse struct {
 
 // AgentSetup defines model for AgentSetup.
 type AgentSetup struct {
+	// Connected Whether the shared plane's observability-controller is connected to ACP now. Set
+	// only when `plane` is `shared`. False when it has not connected within the last
+	// minute or so: usually no plane runs, and traces sent to it may not be kept.
+	Connected *bool `json:"connected,omitempty"`
+
 	// ControllerUrl observability-controller's URL, where traces are read with the sign-in token. Absent with no plane.
 	ControllerUrl *string `json:"controllerUrl,omitempty"`
 

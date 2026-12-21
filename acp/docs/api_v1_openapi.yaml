@@ -13919,8 +13919,8 @@ paths:
         agent key as `Authorization: Bearer`, the URL of observability-controller, where traces are
         read with a sign-in token, and, when known, the OTLP/gRPC address AI gateways send their
         spans to with their gateway key. The shared plane's come from the module's
-        `otlp_endpoint`, `controller_url` and `gateway_otlp_endpoint` settings. Any signed-in user of
-        the organization may read it.
+        `otlp_endpoint`, `controller_url` and `gateway_otlp_endpoint` settings, and `connected`
+        says whether that plane is connected now. Any signed-in user of the organization may read it.
       operationId: getAgentSetup
       responses:
         "501":
@@ -23906,6 +23906,13 @@ components:
             plane, and for the shared plane when the module's `gateway_otlp_endpoint` setting is
             unset.
           example: http://otel-collector:4319
+        connected:
+          type: boolean
+          readOnly: true
+          description: |
+            Whether the shared plane's observability-controller is connected to ACP now. Set
+            only when `plane` is `shared`. False when it has not connected within the last
+            minute or so: usually no plane runs, and traces sent to it may not be kept.
     ObservabilityPlaneDocument:
       type: object
       description: >-

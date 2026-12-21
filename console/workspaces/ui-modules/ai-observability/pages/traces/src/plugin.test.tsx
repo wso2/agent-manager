@@ -21,7 +21,7 @@ import {
   PLUGIN_MOUNT_POINTS,
   type PluginPanelContribution,
 } from "@agent-management-platform/types";
-import { observabilityPlanePlugin, tracesPlugin, useObservabilityModule } from "./plugin";
+import { observabilityPlanePlugin, tracesPlugin } from "./plugin";
 import { ConfigureInstrumentationButton } from "./overview/ConfigureInstrumentationButton";
 
 describe("tracesPlugin", () => {
@@ -50,7 +50,7 @@ describe("tracesPlugin", () => {
 describe("observabilityPlanePlugin", () => {
   const byId = Object.fromEntries(observabilityPlanePlugin.contributions.map((c) => [c.id, c]));
 
-  it("puts the Observability plane page in the Infrastructure menu, beside Gateways, while the module is on", () => {
+  it("puts the Observability plane page in the Infrastructure menu, beside Gateways", () => {
     expect(byId.nav).toMatchObject({
       type: "nav-item",
       level: "org",
@@ -59,7 +59,15 @@ describe("observabilityPlanePlugin", () => {
       route: { path: "/org/:orgId/observability-plane" },
     });
     expect(byId.page).toMatchObject({ type: "route", level: "org", path: "/org/:orgId/observability-plane/*" });
-    expect(byId.nav.useActivation).toBe(useObservabilityModule);
-    expect(byId.page.useActivation).toBe(useObservabilityModule);
+  });
+
+  it("leaves the module check to the shell, so the item stays in the menu, locked, while the module is off", () => {
+    expect(byId.nav.useActivation).toBeUndefined();
+    expect(byId.page.useActivation).toBeUndefined();
+    expect(observabilityPlanePlugin.requires).toMatchObject({
+      type: "config-module",
+      module: "AI Observability",
+      docsPath: "/guides/set-up-traces-and-evaluation/",
+    });
   });
 });

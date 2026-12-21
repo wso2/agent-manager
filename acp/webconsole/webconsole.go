@@ -168,6 +168,7 @@ func defaultValues(r *http.Request) map[string]string {
 		"SIGN_OUT_REDIRECT_URL": origin + "/login",
 		"BASE_PATH":             "/",
 		"ACP_VERSION":           cfg.PackageVersion,
+		"ACP_DIST":              config.MustLookupProduct(config.DefaultProduct).Dist, // the one product this binary serves
 		"DOCS_URL":              "https://choreolabs.com/agent-platform/docs/next",
 	}
 }

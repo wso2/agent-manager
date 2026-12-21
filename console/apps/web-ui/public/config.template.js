@@ -81,6 +81,7 @@ window.__RUNTIME_CONFIG__ = {
   gatewayControlPlaneUrl: '$GATEWAY_CONTROL_PLANE_URL',
   portalControlPlaneUrl: '$PORTAL_CONTROL_PLANE_URL',
   acpVersion: '$ACP_VERSION',
+  acpDist: '$ACP_DIST',
   promptsBaseUrl: '$PROMPTS_BASE_URL',
   agentManagerInternalBaseUrl: '$AGENT_MANAGER_INTERNAL_BASE_URL',
   agentManagerInternalCpHost: '$AGENT_MANAGER_INTERNAL_CP_HOST',
