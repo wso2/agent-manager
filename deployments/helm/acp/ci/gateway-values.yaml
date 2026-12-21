@@ -1,13 +1,50 @@
 # Mode gateway: one gateway, gw, for the ACP release acp in namespace
 # acp. Rendered by the Helm smoke workflow's lint and template checks.
 mode: gateway
-gateway:
-  controlPlane:
-    url: https://acp.acp.svc:9243
-    token:
-      existingSecret: gw-token
-    caSecret: acp-ca
-  acp:
-    jwksUrl: http://acp.acp.svc:8080/auth/external/jwks.json
-  listener:
-    host: gw-gateway-runtime.gw.svc
+aigw:
+  gateway:
+    controller:
+      controlPlane:
+        host: acp.acp.svc:9243
+        token:
+          secretName: gw-token
+      # Named for the release: the install stops if these are still release acp's.
+      tls:
+        secret:
+          name: gw-gateway-listener-tls
+      encryptionKeys:
+        secretName: gw-gateway-encryption-key
+      # The CA that signed ACP's certificate (Secret acp-ca, key ca.crt), for the
+      # controller and for the runtime, which fetches ACP's key set.
+      deployment: &ca
+        extraEnv:
+          - name: SSL_CERT_DIR
+            value: /etc/ssl/certs:/etc/gateway/controlplane-ca
+        extraVolumes:
+          - name: controlplane-ca
+            secret:
+              secretName: acp-ca
+              items:
+                - key: ca.crt
+                  path: ca.crt
+        extraVolumeMounts:
+          - name: controlplane-ca
+            mountPath: /etc/gateway/controlplane-ca
+            readOnly: true
+    gatewayRuntime:
+      deployment: *ca
+    config:
+      controller:
+        controlplane:
+          insecure_skip_verify: false
+      policy_configurations:
+        jwtauth_v1:
+          keymanagers:
+            - issuer: acp
+              name: acp
+              jwks:
+                remote:
+                  uri: http://acp.acp.svc:8080/auth/external/jwks.json
+                  skipTlsVerify: false
+        mcpauth_v1:
+          gatewayhost: gw-aigw-gateway-runtime.gw.svc

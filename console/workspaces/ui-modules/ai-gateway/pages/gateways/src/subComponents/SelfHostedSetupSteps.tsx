@@ -229,13 +229,18 @@ export function SelfHostedSetupSteps({
           reconfigurePrompt
         )}
       </Step>
-      <Step number={2} title="Install the chart in gateway mode">
+      <Step number={2} title="Write the gateway's settings">
+        <StepText>
+          The gateway&apos;s settings go in a values file. ACP&apos;s certificate is verified: for
+          a private CA, or if agents sign in with a ThunderID, see &quot;Bring your own
+          gateway&quot; in the chart&apos;s README (helm show readme) for the lines to add.
+        </StepText>
+        <CommandBlock display={helmShown.values} copyLabel="values file command" />
+      </Step>
+      <Step number={3} title="Install the chart in gateway mode">
         <StepText>
           The same chart ACP is installed from, at its version: mode gateway installs
-          only the gateway. ACP&apos;s certificate is verified: for a private CA, add
-          --set gateway.controlPlane.caSecret=&lt;a Secret with its ca.crt&gt;. If agents sign in
-          with a ThunderID, also add --set gateway.thunder.issuer=&lt;its issuer&gt; --set
-          gateway.thunder.jwksUrl=&lt;its key set URL&gt;.
+          only the gateway.
         </StepText>
         <CommandBlock display={helmShown.install} copyLabel="install command" />
         <StepText>After a new token, update the Secret and restart the controller:</StepText>
@@ -297,7 +302,7 @@ export function SelfHostedSetupSteps({
       </Tabs>
       <Stack spacing={3}>
         {method === "helm" ? helmSteps : dockerSteps}
-        <Step number={method === "helm" ? 3 : 4} title="Wait for the gateway to connect">
+        <Step number={4} title="Wait for the gateway to connect">
           {connected && <Alert severity="success">The gateway is connected and active.</Alert>}
           {!connected && statusFailed && (
             <Alert

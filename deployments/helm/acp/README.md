@@ -10,7 +10,7 @@ This version runs one replica of ACP on SQLite, with its data on a PersistentVol
 helm install acp oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <version> -n acp --create-namespace
 ```
 
-Every name follows the release: release `acp` runs the Service `acp`, the Secrets `acp-*` and the gateway `acp-gateway-*`, so several installs can share a namespace. The commands here assume release `acp` in namespace `acp`.
+Every name follows the release: release `acp` runs the Service `acp`, the Secrets `acp-*` and the gateway `acp-aigw-*`, so several installs can share a namespace. The commands here assume release `acp` in namespace `acp`.
 
 Read the admin password, port-forward the API, and sign in at http://localhost:8080 as `admin`:
 
@@ -21,10 +21,10 @@ kubectl -n acp port-forward svc/acp 8080:8080 9243:9243
 
 Port 9243 is the internal server that gateways connect to. The console's gateway setup instructions use it.
 
-From a checkout, build the gateway dependency (the chart in [`deployments/helm/gateway`](../gateway/README.md), which ships only inside this one) first:
+From a checkout, fetch the gateway dependency (the published `gateway` chart, which ships inside this one) first:
 
 ```bash
-helm dependency build deployments/helm/acp
+helm dependency update deployments/helm/acp
 helm install acp deployments/helm/acp -n acp --create-namespace --set image.repository=<registry>/acp --set image.tag=<tag>
 ```
 
@@ -35,7 +35,8 @@ helm install acp deployments/helm/acp -n acp --create-namespace --set image.repo
 | Job `acp-init` (a pre-install and pre-upgrade hook) | Writes ACP's Secrets and the bundled gateway's registration token if they are missing. It runs `acp init` for the token and the generated client secrets, and creates the Secrets with kubectl. A Secret that already exists is kept. |
 | Deployment `acp`, Service `acp`, PVC `acp-data` | ACP: the API and the console on port 8080 and the internal server on 9243 (TLS, with a certificate it generates or `internalTls`'s). On its first start it migrates the database and generates its encryption key and signing keys on the volume. |
 | ConfigMap `acp-config` | `config.yaml`, ACP's settings, rendered from the values below. A change restarts the pod. |
-| The `gateway` dependency | The AI Gateway chart ([`deployments/helm/gateway`](../gateway/README.md)), at the same version: its controller connects to `acp:9243` with the registration token, and its runtime serves agents' traffic. Its own hook writes its encryption key and listener certificate. ACP registers it as the default gateway on startup. |
+| The `aigw` dependency | The `gateway` chart api-platform publishes (`oci://ghcr.io/wso2/api-platform/helm-charts`), at the version `Chart.yaml` pins, with its images at the tag `deployments/gateway-version` pins, as it is: its controller connects to `acp:9243` with the registration token, and its runtime serves agents' traffic. Its settings are `aigw.gateway.*` (see "The gateway's settings"). ACP registers it as the default gateway on startup. |
+| Job `acp-gateway-secrets` (a pre-install and pre-upgrade hook) | Writes the gateway's encryption key and listener certificate if they are missing, and checks that the registration token's Secret is there, with a value under `controlPlane.token.key` (the init Job writes it in mode `full`, under the key `token`; in mode `gateway` you do). It runs openssl in the gateway's controller image, pulled the way the gateway pulls it: with `aigw.wso2.subscription.imagePullSecret` from the WSO2 registry, and with `aigw.imagePullSecrets`. |
 
 Secrets:
 
@@ -44,22 +45,22 @@ Secrets:
 | `acp-admin` | `username`, `password` | the init Job | ACP, and you to sign in |
 | `acp-secrets` | `acp-api-client-secret`, `acp-console-client-secret`, `acp-system-client-secret` | the init Job | ACP |
 | `acp-gateway-token` | `token` | the init Job | ACP, which registers the default gateway with it, and the gateway controller |
-| `acp-gateway-encryption-key` | `default-aesgcm256-v1.bin` | the gateway chart's hook | the gateway controller |
-| `acp-gateway-listener-tls` | `tls.crt`, `tls.key` | the gateway chart's hook | the gateway's HTTPS listener |
-| `acp-gateway-admin-credentials` | `username`, `password` | the gateway chart | the gateway's management API |
+| `acp-gateway-encryption-key` | `default-aesgcm256-v1.bin` | the gateway Secrets hook | the gateway controller |
+| `acp-gateway-listener-tls` | `tls.crt`, `tls.key` | the gateway Secrets hook | the gateway's HTTPS listener |
+| `acp-aigw-admin-credentials` | `username`, `password` | the gateway chart | the gateway's management API |
 
-The hooks create these Secrets and Helm doesn't own them, so `helm upgrade` never replaces them and the gateway's registration token never rotates. They stay after `helm uninstall`, and so does the `acp-data` volume, so a reinstall with the same release name keeps the data, the password and the token. A Secret you delete is generated again on the next `helm upgrade`, except `acp-gateway-admin-credentials`: the gateway chart refuses to replace that one on upgrade, so a lost admin credential is never rotated silently. A new `acp-admin` doesn't change the admin account, which was written to the data volume on the first start. A new `acp-gateway-token` reaches ACP and the gateway only when they restart, ACP first, since ACP registers the token as it starts:
+The hooks create these Secrets and Helm doesn't own them, so `helm upgrade` never replaces them and the gateway's registration token never rotates. They stay after `helm uninstall`, and so does the `acp-data` volume, so a reinstall with the same release name keeps the data, the password and the token. A Secret you delete is generated again on the next `helm upgrade`, except `acp-aigw-admin-credentials`: the gateway chart refuses to replace that one on upgrade, so a lost admin credential is never rotated silently. A new `acp-admin` doesn't change the admin account, which was written to the data volume on the first start. A new `acp-gateway-token` reaches ACP and the gateway only when they restart, ACP first, since ACP registers the token as it starts:
 
 ```bash
 kubectl -n acp rollout restart deployment/acp && kubectl -n acp rollout status deployment/acp
-kubectl -n acp rollout restart deployment/acp-gateway-controller
+kubectl -n acp rollout restart deployment/acp-aigw-controller
 ```
 
 To start afresh, uninstall the release, delete them all, then install again:
 
 ```bash
 helm uninstall acp -n acp
-kubectl -n acp delete secret acp-admin acp-secrets acp-gateway-token acp-gateway-encryption-key acp-gateway-listener-tls acp-gateway-admin-credentials
+kubectl -n acp delete secret acp-admin acp-secrets acp-gateway-token acp-gateway-encryption-key acp-gateway-listener-tls acp-aigw-admin-credentials
 kubectl -n acp delete pvc acp-data
 ```
 
@@ -73,7 +74,7 @@ Operators sign in with file sign-in (`auth.mode: file`): ACP keeps the accounts 
 |---|---|---|
 | `product` | `ai-gateway` | The product this chart is a distribution of. The release sets it. |
 | `image.repository`, `image.tag`, `image.pullPolicy` | the release's `acp` image | The `acp` image, used by ACP and by the init Job's `acp init` step. |
-| `imagePullSecrets` | `[]` | Pull secrets for every workload of this chart. Set the gateway's own as `gateway.imagePullSecrets`. |
+| `imagePullSecrets` | `[]` | Pull secrets for every workload of this chart. Set the gateway's own (names of Secrets) as `aigw.imagePullSecrets`. |
 | `modules.ai-gateway.enabled` | `true` | The AI Gateway module. |
 | `modules.observability.enabled`, `.otlpEndpoint`, `.controllerUrl`, `.gatewayOtlpEndpoint` | `false` | Traces: see below. |
 | `modules.ai-hub.enabled` | `false` | The API portals MCP proxies are published to, and the subscriptions they send by webhook (subscription plans are core resources, there either way). It runs no workload of its own. |
@@ -84,7 +85,7 @@ Operators sign in with file sign-in (`auth.mode: file`): ACP keeps the accounts 
 | `auth.defaultUsers` | `""` | The same list as a value, which the chart puts in the `<release>-default-users` Secret rather than in `config.yaml`. It is kept in the release's values, so prefer `auth.defaultUsersSecret`. |
 | `publicUrl` | `http://localhost:8080` | Where browsers reach the API and the console. |
 | `internalUrl` | `https://localhost:9243` | Where self-hosted gateways and API portals reach the internal server, for the console's setup instructions. |
-| `service.type`, `service.port`, `service.internalPort` | `ClusterIP`, `8080`, `9243` | The `acp` Service. With the bundled gateway, a changed port goes with `gateway.controlPlane.url` (`https://<release>:<internalPort>`) and `gateway.acp.jwksUrl` (`http://<release>:<port>/auth/external/jwks.json`). |
+| `service.type`, `service.port`, `service.internalPort` | `ClusterIP`, `8080`, `9243` | The `acp` Service. With the bundled gateway, a changed port goes with `aigw.gateway.controller.controlPlane.host` (`<release>:<internalPort>`) and the key set URL in `aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers` (`http://<release>:<port>/auth/external/jwks.json`); the chart refuses a mismatch. |
 | `internalTls.existingSecret` | `""` | A `kubernetes.io/tls` Secret with the internal server's certificate, instead of a self-signed one: see "Gateways outside the cluster". |
 | `ingress.enabled`, `.className`, `.annotations`, `.host`, `.tls` | off | An Ingress for the API and the console. Set `publicUrl` to match. |
 | `ingress.internal.enabled`, `.className`, `.annotations`, `.host`, `.tls` | off | An Ingress for the internal server, at `internalUrl`'s host. Its backend speaks TLS: set the annotations that pass TLS through or re-encrypt. |
@@ -96,10 +97,22 @@ Operators sign in with file sign-in (`auth.mode: file`): ACP keeps the accounts 
 | `extraEnv` | `[]` | More environment variables for ACP, for example secrets from a Secret: an environment variable overrides the `config.yaml` setting of the same name. |
 | `initJob.image`, `initJob.resources` | `alpine/k8s` | The init Job's kubectl step. |
 | `aiGateway.defaultGateway.name` | `default` | The name the bundled gateway is registered under. |
-| `aiGateway.defaultGateway.vhost` | the gateway runtime's Service, `http://<release>-gateway-runtime:8080` | Where agents call the gateway. The default suits agents in the cluster. For others, set the address they reach it on, and `gateway.listener.host` to its host: the chart refuses one without the other. |
-| `mode` | `full` | `full`: ACP with the bundled gateway. `gateway`: only a gateway of your own, for an ACP elsewhere (see below); every setting but `gateway.*` is then unused, and `ingress.enabled` is refused. |
-| `gateway.enabled` | `true` | The bundled gateway. |
-| `gateway.*` | see `values.yaml` | The gateway chart's values ([its README](../gateway/README.md)). In mode `full` this chart sets `controlPlane.url`, `controlPlane.token.existingSecret`, `controlPlane.insecureSkipVerify`, `acp.jwksUrl` and `listener.host` from the release; in mode `gateway` you set them. |
+| `aiGateway.defaultGateway.vhost` | the gateway runtime's Service, `http://<release>-aigw-gateway-runtime:8080` | Where agents call the gateway. The default suits agents in the cluster. For others, set the address they reach it on, and `aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost` to its host: the chart refuses one without the other. |
+| `mode` | `full` | `full`: ACP with the bundled gateway. `gateway`: only a gateway of your own, for an ACP elsewhere (see below); every setting but `aigw.*` is then unused, and `ingress.enabled` is refused. |
+| `aigw.enabled` | `true` | The bundled gateway. |
+| `aigw.nameOverride` | `aigw` | The gateway's base name: its objects are `<release>-aigw-controller`, `<release>-aigw-gateway-runtime` and so on. A release name must not contain it. |
+| `aigw.secretsJob.image`, `.resources` | `alpine/k8s` | The gateway Secrets hook's kubectl step. |
+| `aigw.gateway.*` | see `values.yaml` | The published chart's values, as its own README lists them. The defaults here fit release `acp` (see "The gateway's settings"). |
+
+## The gateway's settings
+
+The gateway is the published chart, unmodified, so its settings are its own, under `aigw.gateway.*`; the values the published chart documents all work. A setting added in a later chart release needs the version in `Chart.yaml` raised and `make helm-deps` run: `deployments/gateway-version` moves only the image tags. `values.yaml` sets what ACP needs: the controller's connection to ACP, its Secrets, the key set ACP signs tokens with (`config.policy_configurations.jwtauth_v1.keymanagers`), cost tracking and budgets on, and the controller's `Recreate` update strategy (one SQLite volume).
+
+Three things to know:
+
+- **Release name.** The defaults are for release `acp`; the gateway chart renders no template, so they are plain names. Another release name needs six settings to match, in a values file: `aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost` (`<release>-aigw-gateway-runtime`); ACP's entry in `aigw.gateway.config.policy_configurations.jwtauth_v1.keymanagers`; and, under `aigw.gateway.controller`, `controlPlane.host` (`<release>:9243`), `controlPlane.token.secretName` (`<release>-gateway-token`), `tls.secret.name` (`<release>-gateway-listener-tls`) and `encryptionKeys.secretName` (`<release>-gateway-encryption-key`), so that two releases in a namespace never share a Secret. A list replaces the default, so give ACP's whole entry, not `--set ...keymanagers[0].jwks.remote.uri`, which drops its issuer and name: `{issuer: acp, name: acp, jwks: {remote: {uri: http://<release>:8080/auth/external/jwks.json, skipTlsVerify: false}}}`. The install stops and names them. In mode `gateway` the host and the token are yours to set anyway. The release name must not contain `aigw`, and is at most 42 characters.
+- **A new registration token** (mode `gateway`: the Secret you wrote it to) reaches the controller when it restarts: `kubectl -n <namespace> rollout restart deployment/<release>-aigw-controller`.
+- **ThunderID.** Add its key manager to `jwtauth_v1.keymanagers`, beside ACP's. A list replaces the default, so repeat ACP's entry and add `{issuer: <ThunderID issuer>, name: ThunderKeyManager, jwks: {remote: {uri: <its key set URL>, skipTlsVerify: false}}}`.
 
 ## Bring your own gateway
 
@@ -108,39 +121,64 @@ Add a gateway in the console, which shows its registration token, then install t
 ```bash
 kubectl create namespace gateways
 kubectl -n gateways create secret generic edge-token --from-literal=token=<token>
-helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <version> -n gateways \
-  --set mode=gateway \
-  --set gateway.controlPlane.url=https://acp.acp.svc:9243 \
-  --set gateway.controlPlane.token.existingSecret=edge-token \
-  --set gateway.controlPlane.caSecret=acp-ca \
-  --set gateway.acp.jwksUrl=http://acp.acp.svc:8080/auth/external/jwks.json \
-  --set gateway.listener.host=edge-gateway-runtime.gateways.svc
+helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <version> -n gateways -f gateway-values.yaml
 ```
 
-In mode `gateway` the chart installs only the gateway, and refuses a release that still points at an ACP of its own: it needs `gateway.controlPlane.url`, `gateway.controlPlane.token` and `gateway.acp.jwksUrl`. The gateway verifies ACP's certificate. The [gateway chart's README](../gateway/README.md) lists the `gateway.*` settings. Once yours are connected, `--set gateway.enabled=false` leaves the bundled one out. The AI Gateway module stays on, and no default gateway is registered.
+`gateway-values.yaml`, for ACP in namespace `acp` and a gateway that verifies ACP's certificate with the CA in the Secret `acp-ca` (key `ca.crt`, in `gateways`); `ci/gateway-values.yaml` is the same file for release `gw`:
+
+```yaml
+mode: gateway
+aigw:
+  gateway:
+    controller:
+      controlPlane:
+        host: acp.acp.svc:9243
+        token:
+          secretName: edge-token
+      tls: {secret: {name: edge-gateway-listener-tls}}
+      encryptionKeys: {secretName: edge-gateway-encryption-key}
+      deployment: &ca
+        extraEnv: [{name: SSL_CERT_DIR, value: "/etc/ssl/certs:/etc/gateway/controlplane-ca"}]
+        extraVolumes: [{name: controlplane-ca, secret: {secretName: acp-ca, items: [{key: ca.crt, path: ca.crt}]}}]
+        extraVolumeMounts: [{name: controlplane-ca, mountPath: /etc/gateway/controlplane-ca, readOnly: true}]
+    gatewayRuntime:
+      deployment: *ca
+    config:
+      controller:
+        controlplane:
+          insecure_skip_verify: false
+      policy_configurations:
+        jwtauth_v1:
+          keymanagers:
+            - {issuer: acp, name: acp, jwks: {remote: {uri: "http://acp.acp.svc:8080/auth/external/jwks.json", skipTlsVerify: false}}}
+        mcpauth_v1:
+          gatewayhost: edge-aigw-gateway-runtime.gateways.svc
+```
+
+In mode `gateway` the chart installs only the gateway, and refuses a release that still points at an ACP of its own: it needs `controlPlane.host`, its own token Secret, `controlPlane.token.secretName`, the Secret you create, the key set URL and the listener host above, `insecure_skip_verify: false`, and, for a release not named `acp`, its own `tls.secret.name` and `encryptionKeys.secretName` (named for the release, as above). The CA is for the controller (its connection to ACP) and the runtime (the key set it fetches); leave it out for a publicly trusted certificate. Once yours are connected, `--set aigw.enabled=false` leaves the bundled one out. The AI Gateway module stays on, and no default gateway is registered.
 
 ### Gateways outside the cluster
 
 A gateway verifies ACP's internal server certificate. The one ACP generates is self-signed for `localhost`, so give it a certificate for the host gateways connect to:
 
-- `internalTls.existingSecret`: a `kubernetes.io/tls` Secret whose certificate names that host (for example `acp.acp.svc` in the cluster, or `acp-internal.example.com`). ACP serves it on port 9243. Give gateways the CA that signed it in `controlPlane.caSecret` (a Secret with the key `ca.crt`), or none for a publicly trusted certificate. The bundled gateway verifies it too when `gateway.controlPlane.caSecret` names that CA in this namespace.
+- `internalTls.existingSecret`: a `kubernetes.io/tls` Secret whose certificate names that host (for example `acp.acp.svc` in the cluster, or `acp-internal.example.com`). ACP serves it on port 9243. Give gateways the CA that signed it (a Secret with the key `ca.crt`, mounted as above), or none for a publicly trusted certificate. The bundled gateway verifies it too with `-f ci/internal-ca-values.yaml` (the same wiring for the Secret `acp-ca`) or the same settings in your values.
 - `ingress.internal`: an Ingress at `internalUrl`'s host, with your controller's TLS certificate, that passes TLS through to port 9243 or re-encrypts to it. Or expose the internal port with `service.type: LoadBalancer`.
 
 Set `internalUrl` to the address gateways use, with its port (`https://acp-internal.example.com:443` behind an Ingress): the console shows it in its setup steps.
 
-The bundled gateway skips verifying ACP's certificate unless `gateway.controlPlane.caSecret` names a CA, even when `internalTls` gives a publicly trusted certificate; that hop stays inside the namespace.
+The bundled gateway skips verifying ACP's certificate (`aigw.gateway.config.controller.controlplane.insecure_skip_verify: true`) unless you set it to `false` and give it the CA as above, even when `internalTls` gives a publicly trusted certificate; that hop stays inside the namespace. A `controlPlane.host` other than this release's Service is refused until it is set to `false`.
 
 ### Exposing the bundled gateway
 
-To expose the bundled gateway outside the cluster, set `gateway.runtime.service.type` (for example to `LoadBalancer`), or put an Ingress in front of the `acp-gateway-runtime` Service. Then set `aiGateway.defaultGateway.vhost` to that address, and `gateway.listener.host` to its host, before the first install.
+To expose the bundled gateway outside the cluster, set `aigw.gateway.gatewayRuntime.service.type` (for example to `LoadBalancer`), or put an Ingress in front of the `acp-aigw-gateway-runtime` Service. Then set `aiGateway.defaultGateway.vhost` to that address, and `aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost` to its host, before the first install.
 
 The default gateway is registered once, on the first start, so set `aiGateway.defaultGateway.vhost` before the first install. Changing it later doesn't update the registered gateway: ACP logs a warning and keeps the registered one, and the bundled gateway is managed, so the console and the API can neither edit its endpoint nor delete it. A different vhost later takes a fresh install: delete the `acp-data` volume and the Secrets as described above, then install again.
 
-The gateway chart's hook generates a self-signed listener certificate for `gateway.listener.host` and keeps it. For a public HTTPS hostname, give it your own certificate as `gateway.listener.tls.existingSecret`, or replace the `acp-gateway-listener-tls` Secret and restart the gateway:
+The gateway Secrets hook generates a self-signed listener certificate for `mcpauth_v1.gatewayhost` and keeps it. For a public HTTPS hostname, name your own `kubernetes.io/tls` Secret in `aigw.gateway.controller.tls.secret.name` (the hook then writes none), or replace the `acp-gateway-listener-tls` Secret and restart the gateway:
 
 ```bash
 kubectl -n acp create secret tls acp-gateway-listener-tls --cert=gw.crt --key=gw.key --dry-run=client -o yaml | kubectl -n acp apply -f -
-kubectl -n acp rollout restart deployment/acp-gateway-controller deployment/acp-gateway-runtime
+kubectl -n acp rollout restart deployment/acp-aigw-controller deployment/acp-aigw-gateway-runtime
 ```
 
 ## Switch on observability or the AI Hub

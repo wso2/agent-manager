@@ -93,55 +93,16 @@ func ResolvePrivateAllowed(ctx context.Context, host string) ([]netip.Addr, erro
 // later resolves elsewhere (DNS rebinding) is still refused; proxies are ignored, and redirects
 // are followed at most 10 times, each dialled through the same guard.
 func NewPrivateNetworkClient(timeout time.Duration) *http.Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
-	transport.DialContext = NewPrivateDialer(timeout).DialContext
-	return &http.Client{
-		Timeout:   timeout,
-		Transport: transport,
-		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return errors.New("stopped after 10 redirects")
-			}
-			return nil
+	return newPinnedClient(timeout, newPrivateDialer(timeout), nil)
+}
+
+// newPrivateDialer dials one of the addresses ResolvePrivateAllowed accepts for a host.
+func newPrivateDialer(timeout time.Duration) *pinnedDialer {
+	return &pinnedDialer{
+		dialer:  &net.Dialer{Timeout: timeout},
+		resolve: ResolvePrivateAllowed,
+		noAddress: func(network, host string) error {
+			return fmt.Errorf("no %s address for %s", network, host)
 		},
 	}
-}
-
-// PrivateDialer pins each connection to an address ResolvePrivateAllowed accepted, resolved at
-// dial time so a host that later resolves elsewhere (DNS rebinding) is still refused.
-type PrivateDialer struct{ dialer *net.Dialer }
-
-// NewPrivateDialer returns a PrivateDialer whose connections time out after timeout.
-func NewPrivateDialer(timeout time.Duration) *PrivateDialer {
-	return &PrivateDialer{dialer: &net.Dialer{Timeout: timeout}}
-}
-
-// DialContext dials one of the addresses ResolvePrivateAllowed accepts for address's host.
-func (d *PrivateDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return nil, err
-	}
-	ips, err := ResolvePrivateAllowed(ctx, host)
-	if err != nil {
-		return nil, err
-	}
-	var firstErr error
-	for _, ip := range ips {
-		if (network == "tcp4" && !ip.Is4()) || (network == "tcp6" && !ip.Is6()) {
-			continue
-		}
-		conn, err := d.dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-		if err == nil {
-			return conn, nil
-		}
-		if firstErr == nil {
-			firstErr = err
-		}
-	}
-	if firstErr == nil {
-		firstErr = fmt.Errorf("no %s address for %s", network, host)
-	}
-	return nil, firstErr
 }

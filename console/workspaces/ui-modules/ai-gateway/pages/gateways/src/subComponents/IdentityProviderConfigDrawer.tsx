@@ -35,6 +35,7 @@ import { useListIdentityProviders } from "@agent-management-platform/api-client"
 import { absoluteRouteMap, globalConfig } from "@agent-management-platform/types";
 import {
   CommandBlock,
+  getAgentManagerUrl,
   getInstalledChartVersion,
 } from "@agent-management-platform/shared-component";
 import {
@@ -107,7 +108,7 @@ export function IdentityProviderConfigDrawer({
     skipTlsVerify: selected?.jwksSkipTlsVerify ?? false,
   };
   const entry = buildKeyManagerConfig(inputs);
-  const values = buildKeyManagerValues(inputs);
+  const values = buildKeyManagerValues(inputs, `${getAgentManagerUrl()}/auth/external/jwks.json`);
   const upgrade = helmUpgradeCommand({
     release: helmReleaseName(gatewayName || "gateway"),
     chartRef: productChartRef(),
