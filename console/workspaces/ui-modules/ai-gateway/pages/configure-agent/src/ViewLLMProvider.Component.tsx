@@ -17,15 +17,8 @@
  */
 
 import React, { useCallback, useId, useMemo, useState } from "react";
+import { PageLayout } from "@agent-management-platform/views";
 import {
-  DrawerContent,
-  DrawerHeader,
-  DrawerWrapper,
-  PageLayout,
-  TextInput,
-} from "@agent-management-platform/views";
-import {
-  CommandBlock,
   PolicyListSection,
   ResilienceTimeoutFields,
   useOrgEnvironmentsState,
@@ -38,16 +31,12 @@ import {
   Card,
   CardContent,
   Chip,
-  Divider,
   FormControl,
-  FormLabel,
   IconButton,
   MenuItem,
   Select,
   Skeleton,
   Stack,
-  ToggleButton,
-  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
@@ -86,23 +75,17 @@ import {
   routedModelsByProvider,
   swapRoutingProviders,
 } from "./utils/routing";
-import { EnvironmentVariablesGuideDrawer } from "./Configure/subComponents/EnvironmentVariablesGuideDrawer";
 import { LLMProxyAPIKeysSection } from "./Configure/subComponents/LLMProxyAPIKeysSection";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { CONFIGURE_TAB_PARAM } from "./configureTabs";
 import { ConfigNameSection } from "./Configure/subComponents/ConfigNameSection";
 import {
-  EXAMPLE_MODEL_BY_TEMPLATE,
-  getClientSetupSnippet,
-  getExampleRequest,
-} from "./ViewLLMProvider/clientSnippets";
-import {
   buildConfigUpdateBody,
-  generateDisplayName,
   validateResilienceByEnv,
 } from "./ViewLLMProvider/llmConfigForm";
 import { useLLMConfigDraft } from "./ViewLLMProvider/useLLMConfigDraft";
 import { useLLMProviderOptions } from "./ViewLLMProvider/useLLMProviderOptions";
+import { LLMIntegrationGuide } from "./ViewLLMProvider/LLMIntegrationGuide";
 
 export const ViewLLMProviderComponent: React.FC = () => {
   const { orgId, projectId, agentId, configId } = useParams<{
@@ -370,15 +353,6 @@ export const ViewLLMProviderComponent: React.FC = () => {
     );
   }
 
-  const apiKeyValue = providerConfig?.authInfo?.value;
-
-  // Stored per proxy, so only the server knows it — absent stays absent here
-  // rather than being guessed at. A proxy that requires no credential at all
-  // reports neither, so authHeaderName being falsy means "no auth", not "header".
-  const authHeaderName = providerConfig?.authInfo?.name;
-  const authIn = providerConfig?.authInfo?.in;
-  const isQueryAuth = authIn === "query";
-
   const pageTitle =
     config.name || catalogProvider?.name || providerConfig?.providerName;
 
@@ -389,291 +363,6 @@ export const ViewLLMProviderComponent: React.FC = () => {
 
   const showPanel = (isExternal && !!providerConfig)
     || (!isExternal && (config.environmentVariables?.length ?? 0) > 0);
-
-  const envVarReferenceRows = (config.environmentVariables ?? []).map((envVar) => ({
-    key: envVar.key,
-    name: envVarNames[envVar.key] ?? envVar.name,
-    description: generateDisplayName(envVar.key),
-  }));
-
-  const authCodeChip = (value: string) => (
-    <Box
-      component="code"
-      sx={{ px: 0.5, py: 0.125, borderRadius: 0.5, bgcolor: "action.hover", fontFamily: "monospace" }}
-    >
-      {value}
-    </Box>
-  );
-  const authRequirementNote = !authHeaderName ? (
-    "No authentication is required to call this proxy."
-  ) : isQueryAuth ? (
-    <>
-      Requests must carry the API key in the {authCodeChip(authHeaderName)} query parameter (e.g.
-      appended to the URL as{" "}
-      <Box component="code" sx={{ fontFamily: "monospace" }}>?{authHeaderName}=&lt;api-key&gt;</Box>) —
-      the SDK client below doesn&apos;t set this for you.
-    </>
-  ) : (
-    <>
-      Requests must carry the API key in the {authCodeChip(authHeaderName)} header.
-      The snippet sets it for you.
-    </>
-  );
-
-  const integrationGuide = (
-    <>
-      <Divider sx={{ my: 2 }} />
-      <Stack spacing={2}>
-        <Stack spacing={0.5}>
-          <Typography variant="subtitle1" fontWeight={600}>Integration Guide</Typography>
-          <Typography variant="body2" color="text.secondary">
-            Copy the snippet below into your agent code. The environment variables will be
-            injected automatically at runtime — do not hardcode their values.
-          </Typography>
-          <Typography variant="body2" color="text.secondary">{authRequirementNote}</Typography>
-        </Stack>
-        <ToggleButtonGroup
-          size="small"
-          value={snippetTab}
-          exclusive
-          color="primary"
-          onChange={(_, v: number | null) => { if (v !== null) setSnippetTab(v); }}
-        >
-          <ToggleButton value={0} sx={{ textTransform: "none" }}>Python</ToggleButton>
-          <ToggleButton value={1} sx={{ textTransform: "none" }}>Copilot prompt</ToggleButton>
-        </ToggleButtonGroup>
-
-        {snippetTab === 0 && (
-          <CommandBlock
-            language="python"
-            copyLabel="Python snippet"
-            analyticsId="code"
-            display={(() => {
-              const clientSetup = getClientSetupSnippet(
-                catalogProvider?.template,
-                config.environmentVariables.map((ev) => ev.key),
-                authHeaderName,
-                authIn,
-              );
-              const imports = ["import os"];
-              if (clientSetup) imports.push(clientSetup.importLine);
-              const envVars = config.environmentVariables.map(
-                (envVar) =>
-                  `${envVar.key} = os.environ.get('${envVarNames[envVar.key] ?? envVar.name}')`,
-              );
-              const parts = [imports.join("\n"), "", ...envVars];
-              if (clientSetup) parts.push("", clientSetup.setup);
-              return parts.join("\n");
-            })()}
-          />
-        )}
-
-        {snippetTab === 1 && (
-          <CommandBlock
-            language="markdown"
-            copyLabel="Copilot prompt"
-            analyticsId="code"
-            display={(() => {
-              const providerName = templateDisplayName
-                ?? catalogProvider?.name
-                ?? providerConfig?.providerName
-                ?? "the LLM provider";
-              const envVarList = config.environmentVariables
-                .map(
-                  (ev) =>
-                    `- ${generateDisplayName(ev.key)}: \`${envVarNames[ev.key] ?? ev.name}\``,
-                )
-                .join("\n");
-              return [
-                `Update my code to use ${providerName}.`,
-                "",
-                "Environment variables that will be injected at runtime:",
-                envVarList,
-                "",
-                "Requirements:",
-                `- Read the environment variables listed above to configure the client for ${providerName}.`,
-                authHeaderName
-                  ? `- Initialize the ${providerName} client with the URL and API key from those variables.`
-                  : `- Initialize the ${providerName} client with the URL from those variables.`,
-                authHeaderName && !isQueryAuth
-                  ? `- Send the API key in the \`${authHeaderName}\` request header. The SDK's own authentication header is not sufficient, so set this one explicitly (e.g. via the client's default/extra headers).`
-                  : null,
-                authHeaderName && isQueryAuth
-                  ? `- Send the API key in the \`${authHeaderName}\` query parameter (e.g. appended to the URL as \`?${authHeaderName}=<api-key>\`), not as a header.`
-                  : null,
-                "- Do not hardcode any secrets or endpoint URLs.",
-                "- Keep the rest of my code unchanged.",
-              ]
-                .filter(Boolean)
-                .join("\n");
-            })()}
-          />
-        )}
-      </Stack>
-    </>
-  );
-
-  const envVarsPanel = showPanel && (
-    isExternal && providerConfig ? (
-      <DrawerWrapper
-        open={panelOpen}
-        onClose={() => setPanelOpen(false)}
-        minWidth={640}
-        maxWidth={640}
-      >
-        <DrawerHeader
-          icon={<BookOpen size={24} />}
-          title="Connect to LLM Provider"
-          onClose={() => setPanelOpen(false)}
-        />
-        <DrawerContent>
-          {(() => {
-            const authEntry = authInfoByEnv?.[selectedEnvName];
-            const apiKeyEnvVar = config.environmentVariables?.find((ev) => ev.key === "apikey");
-            // A proxy that requires no credential reports neither an entry nor a
-            // stored name — that's "no auth", not an unknown header to guess at.
-            const noAuthRequired = !authEntry?.name && !authHeaderName;
-            // Matches how the URL and key below degrade when unknown, so the
-            // sample is never a working-looking command with an invented header.
-            const headerName = authEntry?.name || authHeaderName || "<header-name>";
-            const headerValue = authEntry?.value || (apiKeyEnvVar ? `$${apiKeyEnvVar.name}` : "<api-key>");
-            const entryIsQueryAuth = (authEntry?.in || authIn) === "query";
-            const endpointUrl = providerConfig.url || "<endpoint-url>";
-            const exampleModel =
-              EXAMPLE_MODEL_BY_TEMPLATE[catalogProvider?.template ?? ""] ?? "<model-id>";
-            const exampleRequest = getExampleRequest(catalogProvider?.template, exampleModel);
-            const requestUrl = `'${endpointUrl}${exampleRequest.path}'`;
-            const curlCode = [
-              `curl -X POST ${requestUrl}`,
-              // curl sends -d as application/x-www-form-urlencoded unless told
-              // otherwise, which every OpenAI-compatible endpoint rejects.
-              `  --header "Content-Type: application/json"`,
-              ...exampleRequest.headers.map((h) => `  --header "${h}"`),
-              !noAuthRequired && !entryIsQueryAuth ? `  --header "${headerName}: ${headerValue}"` : null,
-              // curl encodes the value but expects the name pre-encoded, hence the
-              // asymmetry — the value is often a shell variable to expand.
-              !noAuthRequired && entryIsQueryAuth
-                ? `  --url-query "${encodeURIComponent(headerName)}=${headerValue}"`
-                : null,
-              `  -d '${exampleRequest.body}'`,
-            ]
-              .filter(Boolean)
-              .join(" \\\n");
-            return (
-              <Stack spacing={2}>
-                {!authEntry && noAuthRequired && (
-                  <Alert severity="info">
-                    <Typography variant="body2">
-                      This proxy requires no credential. To route your agent&apos;s traffic through
-                      the governance layer, configure your client with the endpoint below.
-                    </Typography>
-                  </Alert>
-                )}
-                {!authEntry && !noAuthRequired && (
-                  <Alert severity="info">
-                    <Typography variant="body2">
-                      The credentials for this provider were issued during initial setup. To route
-                      your agent&apos;s traffic through the governance layer, configure your client
-                      with the provided endpoint and API key.
-                    </Typography>
-                    <Typography variant="body2" sx={{ mt: 1, fontWeight: 600 }}>
-                      Security Reminder: Credentials are only displayed once at creation time.
-                    </Typography>
-                  </Alert>
-                )}
-                {authEntry && (
-                  <>
-                    <Alert severity="info">
-                      <Typography variant="body2">
-                        To route your agent&apos;s LLM traffic through the governance layer,
-                        configure your client with the credentials below.
-                      </Typography>
-                    </Alert>
-                    <Alert severity="warning">
-                      <Typography variant="body2" fontWeight={600}>
-                        Make sure to copy your API key now — you will not be able to see it again.
-                      </Typography>
-                    </Alert>
-                  </>
-                )}
-                {Boolean(providerConfig.url) && (
-                  <TextInput
-                    label="Endpoint URL"
-                    value={providerConfig.url ?? ""}
-                    copyable
-                    copyTooltipText="Copy Endpoint URL"
-                    slotProps={{ input: { readOnly: true } }}
-                    size="small"
-                  />
-                )}
-                {authEntry && (
-                  <TextInput
-                    label={authEntry.in === "query" ? "Query Parameter Name" : "Header Name"}
-                    value={authEntry.name}
-                    copyable
-                    copyTooltipText={authEntry.in === "query" ? "Copy Query Parameter Name" : "Copy Header Name"}
-                    slotProps={{ input: { readOnly: true } }}
-                    size="small"
-                  />
-                )}
-                {authEntry?.value && (
-                  <TextInput
-                    label="API Key"
-                    type="password"
-                    value={authEntry.value}
-                    copyable
-                    copyTooltipText="Copy API Key"
-                    slotProps={{ input: { readOnly: true } }}
-                    size="small"
-                  />
-                )}
-                {apiKeyValue && (
-                  <TextInput
-                    label="API Key"
-                    type="password"
-                    value={apiKeyValue}
-                    copyable
-                    copyTooltipText="Copy API Key"
-                    slotProps={{ input: { readOnly: true } }}
-                    size="small"
-                  />
-                )}
-                <Box>
-                  <FormLabel sx={{ display: "block", mb: 0.5 }}>Example cURL</FormLabel>
-                  <CommandBlock display={curlCode} language="bash" copyLabel="cURL command" analyticsId="curl" />
-                </Box>
-              </Stack>
-            );
-          })()}
-        </DrawerContent>
-      </DrawerWrapper>
-    ) : (
-      <EnvironmentVariablesGuideDrawer
-        open={panelOpen}
-        onClose={() => setPanelOpen(false)}
-        onCancel={() => {
-          setPanelOpen(false);
-          allowNavigation(() => navigate(backHref));
-        }}
-        onSave={canWrite ? handleSave : undefined}
-        isDirty={isDirty}
-        isSaving={updateConfig.isPending}
-        hasInvalidNames={hasEmptyEnvVarName || hasEmptyName || routingInvalid}
-        error={updateConfig.isError ? updateConfig.error : undefined}
-        description={
-          "These variable names are injected into the agent at runtime with environment-specific values. Rename them here if your code already uses different names, then save."
-        }
-        rows={envVarReferenceRows}
-        onNameChange={canWrite ? (key, value) =>
-          setEnvVarNames((prev) => ({
-            ...prev,
-            [key]: value,
-          })) : undefined}
-      >
-        {integrationGuide}
-      </EnvironmentVariablesGuideDrawer>
-    )
-  );
 
   return (
     <PageLayout
@@ -1205,7 +894,28 @@ export const ViewLLMProviderComponent: React.FC = () => {
 
       </Stack>
 
-      {envVarsPanel}
+      <LLMIntegrationGuide
+        showPanel={showPanel}
+        isExternal={isExternal}
+        config={config}
+        providerConfig={providerConfig}
+        catalogProvider={catalogProvider}
+        templateDisplayName={templateDisplayName}
+        authInfoByEnv={authInfoByEnv}
+        selectedEnvName={selectedEnvName}
+        envVarNames={envVarNames}
+        setEnvVarNames={setEnvVarNames}
+        snippetTab={snippetTab}
+        setSnippetTab={setSnippetTab}
+        panelOpen={panelOpen}
+        setPanelOpen={setPanelOpen}
+        canWrite={canWrite}
+        onLeave={() => allowNavigation(() => navigate(backHref))}
+        handleSave={handleSave}
+        isDirty={isDirty}
+        updateConfig={updateConfig}
+        hasInvalidNames={hasEmptyEnvVarName || hasEmptyName || routingInvalid}
+      />
     </PageLayout>
   );
 };
