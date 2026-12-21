@@ -9,8 +9,8 @@
 # The observability-controller image: init, the schema Job and
 # observability-controller. A release pins it to its own published image.
 image:
-  repository: observability-controller
-  tag: dev
+  repository: ghcr.io/wso2/agent-manager/observability-controller
+  tag: choreo-ai-gateway-2.0.0-alpha
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -139,8 +139,8 @@ controller:
 runner:
   enabled: false
   image:
-    repository: evaluation-runner
-    tag: dev
+    repository: ghcr.io/wso2/agent-manager/evaluation-runner
+    tag: choreo-ai-gateway-2.0.0-alpha
     pullPolicy: IfNotPresent
   # A runner scores one batch at a time: more copies score more at once.
   replicas: 1

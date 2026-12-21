@@ -131,7 +131,7 @@ log:
 #   kv_mount: secret
 
 console:
-  docs_url: https://choreolabs.com/agent-platform/docs/next
+  docs_url: https://choreolabs.com/agent-platform/docs/latest
   # The internal server (ACP_INTERNAL_PORT) as self-hosted gateways and API
   # portals reach it, for the console's setup instructions.
   gateway_control_plane_url: ${env:STACK_INTERNAL_URL:-https://localhost:9243}

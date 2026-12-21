@@ -2,10 +2,10 @@ apiVersion: v2
 # The release stamps the product's name and description here
 # (.github/scripts/stamp-product.sh), and its version as the chart's version
 # and appVersion (helm package --version --app-version).
-name: acp
-description: Choreo AI and Agent Management on Kubernetes
+name: choreo-ai-gateway
+description: Choreo AI Gateway, part of Choreo AI and Agent Management, on Kubernetes
 type: application
-version: 0.0.0-dev
+version: 2.0.0-alpha
 appVersion: 0.0.0-dev
 kubeVersion: ">=1.27.0-0"
 home: https://github.com/wso2/agent-manager

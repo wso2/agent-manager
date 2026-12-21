@@ -18,8 +18,8 @@ product: ai-gateway
 # The acp image: the API, the console and `acp init`. A release pins it to
 # its own published image.
 image:
-  repository: acp
-  tag: dev
+  repository: ghcr.io/wso2/agent-manager/acp
+  tag: choreo-ai-gateway-2.0.0-alpha
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -52,7 +52,7 @@ modules:
   # released with it; unset, the console refuses to build the command.
   shadow-ai-discovery:
     enabled: false
-    scannerImage: ""
+    scannerImage: ghcr.io/wso2/agent-manager/agent-discovery-scanner:choreo-ai-gateway-2.0.0-alpha
 
 # How operators sign in. Only file sign-in for now: accounts are kept by
 # ACP, which issues the tokens. The chart runs no identity
@@ -152,7 +152,7 @@ log:
   level: INFO
 
 console:
-  docsUrl: https://choreolabs.com/agent-platform/docs/next
+  docsUrl: https://choreolabs.com/agent-platform/docs/latest
 
 # More config.yaml settings, merged over the ones this chart writes. The
 # configuration reference lists every key; secrets are better set as
