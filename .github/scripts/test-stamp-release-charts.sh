@@ -93,5 +93,10 @@ else
 	fail=1
 fi
 
+# The gateway release is also a chart version, so an image tag such as "latest" is refused.
+check "gateway stamp refuses a tag that is not a version" \
+	bash -c '! bash .github/scripts/stamp-gateway-version.sh latest >/dev/null 2>&1'
+check "a refused stamp leaves the gateway version alone" grep -qx "$gateway_tag" deployments/gateway-version
+
 if [ "$fail" = 0 ]; then echo "ok: a release stamps the charts and packages the product and observability charts"; fi
 exit "$fail"

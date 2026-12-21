@@ -72,11 +72,13 @@ jobs:
               jq -r '.tags[]' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' | sed 's/-/~/' | sort -V | sed 's/~/-/'
           }
           newest_of() { sed 's/-/~/' | sort -V | tail -n1 | sed 's/~/-/'; }
+          # On a final release, pre-releases are not candidates.
+          eligible() { if [[ "$current" == *-* ]]; then cat; else grep -v -e '-' || true; fi; }
           if [ -n "$FORCE_TAG" ]; then
             latest="$FORCE_TAG"
           else
             # Only a release the chart and both images have.
-            latest="$(comm -12 <(tags ai-gateway-controller | sort) <(tags ai-gateway-runtime | sort) | comm -12 - <(tags helm-charts/ai-gateway | sort) | newest_of)"
+            latest="$(comm -12 <(tags ai-gateway-controller | sort) <(tags ai-gateway-runtime | sort) | comm -12 - <(tags helm-charts/ai-gateway | sort) | eligible | newest_of)"
           fi
           [ -n "$latest" ] || { echo "::error::no gateway tag found on ghcr.io"; exit 1; }
           newer=no
