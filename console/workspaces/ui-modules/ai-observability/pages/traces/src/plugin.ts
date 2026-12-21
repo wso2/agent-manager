@@ -125,12 +125,17 @@ export const observabilityPlanePlugin: PluginManifest = {
   apiVersion: PLUGIN_API_VERSION,
   contributions: [
     {
+  // While the module is off, the shell keeps the menu item locked and links to the setup guide.
+  requires: {
+    type: "config-module",
+    module: "AI Observability",
+    docsPath: "/guides/set-up-traces-and-evaluation/",
+  },
       // Every user sees which plane the organization uses; only an admin changes it.
       type: "route",
       id: "page",
       level: "org",
       path: orgNav.observabilityPlane.path + "/*",
-      useActivation: useObservabilityModule,
       load: () =>
         import("./index").then((m) => ({ default: m.ObservabilityPlane as ComponentType })),
     },
@@ -143,7 +148,6 @@ export const observabilityPlanePlugin: PluginManifest = {
       label: "Observability plane",
       icon: ServerCog,
       route: orgNav.observabilityPlane,
-      useActivation: useObservabilityModule,
     },
   ],
 };
