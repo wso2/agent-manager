@@ -424,6 +424,14 @@ Stored secrets are sealed with the encryption key, generated on the first start.
 
 New secrets are sealed with the new key, and each existing one is resealed the next time it is updated. Keep the old keys in `encryption.key_previous`: a secret sealed with a key that is no longer listed can't be read.
 
+To remove the old key after rotation, keep both keys configured and run the one-time migration before restarting without `ENCRYPTION_KEY_PREVIOUS`:
+
+```bash
+docker compose run --rm acp secret reencrypt
+```
+
+The command rewrites every local-vault row in independent transactions and stops on the first failure. Run it again after correcting the failure. It does not rewrite values stored in OpenBao or HashiCorp Vault. Verify the affected credentials through the gateway, then remove the old key and restart ACP.
+
 ### Back up
 
 Stop ACP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `acp`): the ACP database (SQLite, or your PostgreSQL or SQL Server), `acp-secrets` and the gateway's state, and your `config.yaml`. With the observability module, also back up `observability-data` and `observability-signing`, but not to the same place: observability-controller's own database, which alone holds the monitor runs, and its keys, one of which opens the judge keys stored in that database ([observability-controller's own database](platform/observability.md#observability-controllers-own-database)).

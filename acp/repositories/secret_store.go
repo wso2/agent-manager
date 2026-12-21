@@ -39,12 +39,83 @@ type SecretStore struct {
 	vaults *vault.Vaults
 }
 
+// ReencryptResult reports the local secret rows rewritten with the current key.
+type ReencryptResult struct {
+	Reencrypted int
+	Skipped     int
+}
+
 // ErrNoSecretStore is a credential to save or resolve through a repository built without a SecretStore.
 var ErrNoSecretStore = errors.New("repository has no secret store for upstream credentials")
 
 // NewSecretStore creates a SecretStore over the deployment's vaults.
 func NewSecretStore(vaults *vault.Vaults) *SecretStore {
 	return &SecretStore{vaults: vaults}
+}
+
+// ReencryptLocal rewrites every local-vault row with the current local key.
+// Each row is committed independently so a large database can resume after a
+// failure without holding one transaction for the whole operation. External
+// vault rows are left untouched because their values are not encrypted by the
+// platform key.
+func (s *SecretStore) ReencryptLocal(ctx context.Context, tx *gorm.DB) (ReencryptResult, error) {
+	local, err := s.vaults.For(vault.ProviderLocal)
+	if err != nil {
+		return ReencryptResult{}, err
+	}
+	var ids []uuid.UUID
+	if err := tx.WithContext(ctx).Model(&models.Secret{}).Where("provider = ?", vault.ProviderLocal).
+		Pluck("id", &ids).Error; err != nil {
+		return ReencryptResult{}, fmt.Errorf("list local secrets: %w", err)
+	}
+	result := ReencryptResult{}
+	for _, id := range ids {
+		var changed bool
+		err := tx.WithContext(ctx).Transaction(func(db *gorm.DB) error {
+			if err := dbx.LockRow(db, models.Secret{}.TableName(), "version", "id = ?", id); err != nil {
+				return fmt.Errorf("lock secret %s: %w", id, err)
+			}
+			var row models.Secret
+			if err := db.Where("id = ?", id).Take(&row).Error; err != nil {
+				return fmt.Errorf("read secret %s: %w", id, err)
+			}
+			if row.Provider != vault.ProviderLocal {
+				return nil
+			}
+			value, err := s.open(ctx, &row)
+			if err != nil {
+				return fmt.Errorf("open secret %s: %w", id, err)
+			}
+			sealed, err := local.Seal(ctx, vault.Ref{OrgID: row.OrgID, SecretID: row.ID, OwnerKind: row.OwnerKind}, value, &vault.Sealed{Ciphertext: row.Ciphertext, KeyID: stringValue(row.KeyID)})
+			if err != nil {
+				return fmt.Errorf("reseal secret %s: %w", id, err)
+			}
+			if err := db.Model(&models.Secret{}).Where("id = ?", id).Updates(map[string]any{
+				"ciphertext": sealed.Ciphertext, "key_id": nilIfEmpty(sealed.KeyID),
+				"version": gorm.Expr("version + 1"), "updated_at": dbx.Now(),
+			}).Error; err != nil {
+				return fmt.Errorf("save secret %s: %w", id, err)
+			}
+			changed = true
+			return nil
+		})
+		if err != nil {
+			return result, err
+		}
+		if changed {
+			result.Reencrypted++
+		} else {
+			result.Skipped++
+		}
+	}
+	return result, nil
+}
+
+func stringValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 // externalValue is a value an external vault keeps: the provider that holds it and its reference there.

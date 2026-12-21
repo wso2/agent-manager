@@ -131,6 +131,7 @@ var Settings = []Setting{
 	{Key: "OPENBAO_APPROLE_ROLE_ID", Group: "Secrets and state", Default: "", Description: "Role ID of the AppRole whose tokens carry the policy in vault/openbao/policy.hcl."},
 	{Key: "OPENBAO_APPROLE_SECRET_ID_FILE", Group: "Secrets and state", Default: "", Description: "File holding the AppRole secret ID. It is read on every login, so replacing the file rotates the secret ID without a restart."},
 	{Key: "OPENBAO_KV_MOUNT", Group: "Secrets and state", Default: "secret", Description: "Use a separate OpenBao KV v2 mount per deployment. Replace the secret/ prefix in the bundled policy with the configured mount name followed by /."},
+	{Key: "OPENBAO_NAMESPACE", Group: "Secrets and state", Default: "", Description: "OpenBao namespace sent as X-Vault-Namespace. Use a namespace path such as team/platform when the KV mount and AppRole live there."},
 	{Key: "OPENBAO_ALLOW_INSECURE_HTTP", Group: "Secrets and state", Default: "false", Description: "Allow plain http:// to a non-loopback OpenBao host. Sends the token unencrypted: disposable development servers only."},
 	{Key: "HCVAULT_ADDR", Group: "Secrets and state", Default: "", Description: "Origin of a HashiCorp Vault server, with SECRET_VAULT_PROVIDER=hcvault: https://, or http:// only on a loopback host."},
 	{Key: "HCVAULT_NAMESPACE", Group: "Secrets and state", Default: "", Description: "Vault Enterprise or HCP Vault Dedicated namespace (such as admin), sent as X-Vault-Namespace with every request. Leave empty for Vault Community Edition."},

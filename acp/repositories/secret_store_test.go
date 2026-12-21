@@ -19,6 +19,7 @@
 package repositories
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -80,6 +81,36 @@ func TestSecretStoreSealsValuesIntoTheRow(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, found)
 	require.NoError(t, store.Delete(ctx, gdb, id), "deleting a missing secret is a no-op")
+}
+
+func TestReencryptLocalResealsRowsWithTheCurrentKey(t *testing.T) {
+	ctx, gdb := context.Background(), db.GetDB()
+	org, owner, id := newOrg(t), NewID(), NewID()
+	oldKey := bytes.Repeat([]byte{1}, vault.KeySize)
+	newKey := bytes.Repeat([]byte{2}, vault.KeySize)
+	oldVault, err := vault.NewLocal(oldKey)
+	require.NoError(t, err)
+	oldStore := NewSecretStore(vault.Of(oldVault))
+	t.Cleanup(func() { _ = oldStore.Delete(ctx, gdb, id) })
+	require.NoError(t, oldStore.Write(ctx, gdb, org, "test_owner", owner, id, []byte("credential")))
+	oldRow := secretRow(t, id)
+
+	current, err := vault.NewLocal(newKey, oldKey)
+	require.NoError(t, err)
+	store := NewSecretStore(vault.Of(current))
+	result, err := store.ReencryptLocal(ctx, gdb)
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Reencrypted)
+	assert.NotEqual(t, oldRow.KeyID, secretRow(t, id).KeyID)
+
+	value, found, err := store.Read(ctx, gdb, id)
+	require.NoError(t, err)
+	assert.True(t, found)
+	assert.Equal(t, "credential", string(value))
+	withoutOld, err := vault.NewLocal(newKey)
+	require.NoError(t, err)
+	_, _, err = NewSecretStore(vault.Of(withoutOld)).Read(ctx, gdb, id)
+	assert.NoError(t, err)
 }
 
 // A ciphertext copied into another row must not open there.
