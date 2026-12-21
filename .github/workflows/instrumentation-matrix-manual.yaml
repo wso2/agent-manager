@@ -20,7 +20,7 @@ on:
         required: false
         default: 'all'
       include_heavy_tier:
-        description: 'Also run the heavy-tier subset against a built-from-source ACP stack (unavailable: the released amp-instrumentation sends the agent key only as x-amp-api-key, which the collector refuses)'
+        description: 'Also run the heavy-tier subset against a built-from-source ACP stack'
         type: boolean
         default: false
       include_record_mode:
@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       heavy_only:
-        description: 'Skip the emission matrix and run only the heavy tier (implies heavy; unavailable: the released amp-instrumentation sends the agent key only as x-amp-api-key, which the collector refuses)'
+        description: 'Skip the emission matrix and run only the heavy tier (implies heavy)'
         type: boolean
         default: false
       heavy_cell_id:
@@ -168,14 +168,6 @@ jobs:
       versions: ${{ steps.shards.outputs.versions }}
       count: ${{ steps.shards.outputs.count }}
     steps:
-      # The collector takes the agent key only as a bearer token, and every
-      # released amp-instrumentation the heavy subset pins sends it only as
-      # x-amp-api-key, so every cell would be refused at ingest. Remove this
-      # step once the pins name a release that sends the bearer token.
-      - name: Heavy tier unavailable
-        run: |
-          echo "::error::The heavy tier waits for an amp-instrumentation release that sends the agent key as a bearer token."
-          exit 1
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
