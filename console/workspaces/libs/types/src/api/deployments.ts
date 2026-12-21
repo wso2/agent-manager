@@ -23,7 +23,6 @@ import type { HealthChecks } from './agents';
 export interface UpdateAgentDeploySettingsRequest {
   /** Ignored: the settings apply to the default environment. */
   environmentName?: string;
-  enableAutoInstrumentation?: boolean;
   enableApiKeySecurity?: boolean;
   enableOAuthSecurity?: boolean;
   corsConfig?: CorsConfig;
@@ -85,7 +84,6 @@ export interface ConfigurationResponse {
   projectName: string;
   agentName: string;
   environment: string;
-  enableAutoInstrumentation?: boolean;
   enableApiKeySecurity?: boolean;
   enableOAuthSecurity?: boolean;
   corsConfig?: CorsConfig;

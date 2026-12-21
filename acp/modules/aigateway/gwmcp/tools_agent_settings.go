@@ -84,7 +84,7 @@ func agentRefSchema() map[string]any {
 func (t *Tools) registerAgentSettingsTools(reg Registrar) {
 	addTool(reg, toolDef{
 		Name: "get_agent_configurations",
-		Description: "Get an agent's gateway settings in the default environment: auto-instrumentation, API key or OAuth security on its endpoint, " +
+		Description: "Get an agent's gateway settings in the default environment: API key or OAuth security on its endpoint, " +
 			"CORS, and the response timeout. An agent with none stored gets the defaults.",
 		InputSchema: agentRefSchema(),
 	}, "", getAgentConfigurations(t), gwperm.AgentRead)
@@ -96,7 +96,7 @@ func (t *Tools) registerAgentSettingsTools(reg Registrar) {
 		InputSchema: createSchema(agentConfigProps(map[string]any{
 			"settings": map[string]any{
 				"type": "object",
-				"description": "Required. The settings to change: enableAutoInstrumentation (bool), " +
+				"description": "Required. The settings to change: " +
 					"enableApiKeySecurity (bool), enableOAuthSecurity (bool; not with API key security), " +
 					"oauthConfig {issuers, audiences, headerName, authHeaderPrefix, forwardToken}, corsConfig {allowOrigins, allowMethods, allowHeaders, exposeHeaders, maxAge, allowCredentials}, " +
 					"agentCardCorsConfig, resilienceTimeoutSeconds (int). Unknown fields are refused.",

@@ -19089,8 +19089,6 @@ components:
           type: string
         environment:
           type: string
-        enableAutoInstrumentation:
-          type: boolean
         enableApiKeySecurity:
           type: boolean
         enableOAuthSecurity:
@@ -20168,9 +20166,6 @@ components:
       type: object
       description: Deploy settings of the agent in the default environment.
       properties:
-        enableAutoInstrumentation:
-          type: boolean
-          description: Enable auto instrumentation for observability in this environment. Omit to keep the current value.
         enableApiKeySecurity:
           type: boolean
           description: Enable API key security for the agent endpoint in this environment. Omit to keep the current value.

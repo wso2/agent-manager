@@ -19,8 +19,6 @@ var _ MappedNullable = &UpdateAgentDeploySettingsRequest{}
 
 // UpdateAgentDeploySettingsRequest Deploy settings of the agent in the default environment.
 type UpdateAgentDeploySettingsRequest struct {
-	// Enable auto instrumentation for observability in this environment. Omit to keep the current value.
-	EnableAutoInstrumentation *bool `json:"enableAutoInstrumentation,omitempty"`
 	// Enable API key security for the agent endpoint in this environment. Omit to keep the current value.
 	EnableApiKeySecurity *bool                `json:"enableApiKeySecurity,omitempty"`
 	CorsConfig           *CORSConfig          `json:"corsConfig,omitempty"`
@@ -47,38 +45,6 @@ func NewUpdateAgentDeploySettingsRequest() *UpdateAgentDeploySettingsRequest {
 func NewUpdateAgentDeploySettingsRequestWithDefaults() *UpdateAgentDeploySettingsRequest {
 	this := UpdateAgentDeploySettingsRequest{}
 	return &this
-}
-
-// GetEnableAutoInstrumentation returns the EnableAutoInstrumentation field value if set, zero value otherwise.
-func (o *UpdateAgentDeploySettingsRequest) GetEnableAutoInstrumentation() bool {
-	if o == nil || IsNil(o.EnableAutoInstrumentation) {
-		var ret bool
-		return ret
-	}
-	return *o.EnableAutoInstrumentation
-}
-
-// GetEnableAutoInstrumentationOk returns a tuple with the EnableAutoInstrumentation field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *UpdateAgentDeploySettingsRequest) GetEnableAutoInstrumentationOk() (*bool, bool) {
-	if o == nil || IsNil(o.EnableAutoInstrumentation) {
-		return nil, false
-	}
-	return o.EnableAutoInstrumentation, true
-}
-
-// HasEnableAutoInstrumentation returns a boolean if a field has been set.
-func (o *UpdateAgentDeploySettingsRequest) HasEnableAutoInstrumentation() bool {
-	if o != nil && !IsNil(o.EnableAutoInstrumentation) {
-		return true
-	}
-
-	return false
-}
-
-// SetEnableAutoInstrumentation gets a reference to the given bool and assigns it to the EnableAutoInstrumentation field.
-func (o *UpdateAgentDeploySettingsRequest) SetEnableAutoInstrumentation(v bool) {
-	o.EnableAutoInstrumentation = &v
 }
 
 // GetEnableApiKeySecurity returns the EnableApiKeySecurity field value if set, zero value otherwise.
@@ -283,9 +249,6 @@ func (o UpdateAgentDeploySettingsRequest) MarshalJSON() ([]byte, error) {
 
 func (o UpdateAgentDeploySettingsRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.EnableAutoInstrumentation) {
-		toSerialize["enableAutoInstrumentation"] = o.EnableAutoInstrumentation
-	}
 	if !IsNil(o.EnableApiKeySecurity) {
 		toSerialize["enableApiKeySecurity"] = o.EnableApiKeySecurity
 	}

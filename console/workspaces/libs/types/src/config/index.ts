@@ -140,13 +140,6 @@ export interface AppConfig {
     termsOfUseUrl?: string;
     supportUrl?: string;
   };
-  /** Documentation deep-link paths for ACP instrumentation, appended to docsUrl. */
-  instrumentationDocLinks?: {
-    /** Path to the manual instrumentation contract section. */
-    manualInstrumentation?: string;
-    /** Path to the ACP instrumentation version mapping section. */
-    versionMapping?: string;
-  };
   /** Feature flags, read through @agent-management-platform/feature-management. */
   featureFlags?: Partial<FeatureFlags>;
 }

@@ -57,7 +57,7 @@ func agentServerDoc() map[string]any {
 func settingsServer() map[string]any {
 	return map[string]any{
 		"agentName": "triage-bot", "projectName": "triage", "environment": "development",
-		"enableApiKeySecurity": true, "enableAutoInstrumentation": false,
+		"enableApiKeySecurity":     true,
 		"resilienceTimeoutSeconds": 60,
 		"corsConfig":               map[string]any{"enabled": true, "allowOrigin": []any{"https://app.example"}},
 	}
@@ -66,10 +66,14 @@ func settingsServer() map[string]any {
 func modelCfg(name, uid, provider string) map[string]any {
 	return map[string]any{
 		"apiVersion": v1, "kind": "AgentModelConfig",
-		"metadata": map[string]any{"name": name, "uid": uid, "creationTimestamp": ts,
-			"annotations": map[string]any{apply.AnnotationProject: "triage", apply.AnnotationAgent: "triage-bot"}},
-		"spec": map[string]any{"provider": provider, "description": name + " model",
-			"environmentVariables": []any{map[string]any{"key": "url", "name": strings.ToUpper(name) + "_URL"}}},
+		"metadata": map[string]any{
+			"name": name, "uid": uid, "creationTimestamp": ts,
+			"annotations": map[string]any{apply.AnnotationProject: "triage", apply.AnnotationAgent: "triage-bot"},
+		},
+		"spec": map[string]any{
+			"provider": provider, "description": name + " model",
+			"environmentVariables": []any{map[string]any{"key": "url", "name": strings.ToUpper(name) + "_URL"}},
+		},
 		"status": map[string]any{"url": "https://gw/" + name, "authInfo": map[string]any{"type": "api-key", "value": "gw-key"}},
 	}
 }
@@ -146,15 +150,19 @@ func TestAgentExport(t *testing.T) {
 			"agentType":    map[string]any{"type": "agent-api"},
 			"labels":       map[string]any{"team": "support"},
 			"settings": map[string]any{
-				"enableApiKeySecurity": true, "enableAutoInstrumentation": false,
+				"enableApiKeySecurity":     true,
 				"resilienceTimeoutSeconds": float64(60),
 				"corsConfig":               map[string]any{"enabled": true, "allowOrigin": []any{"https://app.example"}},
 			},
 			"modelConfigs": []any{
-				map[string]any{"metadata": map[string]any{"name": "fast"}, "spec": map[string]any{"provider": "openai-main", "description": "fast model",
-					"environmentVariables": []any{map[string]any{"key": "url", "name": "FAST_URL"}}}},
-				map[string]any{"metadata": map[string]any{"name": "smart"}, "spec": map[string]any{"provider": "openai-main", "description": "smart model",
-					"environmentVariables": []any{map[string]any{"key": "url", "name": "SMART_URL"}}}},
+				map[string]any{"metadata": map[string]any{"name": "fast"}, "spec": map[string]any{
+					"provider": "openai-main", "description": "fast model",
+					"environmentVariables": []any{map[string]any{"key": "url", "name": "FAST_URL"}},
+				}},
+				map[string]any{"metadata": map[string]any{"name": "smart"}, "spec": map[string]any{
+					"provider": "openai-main", "description": "smart model",
+					"environmentVariables": []any{map[string]any{"key": "url", "name": "SMART_URL"}},
+				}},
 			},
 			"mcpConfigs": []any{
 				map[string]any{"metadata": map[string]any{"name": "docs"}, "spec": map[string]any{"proxyName": "docs-mcp"}},
