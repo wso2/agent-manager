@@ -83,7 +83,7 @@ networks:
     internal: true
   # The runners' route out for judge calls: to an LLM provider's address or
   # to an AI Gateway proxy on ACP's machine. Nothing else is on this network.
-  # controller.judge_hosts in ../observability.yaml names the hosts a run may call;
-  # as a second layer, allow the runner out only to those hosts in this
-  # machine's firewall.
+  # controller.judge_hosts in ../observability.yaml names the hosts a run may
+  # call (OpenAI and Anthropic are listed); as a second layer, allow the
+  # runner out only to those hosts in this machine's firewall.
   observability-judge: {}

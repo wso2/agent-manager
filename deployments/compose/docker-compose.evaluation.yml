@@ -71,8 +71,8 @@ services:
 
   # Writes the runners' copy of the runner token into a volume only the
   # runners mount. It stays root's, the user the runner runs as. Runners may
-  # call judges only at the hosts in judge_hosts in observability.yaml: the
-  # bundled AI Gateway's, and an LLM provider's host added there.
+  # call judges only at the hosts judge_hosts in observability.yaml allows:
+  # the bundled AI Gateway, OpenAI and Anthropic, and any host added there.
   observability-init:
     volumes:
       - observability-runner-files:/out/runner
