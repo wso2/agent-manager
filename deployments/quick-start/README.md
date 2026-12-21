@@ -29,13 +29,22 @@ tar xzf choreo-ai-gateway-$VERSION.tar.gz
 cd choreo-ai-gateway-$VERSION
 cp .env.example .env
 mkdir -p secrets
+```
+
+With Colima, run these inside your home folder.
+
+Before you start the stack:
+
+- The ports listen on all network interfaces. If others can reach your machine, set your own password as `acp.admin_password` in `config.yaml` now.
+- The stack's Compose project is `acp`, the same as `make up` from a checkout. If this machine already has an ACP stack, add `COMPOSE_PROJECT_NAME=acp-quickstart` to `.env`, and stop the other stack, as both use the same ports. Without its own name, this one takes over the other's data, and `docker compose down -v` deletes it.
+
+Then start it:
+
+```bash
 docker compose up -d --wait
 ```
 
 The first start takes a few minutes while the images download.
-
-- With Colima, run these inside your home folder.
-- The ports listen on all network interfaces. If others can reach your machine, set your own password as `acp.admin_password` in `config.yaml` before the first start.
 
 ## 2. Sign in
 
