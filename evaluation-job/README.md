@@ -163,6 +163,9 @@ Judge calls don't use `HTTPS_PROXY`: the process that calls the judge starts wit
 `LOG_LEVEL` and the `EVALUATION_RUNNER_*` settings, so proxy variables never reach it. The calls to
 observability-controller use no proxy either.
 
+Judge calls follow no redirect: a judge address that answers with a redirect fails that item, so the
+key is sent to no other address.
+
 The `http` address above is for a runner beside the server on a private network. A runner on
 another machine needs an `https` address, or the token travels unencrypted.
 

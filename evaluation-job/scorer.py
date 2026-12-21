@@ -46,6 +46,7 @@ NAME_LIMIT = 256
 SOURCE_LIMIT = 256 * 1024
 TEXT_LIMIT = 10_000
 HEADER_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-")
+REDIRECTED = "the judge address answered with a redirect, and judge calls follow no redirect"
 
 # Characters dropped from returned text: controls, invisible format marks (zero-width, bidi, tags), line separators.
 _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
@@ -304,9 +305,22 @@ class Scorer:
         self.custom_code_off = custom_code_off
         self.sandbox = sandbox
         self.stop_at = time.monotonic() + seconds * 0.8
+        self.redirected = False
 
     def late(self) -> bool:
         return time.monotonic() > self.stop_at
+
+    def http_client(self, model: str) -> Any:
+        """An HTTP client for one judge call that follows no redirect and notes when it gets one."""
+        import anthropic
+        import openai
+
+        async def note(response: Any) -> None:
+            if response.is_redirect:
+                self.redirected = True
+
+        sdk: Any = anthropic if model.replace(":", "/").split("/", 1)[0].lower() == "anthropic" else openai
+        return sdk.DefaultAsyncHttpxClient(follow_redirects=False, event_hooks={"response": [note]})
 
     def judge_call(self, attempts: int) -> Callable[[str], dict]:
         """The library's settings for one judge call, with no SDK retries and a timeout that ends by the stop mark."""
@@ -318,7 +332,8 @@ class Scorer:
                 raise OutOfTime()
             found = LLMAsJudgeEvaluator._gateway_kwargs(model)
             timeout = min(float(self.cfg.judge_timeout_seconds), left / attempts)
-            return {**found, "client_args": {**found.get("client_args", {}), "max_retries": 0, "timeout": timeout}}
+            client = {"max_retries": 0, "timeout": timeout, "http_client": self.http_client(model)}
+            return {**found, "client_args": {**found.get("client_args", {}), **client}}
 
         return kwargs
 
@@ -361,12 +376,14 @@ class Scorer:
 
             def one_item(*args: Any) -> Any:
                 """Judges one item; what stops it is that item's error, so the items scored before it are kept."""
+                self.redirected = False
                 try:
-                    return evaluate(*args)
+                    result = evaluate(*args)
                 except OutOfTime:
-                    return EvalResult.skip(Failed(late))
+                    result = EvalResult.skip(Failed(late))
                 except Exception as e:
-                    return EvalResult.skip(Failed(f"{type(e).__name__}: {e}"))
+                    result = EvalResult.skip(Failed(f"{type(e).__name__}: {e}"))
+                return EvalResult.skip(Failed(REDIRECTED)) if self.redirected else result
 
             instance.evaluate = one_item  # type: ignore[method-assign]
         for trace_id, trace in traces:
