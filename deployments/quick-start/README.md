@@ -6,7 +6,7 @@ You end up with:
 
 - the console at http://localhost:9000
 - an AI Gateway on port 19080
-- one agent that calls a model through the gateway, with its cost tracked
+- one agent that calls a model through the gateway
 
 ## Before you start
 
@@ -69,8 +69,6 @@ The agent runs wherever you host it. Registering it gives it a place to get gate
 
 Run the copied command in your terminal. The model's reply comes back through the gateway.
 
-Then open the agent's **Cost** tab to see what the call cost.
-
 | Response | Meaning |
 | --- | --- |
 | `401` `Valid API key required` | The `API-Key` header is missing or wrong |
@@ -90,4 +88,3 @@ docker compose down -v   # delete everything, including users and data
 ## Next
 
 - [User guide](../../docs/user-guide.md): sign-in and users, `amctl` and MCP clients, Kubernetes
-- [AI cost management: budgets](../../docs/ai-cost-management.md): cap what agents spend
