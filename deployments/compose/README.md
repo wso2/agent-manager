@@ -135,6 +135,23 @@ With `idp.provider: oidc` the console signs in through the provider with the aut
 
 The console shows the pages the access token's `scope` allows, and the organization its `ouHandle` names. Users, groups, roles and profiles are administered in ThunderID, so with `idp.provider: oidc` their pages and routes are off, as are ThunderID agent identities: those work only with a ThunderID (`idp.provider: thunderid`): your own, set up with the clients `acp init thunder` writes, or the overlay below. ACP stops managing ThunderID agent identities once you switch an existing deployment from `thunderid` to `oidc`: deleting an agent afterwards leaves its identity and credential in ThunderID. Before you switch, revoke each such agent's credentials and check that each revocation succeeded, then delete the agents; deleting an agent removes its ThunderID identity only if ThunderID can be reached at that moment, and the agent is deleted even when it cannot. Otherwise, after you switch, remove any agent identities left in ThunderID yourself. Agent identities come from an identity provider an organization registers for them, in the console.
 
+#### amctl and MCP clients
+
+In `idp` mode, `amctl` and MCP clients discover the sign-in from the API's protected-resource metadata; [the user guide](../../docs/user-guide.md#connecting-amctl-and-mcp-clients) has the commands.
+
+```bash
+claude mcp add --transport http agent-manager http://localhost:9000/mcp \
+  --client-id am-mcp --callback-port 33418
+```
+
+`--client-id` and `--callback-port` are not free choices: they match the `am-mcp` OAuth client and the redirect URI in the ThunderID bootstrap files `acp init thunder` writes. Those files register nothing by themselves: apply them with ThunderID's setup (the overlay's `thunder-setup` does this) or register the client by hand before you sign in. With another identity provider, register a client with that id and redirect URI there.
+
+`amctl login` follows the same metadata, so it works with any OpenID Connect provider (Keycloak, Microsoft Entra ID, Okta and the like), not only ThunderID. It takes the first entry of `authorization_servers` as the issuer and looks for the provider's metadata first at the RFC 8414 location, which puts `/.well-known/oauth-authorization-server` between the host and the issuer's path (`https://idp.example.com/.well-known/oauth-authorization-server/realms/acp` for the issuer `https://idp.example.com/realms/acp`), then at the OpenID Connect location `<issuer>/.well-known/openid-configuration`. It uses a document only when its `issuer` is exactly the advertised issuer, so set `idp.issuer` to the value your provider puts in its metadata, trailing slash included.
+
+A plain-text `503 protected resource metadata not configured` from the metadata endpoint means `server.public_url` or the authorization server is not set; ACP's log says which.
+
+Permissions are scopes: `acp:<resource>:<action>` for the core's and `acp:<module>:<resource>:<action>` (or `acp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`.
+
 ### ThunderID for development and CI
 
 [`.github/compose/thunder.yml`](../../.github/compose/thunder.yml) adds ThunderID to the stack, as the e2e suites and the console's ThunderID sign-in need. It is CI's test infrastructure, kept outside this folder and the release bundle, with ThunderID's own configuration beside it in `.github/compose/thunder/`; the agent-identity module will bundle ThunderID later. From a source checkout, `make up THUNDER=1` (or `make dev-up THUNDER=1`) starts the stack with it, and `make thunder-restart` and `make thunder-reset` restart it or wipe its data. Without make, from this folder:
@@ -324,6 +341,31 @@ docker compose down        # keep data
 docker compose down -v     # delete all data, including the SQLite database
 make down / make reset     # the same, whatever COMPOSE_PROFILES says now
 ```
+
+## Rotate the encryption key
+
+Stored secrets are sealed with the encryption key, generated on the first start.
+
+1. Find where the key in use comes from. Environment variables on the `acp` container win over `config.yaml`, and a `_FILE` setting names a file that holds the value:
+   - **The key in use:** `ENCRYPTION_KEY` or `ENCRYPTION_KEY_FILE` if the container sets one; otherwise `encryption.key` or `encryption.key_file` in `config.yaml`; otherwise the generated key, shown by `docker compose exec acp acp secret show encryption-key` (this command shows only the generated key, never one you set).
+   - **Earlier keys:** `ENCRYPTION_KEY_PREVIOUS` or `ENCRYPTION_KEY_PREVIOUS_FILE` if the container sets one; otherwise `encryption.key_previous` or `encryption.key_previous_file` in `config.yaml`.
+
+   Generate a new key with `openssl rand -hex 32`, or in PowerShell 7 on Windows with `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLower()`.
+2. Put the new key where the key in use comes from (for the generated key, in `config.yaml`). Where the earlier keys come from, list the key that was in use first, then every key already listed there, comma-separated. With both in `config.yaml`:
+
+   ```yaml
+   encryption:
+     key: <new key>
+     key_previous: <key that was in use>,<keys already listed>
+   ```
+
+3. Restart ACP: `docker compose restart acp`, or `docker compose up -d acp` if you changed its environment, which a restart doesn't pick up.
+
+New secrets are sealed with the new key, and each existing one is resealed the next time it is updated. Keep the old keys in `encryption.key_previous`: a secret sealed with a key that is no longer listed can't be read.
+
+## Back up
+
+Stop ACP, and `observability-controller` if it runs, before copying their data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `acp`): the ACP database (SQLite, or your PostgreSQL or SQL Server), `acp-secrets` and the gateway's state, and your `config.yaml` and `secrets/` folder, keeping the copies as private as the originals. With the observability module, also back up `observability-data` and `observability-signing`, but not to the same place: observability-controller's own database, which alone holds the monitor runs, and its keys, one of which opens the judge keys stored in that database ([observability-controller's own database](../../docs/platform/observability.md#observability-controllers-own-database)).
 
 ## Files
 
