@@ -21,7 +21,7 @@ Each release is a product: the platform with a set of modules on by default. The
 
 Requirements:
 
-- Docker with Compose v2: Docker Engine on Linux, Docker Desktop or Colima on macOS, Docker Desktop on Windows.
+- Docker Engine 26.0 or later with Docker Compose v2.26.0 or later: Docker Engine on Linux, Docker Desktop or Colima on macOS, Docker Desktop on Windows. The bundled ClickHouse mounts a volume's `subpath`, which older Compose refuses (v2.24 and before) or ignores (v2.25), and Compose reads it even while observability is off. Check with `docker version` and `docker compose version`.
 - About 1 GB of free memory for the stack.
 - Free host ports 8080, 9000, 9243 and 19080, or change them in `.env`.
 
