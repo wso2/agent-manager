@@ -25,8 +25,10 @@ import type {
 import { routingProblem } from "../utils/routing";
 import {
   isLLMConfigDirty,
+  type LLMConfigDraft,
   type ResilienceDraft,
   type ResilienceErrors,
+  validateResilienceByEnv,
   validateResilienceDuration,
 } from "./llmConfigForm";
 
@@ -102,25 +104,20 @@ export function useLLMConfigDraft(
     setResilienceErrorsByEnv({});
   }, [config]);
 
-  const isDirty = useMemo(
-    () =>
-      isLLMConfigDirty(config, {
-        guardrailsByEnv,
-        resilienceByEnv,
-        envVarNames,
-        pendingProviderByEnv,
-        routingByEnv,
-        editedName,
-      }),
-    [
-    config,
-    envVarNames,
-    guardrailsByEnv,
-    resilienceByEnv,
-    pendingProviderByEnv,
-    routingByEnv,
-    editedName,
-  ]);
+  // The edits as the dirty check and the save read them.
+  const values: LLMConfigDraft = useMemo(
+    () => ({
+      guardrailsByEnv,
+      resilienceByEnv,
+      envVarNames,
+      pendingProviderByEnv,
+      routingByEnv,
+      editedName,
+    }),
+    [guardrailsByEnv, resilienceByEnv, envVarNames, pendingProviderByEnv, routingByEnv, editedName],
+  );
+
+  const isDirty = useMemo(() => isLLMConfigDirty(config, values), [config, values]);
 
   const handleAddGuardrail = useCallback(
     (guardrail: GuardrailSelection) => {
@@ -226,21 +223,48 @@ export function useLLMConfigDraft(
     [selectedEnvName],
   );
 
+  // Shows what is wrong with any environment's resilience fields; true when all are valid.
+  const validateAllResilience = useCallback(() => {
+    const { errors: nextResilienceErrors, hasError: hasResilienceError } =
+      validateResilienceByEnv(resilienceByEnv);
+    if (hasResilienceError) {
+      setResilienceErrorsByEnv(nextResilienceErrors);
+      return false;
+    }
+    return true;
+  }, [resilienceByEnv]);
+
+  // Drops the provider, routing and name edits (cancel).
+  const discardDraft = useCallback(() => {
+    setPendingProviderByEnv({});
+    setRoutingByEnv({});
+    setEditedName(null);
+  }, []);
+
+  // Clears what a save applied; a name typed while it was pending stays a draft.
+  const markSaved = useCallback((submittedName: string | null) => {
+    setPendingProviderByEnv({});
+    setRoutingByEnv({});
+    setEditedName((current) => (current === submittedName ? null : current));
+  }, []);
+
   return {
     guardrailsByEnv,
     resilienceByEnv,
     resilienceErrorsByEnv,
-    setResilienceErrorsByEnv,
     envVarNames,
     setEnvVarNames,
     pendingProviderByEnv,
-    setPendingProviderByEnv,
     routingByEnv,
     setRoutingByEnv,
     editedName,
     setEditedName,
+    values,
     routingInvalid,
     isDirty,
+    validateAllResilience,
+    discardDraft,
+    markSaved,
     handleAddGuardrail,
     handleEditGuardrail,
     handleRemoveGuardrail,
@@ -251,3 +275,5 @@ export function useLLMConfigDraft(
     handleSelectProvider,
   };
 }
+
+export type LLMConfigDraftState = ReturnType<typeof useLLMConfigDraft>;

@@ -54,10 +54,7 @@ import { LLMProxyAPIKeysSection } from "./Configure/subComponents/LLMProxyAPIKey
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { CONFIGURE_TAB_PARAM } from "./configureTabs";
 import { ConfigNameSection } from "./Configure/subComponents/ConfigNameSection";
-import {
-  buildConfigUpdateBody,
-  validateResilienceByEnv,
-} from "./ViewLLMProvider/llmConfigForm";
+import { buildConfigUpdateBody } from "./ViewLLMProvider/llmConfigForm";
 import { useLLMConfigDraft } from "./ViewLLMProvider/useLLMConfigDraft";
 import { useLLMProviderOptions } from "./ViewLLMProvider/useLLMProviderOptions";
 import { LLMIntegrationGuide } from "./ViewLLMProvider/LLMIntegrationGuide";
@@ -150,30 +147,19 @@ export const ViewLLMProviderComponent: React.FC = () => {
     [environments, selectedEnvIndex],
   );
 
+  const draft = useLLMConfigDraft(config, selectedEnvName);
   const {
-    guardrailsByEnv,
-    resilienceByEnv,
-    resilienceErrorsByEnv,
-    setResilienceErrorsByEnv,
     envVarNames,
-    setEnvVarNames,
     pendingProviderByEnv,
-    setPendingProviderByEnv,
     routingByEnv,
-    setRoutingByEnv,
     editedName,
     setEditedName,
+    values,
     routingInvalid,
     isDirty,
-    handleAddGuardrail,
-    handleEditGuardrail,
-    handleRemoveGuardrail,
-    handleResilienceTimeoutChange,
-    handleResilienceIdleTimeoutChange,
-    handleResilienceTimeoutBlur,
-    handleResilienceIdleTimeoutBlur,
-    handleSelectProvider,
-  } = useLLMConfigDraft(config, selectedEnvName);
+    validateAllResilience,
+    markSaved,
+  } = draft;
 
   const envMapping = useMemo(
     () => config?.envMappings?.[selectedEnvName],
@@ -207,7 +193,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
     providerConfig,
     pendingProviderByEnv,
     routingByEnv,
-    guardrailsByEnv,
+    guardrailsByEnv: draft.guardrailsByEnv,
     routedDrawerFor,
   });
 
@@ -221,12 +207,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
     if (!orgId || !projectId || !agentId || !configId || !config) return;
 
     // Validate all environments' resilience fields before saving, not just the visible tab.
-    const { errors: nextResilienceErrors, hasError: hasResilienceError } =
-      validateResilienceByEnv(resilienceByEnv);
-    if (hasResilienceError) {
-      setResilienceErrorsByEnv(nextResilienceErrors);
-      return;
-    }
+    if (!validateAllResilience()) return;
     // The routing section shows what is wrong.
     if (routingInvalid) return;
 
@@ -240,26 +221,10 @@ export const ViewLLMProviderComponent: React.FC = () => {
           agentName: agentId,
           configId,
         },
-        body: buildConfigUpdateBody(
-          config,
-          environments,
-          {
-            guardrailsByEnv,
-            resilienceByEnv,
-            envVarNames,
-            pendingProviderByEnv,
-            routingByEnv,
-            editedName,
-          },
-          providers,
-        ),
+        body: buildConfigUpdateBody(config, environments, values, providers),
       },
       {
-        onSuccess: () => {
-          setPendingProviderByEnv({});
-          setRoutingByEnv({});
-          setEditedName((current) => (current === submittedName ? null : current));
-        },
+        onSuccess: () => markSaved(submittedName),
       },
     );
   }, [
@@ -268,20 +233,14 @@ export const ViewLLMProviderComponent: React.FC = () => {
     agentId,
     configId,
     config,
-    guardrailsByEnv,
-    resilienceByEnv,
-    envVarNames,
-    pendingProviderByEnv,
-    routingByEnv,
+    validateAllResilience,
     routingInvalid,
     editedName,
+    values,
     providers,
     environments,
     updateConfig,
-    setResilienceErrorsByEnv,
-    setPendingProviderByEnv,
-    setRoutingByEnv,
-    setEditedName,
+    markSaved,
   ]);
 
   if (isLoading) {
@@ -424,9 +383,9 @@ export const ViewLLMProviderComponent: React.FC = () => {
             providers={providers}
             providerDrawerOpen={providerDrawerOpen}
             setProviderDrawerOpen={setProviderDrawerOpen}
-            handleSelectProvider={handleSelectProvider}
+            handleSelectProvider={draft.handleSelectProvider}
             effectiveRouting={effectiveRouting}
-            setRoutingByEnv={setRoutingByEnv}
+            setRoutingByEnv={draft.setRoutingByEnv}
             routingPrimary={routingPrimary}
             routedDrawerFor={routedDrawerFor}
             setRoutedDrawerFor={setRoutedDrawerFor}
@@ -451,7 +410,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
             providers={providers}
             guardrailDisplayNames={guardrailDisplayNames}
             effectiveRouting={effectiveRouting}
-            setRoutingByEnv={setRoutingByEnv}
+            setRoutingByEnv={draft.setRoutingByEnv}
             routingPrimary={routingPrimary}
             addProviderCandidates={addProviderCandidates}
             setProviderDrawerOpen={setProviderDrawerOpen}
@@ -467,7 +426,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
               templateNames={(template) => templateMap.get(template ?? "")?.displayName}
               value={effectiveRouting}
               onChange={(next) =>
-                setRoutingByEnv((prev) => ({ ...prev, [selectedEnvName]: next }))
+                draft.setRoutingByEnv((prev) => ({ ...prev, [selectedEnvName]: next }))
               }
               disabled={updateConfig.isPending}
             />
@@ -486,23 +445,23 @@ export const ViewLLMProviderComponent: React.FC = () => {
             canWrite={canWrite}
             selectedProviderUuid={selectedProviderUuid}
             guardrails={guardrails}
-            handleAddGuardrail={handleAddGuardrail}
-            handleEditGuardrail={handleEditGuardrail}
-            handleRemoveGuardrail={handleRemoveGuardrail}
+            handleAddGuardrail={draft.handleAddGuardrail}
+            handleEditGuardrail={draft.handleEditGuardrail}
+            handleRemoveGuardrail={draft.handleRemoveGuardrail}
             orgGuardrails={orgGuardrails}
           />
 
           {canWrite && (
           <Stack spacing={1}>
             <ResilienceTimeoutFields
-              requestTimeout={resilienceByEnv[selectedEnvName]?.timeout ?? ""}
-              onRequestTimeoutChange={handleResilienceTimeoutChange}
-              onRequestTimeoutBlur={handleResilienceTimeoutBlur}
-              requestTimeoutError={resilienceErrorsByEnv[selectedEnvName]?.timeout}
-              idleTimeout={resilienceByEnv[selectedEnvName]?.idleTimeout ?? ""}
-              onIdleTimeoutChange={handleResilienceIdleTimeoutChange}
-              onIdleTimeoutBlur={handleResilienceIdleTimeoutBlur}
-              idleTimeoutError={resilienceErrorsByEnv[selectedEnvName]?.idleTimeout}
+              requestTimeout={draft.resilienceByEnv[selectedEnvName]?.timeout ?? ""}
+              onRequestTimeoutChange={draft.handleResilienceTimeoutChange}
+              onRequestTimeoutBlur={draft.handleResilienceTimeoutBlur}
+              requestTimeoutError={draft.resilienceErrorsByEnv[selectedEnvName]?.timeout}
+              idleTimeout={draft.resilienceByEnv[selectedEnvName]?.idleTimeout ?? ""}
+              onIdleTimeoutChange={draft.handleResilienceIdleTimeoutChange}
+              onIdleTimeoutBlur={draft.handleResilienceIdleTimeoutBlur}
+              idleTimeoutError={draft.resilienceErrorsByEnv[selectedEnvName]?.idleTimeout}
             />
           </Stack>
           )}
@@ -513,9 +472,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
                 variant="outlined"
                 size="small"
                 onClick={() => {
-                  setPendingProviderByEnv({});
-                  setRoutingByEnv({});
-                  setEditedName(null);
+                  draft.discardDraft();
                   allowNavigation(() => navigate(backHref));
                 }}
               >
@@ -558,7 +515,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
         authInfoByEnv={authInfoByEnv}
         selectedEnvName={selectedEnvName}
         envVarNames={envVarNames}
-        setEnvVarNames={setEnvVarNames}
+        setEnvVarNames={draft.setEnvVarNames}
         snippetTab={snippetTab}
         setSnippetTab={setSnippetTab}
         panelOpen={panelOpen}
