@@ -173,6 +173,22 @@ export const overviewPlugin: PluginManifest = {
         orgNav.projects.children.edit.path,
       ],
     },
+    {
+      // Inside a project, Home is the project's overview, not the org's home page:
+      // it replaces the org item above (same label).
+      type: "nav-item",
+      id: "project-home-nav",
+      level: "project",
+      section: "main",
+      order: 5,
+      label: "Home",
+      icon: House,
+      route: {
+        path: orgNav.projects.path,
+        wildPath: orgNav.projects.path,
+      },
+      activePaths: [orgNav.projects.children.edit.path],
+    },
     ...comingSoonContributions,
     {
       type: "agent-tab",

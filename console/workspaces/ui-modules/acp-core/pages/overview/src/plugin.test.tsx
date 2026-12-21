@@ -40,6 +40,17 @@ describe("overviewPlugin", () => {
     expect(await load(id)).toBe(page);
   });
 
+  it("points Home at the project overview inside a project", () => {
+    expect(byId["project-home-nav"]).toMatchObject<Partial<PluginNavItemContribution>>({
+      type: "nav-item",
+      level: "project",
+      section: "main",
+      // Same label as the org item, so it replaces it inside a project.
+      label: (byId["home-nav"] as PluginNavItemContribution).label,
+      route: { path: "/org/:orgId/project/:projectId", wildPath: "/org/:orgId/project/:projectId" },
+    });
+  });
+
   it("puts Analytics behind a coming-soon page with a divider before its menu item", async () => {
     expect(byId["analytics-nav"]).toMatchObject<Partial<PluginNavItemContribution>>({
       type: "nav-item",
