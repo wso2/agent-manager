@@ -19,27 +19,12 @@
 import React, { useCallback, useId, useMemo, useState } from "react";
 import { PageLayout } from "@agent-management-platform/views";
 import {
-  ResilienceTimeoutFields,
   useOrgEnvironmentsState,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
-import {
-  Alert,
-  Button,
-  FormControl,
-  MenuItem,
-  Select,
-  Skeleton,
-  Stack,
-  Typography,
-} from "@wso2/oxygen-ui";
+import { Alert, Button, Skeleton, Stack } from "@wso2/oxygen-ui";
 import { AlertTriangle, BookOpen } from "@wso2/oxygen-ui-icons-react";
-import {
-  generatePath,
-  useLocation,
-  useNavigate,
-  useParams,
-} from "react-router-dom";
+import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import {
   useGetAgent,
@@ -58,6 +43,8 @@ import { useLLMProviderOptions } from "./ViewLLMProvider/useLLMProviderOptions";
 import { LLMIntegrationGuide } from "./ViewLLMProvider/LLMIntegrationGuide";
 import { LLMProviderSection } from "./ViewLLMProvider/LLMProviderSection";
 import { GuardrailsSection } from "./ViewLLMProvider/GuardrailsSection";
+import { EnvironmentSelect } from "./ViewLLMProvider/EnvironmentSelect";
+import { ResilienceSection } from "./ViewLLMProvider/ResilienceSection";
 
 export const ViewLLMProviderComponent: React.FC = () => {
   const { orgId, projectId, agentId, configId } = useParams<{
@@ -335,29 +322,13 @@ export const ViewLLMProviderComponent: React.FC = () => {
           )}
 
           {environments.length > 1 && (
-            <Stack direction="row" spacing={2} alignItems="center" justifyContent="flex-end">
-              <Typography
-                id={environmentSelectLabelId}
-                variant="body2"
-                color="text.secondary"
-              >
-                Environment
-              </Typography>
-              <FormControl size="small" sx={{ minWidth: 260 }}>
-                <Select
-                  id={environmentSelectId}
-                  labelId={environmentSelectLabelId}
-                  value={selectedEnvIndex}
-                  onChange={(event) => setSelectedEnvIndex(Number(event.target.value))}
-                >
-                  {environments.map((env, idx) => (
-                    <MenuItem key={env.name} value={idx}>
-                      {env.displayName ?? env.name}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Stack>
+            <EnvironmentSelect
+              environments={environments}
+              selectedEnvIndex={selectedEnvIndex}
+              setSelectedEnvIndex={setSelectedEnvIndex}
+              environmentSelectId={environmentSelectId}
+              environmentSelectLabelId={environmentSelectLabelId}
+            />
           )}
 
 
@@ -389,18 +360,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
           />
 
           {canWrite && (
-          <Stack spacing={1}>
-            <ResilienceTimeoutFields
-              requestTimeout={draft.resilienceByEnv[selectedEnvName]?.timeout ?? ""}
-              onRequestTimeoutChange={draft.handleResilienceTimeoutChange}
-              onRequestTimeoutBlur={draft.handleResilienceTimeoutBlur}
-              requestTimeoutError={draft.resilienceErrorsByEnv[selectedEnvName]?.timeout}
-              idleTimeout={draft.resilienceByEnv[selectedEnvName]?.idleTimeout ?? ""}
-              onIdleTimeoutChange={draft.handleResilienceIdleTimeoutChange}
-              onIdleTimeoutBlur={draft.handleResilienceIdleTimeoutBlur}
-              idleTimeoutError={draft.resilienceErrorsByEnv[selectedEnvName]?.idleTimeout}
-            />
-          </Stack>
+            <ResilienceSection draft={draft} selectedEnvName={selectedEnvName} />
           )}
 
           {canWrite && isDirty && (
