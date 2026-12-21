@@ -227,6 +227,20 @@ describe("ProjectListing", () => {
     expect(hoisted.pageArgs.at(-1)?.[1]).toEqual({ limit: 12, offset: 12, search: "" });
   });
 
+  it("goes back to the first page when the page size changes", () => {
+    hoisted.projects = {
+      data: { ...twoProjects.data, pagination: { total: 30, limit: 12, offset: 0 } },
+      isPending: false,
+    };
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.click(screen.getByRole("option", { name: "24" }));
+
+    expect(hoisted.pageArgs.at(-1)?.[1]).toEqual({ limit: 24, offset: 0, search: "" });
+  });
+
   it("shows no paginator when every project fits on one page", () => {
     renderPage();
 

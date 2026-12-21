@@ -9462,6 +9462,9 @@ type ListAgentsParams struct {
 	// Project Project handle. Omit it to list every project's agents.
 	Project *string `form:"project,omitempty" json:"project,omitempty"`
 
+	// Search Keep only the agents whose name, display name or a label (as key:value) contains this text, ignoring case. Applied before limit and offset, so pagination.total counts the matches.
+	Search *string `form:"search,omitempty" json:"search,omitempty"`
+
 	// Limit Maximum number of results to return
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
@@ -10494,6 +10497,9 @@ type GetModelPricesParamsSort string
 
 // ListProjectsParams defines parameters for ListProjects.
 type ListProjectsParams struct {
+	// Search Keep only the projects whose name or display name contains this text, ignoring case. Applied before limit and offset, so pagination.total counts the matches.
+	Search *string `form:"search,omitempty" json:"search,omitempty"`
+
 	// Limit Maximum number of results to return
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
