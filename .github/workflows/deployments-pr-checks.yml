@@ -346,8 +346,8 @@ jobs:
       # runner with no published port and no fixed name, so it scales; the
       # runner port published by nothing; the runner token's volume mounted
       # by the runner, read-only, and by init alone; a network only the
-      # runner and observability-controller share; and judge calls through
-      # the AI Gateway on one machine, or a route out in hybrid mode.
+      # runner and observability-controller share; and a judge network with
+      # a route out, which on one machine holds the AI Gateway too.
       - name: Check the evaluation overlays
         working-directory: deployments/compose
         run: |
@@ -383,11 +383,11 @@ jobs:
             test "$(jq -r '.networks["observability-evaluation"].internal' <<<"$cfg")" = true
             test "$(runner '.networks | keys | join(",")')" = observability-evaluation,observability-judge
           done
-          # On one machine judge calls reach the AI Gateway alone, on an
-          # internal network; in hybrid mode the runner has a route out.
+          # On one machine the judge network holds the runner and the AI
+          # Gateway alone; in both modes it has a route out.
           test "$(jq -r '[.services | to_entries[] | select(.value.networks | has("observability-judge")) | .key] | sort | join(",")' <<<"$main")" = \
             evaluation-runner,gateway-runtime
-          test "$(jq -r '.networks["observability-judge"].internal' <<<"$main")" = true
+          test "$(jq -r '.networks["observability-judge"].internal // false' <<<"$main")" = false
           test "$(jq -r '[.services | to_entries[] | select(.value.networks | has("observability-judge")) | .key] | join(",")' <<<"$hybrid")" = evaluation-runner
           test "$(jq -r '.networks["observability-judge"].internal // false' <<<"$hybrid")" = false
           # The same runner in both, but for its profile.

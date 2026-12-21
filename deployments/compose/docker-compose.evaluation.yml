@@ -71,11 +71,9 @@ services:
 
   # Writes the runners' copy of the runner token into a volume only the
   # runners mount. It stays root's, the user the runner runs as. Runners may
-  # call judges only at the AI Gateway's host below; a proxy with a virtual
-  # host of its own needs that host added here.
+  # call judges only at the hosts in judge_hosts in observability.yaml: the
+  # bundled AI Gateway's, and an LLM provider's host added there.
   observability-init:
-    environment:
-      MODULE_OBSERVABILITY_CONTROLLER_JUDGE_HOSTS: ${GATEWAY_HOST:-default-default.gateway.localhost}:19080
     volumes:
       - observability-runner-files:/out/runner
 
@@ -83,10 +81,10 @@ services:
   observability-controller:
     networks: [observability-evaluation]
 
-  # The runner's way out to the judge LLM: the AI Gateway, which holds the
-  # provider's key and reaches the provider. Here too the gateway answers to
-  # its virtual host, as on the acp network, so a judge connection names an
-  # LLM proxy by the address the console shows for it,
+  # The runner's way to an AI Gateway proxy, which holds the provider's key
+  # and reaches the provider. Here too the gateway answers to its virtual
+  # host, as on the acp network, so a judge connection names an LLM proxy by
+  # the address the console shows for it,
   # http://${GATEWAY_HOST:-default-default.gateway.localhost}:19080/<proxy context>
   # (port 19080 inside the network), with the proxy's API key as the judge
   # key. A proxy with a virtual host of its own needs that host instead.
@@ -103,8 +101,7 @@ networks:
   # Internal: no route out, and nothing else on it.
   observability-evaluation:
     internal: true
-  # The runners and the AI Gateway only, for judge calls. Internal, so a
-  # runner reaches no other container and not the internet; the gateway is
-  # also on the acp network and makes the call out.
-  observability-judge:
-    internal: true
+  # The runners and the AI Gateway only, for judge calls: an AI Gateway proxy
+  # or an LLM provider's own address. It has a route out, so a runner reaches
+  # a provider; judge_hosts decides which hosts a run may call.
+  observability-judge: {}

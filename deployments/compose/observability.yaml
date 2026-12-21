@@ -37,11 +37,13 @@ controller:
   #key_manager_audience: urn:wso2:acp
 
   # Evaluation: the hosts LLM judges may be called at, each host:port as the
-  # judge connection names it, comma separated: the AI Gateway's host as this
-  # data plane reaches it. Unset, every LLM judge fails; code evaluators
-  # still run. On one machine, docker-compose.evaluation.yml sets the bundled
-  # gateway.
-  #judge_hosts: gateway.example.com:443
+  # judge connection names it, comma separated: an LLM provider's host
+  # (api.openai.com:443, api.anthropic.com:443) or an AI Gateway proxy's
+  # host as this data plane reaches it. Unset, every LLM judge fails; code
+  # evaluators still run. The value below is the bundled AI Gateway on one
+  # machine (change it with GATEWAY_HOST); in hybrid mode, name the AI
+  # Gateway's host on ACP's machine instead.
+  judge_hosts: default-default.gateway.localhost:19080
 
   # observability-controller's own database: its copy of the evaluation settings,
   # when each monitor runs next, and the runs. A SQLite file in a volume only
