@@ -5,6 +5,7 @@
 mocks?/
 /repomocks/
 ^wiring/
+^internal/cli/cli.go$
 ^tests/
 ^cmd/
 /schema/cmd/
