@@ -20,7 +20,7 @@ Five surfaces are covered, and the `surface` field on every record says which on
 | Surface | What it covers | Actor |
 |---|---|---|
 | `api` | The authenticated REST API | The token subject |
-| `mcp` | MCP tool invocations | The token subject; `details.tool` names the tool |
+| `mcp` | MCP tool invocations | The token subject; `details.tool` names the tool on the tool's own record, which a successful call whose service recorded the action does not keep (see below) |
 | `internal` | The gateway-facing internal server (no JWT, `api-key` header) | The gateway |
 | `system` | Reconcilers and schedulers, plus startup posture | `system:<component>`, with `onBehalfOf` when a user requested the work earlier |
 | `publisher` | The evaluation job publishing monitor scores | The `amp-publisher-*` audience |
@@ -30,7 +30,7 @@ When a semantic event with the route's own action describes a successful request
 ### Which routes and tools
 
 - **Every non-GET route.** A test (`api/audit_coverage_test.go`) fails the build if a mutating route is not audited, so this cannot drift.
-- **Every MCP tool that changes state.** `addTool` requires an `audit.Action` alongside its permissions and panics without one, so a new mutating tool cannot ship unattributed — the same registration-time guarantee the route registrar gives REST. The tool's record carries only `tool`, so when the service it calls already recorded the same action during that call, with the resource named, a successful call writes no second record; a failed call always writes one. Each call is checked on its own, even when several share one HTTP request. Read-only tools declare a read action and are not recorded.
+- **Every MCP tool that changes state.** `addTool` requires an `audit.Action` alongside its permissions and panics without one, so a new mutating tool cannot ship unattributed — the same registration-time guarantee the route registrar gives REST. The tool's record carries only `tool`, so when the service it calls already recorded the same action during that call, with the resource named, a successful call writes no second record; a failed call always writes one. The service's record has no `tool` key, so find a successful call by `surface` `mcp` and its action rather than by `details.tool`. Each call is checked on its own, even when several share one HTTP request. Read-only tools declare a read action and are not recorded.
 - **Reads only when they disclose credentials or security configuration** — API-key listings, git secrets, gateway tokens, role assignments, identity-provider configuration. Auditing every GET would multiply volume several-fold for little forensic gain.
 - One documented exemption: `POST /orgs/{orgName}/utils/generate-name`, which suggests a name and persists nothing.
 
