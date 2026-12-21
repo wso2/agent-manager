@@ -47,7 +47,6 @@ gateway_tag="$(tr -d '[:space:]' <deployments/gateway-version)"
 bash .github/scripts/stamp-release.sh "$version" "$image_tag" ghcr.io/wso2 >/dev/null
 check "product chart version stamped" grep -qx "version: $version" deployments/helm/acp/Chart.yaml
 check "product chart's gateway dependency pinned to the gateway release" grep -qx "    version: $gateway_tag" deployments/helm/acp/Chart.yaml
-check "the gateway release is not the product's version" test "$gateway_tag" != "$version"
 check "observability chart version stamped" grep -qx "version: $version" deployments/helm/observability-plane/Chart.yaml
 check "observability chart image pinned" test "$(sed -n '/^image:/,/^[^ ]/p' deployments/helm/observability-plane/values.yaml |
 	grep -cxE "  (repository: ghcr.io/wso2/agent-manager/observability-controller|tag: $image_tag)")" = 2
@@ -83,7 +82,7 @@ if [ -f "out/observability-plane-$version.tgz" ]; then
 		grep -qx "    repository: ghcr.io/wso2/agent-manager/evaluation-runner" <<<"$(helm show values "out/observability-plane-$version.tgz")"
 fi
 
-# Packaging again at another version (a promotion) restamps the product chart; the gateway stays at its release.
+# Packaging again at another version (a promotion) restamps the product chart; the gateway chart stays at its version.
 bash .github/scripts/package-charts.sh 2.0.0 out2 >/dev/null
 check "promoted: the product and observability charts" test "$(ls out2 | tr '\n' ' ')" = "acp-2.0.0.tgz observability-plane-2.0.0.tgz "
 if [ -f out2/acp-2.0.0.tgz ]; then

@@ -78,7 +78,7 @@ jobs:
             # Only a release the chart and both images have.
             latest="$(comm -12 <(tags ai-gateway-controller | sort) <(tags ai-gateway-runtime | sort) | comm -12 - <(tags helm-charts/ai-gateway | sort) | newest_of)"
           fi
-          [ -n "$latest" ] || { echo "::error::no gateway release found on ghcr.io"; exit 1; }
+          [ -n "$latest" ] || { echo "::error::no gateway tag found on ghcr.io"; exit 1; }
           newer=no
           if [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | newest_of)" = "$latest" ]; then
             newer=yes
@@ -110,7 +110,7 @@ jobs:
             --title "Move the AI Gateway to ${LATEST}" \
             --body "$(cat <<EOF
           ## Purpose
-          A newer AI Gateway release is on ghcr.io: \`${LATEST}\` (this branch runs \`${CURRENT}\`).
+          A newer AI Gateway image is on ghcr.io: \`${LATEST}\` (this branch runs \`${CURRENT}\`).
 
           ## Approach
           Moves every file that runs the gateway to \`${LATEST}\` (\`.github/scripts/stamp-gateway-version.sh\`). Before merging, read what changed in the gateway between the two tags (api-platform's release notes, and the gateway's config schema at \`${LATEST}\`) and adapt in this pull request:

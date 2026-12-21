@@ -31,7 +31,7 @@ set -euo pipefail
 source "$(dirname "$0")/gateway-version-files.sh"
 tag="${1:-$(tr -d '[:space:]' <"$GATEWAY_VERSION_FILE")}"
 tag="${tag#v}"
-[[ "$tag" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || { echo "not a release version: '$tag'" >&2; exit 2; }
+[[ "$tag" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || { echo "not an image tag: '$tag'" >&2; exit 2; }
 
 printf '%s\n' "$tag" >"$GATEWAY_VERSION_FILE"
 for f in "${GATEWAY_TAG_FILES[@]}"; do

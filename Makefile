@@ -143,8 +143,8 @@ reset-core:
 smoke:
 	@$(STACK_DIR)/scripts/smoke.sh acp
 
-# The product chart bundles the published ai-gateway chart, at the version
-# deployments/gateway-version pins: fetch it and write Chart.lock.
+# The product chart bundles the published gateway chart, at the version
+# Chart.yaml pins: fetch it and write Chart.lock.
 helm-deps:
 	helm dependency update deployments/helm/acp
 
