@@ -32,7 +32,7 @@ across 3.11–3.13.)
 
 ```bash
 # one cell (cassette replay — no real API key needed)
-nox -s emission -- --cell-id=traceloop-0.61.0-langchain-0.3.27-py3.11
+nox -s emission -- --cell-id=traceloop-0.64.1-langchain-0.3.27-py3.11
 
 # all cells for one framework
 nox -s emission -k langchain

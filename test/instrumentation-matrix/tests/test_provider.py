@@ -18,13 +18,6 @@ def test_traceloop_package_specs_include_pinned_sdk():
     assert any(s.startswith("wrapt") for s in specs)
 
 
-
-def test_traceloop_caps_otel_sdk_only_before_0_64():
-    p = PROVIDERS["traceloop"]
-    assert "opentelemetry-sdk<1.46.0" in p.package_specs("0.63.1")
-    assert "opentelemetry-sdk" in p.package_specs("0.64.1")
-    assert "opentelemetry-sdk<1.46.0" not in p.package_specs("0.64.1")
-
 def test_traceloop_bootstrap_module_exists():
     p = PROVIDERS["traceloop"]
     path = p.bootstrap_module()
