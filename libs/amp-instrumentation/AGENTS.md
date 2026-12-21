@@ -56,8 +56,8 @@ Tests use **pytest** with `conftest.py` fixtures (`clean_environment`, `mock_tra
 
 ## Pinned-version gotchas
 
-- **`traceloop-sdk==0.63.0`** is pinned exactly — bumping it is a deliberate release, not a casual change.
-- **`wrapt<2.0.0`** is required: wrapt 2.x dropped the `module=` kwarg still used by `opentelemetry-instrumentation-*` 0.61.0.
+- **`traceloop-sdk==0.64.1`** is pinned exactly — bumping it is a deliberate release, not a casual change.
+- **`wrapt<2.0.0`** stays until the instrumentation matrix covers wrapt 2.x: wrapt 2.x dropped the `module=` kwarg that older `opentelemetry-instrumentation-*` releases passed.
 - A `sitecustomize.py` in the app's own working dir will shadow the bootstrap one (a warning is printed) — don't ship one in instrumented apps.
 - `init_otel()` reads `AMP_OTEL_ENDPOINT` / `AMP_AGENT_API_KEY` at call time, not import time.
 

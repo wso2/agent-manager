@@ -17,16 +17,17 @@ maintainers = [
 dependencies = [
     # Distrust the compromised emSign CA hierarchy in standalone installations.
     "certifi>=2026.10.19",
-    "traceloop-sdk==0.63.0",
-     # Pin wrapt below 2.0: wrapt 2.x removed the `module=` kwarg on
-    # wrap_function_wrapper that the opentelemetry-instrumentation-* packages
-    # bundled with traceloop-sdk 0.63.0 still call.
+    "traceloop-sdk==0.64.1",
+    # Pin wrapt below 2.0: wrapt 2.x removed the `module=` kwarg on
+    # wrap_function_wrapper. The opentelemetry-instrumentation-* packages
+    # bundled with traceloop-sdk 0.64.1 no longer pass it, but the
+    # instrumentation matrix has not covered wrapt 2.x yet.
     "wrapt<2.0.0",
     "httpx>=0.25.0",
-    # Imported directly by amp_instrumentation.otel.init_otel. Capped below
-    # 1.46.0, which removed opentelemetry.sdk._logs.export.LogExporter:
-    # traceloop-sdk 0.63.0 imports it and does not cap the SDK itself.
-    "opentelemetry-sdk<1.46.0",
+    # Imported directly by amp_instrumentation.otel.init_otel. Left unconstrained
+    # on purpose: traceloop-sdk==0.64.1 bounds both and supports the
+    # opentelemetry-sdk 1.46 logs API (kept here only to declare the direct import).
+    "opentelemetry-sdk",
     "opentelemetry-exporter-otlp-proto-http",
 ]
 

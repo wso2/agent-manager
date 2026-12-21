@@ -5,6 +5,10 @@ from pathlib import Path
 _HERE = Path(__file__).parent
 
 
+def _before_0_64(version: str) -> bool:
+    return tuple(int(part) for part in version.split(".")[:2]) < (0, 64)
+
+
 class TraceloopProvider:
     name = "traceloop"
 
@@ -17,9 +21,9 @@ class TraceloopProvider:
             "wrapt<2.0.0",
             # Mirrors requirements.in: traceloop-sdk imports requests undeclared.
             "requests",
-            # Mirrors libs/amp-instrumentation/pyproject.toml: 1.46.0 removed
-            # LogExporter, which traceloop-sdk (0.61.0 through 0.63.0) imports.
-            "opentelemetry-sdk<1.46.0",
+            # 1.46.0 removed LogExporter, which traceloop-sdk imports up to
+            # 0.63.x without capping the SDK; 0.64.0 supports the new logs API.
+            "opentelemetry-sdk<1.46.0" if _before_0_64(version) else "opentelemetry-sdk",
             "opentelemetry-api",
         ]
 
