@@ -201,7 +201,7 @@ The gateway is the `ai-gateway` module. Its API is in `/api/v2` beside the core'
 
 A support team's agent answers customer messages with a model. Customer email addresses and phone numbers must not reach the model, and a runaway agent must not flood the provider. You set both rules in the console; the agent's code doesn't change.
 
-Before you start, add an LLM provider, [register an agent](#register-an-agent) and attach the provider on the agent's **Configure** page. Copy the example `curl` command shown when you attach it: it holds the agent's endpoint and API key, and the key is shown only once.
+Before you start, add an LLM provider, [register an agent](#register-an-agent) and attach the provider on the agent's **Configure** page; the [quick start](../deployments/quick-start/README.md) walks through all three. Copy the example `curl` command shown when you attach it: it holds the agent's endpoint and API key, and the key is shown only once.
 
 **Mask customer details for this agent**
 
