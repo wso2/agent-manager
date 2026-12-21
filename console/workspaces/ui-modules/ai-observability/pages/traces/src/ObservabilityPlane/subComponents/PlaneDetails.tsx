@@ -16,59 +16,96 @@
  * under the License.
  */
 
-import type { ReactNode } from "react";
-import { Box, Typography } from "@wso2/oxygen-ui";
+import { Box, Card, Chip, IconButton, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
+import { Copy } from "@wso2/oxygen-ui-icons-react";
+import { copyToClipboard } from "@agent-management-platform/shared-component";
+import { useSnackBar } from "@agent-management-platform/views";
 import { PLANE_FIELD_ORDER, PLANE_FIELDS, type PlaneAddressField } from "../planeForm";
 
-export interface PlaneDetailRow {
+export interface PlaneDetailItem {
   label: string;
-  value: ReactNode;
-  /** Shown in a monospace font, as an address is. */
-  code?: boolean;
+  value: string;
+  /** An address: monospace, with a copy button. */
+  copyable?: boolean;
+  /** A state shown beside the value. */
+  chip?: { label: string; color: "success" | "error" };
 }
 
-/** A plane's addresses as rows; one the plane doesn't have says so. */
-export function addressRows(
+/** A plane's addresses as items; one the plane doesn't have says so. */
+export function addressItems(
   addresses: Partial<Record<PlaneAddressField, string>>,
-): PlaneDetailRow[] {
+): PlaneDetailItem[] {
   return PLANE_FIELD_ORDER.map((field) => ({
-    label: PLANE_FIELDS[field].label.replace(" (optional)", ""),
+    label: PLANE_FIELDS[field].label,
     value: addresses[field] || "Not set",
-    code: !!addresses[field],
+    copyable: !!addresses[field],
   }));
 }
 
-/** Label and value rows; they stack on a phone. */
-export function PlaneDetails({ rows }: { rows: PlaneDetailRow[] }) {
+function Detail({ label, value, copyable, chip }: PlaneDetailItem) {
+  const { pushSnackBar } = useSnackBar();
+  const copy = () =>
+    void copyToClipboard(value).then((copied) =>
+      pushSnackBar(
+        copied
+          ? { message: "Address copied to clipboard", type: "success" }
+          : { message: "Failed to copy the address", type: "error" },
+      ),
+    );
+  return (
+    <Card variant="outlined" sx={{ p: 2 }}>
+      <Typography
+        component="dt"
+        variant="caption"
+        color="text.secondary"
+        sx={{ display: "block", fontWeight: 500, mb: 0.5 }}
+      >
+        {label}
+      </Typography>
+      <Stack component="dd" direction="row" alignItems="center" spacing={0.5} sx={{ m: 0 }}>
+        <Typography
+          variant="body2"
+          sx={{ fontFamily: copyable ? "monospace" : undefined, wordBreak: "break-all" }}
+        >
+          {value}
+        </Typography>
+        {chip && <Chip size="small" variant="outlined" label={chip.label} color={chip.color} />}
+        {copyable && (
+          <Tooltip title="Copy">
+            <IconButton size="small" aria-label={`Copy address: ${label}`} onClick={copy}>
+              <Copy size={14} />
+            </IconButton>
+          </Tooltip>
+        )}
+      </Stack>
+    </Card>
+  );
+}
+
+/** A plane's details as a grid of cards, one per value. */
+export function PlaneDetails({
+  items,
+  columns = 3,
+}: {
+  items: PlaneDetailItem[];
+  columns?: number;
+}) {
   return (
     <Box
       component="dl"
       sx={{
         m: 0,
         display: "grid",
-        gridTemplateColumns: { xs: "1fr", sm: "minmax(160px, 240px) 1fr" },
-        columnGap: 2,
-        rowGap: { xs: 0.5, sm: 1.5 },
+        gap: 2,
+        gridTemplateColumns: {
+          xs: "1fr",
+          sm: "repeat(2, minmax(0, 1fr))",
+          md: `repeat(${columns}, minmax(0, 1fr))`,
+        },
       }}
     >
-      {rows.map((row) => (
-        <Box key={row.label} sx={{ display: "contents" }}>
-          <Typography component="dt" variant="body2" color="text.secondary">
-            {row.label}
-          </Typography>
-          <Typography
-            component="dd"
-            variant="body2"
-            sx={{
-              m: 0,
-              mb: { xs: 1, sm: 0 },
-              wordBreak: "break-all",
-              fontFamily: row.code ? "monospace" : undefined,
-            }}
-          >
-            {row.value}
-          </Typography>
-        </Box>
+      {items.map((item) => (
+        <Detail key={item.label} {...item} />
       ))}
     </Box>
   );

@@ -82,6 +82,7 @@ vi.mock("@agent-management-platform/api-client", async (importOriginal) => {
 
 import { FeatureManagementProvider } from "@agent-management-platform/feature-management";
 import { ConfirmationDialogProvider } from "@agent-management-platform/shared-component";
+import { SnackBarProvider } from "@agent-management-platform/views";
 import { ObservabilityPlane } from "./ObservabilityPlane";
 import { JOIN_NOTE, PLANE_MANAGE_SCOPE } from "./planeForm";
 
@@ -91,11 +92,13 @@ const ADMIN = new Set([PLANE_MANAGE_SCOPE]);
 const page = (path = "/org/acme/observability-plane", sharing = false) => (
   <FeatureManagementProvider featureFlags={{ enableObservabilityPlaneSharing: sharing }}>
     <MemoryRouter initialEntries={[path]}>
-      <ConfirmationDialogProvider>
-        <Routes>
-          <Route path="/org/:orgId/observability-plane/*" element={<ObservabilityPlane />} />
-        </Routes>
-      </ConfirmationDialogProvider>
+      <SnackBarProvider>
+        <ConfirmationDialogProvider>
+          <Routes>
+            <Route path="/org/:orgId/observability-plane/*" element={<ObservabilityPlane />} />
+          </Routes>
+        </ConfirmationDialogProvider>
+      </SnackBarProvider>
     </MemoryRouter>
   </FeatureManagementProvider>
 );
@@ -355,9 +358,11 @@ describe("ObservabilityPlane", () => {
     state.plane = plane();
     state.credential = crypto.randomUUID();
     render(sharingPage());
-    expect(screen.getByText("Acme EU plane")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Acme EU plane" })).toBeInTheDocument();
     expect(screen.getByText("Connected")).toBeInTheDocument();
+    expect(screen.getByText(/^Connected by admin, /)).toBeInTheDocument();
     expect(screen.getByText("https://otel.acme.example.com")).toBeInTheDocument();
+    expect(screen.getByText("Disconnect this plane")).toBeInTheDocument();
 
     expect(await confirmVia("Add an organization", "Make a join code")).toContain(
       "good for one hour",
@@ -374,6 +379,59 @@ describe("ObservabilityPlane", () => {
     ).toEqual(["joinCode", "remove org-beta", "newCredential", "disconnect"]);
   });
 
+  it("copies an address from its card, and offers no copy for one that isn't set", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    state.scopes = ADMIN;
+    state.setup = { plane: "own" };
+    state.plane = plane();
+    render(page());
+    fireEvent.click(screen.getByRole("button", { name: "Copy address: Agents send spans to" }));
+    expect(writeText).toHaveBeenCalledWith("https://otel.acme.example.com");
+    expect(await screen.findByText("Address copied to clipboard")).toBeInTheDocument();
+
+    const gateways = screen.getByText("AI gateways send spans to").closest("div");
+    expect(gateways).toHaveTextContent("Not set");
+    expect(
+      screen.queryByRole("button", { name: "Copy address: AI gateways send spans to" }),
+    ).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows a plane that isn't connected, and that it has sent no report", () => {
+    state.scopes = ADMIN;
+    state.setup = { plane: "own" };
+    state.plane = plane({ connected: false, lastSeenAt: undefined });
+    render(page());
+    expect(screen.getByText("Not connected")).toBeInTheDocument();
+    expect(screen.getByText(/Its channel to ACP is closed/)).toBeInTheDocument();
+    expect(screen.getByText("Last seen").closest("div")).toHaveTextContent("Never");
+    expect(screen.getByText("Last report").closest("div")).toHaveTextContent("None yet");
+    expect(screen.queryByText("Trace store")).not.toBeInTheDocument();
+  });
+
+  it("shows what the plane's last report said of its trace store", () => {
+    state.scopes = ADMIN;
+    state.setup = { plane: "own" };
+    const reportedAt = new Date().toISOString();
+    state.plane = plane({
+      report: { store: "clickhouse", storeReachable: true, newestSpan: reportedAt, reportedAt },
+    });
+    const { rerender } = render(page());
+    const store = () => screen.getByText("Trace store").closest("div");
+    expect(store()).toHaveTextContent("clickhouse");
+    expect(store()).toHaveTextContent("Reachable");
+    expect(screen.getByText("Newest span")).toBeInTheDocument();
+    expect(screen.getByText("Last report")).toBeInTheDocument();
+
+    state.plane = plane({
+      report: { store: "clickhouse", storeReachable: false, error: "timeout", reportedAt },
+    });
+    rerender(page());
+    expect(store()).toHaveTextContent("Timed out");
+    expect(screen.getByText("Newest span").closest("div")).toHaveTextContent("None yet");
+  });
+
   it("gives a member Leave, confirmed, and none of the owner's actions", async () => {
     state.scopes = ADMIN;
     state.setup = { plane: "own" };
@@ -384,15 +442,17 @@ describe("ObservabilityPlane", () => {
       connectedBy: undefined,
     });
     render(page());
-    expect(screen.queryByText("Connected by")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Connected by/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Unknown/)).not.toBeInTheDocument();
+    expect(screen.getByText("Joined")).toBeInTheDocument();
+    expect(screen.getByText("Leave this plane")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add an organization" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New credential" })).not.toBeInTheDocument();
     expect(await confirmVia("Leave", "Leave")).toContain("goes back to the shared plane");
     expect(state.calls).toEqual([["disconnect", undefined]]);
   });
 
-  it("shows a user without the permission which plane the organization uses, with no actions", () => {
+  it("shows a user without the permission which plane the organization uses, with only copy buttons", () => {
     state.setup = {
       plane: "own",
       otlpEndpoint: "https://otel.acme.example.com",
@@ -401,7 +461,11 @@ describe("ObservabilityPlane", () => {
     render(page());
     expect(screen.getByText("Your organization uses its own plane")).toBeInTheDocument();
     expect(screen.getByText("https://traces.acme.example.com")).toBeInTheDocument();
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    // Only the addresses' copy buttons.
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Copy address: Agents send spans to",
+      "Copy address: The console reads traces from",
+    ]);
   });
 
   it("shows why a connect failed and keeps what the admin typed", () => {
