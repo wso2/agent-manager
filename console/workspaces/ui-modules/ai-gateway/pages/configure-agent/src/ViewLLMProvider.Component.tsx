@@ -64,16 +64,13 @@ import {
   useUpdateAgentModelConfig,
 } from "@agent-management-platform/api-client";
 import { ProviderDisplay } from "./Configure/subComponents/ProviderDisplay";
-import { ProviderSelectDrawer } from "./ProviderSelectDrawer";
 import { EmptyConfigCard } from "./Configure/subComponents/EmptyConfigCard";
 import { RoutingSection } from "./Configure/subComponents/RoutingSection";
 import { RoutingSummary } from "./Configure/subComponents/RoutingSummary";
 import {
-  addRoutingProvider,
   canBeRoutingPrimary,
   removeRoutingProvider,
   routedModelsByProvider,
-  swapRoutingProviders,
 } from "./utils/routing";
 import { LLMProxyAPIKeysSection } from "./Configure/subComponents/LLMProxyAPIKeysSection";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
@@ -86,6 +83,7 @@ import {
 import { useLLMConfigDraft } from "./ViewLLMProvider/useLLMConfigDraft";
 import { useLLMProviderOptions } from "./ViewLLMProvider/useLLMProviderOptions";
 import { LLMIntegrationGuide } from "./ViewLLMProvider/LLMIntegrationGuide";
+import { ProviderSelectDrawers } from "./ViewLLMProvider/ProviderSelectDrawers";
 
 export const ViewLLMProviderComponent: React.FC = () => {
   const { orgId, projectId, agentId, configId } = useParams<{
@@ -434,86 +432,29 @@ export const ViewLLMProviderComponent: React.FC = () => {
           )}
 
 
-          {canWrite && (
-          <ProviderSelectDrawer
-            open={providerDrawerOpen}
-            onClose={() => setProviderDrawerOpen(false)}
-            providers={providers}
+          <ProviderSelectDrawers
+            canWrite={canWrite}
+            saving={saving}
+            selectedEnvName={selectedEnvName}
+            catalogData={catalogData}
             templateMap={templateMap}
-            selectedUuid={
-              pendingProviderByEnv[selectedEnvName] ??
-              (catalogProvider ? catalogData?.entries?.find(
-                (e) => e.handle === providerConfig?.providerName,
-              )?.uuid : undefined)
-            }
-            subtitle="Choose the catalog provider for this agent."
-            onSelect={handleSelectProvider}
+            providerConfig={providerConfig}
+            catalogProvider={catalogProvider}
+            pendingProviderByEnv={pendingProviderByEnv}
+            providers={providers}
+            providerDrawerOpen={providerDrawerOpen}
+            setProviderDrawerOpen={setProviderDrawerOpen}
+            handleSelectProvider={handleSelectProvider}
+            effectiveRouting={effectiveRouting}
+            setRoutingByEnv={setRoutingByEnv}
+            routingPrimary={routingPrimary}
+            routedDrawerFor={routedDrawerFor}
+            setRoutedDrawerFor={setRoutedDrawerFor}
+            routedSwapCandidates={routedSwapCandidates}
+            addProviderOpen={addProviderOpen}
+            setAddProviderOpen={setAddProviderOpen}
+            addProviderCandidates={addProviderCandidates}
           />
-          )}
-
-          {canWrite && effectiveRouting && (
-            <ProviderSelectDrawer
-              open={routedDrawerFor !== null}
-              onClose={() => setRoutedDrawerFor(null)}
-              providers={routedSwapCandidates}
-              templateMap={templateMap}
-              selectedUuid={
-                routedDrawerFor
-                  ? catalogData?.entries?.find((e) => e.handle === routedDrawerFor)?.uuid
-                  : undefined
-              }
-              subtitle={
-                "Choose the provider this routing sends these requests to. A provider of "
-                + "another type serves other models: choose them again in the routing below."
-              }
-              onSelect={(uuid) => {
-                const current = routedDrawerFor;
-                const next = catalogData?.entries?.find((e) => e.uuid === uuid)?.handle;
-                if (saving || !selectedEnvName || !current || !next || !effectiveRouting) return;
-                if (next !== current) {
-                  // Another template serves other models: leave them to choose again.
-                  const templateOf = (handle: string) =>
-                    catalogData?.entries?.find((e) => e.handle === handle)?.template;
-                  setRoutingByEnv((prev) => ({
-                    ...prev,
-                    [selectedEnvName]: swapRoutingProviders(
-                      effectiveRouting,
-                      { [current]: next },
-                      templateOf(next) !== templateOf(current),
-                    ),
-                  }));
-                }
-                setRoutedDrawerFor(null);
-              }}
-            />
-          )}
-
-          {canWrite && routingPrimary && (
-            <ProviderSelectDrawer
-              open={addProviderOpen}
-              onClose={() => setAddProviderOpen(false)}
-              providers={addProviderCandidates}
-              templateMap={templateMap}
-              selectedUuid={undefined}
-              subtitle={
-                "Choose a provider to route requests to as well, then choose its model in the "
-                + "routing below."
-              }
-              onSelect={(uuid) => {
-                const next = catalogData?.entries?.find((e) => e.uuid === uuid)?.handle;
-                if (saving || !selectedEnvName || !next) return;
-                setRoutingByEnv((prev) => ({
-                  ...prev,
-                  [selectedEnvName]: addRoutingProvider(
-                    effectiveRouting,
-                    routingPrimary.handle,
-                    next,
-                  ),
-                }));
-                setAddProviderOpen(false);
-              }}
-            />
-          )}
 
           <Box>
           <Typography variant="subtitle1" sx={{ mb: 1 }}>
