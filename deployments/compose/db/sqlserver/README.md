@@ -1,6 +1,6 @@
 # SQL Server schema
 
-ACP supports SQL Server 2025, and SQL Server 2022 as the oldest version. It never creates or changes tables there: you create them from [`schema.sql`](schema.sql), and ACP connects with a login that only reads and writes data. At startup it checks the database settings below and that the database matches its build, and refuses to start if they don't.
+ACP supports SQL Server 2025, and SQL Server 2022 as the oldest version. It never creates or changes tables there: you create them from [`schema.sql`](schema.sql), and ACP connects with a login that only reads and writes data. At startup it checks the database settings below and that the database matches its build, and refuses to start if they don't. It checks the schema changes recorded in `schema_migrations` (`schema.sql` records them), and compares the core's tables with its build: each table, its column names, and whether each column allows NULL. Column types, indexes and constraints aren't compared, and module tables (`mod_<module>_*`) are checked only by their recorded schema changes.
 
 `schema.sql` is generated from ACP's migrations. Don't edit it.
 
