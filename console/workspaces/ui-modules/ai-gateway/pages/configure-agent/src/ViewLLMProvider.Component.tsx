@@ -19,16 +19,13 @@
 import React, { useCallback, useId, useMemo, useState } from "react";
 import { PageLayout } from "@agent-management-platform/views";
 import {
-  PolicyListSection,
   ResilienceTimeoutFields,
   useOrgEnvironmentsState,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import {
   Alert,
-  Box,
   Button,
-  Chip,
   FormControl,
   MenuItem,
   Select,
@@ -66,6 +63,7 @@ import { useLLMProviderOptions } from "./ViewLLMProvider/useLLMProviderOptions";
 import { LLMIntegrationGuide } from "./ViewLLMProvider/LLMIntegrationGuide";
 import { ProviderSelectDrawers } from "./ViewLLMProvider/ProviderSelectDrawers";
 import { LLMProviderSection } from "./ViewLLMProvider/LLMProviderSection";
+import { GuardrailsSection } from "./ViewLLMProvider/GuardrailsSection";
 
 export const ViewLLMProviderComponent: React.FC = () => {
   const { orgId, projectId, agentId, configId } = useParams<{
@@ -484,48 +482,15 @@ export const ViewLLMProviderComponent: React.FC = () => {
             )
           )}
 
-          <PolicyListSection
-            providerId={selectedProviderUuid}
-            title="Guardrails"
-            description="Add safety policies to enforce consistent protections."
-            addButtonLabel="Add guardrail"
-            drawerAddTitle="Add Guardrail"
-            drawerEditTitle="Edit Guardrail"
-            drawerAddSubtitle="Choose a guardrail to configure advanced options."
-            drawerEditSubtitle="Update the guardrail configuration."
-            policyNoun="guardrail"
-            loadingLabel="Loading guardrails..."
-            searchPlaceholder="Search guardrails"
-            catalogErrorLabel="Failed to load guardrails."
-            emptySearchTitle="No guardrails match your search"
-            emptyCatalogTitle="No guardrails available"
-            emptyCatalogDescription="No guardrail policies are available in the catalog."
-            policies={guardrails}
-            onAdd={handleAddGuardrail}
-            onEdit={handleEditGuardrail}
-            onRemove={handleRemoveGuardrail}
-            readOnly={!canWrite}
+          <GuardrailsSection
+            canWrite={canWrite}
+            selectedProviderUuid={selectedProviderUuid}
+            guardrails={guardrails}
+            handleAddGuardrail={handleAddGuardrail}
+            handleEditGuardrail={handleEditGuardrail}
+            handleRemoveGuardrail={handleRemoveGuardrail}
+            orgGuardrails={orgGuardrails}
           />
-
-          <Box>
-            <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-              Provider Guardrails
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-              Configured on the LLM provider itself, applied in addition to the guardrails above.
-            </Typography>
-            {orgGuardrails.length > 0 ? (
-              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                {orgGuardrails.map((g) => (
-                  <Chip key={g.key} label={g.label} variant="outlined" />
-                ))}
-              </Stack>
-            ) : (
-              <Typography variant="body2" color="text.secondary">
-                No org-level guardrails configured.
-              </Typography>
-            )}
-          </Box>
 
           {canWrite && (
           <Stack spacing={1}>
