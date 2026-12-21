@@ -173,7 +173,7 @@ ACP_MODULES=none   # or, for example, observability
 BUNDLED_GATEWAY=0
 ```
 
-LLM providers and MCP servers still work, and the gateway's data is kept. To turn it back on, remove both lines.
+LLM providers and MCP servers still work, and the gateway's data is kept. To turn it back on, remove both lines and run `docker compose up -d --wait`. While `ACP_MODULES` is set, it is the whole module list, so to use the observability module, list `observability` in it.
 
 ## Run your own gateway
 

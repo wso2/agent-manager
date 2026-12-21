@@ -148,7 +148,7 @@ claude mcp add --transport http agent-manager http://localhost:9000/mcp \
 
 `amctl login` follows the same metadata, so it works with any OpenID Connect provider (Keycloak, Microsoft Entra ID, Okta and the like), not only ThunderID. It takes the first entry of `authorization_servers` as the issuer and looks for the provider's metadata first at the RFC 8414 location, which puts `/.well-known/oauth-authorization-server` between the host and the issuer's path (`https://idp.example.com/.well-known/oauth-authorization-server/realms/acp` for the issuer `https://idp.example.com/realms/acp`), then at the OpenID Connect location `<issuer>/.well-known/openid-configuration`. It uses a document only when its `issuer` is exactly the advertised issuer, so set `idp.issuer` to the value your provider puts in its metadata, trailing slash included.
 
-A plain-text `503 protected resource metadata not configured` from the metadata endpoint means an `idp` deployment with no authorization server set.
+A plain-text `503 protected resource metadata not configured` from the metadata endpoint means `server.public_url` or the authorization server is not set; ACP's log says which.
 
 Permissions are scopes: `acp:<resource>:<action>` for the core's and `acp:<module>:<resource>:<action>` (or `acp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`.
 
@@ -365,7 +365,7 @@ New secrets are sealed with the new key, and each existing one is resealed the n
 
 ## Back up
 
-Stop ACP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `acp`): the ACP database (SQLite, or your PostgreSQL or SQL Server), `acp-secrets` and the gateway's state, and your `config.yaml`. With the observability module, also back up `observability-data` and `observability-signing`, but not to the same place: observability-controller's own database, which alone holds the monitor runs, and its keys, one of which opens the judge keys stored in that database ([observability-controller's own database](../../docs/platform/observability.md#observability-controllers-own-database)).
+Stop ACP, and `observability-controller` if it runs, before copying their data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `acp`): the ACP database (SQLite, or your PostgreSQL or SQL Server), `acp-secrets` and the gateway's state, and your `config.yaml` and `secrets/` folder, keeping the copies as private as the originals. With the observability module, also back up `observability-data` and `observability-signing`, but not to the same place: observability-controller's own database, which alone holds the monitor runs, and its keys, one of which opens the judge keys stored in that database ([observability-controller's own database](../../docs/platform/observability.md#observability-controllers-own-database)).
 
 ## Files
 
