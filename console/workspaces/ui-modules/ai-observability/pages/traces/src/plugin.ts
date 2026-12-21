@@ -25,7 +25,6 @@ import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
   PLUGIN_MOUNT_POINTS,
-  planeServes,
   type PluginActivationState,
   type PluginManifest,
 } from "@agent-management-platform/types";
@@ -48,9 +47,9 @@ export function useObservabilityModule(): PluginActivationState {
 }
 
 /**
- * Whether a plane keeps the organization's traces, with the module active: the trace pages and the
- * setup drawer's trace steps show only then, not for a shared plane that isn't connected. A setup
- * that fails to load leaves them to show their error.
+ * Whether a plane serves the organization, with the module active: the trace pages and the setup
+ * drawer's trace steps show only then. They stay while the shared plane isn't connected, and say
+ * so. A setup that fails to load leaves them to show their error.
  */
 export function useObservabilityPlaneServes(): PluginActivationState {
   const on = useObservabilityModule();
@@ -58,7 +57,7 @@ export function useObservabilityPlaneServes(): PluginActivationState {
   if (on !== true) return on;
   if (isError) return true;
   if (!data) return undefined;
-  return planeServes(data);
+  return data.plane !== "none";
 }
 
 export const tracesPlugin: PluginManifest = {

@@ -427,6 +427,11 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 	assert.False(t, made.Plane.Status.Serving)
 	assert.Nil(t, made.Plane.Status.FirstOpenedAt)
 	assert.Equal(t, "admin-0a", made.Plane.Status.ConnectedBy)
+	// The shared plane is recorded as seen just after its full copy is sent.
+	require.Eventually(t, func() bool {
+		connected, err := seenConnected(context.Background(), db, obsproto.SharedPlane, dbx.Now())
+		return err == nil && connected
+	}, 5*time.Second, 10*time.Millisecond)
 	assert.Equal(t, sharedSeen, a.setupOf(t, shared, orgA), "connecting alone moves nothing")
 	assert.Empty(t, a.moved())
 	require.Len(t, a.host.issued, 1)

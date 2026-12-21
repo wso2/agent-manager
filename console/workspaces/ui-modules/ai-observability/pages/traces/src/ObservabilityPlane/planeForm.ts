@@ -173,31 +173,37 @@ const parseUrl = (value: string): URL | null => {
  * observability.yaml's controller lines, which say how the plane reaches this ACP: `api` is ACP as
  * browsers reach it, `internal` its internal address and `origin` the console's. core_host alone
  * when it stands for the same addresses; else each address, with this machine named as the plane's
- * containers reach it and its self-signed certificate left unchecked.
+ * containers reach it and its self-signed certificate left unchecked. An internal address on this
+ * machine while ACP has a host name is the unset default, so that host name stands for it.
  */
 export function coreLines(apiUrl: string, internalUrl: string, origin: string): string[] {
   const api = parseUrl(apiUrl);
   const internal = parseUrl(internalUrl);
   if (!api || !internal) return [`  core_host: ${api?.hostname ?? "<acp-host>"}`];
+  const internalHost =
+    isThisMachine(internal.hostname) && !isThisMachine(api.hostname)
+      ? api.hostname
+      : internal.hostname;
   const standard =
     api.protocol === "https:" &&
     api.port === "" &&
-    internal.hostname === api.hostname &&
+    internalHost === api.hostname &&
     internal.port === INTERNAL_PORT &&
     origin === `https://${api.hostname}`;
   if (standard) return [`  core_host: ${api.hostname}`];
-  const reach = (u: URL) => (isThisMachine(u.hostname) ? DOCKER_HOST : u.hostname);
+  const reach = (host: string) => (isThisMachine(host) ? DOCKER_HOST : host);
   const port = (u: URL) => (u.port ? `:${u.port}` : "");
   const lines = [
-    `  channel_url: wss://${reach(internal)}${port(internal)}${CHANNEL_PATH}`,
-    `  keys_url: ${api.protocol}//${reach(api)}${port(api)}${KEYS_PATH}`,
+    `  channel_url: wss://${reach(internalHost)}${port(internal)}${CHANNEL_PATH}`,
+    `  keys_url: ${api.protocol}//${reach(api.hostname)}${port(api)}${KEYS_PATH}`,
     `  allowed_origins: ${origin}`,
   ];
-  if (isThisMachine(internal.hostname)) lines.push("  core_insecure_skip_verify: true");
+  if (isThisMachine(internalHost)) lines.push("  core_insecure_skip_verify: true");
   return lines;
 }
 
 export const CREDENTIAL_ENV = "OBSERVABILITY_CONTROLLER_CREDENTIAL";
+export const CREDENTIAL_PLACEHOLDER = "<the credential above>";
 const CLICKHOUSE_PLACEHOLDER = "<your ClickHouse's https URL>";
 
 /** The commands and lines of the connect steps; the ClickHouse URL fills its line when typed. */

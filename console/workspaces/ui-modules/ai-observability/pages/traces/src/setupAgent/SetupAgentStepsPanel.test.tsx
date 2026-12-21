@@ -203,13 +203,18 @@ describe("tracesPlugin's setup steps", () => {
     expect(state.setupEnabled[state.setupEnabled.length - 1]).toBe(false);
   });
 
-  it("hide them while the shared plane isn't connected, since its traces can't be read", () => {
+  it("stay while the shared plane isn't connected, with a warning", () => {
     state.modules = [{ name: "observability" }];
     state.connected = false;
-    const { result, rerender } = renderHook(() => useObservabilityPlaneServes());
-    expect(result.current).toBe(false);
-    state.connected = true;
-    rerender();
+    const { result } = renderHook(() => useObservabilityPlaneServes());
     expect(result.current).toBe(true);
+
+    const warning = /The shared plane's observability-controller hasn't connected to ACP/;
+    const { rerender } = render(panel());
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    expect(screen.getByText("Set environment variables")).toBeInTheDocument();
+    state.connected = true;
+    rerender(panel());
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
   });
 });

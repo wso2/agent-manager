@@ -69,6 +69,7 @@ import {
 import { JOIN_NOTE, MOVE_NOTE, useCanManagePlane } from "../planeForm";
 import { NewPlaneCredential } from "./NewPlaneCredential";
 import { addressItems, PlaneDetails, type PlaneDetailItem } from "./PlaneDetails";
+import { SHARED_PLANE_OFFLINE } from "../../subComponents/SharedPlaneOfflineAlert";
 
 const TITLE = "Observability plane";
 const DESCRIPTION = "Where your organization's traces are kept, and where the console reads them.";
@@ -118,7 +119,8 @@ function healthItems(plane: ObservabilityPlane): PlaneDetailItem[] {
   };
   const r = plane.report;
   if (!r) return [seen, { label: "Last report", value: "None yet" }];
-  let reach: PlaneDetailItem["chip"] = { label: "Reachable", color: "success" };
+  let reach: PlaneDetailItem["chip"] = { label: "Unknown", color: "default" };
+  if (r.storeReachable === true) reach = { label: "Reachable", color: "success" };
   if (r.storeReachable === false)
     reach = { label: r.error === "timeout" ? "Timed out" : "Can't be reached", color: "error" };
   return [
@@ -502,7 +504,7 @@ export function PlaneOverview() {
     let text = `Traces are off until your organization connects a plane of its own${sharing ? ", or joins one" : ""}.`;
     if (offline) {
       title = "The shared plane isn't connected";
-      text = "Shared Observability plane not connected by admin.";
+      text = SHARED_PLANE_OFFLINE;
     } else if (shared) {
       title = "Your organization uses the shared plane";
       text = "ACP's shared observability plane keeps your organization's traces.";

@@ -196,8 +196,8 @@ describe("ObservabilityPlane", () => {
     expect(screen.getByText("The shared plane isn't connected")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Shared Observability plane not connected by admin. Connect your own to keep them on " +
-          "your machines and your ClickHouse.",
+        "The shared plane's observability-controller hasn't connected to ACP, so traces sent to " +
+          "it may not be kept. Connect your own to keep them on your machines and your ClickHouse.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText("Your organization uses the shared plane")).not.toBeInTheDocument();
@@ -300,7 +300,7 @@ describe("ObservabilityPlane", () => {
     expect(screen.getAllByText(state.credential)).toHaveLength(1);
     expect(screen.getByText("cp .env.example .env")).toBeInTheDocument();
     expect(
-      screen.getByText(`OBSERVABILITY_CONTROLLER_CREDENTIAL=${state.credential}`),
+      screen.getByText("OBSERVABILITY_CONTROLLER_CREDENTIAL=<the credential above>"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/echo "OBSERVABILITY_CONTROLLER_CREDENTIAL/)).not.toBeInTheDocument();
 
@@ -430,6 +430,11 @@ describe("ObservabilityPlane", () => {
     rerender(page());
     expect(store()).toHaveTextContent("Timed out");
     expect(screen.getByText("Newest span").closest("div")).toHaveTextContent("None yet");
+
+    // A report that doesn't say whether the store answered.
+    state.plane = plane({ report: { store: "clickhouse", reportedAt } });
+    rerender(page());
+    expect(store()).toHaveTextContent("Unknown");
   });
 
   it("gives a member Leave, confirmed, and none of the owner's actions", async () => {

@@ -54,6 +54,7 @@ import {
 import {
   cleanPlane,
   CREDENTIAL_ENV,
+  CREDENTIAL_PLACEHOLDER,
   EMPTY_PLANE,
   gatewayFromOtlp,
   MOVE_NOTE,
@@ -286,7 +287,8 @@ export function ConnectPlane() {
                 history:
               </Text>
               <CommandBlock
-                display={`${CREDENTIAL_ENV}=${credential}`}
+                display={`${CREDENTIAL_ENV}=${CREDENTIAL_PLACEHOLDER}`}
+                copyValue={`${CREDENTIAL_ENV}=${credential}`}
                 copyLabel=".env line"
                 language="text"
               />

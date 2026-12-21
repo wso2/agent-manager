@@ -113,6 +113,23 @@ describe("coreLines", () => {
     ]);
   });
 
+  it("takes ACP's host name for an internal address left on this machine", () => {
+    expect(
+      coreLines("https://acp.example.com", "https://localhost:9243", "https://acp.example.com"),
+    ).toEqual(["  core_host: acp.example.com"]);
+    expect(
+      coreLines(
+        "https://acp.example.com:8443",
+        "https://localhost:9243",
+        "https://acp.example.com:8443",
+      ),
+    ).toEqual([
+      `  channel_url: wss://acp.example.com:9243${channel}`,
+      `  keys_url: https://acp.example.com:8443${keys}`,
+      "  allowed_origins: https://acp.example.com:8443",
+    ]);
+  });
+
   it("falls back to core_host when ACP's internal address isn't known", () => {
     expect(coreLines("https://acp.example.com:8443", "", "https://acp.example.com:8443")).toEqual([
       "  core_host: acp.example.com",

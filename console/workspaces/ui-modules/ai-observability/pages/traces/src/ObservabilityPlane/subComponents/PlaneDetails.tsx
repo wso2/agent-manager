@@ -28,7 +28,7 @@ export interface PlaneDetailItem {
   /** An address: monospace, with a copy button. */
   copyable?: boolean;
   /** A state shown beside the value. */
-  chip?: { label: string; color: "success" | "error" };
+  chip?: { label: string; color: "success" | "error" | "default" };
 }
 
 /** A plane's addresses as items; one the plane doesn't have says so. */

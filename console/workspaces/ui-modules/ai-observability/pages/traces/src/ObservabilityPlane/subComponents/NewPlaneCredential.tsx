@@ -19,7 +19,7 @@
 import type { ReactNode } from "react";
 import { Alert, Stack, Typography } from "@wso2/oxygen-ui";
 import { CommandBlock } from "@agent-management-platform/shared-component";
-import { CREDENTIAL_ENV, planeCommands } from "../planeForm";
+import { CREDENTIAL_ENV, CREDENTIAL_PLACEHOLDER, planeCommands } from "../planeForm";
 
 const Text = ({ children }: { children: ReactNode }) => (
   <Typography variant="body2" color="text.secondary">
@@ -44,7 +44,8 @@ export function NewPlaneCredential({ credential }: { credential: string }) {
         with:
       </Text>
       <CommandBlock
-        display={`${CREDENTIAL_ENV}=${credential}`}
+        display={`${CREDENTIAL_ENV}=${CREDENTIAL_PLACEHOLDER}`}
+        copyValue={`${CREDENTIAL_ENV}=${credential}`}
         copyLabel=".env line"
         language="text"
       />
