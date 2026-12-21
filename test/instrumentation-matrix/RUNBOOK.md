@@ -76,21 +76,21 @@ call — copy `cells/langchain_sample.py`) and record its cassette:
 OPENAI_API_KEY=sk-... python scripts/record_cassette.py haystack llm
 ```
 
-**Example — add a Traceloop version (`0.62.0`):**
+**Example — add a Traceloop version (`0.65.0`):**
 
 ```yaml
 # matrix.yaml → providers.traceloop:
-    versions: ["0.61.0", "0.62.0"]          # add the new one
+    versions: ["0.64.1", "0.65.0"]          # add the new one
     instrumentationVersions:
-      "0.61.0": "0.3.0"
-      "0.62.0": "0.4.0"                      # ← the amp-instrumentation release
+      "0.64.1": "0.6.0"
+      "0.65.0": "0.7.0"                      # ← the amp-instrumentation release
 ```
 
 After any edit, sanity-check locally:
 
 ```bash
 cd test/instrumentation-matrix
-nox -s emission -- --cell-id=traceloop-0.62.0-langchain-0.3.27-py3.11   # one cell
+nox -s emission -- --cell-id=traceloop-0.65.0-langchain-0.3.27-py3.11   # one cell
 nox -s emission -k haystack                                             # by framework
 ```
 
@@ -332,15 +332,9 @@ identical in shape to what the emission tier validates, so there's no
 separate heavy contract. The trace store keeps every attribute as a string,
 so the driver turns the schema's numeric attributes back into numbers first.
 
-### Status (off; not yet run against a live stack)
+### Status (not yet run against a live stack)
 
-The heavy jobs are off: the collector takes the agent key only as a bearer
-token, and every released `amp-instrumentation` the heavy subset pins
-(`instrumentationVersions` in `matrix.yaml`) sends it only as
-`x-amp-api-key`, so every cell would be refused at ingest
-(`ingest-rejected`). Turn them on once the pins name a release that sends the
-bearer token: remove the manual workflow's "Heavy tier unavailable" step, and
-set the `ACP_MATRIX_HEAVY_TIER` repository variable for the nightly.
+The collector takes the agent key only as a bearer token, so every release the heavy subset pins (`instrumentationVersions` in `matrix.yaml`) must send it that way; amp-instrumentation 0.6.0 and later do. A release that sends only `x-amp-api-key` fails every cell at ingest (`ingest-rejected`).
 
 The client and the trace reads have mocked-HTTP unit tests
 (`tests/test_heavy_client.py`) but haven't run against a live stack. On the
