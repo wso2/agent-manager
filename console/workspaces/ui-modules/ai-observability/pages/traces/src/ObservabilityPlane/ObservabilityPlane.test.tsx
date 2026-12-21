@@ -208,6 +208,57 @@ describe("ObservabilityPlane", () => {
     expect(screen.queryByText("The shared plane isn't connected")).not.toBeInTheDocument();
   });
 
+  it("requires the gateways' address, fills it from the agents' one and keeps one the admin typed", () => {
+    state.scopes = ADMIN;
+    state.setup = { plane: "none" };
+    render(page("/org/acme/observability-plane/connect"));
+    const agents = screen.getByLabelText("Agents send spans to");
+    const gateways = screen.getByLabelText("AI gateways send spans to");
+    fireEvent.change(agents, { target: { value: "http://localhost:4318" } });
+    expect(gateways).toHaveValue("http://localhost:4319");
+
+    fireEvent.change(gateways, { target: { value: "http://otel-collector:4319" } });
+    fireEvent.change(agents, { target: { value: "https://otel.acme.example.com" } });
+    expect(gateways).toHaveValue("http://otel-collector:4319");
+
+    fireEvent.change(gateways, { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Acme EU plane" } });
+    fireEvent.change(screen.getByLabelText("The console reads traces from"), {
+      target: { value: "https://traces.acme.example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create credential" }));
+    expect(state.calls).toEqual([]);
+    expect(screen.getAllByText("Enter the address.")).toHaveLength(1);
+  });
+
+  it("shows no download command on a dev build, which has no release", () => {
+    state.scopes = ADMIN;
+    state.setup = { plane: "none" };
+    render(page("/org/acme/observability-plane/connect"));
+    expect(screen.getByRole("heading", { name: "Download" })).toBeInTheDocument();
+    expect(screen.queryByText(/curl -fsSL/)).not.toBeInTheDocument();
+  });
+
+  it("downloads a release's bundle from its release tag", () => {
+    const config = (window as unknown as { __RUNTIME_CONFIG__: Record<string, unknown> })
+      .__RUNTIME_CONFIG__;
+    config.acpVersion = "2.0.0-alpha";
+    config.acpDist = "choreo-ai-gateway";
+    try {
+      state.scopes = ADMIN;
+      state.setup = { plane: "none" };
+      render(page("/org/acme/observability-plane/connect"));
+      expect(
+        screen.getByText(
+          /choreo-ai-gateway\/v2\.0\.0-alpha\/choreo-ai-gateway-2\.0\.0-alpha\.tar\.gz/,
+        ),
+      ).toBeInTheDocument();
+    } finally {
+      delete config.acpVersion;
+      delete config.acpDist;
+    }
+  });
+
   it("keeps the connect steps from a user without the permission", () => {
     state.setup = { plane: "none" };
     render(page("/org/acme/observability-plane/connect"));
@@ -238,14 +289,31 @@ describe("ObservabilityPlane", () => {
         {
           name: "Acme EU plane",
           otlpEndpoint: "https://otel.acme.example.com",
-          gatewayOtlpEndpoint: "",
+          gatewayOtlpEndpoint: "https://otel.acme.example.com:4319",
           controllerUrl: "https://traces.acme.example.com",
         },
       ],
     ]);
     expect(screen.getAllByText(state.credential)).toHaveLength(1);
     expect(screen.getByText("cp .env.example .env")).toBeInTheDocument();
+    expect(
+      screen.getByText(`OBSERVABILITY_CONTROLLER_CREDENTIAL=${state.credential}`),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/echo "OBSERVABILITY_CONTROLLER_CREDENTIAL/)).not.toBeInTheDocument();
+
+    // The ClickHouse URL fills its line, and is not sent to ACP.
+    expect(screen.getByText(/url: <your ClickHouse's https URL>/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Your ClickHouse's URL (optional)"), {
+      target: { value: "https://clickhouse.acme.example.com:8443" },
+    });
+    expect(screen.getByText(/url: https:\/\/clickhouse\.acme\.example\.com:8443/)).toBeVisible();
+    expect(state.calls).toHaveLength(1);
+
+    // What only some setups need stays folded away until asked for.
+    expect(screen.queryByText(/key_manager_issuer/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced setup" }));
+    expect(screen.getByText(/key_manager_issuer/)).toBeInTheDocument();
+    expect(screen.getByText(/OBSERVABILITY_CORE_CA_DIR/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Create credential" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Waiting for your plane")).toBeInTheDocument();
 

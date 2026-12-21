@@ -367,7 +367,7 @@ export interface ConnectObservabilityPlaneRequest {
   name: string;
   /** The collector's OTLP/HTTP base URL, as agents reach it. */
   otlpEndpoint: string;
-  /** The collector's OTLP/gRPC address, http(s)://host:port, as AI gateways reach it; "" for none. */
+  /** The collector's OTLP/gRPC address, http(s)://host:port, as AI gateways reach it. */
   gatewayOtlpEndpoint: string;
   /** observability-controller's base URL, as browsers reach it. */
   controllerUrl: string;

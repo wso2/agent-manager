@@ -61,6 +61,8 @@ export interface AppConfig {
    * from this release (git tag amp/vX.Y.Z).
    */
   acpVersion?: string;
+  /** The product's release name (choreo-ai-gateway): releases are tagged `<acpDist>/v<version>`. */
+  acpDist?: string;
   /**
    * Legacy installation settings read by the Environments page's generated
    * data-plane commands (shared-component gatewayScripts). No longer set by the

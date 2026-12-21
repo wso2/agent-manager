@@ -29,6 +29,7 @@ import {
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
+import { ChevronDown, ChevronRight } from "@wso2/oxygen-ui-icons-react";
 import {
   extractServerErrorMessage,
   useConnectObservabilityPlane,
@@ -53,8 +54,8 @@ import {
 import {
   cleanPlane,
   CREDENTIAL_ENV,
-  CREDENTIAL_PLACEHOLDER,
   EMPTY_PLANE,
+  gatewayFromOtlp,
   MOVE_NOTE,
   PLANE_ADDRESS_MAX_LENGTH,
   PLANE_FIELD_ORDER,
@@ -115,6 +116,11 @@ export function ConnectPlane() {
   const { errors, validateForm, validateField, setFieldError } = useFormValidation(planeSchema);
 
   const [values, setValues] = useState<ConnectObservabilityPlaneRequest>(EMPTY_PLANE);
+  // The gateways' address follows the agents' one until the admin types their own.
+  const [gatewayTyped, setGatewayTyped] = useState(false);
+  // Fills the observability.yaml lines only: ACP doesn't take it.
+  const [clickhouseUrl, setClickhouseUrl] = useState("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState<string>();
   // Shown once: kept only in this page's state, gone when the admin leaves it.
@@ -123,10 +129,11 @@ export function ConnectPlane() {
   const plane = useObservabilityPlane(!!credential, WAIT_POLL_MS);
   const connected = !!credential && plane.data?.connected === true && plane.data.serving;
   const slow = useAfter(SLOW_AFTER_MS, !!credential && !connected);
-  const isDirty = !credential && Object.values(values).some((v) => v.trim() !== "");
+  const isDirty =
+    !credential && [...Object.values(values), clickhouseUrl].some((v) => v.trim() !== "");
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   const locked = connect.isPending || !!credential;
-  const shown = planeCommands();
+  const shown = planeCommands(clickhouseUrl);
 
   // Once the plane serves the organization, the setup's addresses and span keys are the plane's.
   useEffect(() => {
@@ -135,8 +142,21 @@ export function ConnectPlane() {
 
   const onChange =
     (field: keyof ConnectObservabilityPlaneRequest) => (e: ChangeEvent<HTMLInputElement>) => {
-      setValues({ ...values, [field]: e.target.value });
-      if (submitted) setFieldError(field, validateField(field, e.target.value));
+      const value = e.target.value;
+      const next = { ...values, [field]: value };
+      if (field === "gatewayOtlpEndpoint") setGatewayTyped(value.trim() !== "");
+      const follows = field === "otlpEndpoint" && !gatewayTyped;
+      if (follows) next.gatewayOtlpEndpoint = gatewayFromOtlp(value);
+      setValues(next);
+      if (submitted) {
+        setFieldError(field, validateField(field, value));
+        if (follows) {
+          setFieldError(
+            "gatewayOtlpEndpoint",
+            validateField("gatewayOtlpEndpoint", next.gatewayOtlpEndpoint),
+          );
+        }
+      }
     };
 
   const onSubmit = (e: FormEvent) => {
@@ -193,7 +213,9 @@ export function ConnectPlane() {
             It pulls the observability-controller and OpenTelemetry collector images. The trace
             store is your organization&apos;s own ClickHouse.
           </Text>
-          <CommandBlock display={shown.download} copyLabel="download command" />
+          {shown.download && (
+            <CommandBlock display={shown.download} copyLabel="download command" />
+          )}
         </Step>
 
         <Step n={2} title="Configure">
@@ -215,6 +237,18 @@ export function ConnectPlane() {
                   PLANE_FIELDS[field].placeholder,
                 ),
               )}
+              <Grid size={{ xs: 12, xl: 8 }}>
+                <TextInput
+                  id="plane-clickhouseUrl"
+                  label="Your ClickHouse's URL (optional)"
+                  placeholder="e.g. https://clickhouse.example.com:8443"
+                  value={clickhouseUrl}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => setClickhouseUrl(e.target.value)}
+                  helperText="The trace store's HTTP(S) URL, as the plane reaches it. It only fills in the observability.yaml lines below; ACP doesn't keep it."
+                  maxLength={PLANE_ADDRESS_MAX_LENGTH}
+                  hideCharacterCount
+                />
+              </Grid>
               {submitError && (
                 <Grid size={{ xs: 12, xl: 8 }}>
                   <Alert severity="error">{submitError}</Alert>
@@ -252,14 +286,13 @@ export function ConnectPlane() {
                 history:
               </Text>
               <CommandBlock
-                display={`${CREDENTIAL_ENV}=${CREDENTIAL_PLACEHOLDER}`}
-                copyValue={`${CREDENTIAL_ENV}=${credential}`}
+                display={`${CREDENTIAL_ENV}=${credential}`}
                 copyLabel=".env line"
                 language="text"
               />
               <Text>
-                In observability.yaml, one folder up, set this ACP&apos;s host and your
-                ClickHouse, under the sections the file already has:
+                In observability.yaml, one folder up, set your ClickHouse and how the plane reaches
+                this ACP, under the sections the file already has:
               </Text>
               <CommandBlock
                 display={shown.yaml}
@@ -267,23 +300,40 @@ export function ConnectPlane() {
                 language="yaml"
               />
               <Text>
-                If users sign in to ACP through an identity provider, add its issuer and
-                audiences under controller too, the same as ACP uses:
-              </Text>
-              <CommandBlock
-                display={shown.idp}
-                copyLabel="identity provider lines"
-                language="yaml"
-              />
-              <Text>
                 Make the trace store&apos;s logins on your ClickHouse, once, as its admin:
               </Text>
               <CommandBlock display={shown.setupSql} copyLabel="setup SQL commands" />
-              <Text>
-                If ACP&apos;s certificate is from a private CA, put the CA&apos;s PEM file
-                in a folder named ca there and add:
-              </Text>
-              <CommandBlock display={shown.ca} copyLabel="CA folder line" />
+              <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1 }}>
+                <Button
+                  variant="text"
+                  onClick={() => setAdvancedOpen(!advancedOpen)}
+                  startIcon={
+                    advancedOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />
+                  }
+                  aria-expanded={advancedOpen}
+                  sx={{ m: 0.5 }}
+                >
+                  Advanced setup
+                </Button>
+                {advancedOpen && (
+                  <Stack spacing={1.5} sx={{ px: 2, pb: 2 }}>
+                    <Text>
+                      If users sign in to ACP through an identity provider, add its issuer and
+                      audiences under controller too, the same as ACP uses:
+                    </Text>
+                    <CommandBlock
+                      display={shown.idp}
+                      copyLabel="identity provider lines"
+                      language="yaml"
+                    />
+                    <Text>
+                      If ACP&apos;s certificate is from a private CA, put the CA&apos;s PEM file in
+                      a folder named ca in the observability folder and add:
+                    </Text>
+                    <CommandBlock display={shown.ca} copyLabel="CA folder line" />
+                  </Stack>
+                )}
+              </Box>
             </Stack>
           )}
           {credential === undefined && (

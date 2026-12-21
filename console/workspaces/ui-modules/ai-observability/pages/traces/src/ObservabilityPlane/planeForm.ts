@@ -50,9 +50,9 @@ export const PLANE_FIELDS: Record<
     hint: "The collector's OTLP/HTTP address (port 4318, behind TLS), as your agents reach it. Leave out /v1/traces.",
   },
   gatewayOtlpEndpoint: {
-    label: "AI gateways send spans to (optional)",
+    label: "AI gateways send spans to",
     placeholder: "e.g. https://gateway-otel.example.com:4319",
-    hint: "The collector's OTLP/gRPC address (port 4319), as your AI gateways reach it: http(s)://host:port, with no path.",
+    hint: "The collector's OTLP/gRPC address (port 4319), as your AI gateways reach it: http(s)://host:port, with no path. Filled in from the agents' address; change it if gateways reach the collector elsewhere.",
   },
   controllerUrl: {
     label: "The console reads traces from",
@@ -86,13 +86,29 @@ export const JOIN_NOTE =
   "can use them in ACP as those users until they expire. Join only a plane of an " +
   "organization you trust, such as another of your company's.";
 
-const address = (required: boolean) => {
-  const field = z
+const address = () =>
+  z
     .string()
     .trim()
+    .min(1, "Enter the address.")
     .max(PLANE_ADDRESS_MAX_LENGTH, `Use at most ${PLANE_ADDRESS_MAX_LENGTH} characters.`);
-  return required ? field.min(1, "Enter the address.") : field;
-};
+
+/** The OTLP/gRPC port of the collector, which also serves OTLP/HTTP for agents. */
+const GATEWAY_OTLP_PORT = "4319";
+
+/**
+ * The gateways' address the agents' one suggests: the same scheme and host on port 4319, since one
+ * collector serves both. Empty when the agents' address isn't a URL yet.
+ */
+export function gatewayFromOtlp(otlp: string): string {
+  try {
+    const u = new URL(otlp.trim());
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname) return "";
+    return `${u.protocol}//${u.hostname}:${GATEWAY_OTLP_PORT}`;
+  } catch {
+    return "";
+  }
+}
 
 /** Presence and length only: the module checks the addresses' shape and names what is wrong. */
 export const planeSchema = z.object({
@@ -101,9 +117,9 @@ export const planeSchema = z.object({
     .trim()
     .min(1, "Enter a name.")
     .max(PLANE_NAME_MAX_LENGTH, `Use at most ${PLANE_NAME_MAX_LENGTH} characters.`),
-  otlpEndpoint: address(true),
-  gatewayOtlpEndpoint: address(false),
-  controllerUrl: address(true),
+  otlpEndpoint: address(),
+  gatewayOtlpEndpoint: address(),
+  controllerUrl: address(),
 });
 
 /** The request as sent: trimmed, the addresses with no trailing slash. */
@@ -119,45 +135,91 @@ export function cleanPlane(
   };
 }
 
-/** The release's Compose bundle and the folder it unpacks to; placeholders for a dev build. */
-export function composeBundle(version: string): { url: string; dir: string } {
+/**
+ * The release's Compose bundle and the folder it unpacks to, from the release tag
+ * `<dist>/v<version>`; null for a dev build, which has no release.
+ */
+export function composeBundle(version: string, dist: string): { url: string; dir: string } | null {
   const bare = version.trim().replace(/^v/, "");
-  if (!bare || bare.includes("dev")) {
-    return { url: "<release-bundle-url>", dir: "choreo-ai-gateway-<version>" };
-  }
-  const dir = `choreo-ai-gateway-${bare}`;
+  const name = dist.trim();
+  if (!bare || !name || bare.includes("dev")) return null;
+  const dir = `${name}-${bare}`;
   return {
-    url: `https://github.com/wso2/agent-manager/releases/download/amp/v${bare}/${dir}.tar.gz`,
+    url: `https://github.com/wso2/agent-manager/releases/download/${name}/v${bare}/${dir}.tar.gz`,
     dir,
   };
 }
 
-/** ACP's host name, as the plane's controller.core_host names it. */
-export function agentManagerHost(): string {
+/** The paths of ACP's channel, on its internal port, and of its public keys. */
+const CHANNEL_PATH = "/api/internal/v1/ws/observability/connect";
+const KEYS_PATH = "/auth/external/jwks.json";
+/** ACP's internal port, which controller.core_host stands for. */
+const INTERNAL_PORT = "9243";
+/** This machine as the plane's containers name it: their own localhost is the container. */
+const DOCKER_HOST = "host.docker.internal";
+
+const isThisMachine = (host: string) =>
+  host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]";
+
+const parseUrl = (value: string): URL | null => {
   try {
-    return new URL(getAgentManagerUrl()).hostname;
+    return new URL(value);
   } catch {
-    return "<agent-manager-host>";
+    return null;
   }
+};
+
+/**
+ * observability.yaml's controller lines, which say how the plane reaches this ACP: `api` is ACP as
+ * browsers reach it, `internal` its internal address and `origin` the console's. core_host alone
+ * when it stands for the same addresses; else each address, with this machine named as the plane's
+ * containers reach it and its self-signed certificate left unchecked.
+ */
+export function coreLines(apiUrl: string, internalUrl: string, origin: string): string[] {
+  const api = parseUrl(apiUrl);
+  const internal = parseUrl(internalUrl);
+  if (!api || !internal) return [`  core_host: ${api?.hostname ?? "<acp-host>"}`];
+  const standard =
+    api.protocol === "https:" &&
+    api.port === "" &&
+    internal.hostname === api.hostname &&
+    internal.port === INTERNAL_PORT &&
+    origin === `https://${api.hostname}`;
+  if (standard) return [`  core_host: ${api.hostname}`];
+  const reach = (u: URL) => (isThisMachine(u.hostname) ? DOCKER_HOST : u.hostname);
+  const port = (u: URL) => (u.port ? `:${u.port}` : "");
+  const lines = [
+    `  channel_url: wss://${reach(internal)}${port(internal)}${CHANNEL_PATH}`,
+    `  keys_url: ${api.protocol}//${reach(api)}${port(api)}${KEYS_PATH}`,
+    `  allowed_origins: ${origin}`,
+  ];
+  if (isThisMachine(internal.hostname)) lines.push("  core_insecure_skip_verify: true");
+  return lines;
 }
 
 export const CREDENTIAL_ENV = "OBSERVABILITY_CONTROLLER_CREDENTIAL";
-export const CREDENTIAL_PLACEHOLDER = "<the credential above>";
+const CLICKHOUSE_PLACEHOLDER = "<your ClickHouse's https URL>";
 
-/** The commands and lines of the connect steps. */
-export function planeCommands() {
-  const bundle = composeBundle(globalConfig.acpVersion ?? "");
+/** The commands and lines of the connect steps; the ClickHouse URL fills its line when typed. */
+export function planeCommands(clickhouseUrl = "") {
+  const bundle = composeBundle(globalConfig.acpVersion ?? "", globalConfig.acpDist ?? "");
   return {
-    download: [
-      `curl -fsSL ${shellQuote(bundle.url)} | tar -xz`,
-      `cd ${bundle.dir}/observability`,
-    ].join("\n"),
+    // Null on a dev build, which has no release to download.
+    download: bundle
+      ? [`curl -fsSL ${shellQuote(bundle.url)} | tar -xz`, `cd ${bundle.dir}/observability`].join(
+          "\n",
+        )
+      : null,
     env: "cp .env.example .env",
     yaml: [
       "clickhouse:",
-      "  url: <your ClickHouse's https URL>",
+      `  url: ${clickhouseUrl.trim() || CLICKHOUSE_PLACEHOLDER}`,
       "controller:",
-      `  core_host: ${agentManagerHost()}`,
+      ...coreLines(
+        getAgentManagerUrl(),
+        globalConfig.gatewayControlPlaneUrl ?? "",
+        window.location.origin,
+      ),
     ].join("\n"),
     idp: [
       "controller:",
