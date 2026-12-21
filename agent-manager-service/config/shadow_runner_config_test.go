@@ -20,7 +20,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -204,9 +206,12 @@ func TestShadowRunnerImage(t *testing.T) {
 	}
 }
 
-// The pinned version must be the one agent_discovery_scanner_image_release.yaml publishes,
-// or a published build names an image that does not exist.
-func TestShadowRunnerVersionMatchesReleaseConfig(t *testing.T) {
+// The pinned version must be one agent_discovery_scanner_image_release.yaml
+// publishes: the version in release-config.json, or an earlier one (including
+// a pre-release of it) while the next runner is released. The workflow builds a version only once
+// release-config.json names it on main, and its digest is known only after
+// that, so release-config.json moves first and the pin follows.
+func TestShadowRunnerVersionNotNewerThanReleaseConfig(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "release-config.json"))
 	if err != nil {
 		t.Fatalf("read release-config.json: %v", err)
@@ -219,10 +224,41 @@ func TestShadowRunnerVersionMatchesReleaseConfig(t *testing.T) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		t.Fatalf("parse release-config.json: %v", err)
 	}
-	if cfg.ShadowRunner.Version != shadowRunnerVersion {
-		t.Errorf("shadowRunnerVersion = %q, but release-config.json \"agent-discovery-scanner\".version = %q; bump them together",
+	released, ok := runnerVersionCore(cfg.ShadowRunner.Version)
+	if !ok {
+		t.Fatalf("release-config.json \"agent-discovery-scanner\".version = %q is not X.Y.Z or X.Y.Z-<pre>",
+			cfg.ShadowRunner.Version)
+	}
+	pinned, ok := runnerVersionCore(shadowRunnerVersion)
+	if !ok {
+		t.Fatalf("shadowRunnerVersion = %q is not X.Y.Z or X.Y.Z-<pre>", shadowRunnerVersion)
+	}
+	switch c := slices.Compare(pinned[:], released[:]); {
+	case c > 0:
+		t.Errorf("shadowRunnerVersion = %q is newer than release-config.json \"agent-discovery-scanner\".version = %q",
+			shadowRunnerVersion, cfg.ShadowRunner.Version)
+	case c == 0 && shadowRunnerVersion != cfg.ShadowRunner.Version && strings.Contains(cfg.ShadowRunner.Version, "-"):
+		// The same X.Y.Z: a pre-release pin may move to its release, never the other way.
+		t.Errorf("shadowRunnerVersion = %q is newer than release-config.json \"agent-discovery-scanner\".version = %q",
 			shadowRunnerVersion, cfg.ShadowRunner.Version)
 	}
+}
+
+// runnerVersionCore returns the X.Y.Z of a runner version, X.Y.Z or X.Y.Z-<pre>.
+func runnerVersionCore(v string) ([3]int, bool) {
+	var core [3]int
+	m := regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.]+)?$`).FindStringSubmatch(v)
+	if m == nil {
+		return core, false
+	}
+	for i := range core {
+		n, err := strconv.Atoi(m[i+1])
+		if err != nil {
+			return core, false
+		}
+		core[i] = n
+	}
+	return core, true
 }
 
 func TestLoadEnvs_ShadowRunnerEnabled(t *testing.T) {

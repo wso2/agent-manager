@@ -6,7 +6,7 @@ on:
     paths:
       - "agent-manager-service/**"
       - ".github/workflows/agent-manager-service-pr-checks.yaml"
-      # TestShadowRunnerVersionMatchesReleaseConfig reads it.
+      # TestShadowRunnerVersionNotNewerThanReleaseConfig reads it.
       - ".github/release-config.json"
 
 # Default token scope is read-only; jobs that publish, push or deploy

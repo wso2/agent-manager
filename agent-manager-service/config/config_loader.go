@@ -735,8 +735,10 @@ func validateBuildClientConfig(cfg *Config, r *configReader) {
 const shadowRunnerRepository = "ghcr.io/wso2/amp-agent-discovery-scanner"
 
 // shadowRunnerVersion is the runner's own version, "agent-discovery-scanner".version in
-// .github/release-config.json (a test keeps the two equal), which the Helm
-// chart pins too. It is not this service's version: the runner is released on
+// .github/release-config.json, which the Helm chart pins too. While the next
+// runner is released, release-config.json names it first and this keeps the
+// published version until its digest is known (a test checks this is never
+// newer). It is not this service's version: the runner is released on
 // its own, so every Agent Manager release can use the same image.
 const shadowRunnerVersion = "0.1.1"
 
