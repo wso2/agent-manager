@@ -22,6 +22,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/acp/config"
@@ -57,4 +58,36 @@ func TestPostgresCheckFollowsSearchPath(t *testing.T) {
 	err = migrate.Check(ctx, scratch, config.DBDriverPostgres, cs)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "search_path")
+}
+
+// A core table the owner changed after applying schema.sql is refused, naming each difference and how to recover.
+func TestPostgresCheckRefusesChangedCoreTables(t *testing.T) {
+	ctx := context.Background()
+	g := dbtest.PostgresAdmin(t, dbtest.ScratchPostgres(t, "migratetables"))
+	cs, err := migrate.Components(config.DBDriverPostgres, nil)
+	require.NoError(t, err)
+	_, err = migrate.Apply(ctx, g, config.DBDriverPostgres, cs)
+	require.NoError(t, err)
+	require.NoError(t, migrate.Check(ctx, g, config.DBDriverPostgres, cs))
+
+	for _, stmt := range []string{
+		`ALTER TABLE projects DROP COLUMN description`,
+		`ALTER TABLE projects ADD COLUMN rt_drift text`,
+		`ALTER TABLE projects ALTER COLUMN created_by SET NOT NULL`,
+		`ALTER TABLE environments ALTER COLUMN display_name DROP NOT NULL`,
+		`DROP TABLE agents CASCADE`,
+	} {
+		require.NoError(t, g.Exec(stmt).Error, stmt)
+	}
+	err = migrate.Check(ctx, g, config.DBDriverPostgres, cs)
+	var tables *migrate.TablesError
+	require.ErrorAs(t, err, &tables)
+	assert.Equal(t, []string{
+		"environments.display_name allows NULL",
+		"projects.created_by is NOT NULL",
+		"projects.description is missing",
+		"projects.rt_drift is not in the schema",
+		"table agents is missing",
+	}, tables.Differences)
+	assert.Contains(t, err.Error(), "deployments/compose/db/postgres/README.md")
 }

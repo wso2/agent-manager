@@ -159,7 +159,8 @@ func (e *BehindError) Error() string {
 
 // Check reports, without writing, whether every component's files are
 // applied: a *BehindError when the table is missing or files are pending, and
-// Apply's refusals otherwise.
+// Apply's refusals otherwise. Once they are, a *TablesError when the core's
+// tables differ from the core schema.
 func Check(ctx context.Context, db *gorm.DB, driver string, cs []Component) error {
 	db = db.WithContext(ctx)
 	if err := dbmigrations.CheckDatabaseSettings(ctx, db); err != nil {
@@ -188,7 +189,7 @@ func Check(ctx context.Context, db *gorm.DB, driver string, cs []Component) erro
 	if len(behind) > 0 {
 		return &BehindError{Pending: behind, Driver: driver}
 	}
-	return nil
+	return checkCoreTables(db, driver)
 }
 
 // pending returns the files of c not yet recorded, with Apply's refusals.

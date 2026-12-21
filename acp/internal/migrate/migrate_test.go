@@ -235,3 +235,22 @@ func TestOldDatabaseIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	assert.ErrorContains(t, migrate.Check(ctx, g, "sqlite", cs), "reset the database", "so does the check PostgreSQL boots with")
 }
+
+// A core table changed by hand is refused, though every migration is recorded.
+func TestCheckRefusesChangedCoreTables(t *testing.T) {
+	ctx := context.Background()
+	g := openSQLite(t, sqlitePath(t))
+	cs, err := migrate.Components("sqlite", nil)
+	require.NoError(t, err)
+	_, err = migrate.Apply(ctx, g, "sqlite", cs)
+	require.NoError(t, err)
+	require.NoError(t, migrate.Check(ctx, g, "sqlite", cs))
+
+	require.NoError(t, g.Exec(`ALTER TABLE projects DROP COLUMN description`).Error)
+	require.NoError(t, g.Exec(`ALTER TABLE projects ADD COLUMN rt_drift TEXT`).Error)
+	err = migrate.Check(ctx, g, "sqlite", cs)
+	var tables *migrate.TablesError
+	require.ErrorAs(t, err, &tables)
+	assert.Equal(t, []string{"projects.description is missing", "projects.rt_drift is not in the schema"}, tables.Differences)
+	assert.Contains(t, err.Error(), "reset the database")
+}
