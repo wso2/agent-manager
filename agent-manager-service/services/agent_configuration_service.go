@@ -1969,13 +1969,9 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 		if err := s.db.Transaction(func(tx *gorm.DB) error {
 			return s.envVariableRepo.CreateBatch(ctx, tx, variables)
 		}); err != nil {
-			// cleanupMCPConfig revokes this key with the rest, or keeps them all; the key's
-			// secret goes only once its key is revoked.
-			if cleanupErr := s.cleanupMCPConfig(ctx, config, ouID, envMap); cleanupErr == nil && secured {
-				if delErr := s.secretClient.DeleteSecret(ctx, proxySecretLoc, secretRefName); delErr != nil {
-					s.logger.Warn("failed to delete MCP API key secret after env var persistence failure", "environment", envName, "err", delErr)
-				}
-			}
+			// cleanupMCPConfig revokes this key with the rest and deletes their secrets, or
+			// keeps them all.
+			_ = s.cleanupMCPConfig(ctx, config, ouID, envMap)
 			return nil, fmt.Errorf("failed to create MCP environment variables for %s: %w", envName, err)
 		}
 
@@ -6612,10 +6608,11 @@ func (s *agentConfigurationService) processRollBack(ctx context.Context, rollbac
 }
 
 // cleanupMCPConfig deletes a configuration whose create failed part way, with every mapping
-// and artifact it made so far. Deleting an artifact deletes its stored keys too, so every key
-// is first revoked and recorded through revokeMCPMappingKeys. When that refuses, nothing is
-// deleted and the error is returned: the configuration stays, with its keys stored and
-// revocable, until it is deleted again. envMap names the environments in the records.
+// and artifact it made so far and each mapping's key secret. Deleting an artifact deletes its
+// stored keys too, so every key is first revoked and recorded through revokeMCPMappingKeys.
+// When that refuses, or the rows cannot be deleted, the error is returned and no secret is
+// deleted: the configuration stays, with its keys stored and revocable, until it is deleted
+// again. envMap names the environments in the records and the secrets' locations.
 func (s *agentConfigurationService) cleanupMCPConfig(ctx context.Context, config *models.AgentConfiguration, ouID string,
 	envMap map[string]*models.EnvironmentResponse,
 ) error {
@@ -6647,6 +6644,10 @@ func (s *agentConfigurationService) cleanupMCPConfig(ctx context.Context, config
 		return s.deleteMCPMappingArtifacts(ctx, tx, ouID, mcpMappingArtifacts(mappings)...)
 	}); err != nil {
 		s.logger.Warn("failed to clean up MCP configuration", "configUUID", config.UUID, "error", err)
+		return fmt.Errorf("failed to delete MCP configuration: %w", err)
+	}
+	for i := range mappings {
+		s.deleteMCPMappingKeySecret(ctx, config, &mappings[i], envNames[mappings[i].EnvironmentUUID], ouID)
 	}
 	return nil
 }

@@ -928,3 +928,48 @@ func TestMCPMappingTeardown_KeepsTheMappingWhenARevokeIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// A create that fails in a later environment cleans up the mappings the earlier ones
+// completed: every key is revoked, and once the rows are deleted every mapping's key secret
+// goes too. When the rows cannot be deleted, the error is returned and the secrets are kept.
+func TestCleanupMCPConfig_DeletesEveryEnvironmentsKeySecret(t *testing.T) {
+	setup := func(t *testing.T, deleteErr error) (*agentConfigurationService, *clientmocks.SecretManagementClientMock,
+		*models.AgentConfiguration, map[string]*models.EnvironmentResponse,
+	) {
+		t.Helper()
+		svc, mappingRepo, secrets, config, mapping := mcpKeyAuditTeardownFixture(t)
+		stage := *mapping
+		stage.EnvironmentUUID = uuid.New()
+		stage.ArtifactUUID = uuid.New()
+		mappingRepo.ListByConfigFunc = func(context.Context, uuid.UUID) ([]models.EnvAgentMCPMapping, error) {
+			return []models.EnvAgentMCPMapping{*mapping, stage}, nil
+		}
+		svc.agentConfigRepo = &repomocks.AgentConfigurationRepositoryMock{
+			DeleteFunc: func(context.Context, *gorm.DB, uuid.UUID, string) error { return deleteErr },
+		}
+		envMap := map[string]*models.EnvironmentResponse{
+			"dev":   {Name: "dev", UUID: mapping.EnvironmentUUID.String()},
+			"stage": {Name: "stage", UUID: stage.EnvironmentUUID.String()},
+		}
+		return svc, secrets, config, envMap
+	}
+
+	svc, secrets, config, envMap := setup(t, nil)
+	ctx, sink, flush := capturingAuditCtx(t)
+	require.NoError(t, svc.cleanupMCPConfig(ctx, config, config.OUID, envMap))
+	flush()
+	assert.Len(t, mcpKeyAuditEvents(sink.captured(), audit.ActionAPIKeyRevoke), 4, "an intent and an outcome per environment's key")
+	var deleted []string
+	for _, call := range secrets.DeleteSecretCalls() {
+		deleted = append(deleted, call.Location.EnvironmentName)
+	}
+	assert.ElementsMatch(t, []string{"dev", "stage"}, deleted)
+
+	t.Run("a failed delete is returned and keeps the secrets", func(t *testing.T) {
+		svc, secrets, config, envMap := setup(t, errors.New("database unavailable"))
+		ctx, _, flush := capturingAuditCtx(t)
+		require.ErrorContains(t, svc.cleanupMCPConfig(ctx, config, config.OUID, envMap), "database unavailable")
+		flush()
+		assert.Empty(t, secrets.DeleteSecretCalls())
+	})
+}
