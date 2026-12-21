@@ -75,12 +75,18 @@ func (s *SecretStore) ReencryptLocal(ctx context.Context, tx *gorm.DB) (Reencryp
 				}
 				sealed, err = bound.SealBound(ctx, ref, value)
 			} else {
-				sealed, err = local.Seal(ctx, ref, value, nil)
+				legacy, ok := local.(*vault.Local)
+				if !ok {
+					return fmt.Errorf("local vault %T cannot preserve legacy row format", local)
+				}
+				sealed, err = legacy.SealUnbound(ctx, ref, value)
 			}
 			if err != nil {
 				return fmt.Errorf("reseal secret %s: %w", id, err)
 			}
-			if err := db.Model(&models.Secret{}).Where("id = ?", id).Updates(map[string]any{"ciphertext": sealed.Ciphertext, "key_id": nilIfEmpty(sealed.KeyID), "version": gorm.Expr("version + 1"), "updated_at": dbx.Now()}).Error; err != nil {
+			// Re-encryption changes only ciphertext metadata. Keep the logical
+			// version stable so queued promotions remain valid.
+			if err := db.Model(&models.Secret{}).Where("id = ?", id).Updates(map[string]any{"ciphertext": sealed.Ciphertext, "key_id": nilIfEmpty(sealed.KeyID), "updated_at": dbx.Now()}).Error; err != nil {
 				return fmt.Errorf("save secret %s: %w", id, err)
 			}
 			changed = true

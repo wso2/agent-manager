@@ -112,6 +112,12 @@ func (v *Local) SealBound(_ context.Context, ref Ref, plaintext []byte) (Sealed,
 	return v.seal(ref, plaintext, false)
 }
 
+// SealUnbound reseals a legacy value without row binding, independently of
+// the setting used for ordinary writes.
+func (v *Local) SealUnbound(_ context.Context, _ Ref, plaintext []byte) (Sealed, error) {
+	return v.seal(Ref{}, plaintext, true)
+}
+
 func (v *Local) seal(ref Ref, plaintext []byte, legacy bool) (Sealed, error) {
 	if len(plaintext) == 0 {
 		return Sealed{}, ErrEmptyValue
