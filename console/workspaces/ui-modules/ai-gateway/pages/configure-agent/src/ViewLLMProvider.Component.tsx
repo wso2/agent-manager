@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
+import React, { useCallback, useId, useMemo, useState } from "react";
 import {
   DrawerContent,
   DrawerHeader,
@@ -30,7 +30,6 @@ import {
   ResilienceTimeoutFields,
   useOrgEnvironmentsState,
   useUnsavedChangesGuard,
-  type PolicySelection as GuardrailSelection,
 } from "@agent-management-platform/shared-component";
 import {
   Alert,
@@ -70,7 +69,6 @@ import {
 import {
   absoluteRouteMap,
   type CatalogLLMProviderEntry,
-  type LLMRoutingConfig,
 } from "@agent-management-platform/types";
 import {
   useGetAgent,
@@ -91,7 +89,6 @@ import {
   canBeRoutingTarget,
   removeRoutingProvider,
   routedModelsByProvider,
-  routingProblem,
   sharesGateway,
   swapRoutingProviders,
 } from "./utils/routing";
@@ -108,10 +105,9 @@ import {
 import {
   buildConfigUpdateBody,
   generateDisplayName,
-  isLLMConfigDirty,
   validateResilienceByEnv,
-  validateResilienceDuration,
 } from "./ViewLLMProvider/llmConfigForm";
+import { useLLMConfigDraft } from "./ViewLLMProvider/useLLMConfigDraft";
 
 export const ViewLLMProviderComponent: React.FC = () => {
   const { orgId, projectId, agentId, configId } = useParams<{
@@ -139,33 +135,16 @@ export const ViewLLMProviderComponent: React.FC = () => {
   const environmentSelectLabelId = useId();
 
   const [selectedEnvIndex, setSelectedEnvIndex] = useState(0);
-  const [guardrailsByEnv, setGuardrailsByEnv] = useState<
-    Record<string, GuardrailSelection[]>
-  >({});
-  const [resilienceByEnv, setResilienceByEnv] = useState<
-    Record<string, { timeout: string; idleTimeout: string }>
-  >({});
-  const [resilienceErrorsByEnv, setResilienceErrorsByEnv] = useState<
-    Record<string, { timeout?: string | null; idleTimeout?: string | null }>
-  >({});
-  const [envVarNames, setEnvVarNames] = useState<Record<string, string>>({});
   const [snippetTab, setSnippetTab] = useState(0);
   // Open panel automatically on first visit after creation
   const [panelOpen, setPanelOpen] = useState(
     () => Boolean(routeState?.openEnvPanel || authInfoByEnv),
   );
   const [providerDrawerOpen, setProviderDrawerOpen] = useState(false);
-  // pending provider uuid per env — set when user picks in the drawer, applied on save
-  const [pendingProviderByEnv, setPendingProviderByEnv] = useState<Record<string, string>>({});
-  // Routing as edited per env, applied on save: absent while it is the saved one, null when
-  // turned off.
-  const [routingByEnv, setRoutingByEnv] = useState<Record<string, LLMRoutingConfig | null>>({});
   // The handle of the routed provider whose card's change drawer is open.
   const [routedDrawerFor, setRoutedDrawerFor] = useState<string | null>(null);
   // Whether the drawer to add a provider to the routing is open.
   const [addProviderOpen, setAddProviderOpen] = useState(false);
-  // The name as edited; null while it is the saved one. Read-only until unlocked.
-  const [editedName, setEditedName] = useState<string | null>(null);
 
   const backHref =
     orgId && projectId && agentId
@@ -214,6 +193,31 @@ export const ViewLLMProviderComponent: React.FC = () => {
     () => environments[selectedEnvIndex]?.name ?? "",
     [environments, selectedEnvIndex],
   );
+
+  const {
+    guardrailsByEnv,
+    resilienceByEnv,
+    resilienceErrorsByEnv,
+    setResilienceErrorsByEnv,
+    envVarNames,
+    setEnvVarNames,
+    pendingProviderByEnv,
+    setPendingProviderByEnv,
+    routingByEnv,
+    setRoutingByEnv,
+    editedName,
+    setEditedName,
+    routingInvalid,
+    isDirty,
+    handleAddGuardrail,
+    handleEditGuardrail,
+    handleRemoveGuardrail,
+    handleResilienceTimeoutChange,
+    handleResilienceIdleTimeoutChange,
+    handleResilienceTimeoutBlur,
+    handleResilienceIdleTimeoutBlur,
+    handleSelectProvider,
+  } = useLLMConfigDraft(config, selectedEnvName);
 
   const envMapping = useMemo(
     () => config?.envMappings?.[selectedEnvName],
@@ -265,9 +269,6 @@ export const ViewLLMProviderComponent: React.FC = () => {
         (!routingPrimary || sharesGateway(routingPrimary, e, inEnv)),
     );
   }, [catalogData, environments, selectedEnvIndex, routingPrimary]);
-  const routingInvalid = Object.values(routingByEnv).some(
-    (r) => r !== null && routingProblem(r) !== undefined,
-  );
 
   // The providers a routed provider can be replaced with: any provider a routing can target that
   // is deployed in this environment (whose gateway the proxy runs on), the main one included,
@@ -375,46 +376,6 @@ export const ViewLLMProviderComponent: React.FC = () => {
     [catalogData],
   );
 
-  useEffect(() => {
-    if (!config) return;
-
-    const nextNames: Record<string, string> = {};
-    for (const ev of config.environmentVariables ?? []) {
-      nextNames[ev.key] = ev.name;
-    }
-    setEnvVarNames(nextNames);
-
-    const nextByEnv: Record<string, GuardrailSelection[]> = {};
-    for (const [envName, m] of Object.entries(config.envMappings ?? {})) {
-      const envPolicies = m.configuration?.policies ?? [];
-      const seen = new Set<string>();
-      const envGuardrails: GuardrailSelection[] = [];
-      for (const p of envPolicies) {
-        const key = `${p.name}@${p.version}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const params = p.paths?.[0]?.params;
-        envGuardrails.push({
-          name: p.name,
-          version: p.version,
-          settings: (params ?? {}) as Record<string, unknown>,
-        });
-      }
-      nextByEnv[envName] = envGuardrails;
-    }
-    setGuardrailsByEnv(nextByEnv);
-
-    const nextResilienceByEnv: Record<string, { timeout: string; idleTimeout: string }> = {};
-    for (const [envName, m] of Object.entries(config.envMappings ?? {})) {
-      nextResilienceByEnv[envName] = {
-        timeout: m.configuration?.resilience?.timeout ?? "",
-        idleTimeout: m.configuration?.resilience?.idleTimeout ?? "",
-      };
-    }
-    setResilienceByEnv(nextResilienceByEnv);
-    setResilienceErrorsByEnv({});
-  }, [config]);
-
   // Guardrails configured on the LLM provider itself (org level), shown
   // read-only alongside the per-agent-config guardrails edited below. When the
   // user has picked a new (not-yet-saved) provider for this env, show that
@@ -476,112 +437,6 @@ export const ViewLLMProviderComponent: React.FC = () => {
       })),
     [guardrailsByEnv, selectedEnvName, guardrailDisplayNames],
   );
-
-  const isDirty = useMemo(
-    () =>
-      isLLMConfigDirty(config, {
-        guardrailsByEnv,
-        resilienceByEnv,
-        envVarNames,
-        pendingProviderByEnv,
-        routingByEnv,
-        editedName,
-      }),
-    [
-    config,
-    envVarNames,
-    guardrailsByEnv,
-    resilienceByEnv,
-    pendingProviderByEnv,
-    routingByEnv,
-    editedName,
-  ]);
-
-  const handleAddGuardrail = useCallback(
-    (guardrail: GuardrailSelection) => {
-      setGuardrailsByEnv((prev) => {
-        const envList = prev[selectedEnvName] ?? [];
-        if (
-          envList.some(
-            (g) =>
-              g.name === guardrail.name && g.version === guardrail.version,
-          )
-        )
-          return prev;
-        return { ...prev, [selectedEnvName]: [...envList, guardrail] };
-      });
-    },
-    [selectedEnvName],
-  );
-
-  const handleEditGuardrail = useCallback(
-    (guardrail: GuardrailSelection) => {
-      setGuardrailsByEnv((prev) => {
-        const envList = prev[selectedEnvName] ?? [];
-        return {
-          ...prev,
-          [selectedEnvName]: envList.map((g) =>
-            g.name === guardrail.name && g.version === guardrail.version
-              ? guardrail
-              : g,
-          ),
-        };
-      });
-    },
-    [selectedEnvName],
-  );
-
-  const handleRemoveGuardrail = useCallback(
-    (gName: string, gVersion: string) => {
-      setGuardrailsByEnv((prev) => {
-        const envList = prev[selectedEnvName] ?? [];
-        return {
-          ...prev,
-          [selectedEnvName]: envList.filter(
-            (g) => !(g.name === gName && g.version === gVersion),
-          ),
-        };
-      });
-    },
-    [selectedEnvName],
-  );
-
-  const handleResilienceTimeoutChange = useCallback(
-    (value: string) => {
-      setResilienceByEnv((prev) => ({
-        ...prev,
-        [selectedEnvName]: { ...prev[selectedEnvName], timeout: value, idleTimeout: prev[selectedEnvName]?.idleTimeout ?? "" },
-      }));
-    },
-    [selectedEnvName],
-  );
-
-  const handleResilienceIdleTimeoutChange = useCallback(
-    (value: string) => {
-      setResilienceByEnv((prev) => ({
-        ...prev,
-        [selectedEnvName]: { ...prev[selectedEnvName], idleTimeout: value, timeout: prev[selectedEnvName]?.timeout ?? "" },
-      }));
-    },
-    [selectedEnvName],
-  );
-
-  const handleResilienceTimeoutBlur = useCallback(() => {
-    const value = resilienceByEnv[selectedEnvName]?.timeout ?? "";
-    setResilienceErrorsByEnv((prev) => ({
-      ...prev,
-      [selectedEnvName]: { ...prev[selectedEnvName], timeout: validateResilienceDuration(value) },
-    }));
-  }, [selectedEnvName, resilienceByEnv]);
-
-  const handleResilienceIdleTimeoutBlur = useCallback(() => {
-    const value = resilienceByEnv[selectedEnvName]?.idleTimeout ?? "";
-    const idleTimeout = validateResilienceDuration(value);
-    setResilienceErrorsByEnv((prev) => ({
-      ...prev,
-      [selectedEnvName]: { ...prev[selectedEnvName], idleTimeout },
-    }));
-  }, [selectedEnvName, resilienceByEnv]);
 
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
@@ -646,6 +501,10 @@ export const ViewLLMProviderComponent: React.FC = () => {
     providers,
     environments,
     updateConfig,
+    setResilienceErrorsByEnv,
+    setPendingProviderByEnv,
+    setRoutingByEnv,
+    setEditedName,
   ]);
 
   if (isLoading) {
@@ -1083,20 +942,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
               )?.uuid : undefined)
             }
             subtitle="Choose the catalog provider for this agent."
-            onSelect={(uuid) => {
-              if (!selectedEnvName) return;
-              setPendingProviderByEnv((prev) => ({
-                ...prev,
-                [selectedEnvName]: uuid,
-              }));
-              // A different provider's gateways may not support the guardrails
-              // already selected for this env — clear them so only guardrails
-              // valid for the newly-picked provider can be re-added and saved.
-              setGuardrailsByEnv((prev) => ({
-                ...prev,
-                [selectedEnvName]: [],
-              }));
-            }}
+            onSelect={handleSelectProvider}
           />
           )}
 
