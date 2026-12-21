@@ -1015,5 +1015,3 @@ func (s *agentConfigurationService) DeleteForAgentDeletion(ctx context.Context, 
 
 	return nil
 }
-
-// Helper methods
