@@ -126,8 +126,6 @@ export interface OAuthConfig {
 export interface Configurations {
   env?: EnvironmentVariable[];
   files?: FileMount[];
-  enableAutoInstrumentation?: boolean;
-  instrumentationVersion?: string;
   enableApiKeySecurity?: boolean;
   enableOAuthSecurity?: boolean;
   corsConfig?: CorsConfig;

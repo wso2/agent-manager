@@ -234,7 +234,7 @@ frameworks:
     spanKinds: [agent, chain, embedding, retriever, rerank, llm, tool]
 
 python:
-  versions: ["3.10", "3.11", "3.12", "3.13"]
+  versions: ["3.11", "3.12", "3.13"]
 
 defaultCell:
   provider: traceloop

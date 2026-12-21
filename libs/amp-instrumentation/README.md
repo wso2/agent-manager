@@ -43,7 +43,7 @@ The agent key is sent in two headers: `authorization: Bearer <key>`, which Agent
 
 With Agent Manager AMP 2.x's observability data plane (`COMPOSE_PROFILES=observability make up`), `AMP_OTEL_ENDPOINT` is the OTel collector at `http://localhost:4318`, which the agent's **Configure instrumentation** panel shows; see `docs/platform/observability.md` in the Agent Manager repository.
 
-Optional: prompt and completion content is captured by default. To suppress it, set `TRACELOOP_TRACE_CONTENT=false`.
+Optional: prompt and completion content is captured by default. To suppress it, set `AMP_TRACE_CONTENT=false` or `TRACELOOP_TRACE_CONTENT=false`.
 
 ### 3. Run Your Application
 

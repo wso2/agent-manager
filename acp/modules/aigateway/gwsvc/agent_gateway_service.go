@@ -187,11 +187,6 @@ func (s *AgentGatewayService) revokeAgentConfigurations(ctx context.Context, ouI
 	return nil
 }
 
-// resolvedTracingConfig holds resolved instrumentation config values.
-type resolvedTracingConfig struct {
-	EnableAutoInstrumentation bool
-}
-
 // resolvedCORSConfig holds resolved CORS and API key security config values.
 type resolvedCORSConfig struct {
 	EnableApiKeySecurity bool
@@ -229,18 +224,6 @@ func agentConfigFromAPIConfig(ouID, projectName, agentName, envName string, api 
 		OAuthAuthHeaderPrefix: api.OAuthAuthHeaderPrefix,
 		OAuthForwardToken:     api.OAuthForwardToken,
 	}
-}
-
-// resolveTracingConfig resolves instrumentation config: request > DB > default (true if withDefaults, else false).
-func resolveTracingConfig(existingConfig *gwmodels.AgentConfig, enableAutoInstrumentation *bool, withDefaults bool) resolvedTracingConfig {
-	resolved := resolvedTracingConfig{EnableAutoInstrumentation: withDefaults}
-	if existingConfig != nil {
-		resolved.EnableAutoInstrumentation = existingConfig.EnableAutoInstrumentation
-	}
-	if enableAutoInstrumentation != nil {
-		resolved.EnableAutoInstrumentation = *enableAutoInstrumentation
-	}
-	return resolved
 }
 
 // resolveAPIConfig resolves CORS, API key, and OAuth security config: request > DB > env-var defaults (only if withDefaults).
@@ -444,7 +427,6 @@ func (s *AgentGatewayService) UpdateAgentDeploySettings(ctx context.Context, ouI
 	default:
 		existingConfig = cfg
 	}
-	tracingCfg := resolveTracingConfig(existingConfig, req.EnableAutoInstrumentation, false)
 	apiCfg := resolveAPIConfig(existingConfig, req.EnableApiKeySecurity, req.CorsConfig, req.EnableOAuthSecurity, req.OauthConfig, false)
 	isA2AAgent := a2aCapable(agent)
 	if isA2AAgent {
@@ -464,20 +446,12 @@ func (s *AgentGatewayService) UpdateAgentDeploySettings(ctx context.Context, ouI
 	if err := validateOAuthSecurityConfig(apiCfg); err != nil {
 		return err
 	}
-	var existingInstrumentationVersion *string
-	if existingConfig != nil {
-		existingInstrumentationVersion = existingConfig.InstrumentationVersion
-	}
-	resolvedInstrumentationVersion := existingInstrumentationVersion
-
 	var settingsResilienceTimeoutSeconds *int32
 	if resilienceTimeoutSeconds > 0 {
 		settingsResilienceTimeoutSeconds = &resilienceTimeoutSeconds
 	}
 	// Persist resolved config so subsequent deploy/promote calls see the current values.
 	agentConfig := agentConfigFromAPIConfig(ouID, projectName, agentName, envName, apiCfg)
-	agentConfig.EnableAutoInstrumentation = tracingCfg.EnableAutoInstrumentation
-	agentConfig.InstrumentationVersion = resolvedInstrumentationVersion
 	agentConfig.ResilienceTimeoutSeconds = settingsResilienceTimeoutSeconds
 	agentConfig.SetCardCORSOverride(cardCORSOverride)
 	artifact := s.agentEnvArtifactFunc(agent, ouID, projectName, agentName, targetEnv.ID)
