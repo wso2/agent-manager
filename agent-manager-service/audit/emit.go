@@ -56,7 +56,7 @@ func BuildEvent(ctx context.Context, action Action, opts ...Option) Event {
 // is safe on any request path.
 func Record(ctx context.Context, action Action, opts ...Option) {
 	e := BuildEvent(ctx, action, opts...)
-	scopeFrom(ctx).markSemantic()
+	scopeFrom(ctx).markSemantic(action)
 	FromContext(ctx).Record(ctx, e)
 }
 
@@ -76,7 +76,7 @@ func RecordAncillary(ctx context.Context, action Action, opts ...Option) {
 // to abort on error.
 func RecordSync(ctx context.Context, action Action, opts ...Option) error {
 	e := BuildEvent(ctx, action, opts...)
-	scopeFrom(ctx).markSemantic()
+	scopeFrom(ctx).markSemantic(action)
 	return FromContext(ctx).RecordSync(ctx, e)
 }
 
@@ -104,7 +104,7 @@ func Begin(ctx context.Context, action Action, opts ...Option) (*Attempt, error)
 		opt(&e)
 	}
 	scopeFrom(ctx).applyTo(&e)
-	scopeFrom(ctx).markSemantic()
+	scopeFrom(ctx).markSemantic(action)
 
 	if e.EventID == uuid.Nil {
 		e.EventID = uuid.New()
