@@ -288,3 +288,5 @@ export function useLLMProviderOptions({
     guardrails,
   };
 }
+
+export type LLMProviderOptions = ReturnType<typeof useLLMProviderOptions>;

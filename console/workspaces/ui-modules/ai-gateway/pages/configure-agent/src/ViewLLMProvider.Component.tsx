@@ -48,8 +48,6 @@ import {
   useListLLMProviderTemplates,
   useUpdateAgentModelConfig,
 } from "@agent-management-platform/api-client";
-import { RoutingSection } from "./Configure/subComponents/RoutingSection";
-import { RoutingSummary } from "./Configure/subComponents/RoutingSummary";
 import { LLMProxyAPIKeysSection } from "./Configure/subComponents/LLMProxyAPIKeysSection";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { CONFIGURE_TAB_PARAM } from "./configureTabs";
@@ -58,7 +56,6 @@ import { buildConfigUpdateBody } from "./ViewLLMProvider/llmConfigForm";
 import { useLLMConfigDraft } from "./ViewLLMProvider/useLLMConfigDraft";
 import { useLLMProviderOptions } from "./ViewLLMProvider/useLLMProviderOptions";
 import { LLMIntegrationGuide } from "./ViewLLMProvider/LLMIntegrationGuide";
-import { ProviderSelectDrawers } from "./ViewLLMProvider/ProviderSelectDrawers";
 import { LLMProviderSection } from "./ViewLLMProvider/LLMProviderSection";
 import { GuardrailsSection } from "./ViewLLMProvider/GuardrailsSection";
 
@@ -168,22 +165,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
 
   const providerConfig = envMapping?.configuration;
 
-  const {
-    catalogProvider,
-    selectedProviderUuid,
-    effectiveRouting,
-    routingPrimary,
-    routingCandidates,
-    routedSwapCandidates,
-    addProviderCandidates,
-    guardrailDisplayNames,
-    templateMap,
-    providers,
-    orgGuardrails,
-    templateLogo,
-    templateDisplayName,
-    guardrails,
-  } = useLLMProviderOptions({
+  const options = useLLMProviderOptions({
     orgId,
     catalogData,
     templatesData,
@@ -196,6 +178,14 @@ export const ViewLLMProviderComponent: React.FC = () => {
     guardrailsByEnv: draft.guardrailsByEnv,
     routedDrawerFor,
   });
+  const {
+    catalogProvider,
+    selectedProviderUuid,
+    providers,
+    orgGuardrails,
+    templateDisplayName,
+    guardrails,
+  } = options;
 
   const updateConfig = useUpdateAgentModelConfig();
   // A save in flight resets the edits when it lands, so nothing edits the routing meanwhile.
@@ -371,75 +361,22 @@ export const ViewLLMProviderComponent: React.FC = () => {
           )}
 
 
-          <ProviderSelectDrawers
-            canWrite={canWrite}
-            saving={saving}
-            selectedEnvName={selectedEnvName}
-            catalogData={catalogData}
-            templateMap={templateMap}
-            providerConfig={providerConfig}
-            catalogProvider={catalogProvider}
-            pendingProviderByEnv={pendingProviderByEnv}
-            providers={providers}
-            providerDrawerOpen={providerDrawerOpen}
-            setProviderDrawerOpen={setProviderDrawerOpen}
-            handleSelectProvider={draft.handleSelectProvider}
-            effectiveRouting={effectiveRouting}
-            setRoutingByEnv={draft.setRoutingByEnv}
-            routingPrimary={routingPrimary}
-            routedDrawerFor={routedDrawerFor}
-            setRoutedDrawerFor={setRoutedDrawerFor}
-            routedSwapCandidates={routedSwapCandidates}
-            addProviderOpen={addProviderOpen}
-            setAddProviderOpen={setAddProviderOpen}
-            addProviderCandidates={addProviderCandidates}
-          />
-
           <LLMProviderSection
             orgId={orgId}
             canWrite={canWrite}
             saving={saving}
             selectedEnvName={selectedEnvName}
             catalogData={catalogData}
-            templateMap={templateMap}
             providerConfig={providerConfig}
-            catalogProvider={catalogProvider}
-            templateDisplayName={templateDisplayName}
-            templateLogo={templateLogo}
-            pendingProviderByEnv={pendingProviderByEnv}
-            providers={providers}
-            guardrailDisplayNames={guardrailDisplayNames}
-            effectiveRouting={effectiveRouting}
-            setRoutingByEnv={draft.setRoutingByEnv}
-            routingPrimary={routingPrimary}
-            addProviderCandidates={addProviderCandidates}
+            draft={draft}
+            options={options}
+            providerDrawerOpen={providerDrawerOpen}
             setProviderDrawerOpen={setProviderDrawerOpen}
+            routedDrawerFor={routedDrawerFor}
             setRoutedDrawerFor={setRoutedDrawerFor}
+            addProviderOpen={addProviderOpen}
             setAddProviderOpen={setAddProviderOpen}
           />
-
-          {canWrite && routingPrimary ? (
-            <RoutingSection
-              orgId={orgId}
-              primary={routingPrimary}
-              candidates={routingCandidates}
-              templateNames={(template) => templateMap.get(template ?? "")?.displayName}
-              value={effectiveRouting}
-              onChange={(next) =>
-                draft.setRoutingByEnv((prev) => ({ ...prev, [selectedEnvName]: next }))
-              }
-              disabled={updateConfig.isPending}
-            />
-          ) : (
-            effectiveRouting && (
-              <RoutingSummary
-                routing={effectiveRouting}
-                providerName={(handle) =>
-                  catalogData?.entries?.find((e) => e.handle === handle)?.name
-                }
-              />
-            )
-          )}
 
           <GuardrailsSection
             canWrite={canWrite}
