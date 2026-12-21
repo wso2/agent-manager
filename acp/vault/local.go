@@ -102,7 +102,17 @@ func binding(ref Ref) []byte {
 }
 
 // Seal returns nonce || ciphertext, authenticated against ref unless legacy writes are enabled.
-func (v *Local) Seal(_ context.Context, ref Ref, plaintext []byte, _ *Sealed) (Sealed, error) {
+func (v *Local) Seal(ctx context.Context, ref Ref, plaintext []byte, _ *Sealed) (Sealed, error) {
+	return v.seal(ref, plaintext, v.legacyWrites)
+}
+
+// SealBound reseals a value with row binding even when legacy writes are enabled.
+// It is used by migrations that upgrade an existing row to the current format.
+func (v *Local) SealBound(_ context.Context, ref Ref, plaintext []byte) (Sealed, error) {
+	return v.seal(ref, plaintext, false)
+}
+
+func (v *Local) seal(ref Ref, plaintext []byte, legacy bool) (Sealed, error) {
 	if len(plaintext) == 0 {
 		return Sealed{}, ErrEmptyValue
 	}
@@ -111,7 +121,7 @@ func (v *Local) Seal(_ context.Context, ref Ref, plaintext []byte, _ *Sealed) (S
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return Sealed{}, err
 	}
-	if v.legacyWrites {
+	if legacy {
 		return Sealed{Ciphertext: aead.Seal(nonce, nonce, plaintext, nil), KeyID: "", ExternalRef: ""}, nil
 	}
 	return Sealed{Ciphertext: aead.Seal(nonce, nonce, plaintext, binding(ref)), KeyID: v.current, ExternalRef: ""}, nil

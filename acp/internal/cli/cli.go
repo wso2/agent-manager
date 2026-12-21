@@ -565,7 +565,7 @@ func reencryptSecrets(w io.Writer) error {
 	}
 	result, err := repositories.NewSecretStore(vaults).ReencryptLocal(context.Background(), conn)
 	if err != nil {
-		return err
+		return fmt.Errorf("reencrypted %d local secrets before failure: %w", result.Reencrypted, err)
 	}
 	_, err = fmt.Fprintf(w, "reencrypted %d local secrets\n", result.Reencrypted)
 	return err

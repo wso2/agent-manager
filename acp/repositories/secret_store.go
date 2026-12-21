@@ -86,7 +86,17 @@ func (s *SecretStore) ReencryptLocal(ctx context.Context, tx *gorm.DB) (Reencryp
 			if err != nil {
 				return fmt.Errorf("open secret %s: %w", id, err)
 			}
-			sealed, err := local.Seal(ctx, vault.Ref{OrgID: row.OrgID, SecretID: row.ID, OwnerKind: row.OwnerKind}, value, &vault.Sealed{Ciphertext: row.Ciphertext, KeyID: stringValue(row.KeyID)})
+			ref := vault.Ref{OrgID: row.OrgID, SecretID: row.ID, OwnerKind: row.OwnerKind}
+			var sealed vault.Sealed
+			if row.KeyID != nil {
+				bound, ok := local.(*vault.Local)
+				if !ok {
+					return fmt.Errorf("local vault %T cannot preserve row binding", local)
+				}
+				sealed, err = bound.SealBound(ctx, ref, value)
+			} else {
+				sealed, err = local.Seal(ctx, ref, value, nil)
+			}
 			if err != nil {
 				return fmt.Errorf("reseal secret %s: %w", id, err)
 			}
@@ -109,13 +119,6 @@ func (s *SecretStore) ReencryptLocal(ctx context.Context, tx *gorm.DB) (Reencryp
 		}
 	}
 	return result, nil
-}
-
-func stringValue(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
 }
 
 // externalValue is a value an external vault keeps: the provider that holds it and its reference there.
