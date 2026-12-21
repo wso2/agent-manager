@@ -91,8 +91,6 @@ import {
   canBeRoutingTarget,
   removeRoutingProvider,
   routedModelsByProvider,
-  routingChanged,
-  routingForRequest,
   routingProblem,
   sharesGateway,
   swapRoutingProviders,
@@ -107,25 +105,13 @@ import {
   getClientSetupSnippet,
   getExampleRequest,
 } from "./ViewLLMProvider/clientSnippets";
-
-const DURATION_PATTERN = /^\d+(ms|s|m|h)$/;
-
-function validateResilienceDuration(value: string): string | null {
-  if (value.trim() === "" || DURATION_PATTERN.test(value.trim())) return null;
-  return "Enter a duration like 5s, 500ms, or 1m";
-}
-
-function generateDisplayName(key: string): string {
-  switch (key) {
-    case "apikey":
-      return "API Key for authenticating with the LLM provider";
-    case "url":
-      return "Base URL of the LLM provider";
-    default:
-      return key.replace(/([A-Z])/g, " $1").replace(/^./, (str) => str.toUpperCase()); // Add space before capital letters and capitalize the first letter
-
-  }
-}
+import {
+  buildConfigUpdateBody,
+  generateDisplayName,
+  isLLMConfigDirty,
+  validateResilienceByEnv,
+  validateResilienceDuration,
+} from "./ViewLLMProvider/llmConfigForm";
 
 export const ViewLLMProviderComponent: React.FC = () => {
   const { orgId, projectId, agentId, configId } = useParams<{
@@ -491,50 +477,17 @@ export const ViewLLMProviderComponent: React.FC = () => {
     [guardrailsByEnv, selectedEnvName, guardrailDisplayNames],
   );
 
-  const isDirty = useMemo(() => {
-    if (!config) return false;
-
-    // Check pending provider changes
-    if (Object.keys(pendingProviderByEnv).length > 0) return true;
-    for (const [envName, edited] of Object.entries(routingByEnv)) {
-      if (routingChanged(config.envMappings?.[envName]?.configuration?.routing, edited)) {
-        return true;
-      }
-    }
-
-    if (editedName !== null && editedName.trim() !== config.name) return true;
-
-    // Check env var names
-    for (const ev of config.environmentVariables ?? []) {
-      if ((envVarNames[ev.key] ?? ev.name) !== ev.name) return true;
-    }
-
-    // Check guardrails
-    for (const [envName, m] of Object.entries(config.envMappings ?? {})) {
-      const origPolicies = m.configuration?.policies ?? [];
-      const edited = guardrailsByEnv[envName] ?? [];
-      if (origPolicies.length !== edited.length) return true;
-      for (let i = 0; i < origPolicies.length; i++) {
-        const orig = origPolicies[i];
-        const edit = edited[i];
-        if (orig.name !== edit?.name || orig.version !== edit?.version) return true;
-        const origParams = orig.paths?.[0]?.params ?? {};
-        const editParams = edit?.settings ?? {};
-        if (JSON.stringify(origParams) !== JSON.stringify(editParams)) return true;
-      }
-    }
-
-    // Check resilience overrides
-    for (const [envName, m] of Object.entries(config.envMappings ?? {})) {
-      const origTimeout = m.configuration?.resilience?.timeout ?? "";
-      const origIdleTimeout = m.configuration?.resilience?.idleTimeout ?? "";
-      const edited = resilienceByEnv[envName];
-      if ((edited?.timeout ?? "").trim() !== origTimeout) return true;
-      if ((edited?.idleTimeout ?? "").trim() !== origIdleTimeout) return true;
-    }
-
-    return false;
-  }, [
+  const isDirty = useMemo(
+    () =>
+      isLLMConfigDirty(config, {
+        guardrailsByEnv,
+        resilienceByEnv,
+        envVarNames,
+        pendingProviderByEnv,
+        routingByEnv,
+        editedName,
+      }),
+    [
     config,
     envVarNames,
     guardrailsByEnv,
@@ -636,132 +589,14 @@ export const ViewLLMProviderComponent: React.FC = () => {
     if (!orgId || !projectId || !agentId || !configId || !config) return;
 
     // Validate all environments' resilience fields before saving, not just the visible tab.
-    const nextResilienceErrors: typeof resilienceErrorsByEnv = {};
-    let hasResilienceError = false;
-    for (const [envName, r] of Object.entries(resilienceByEnv)) {
-      const timeoutError = validateResilienceDuration(r.timeout);
-      const idleTimeoutError = validateResilienceDuration(r.idleTimeout);
-      if (timeoutError || idleTimeoutError) hasResilienceError = true;
-      nextResilienceErrors[envName] = { timeout: timeoutError, idleTimeout: idleTimeoutError };
-    }
+    const { errors: nextResilienceErrors, hasError: hasResilienceError } =
+      validateResilienceByEnv(resilienceByEnv);
     if (hasResilienceError) {
       setResilienceErrorsByEnv(nextResilienceErrors);
       return;
     }
     // The routing section shows what is wrong.
     if (routingInvalid) return;
-
-    const envMappings: Record<
-      string,
-      {
-        providerName?: string;
-        routing?: LLMRoutingConfig | null;
-        configuration: {
-          policies?: {
-            name: string;
-            version: string;
-            paths: {
-              path: string;
-              methods: string[];
-              params: Record<string, unknown>;
-            }[];
-          }[];
-          resilience?: { timeout?: string; idleTimeout?: string };
-        };
-      }
-    > = {};
-
-    // Cover active environments that already have a mapping and ones that only
-    // gained a provider in this session (newly selected for an empty env).
-    // Deleted environments are returned by the backend under their UUID as a
-    // fallback key; sending that UUID back as an environment name makes update
-    // fail before reconciliation can remove the stale mapping.
-    const activeEnvNames = new Set(environments.map((env) => env.name));
-    const editedEnvNames = new Set([
-      ...Object.keys(config.envMappings ?? {}).filter((envName) =>
-        activeEnvNames.has(envName),
-      ),
-      ...Object.keys(pendingProviderByEnv).filter((envName) =>
-        activeEnvNames.has(envName),
-      ),
-    ]);
-
-    for (const envName of editedEnvNames) {
-      const pConfig = config.envMappings?.[envName]?.configuration;
-      // Resolve provider name: use pending selection if changed, else keep original
-      const pendingUuid = pendingProviderByEnv[envName];
-      const resolvedProviderName = pendingUuid
-        ? (providers.find((p) => p.uuid === pendingUuid)?.id ?? pConfig?.providerName)
-        : pConfig?.providerName;
-
-      // Skip environments that have neither an existing nor a newly picked provider.
-      if (!resolvedProviderName) continue;
-
-      // Resolve resilience overrides: edited value if the env was touched this
-      // session, else preserve the originally stored override. Blank fields are
-      // omitted so the gateway's own default timeout applies.
-      const editedResilience = resilienceByEnv[envName];
-      const resolvedResilience = editedResilience !== undefined
-        ? {
-          timeout: editedResilience.timeout.trim() || undefined,
-          idleTimeout: editedResilience.idleTimeout.trim() || undefined,
-        }
-        : {
-          timeout: pConfig?.resilience?.timeout,
-          idleTimeout: pConfig?.resilience?.idleTimeout,
-        };
-      const resilience = resolvedResilience.timeout || resolvedResilience.idleTimeout
-        ? resolvedResilience
-        : undefined;
-
-      const envGuardrails = guardrailsByEnv[envName];
-      if (envGuardrails !== undefined) {
-        // Environment was edited — build policies from edited guardrails
-        const envPolicies =
-          envGuardrails.length > 0
-            ? envGuardrails.map((g) => ({
-              name: g.name,
-              version: g.version,
-              paths: [
-                {
-                  path: "/*",
-                  methods: ["*"],
-                  params: g.settings ?? {},
-                },
-              ],
-            }))
-            : undefined;
-        envMappings[envName] = {
-          providerName: resolvedProviderName,
-          configuration: { policies: envPolicies, resilience },
-        };
-      } else {
-        // Environment not loaded — preserve original policies intact
-        envMappings[envName] = {
-          providerName: resolvedProviderName,
-          configuration: {
-            policies: pConfig?.policies?.map((p) => ({
-              name: p.name,
-              version: p.version,
-              paths: p.paths.map((pp) => ({
-                path: pp.path,
-                methods: pp.methods,
-                params: pp.params ?? {},
-              })),
-            })),
-            resilience,
-          },
-        };
-      }
-
-      // Edited routing goes with the save (null turns it off); otherwise it stays as stored.
-      if (envName in routingByEnv) {
-        const edited = routingByEnv[envName];
-        if (routingChanged(pConfig?.routing, edited)) {
-          envMappings[envName].routing = edited ? routingForRequest(edited) : null;
-        }
-      }
-    }
 
     // A name typed while this save is pending stays a draft.
     const submittedName = editedName;
@@ -773,15 +608,19 @@ export const ViewLLMProviderComponent: React.FC = () => {
           agentName: agentId,
           configId,
         },
-        body: {
-          name: editedName?.trim() || config.name,
-          envMappings,
-          environmentVariables: Object.keys(envVarNames).length > 0
-            ? Object.entries(envVarNames)
-              .filter(([, n]) => n.trim() !== "")
-              .map(([key, n]) => ({ key, name: n.trim() }))
-            : undefined,
-        },
+        body: buildConfigUpdateBody(
+          config,
+          environments,
+          {
+            guardrailsByEnv,
+            resilienceByEnv,
+            envVarNames,
+            pendingProviderByEnv,
+            routingByEnv,
+            editedName,
+          },
+          providers,
+        ),
       },
       {
         onSuccess: () => {
