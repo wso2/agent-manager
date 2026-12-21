@@ -3884,6 +3884,7 @@ type ApiListAgentsRequest struct {
 	ctx        context.Context
 	ApiService *DefaultAPIService
 	project    *string
+	search     *string
 	limit      *int32
 	offset     *int32
 	label      *[]string
@@ -3892,6 +3893,12 @@ type ApiListAgentsRequest struct {
 // Project handle. Omit it to list every project&#39;s agents.
 func (r ApiListAgentsRequest) Project(project string) ApiListAgentsRequest {
 	r.project = &project
+	return r
+}
+
+// Keep only the agents whose name, display name or a label (as key:value) contains this text, ignoring case. Applied before limit and offset, so pagination.total counts the matches.
+func (r ApiListAgentsRequest) Search(search string) ApiListAgentsRequest {
+	r.search = &search
 	return r
 }
 
@@ -3956,6 +3963,9 @@ func (a *DefaultAPIService) ListAgentsExecute(r ApiListAgentsRequest) (*AgentLis
 
 	if r.project != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
+	}
+	if r.search != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "search", r.search, "")
 	}
 	if r.limit != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "limit", r.limit, "")
@@ -4382,8 +4392,15 @@ func (a *DefaultAPIService) ListOrganizationsExecute(r ApiListOrganizationsReque
 type ApiListProjectsRequest struct {
 	ctx        context.Context
 	ApiService *DefaultAPIService
+	search     *string
 	limit      *int32
 	offset     *int32
+}
+
+// Keep only the projects whose name or display name contains this text, ignoring case. Applied before limit and offset, so pagination.total counts the matches.
+func (r ApiListProjectsRequest) Search(search string) ApiListProjectsRequest {
+	r.search = &search
+	return r
 }
 
 // Maximum number of results to return
@@ -4437,6 +4454,9 @@ func (a *DefaultAPIService) ListProjectsExecute(r ApiListProjectsRequest) (*Proj
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
+	if r.search != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "search", r.search, "")
+	}
 	if r.limit != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "limit", r.limit, "")
 	}

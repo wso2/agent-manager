@@ -26,6 +26,7 @@ const hoisted = vi.hoisted(() => ({
   access: { agent_create: true, agent_delete: true } as Record<string, boolean>,
   agents: { data: undefined as unknown, isLoading: false, error: null as unknown },
   orgAgents: { data: undefined as unknown, isLoading: false, error: null as unknown },
+  pageArgs: [] as unknown[][],
   projects: { data: undefined } as { data: unknown; error?: unknown },
   canWriteProject: true,
   deleteAgent: vi.fn(),
@@ -36,10 +37,18 @@ vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
   useListAgents: () => hoisted.agents,
-  useListAllAgents: () => hoisted.orgAgents,
+  // A project's page, or (no project) the page of every project's agents. With a search
+  // it answers as the server does: only the matches, and a total that counts them.
+  useListAgentsPage: (...args: unknown[]) => {
+    hoisted.pageArgs.push(args);
+    const result = (args[0] as { projName?: string }).projName ? hoisted.agents : hoisted.orgAgents;
+    return serverSearch(result, (args[1] as { search?: string }).search);
+  },
   useListAllProjects: () => hoisted.projects,
   useDeleteAgent: () => ({ mutate: hoisted.deleteAgent }),
 }));
+// The search goes out as typed; useDebouncedValue has its own test.
+vi.mock("../useDebouncedValue", () => ({ useDebouncedValue: <T,>(value: T) => value }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureAccess: (feature: string) => hoisted.access[feature],
   useResourceAccess: () => ({ canWrite: hoisted.canWriteProject }),
@@ -50,6 +59,20 @@ vi.mock("@agent-management-platform/shared-component", async (importOriginal) =>
 }));
 
 import { AgentListing } from "./AgentListing";
+
+type Listed = { name: string; displayName: string; labels?: Record<string, string> };
+
+// What the server's search keeps: a name, display name or key:value label containing the text.
+function serverSearch<T extends { data: unknown }>(result: T, search?: string): T {
+  const term = search?.trim().toLowerCase();
+  const data = result.data as { agents?: Listed[] } | undefined;
+  if (!term || !data?.agents) return result;
+  const agents = data.agents.filter((a) =>
+    [a.name, a.displayName, ...Object.entries(a.labels ?? {}).map(([k, v]) => `${k}:${v}`)]
+      .some((f) => f.toLowerCase().includes(term)),
+  );
+  return { ...result, data: { ...data, agents, total: agents.length } };
+}
 import { AgentList } from "./AgentList";
 
 const Destination = () => {
@@ -96,6 +119,7 @@ beforeEach(() => {
   hoisted.access = { agent_create: true, agent_delete: true };
   hoisted.agents = someAgents();
   hoisted.orgAgents = { data: undefined, isLoading: false, error: null };
+  hoisted.pageArgs = [];
   hoisted.projects = { data: undefined, error: null };
   hoisted.canWriteProject = true;
 });
@@ -260,23 +284,6 @@ describe("AgentList", () => {
     expect(screen.getByText("Refresh failed")).toBeInTheDocument();
     expect(screen.getByText("Support Bot")).toBeInTheDocument();
   });
-
-  it("pages through more than five agents", () => {
-    hoisted.agents = {
-      data: { agents: Array.from({ length: 7 }, (_, i) => agent(`bot-${i}`, `Bot ${i}`)) },
-      isLoading: false,
-      error: null,
-    };
-    renderAt(<AgentList />);
-
-    expect(screen.getByText("Bot 4")).toBeInTheDocument();
-    expect(screen.queryByText("Bot 5")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
-
-    expect(screen.getByText("Bot 5")).toBeInTheDocument();
-    expect(screen.queryByText("Bot 0")).not.toBeInTheDocument();
-  });
 });
 
 describe("every project's agents (no project in the URL)", () => {
@@ -344,17 +351,6 @@ describe("every project's agents (no project in the URL)", () => {
     ).toBeInTheDocument();
   });
 
-  it("filters by project name", () => {
-    renderOrgLevel(<AgentList />);
-
-    fireEvent.change(screen.getByPlaceholderText("Search agents"), {
-      target: { value: "shop" },
-    });
-
-    expect(screen.getByText("Support Bot")).toBeInTheDocument();
-    expect(screen.queryByText("Billing Support")).not.toBeInTheDocument();
-  });
-
   it("deletes an agent in its own project", () => {
     renderOrgLevel(<AgentList />);
 
@@ -418,5 +414,41 @@ describe("every project's agents (no project in the URL)", () => {
 
     expect(screen.getByText("No projects yet")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Create a project" })).not.toBeInTheDocument();
+  });
+
+  it("asks the server for one page at a time and pages over its total", () => {
+    hoisted.agents = {
+      data: { ...someAgents().data, total: 12, limit: 5, offset: 0 },
+      isLoading: false,
+      error: null,
+    };
+    renderAt(<AgentList />);
+
+    expect(hoisted.pageArgs.at(-1)).toEqual([
+      { orgName: "acme", projName: "shop" },
+      { limit: 5, offset: 0, search: "" },
+    ]);
+    expect(screen.getByText("1–5 of 12")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+
+    expect(hoisted.pageArgs.at(-1)?.[1]).toEqual({ limit: 5, offset: 5, search: "" });
+  });
+
+  it("asks the server to search, from the first page", () => {
+    hoisted.agents = {
+      data: { ...someAgents().data, total: 12, limit: 5, offset: 0 },
+      isLoading: false,
+      error: null,
+    };
+    renderAt(<AgentList />);
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+
+    fireEvent.change(screen.getByPlaceholderText("Search agents"), {
+      target: { value: "  sales " },
+    });
+
+    expect(hoisted.pageArgs.at(-1)?.[1]).toEqual({ limit: 5, offset: 0, search: "sales" });
+    expect(screen.getByText("Sales Bot")).toBeInTheDocument();
   });
 });

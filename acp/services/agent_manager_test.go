@@ -323,7 +323,7 @@ func TestListAgents_LabelsPassThroughUnmodified(t *testing.T) {
 	s := &agentManagerService{platform: platform, logger: discardLogger()}
 
 	t.Run("unfiltered returns all agents with their labels intact", func(t *testing.T) {
-		result, total, err := s.ListAgents(context.Background(), "acme", "proj1", nil, 10, 0)
+		result, total, err := s.ListAgents(context.Background(), "acme", "proj1", nil, "", 10, 0)
 
 		require.NoError(t, err)
 		assert.Equal(t, int32(2), total)
@@ -332,12 +332,68 @@ func TestListAgents_LabelsPassThroughUnmodified(t *testing.T) {
 	})
 
 	t.Run("filtered narrows to the matching agent", func(t *testing.T) {
-		result, total, err := s.ListAgents(context.Background(), "acme", "proj1", map[string]string{"env": "prod"}, 10, 0)
+		result, total, err := s.ListAgents(context.Background(), "acme", "proj1", map[string]string{"env": "prod"}, "", 10, 0)
 
 		require.NoError(t, err)
 		assert.Equal(t, int32(1), total)
 		require.Len(t, result, 1)
 		assert.Equal(t, "agent-1", result[0].Name)
+	})
+}
+
+func TestListAgents_Search(t *testing.T) {
+	agents := []*models.AgentResponse{
+		{Name: "support-bot", DisplayName: "Support Bot", Labels: map[string]string{"env": "prod"}},
+		{Name: "sales-bot", DisplayName: "Sales Bot", Labels: map[string]string{"env": "dev"}},
+		{Name: "billing", DisplayName: "Invoices"},
+	}
+	platform := &repomocks.PlatformRepositoryMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		ListAgentsFunc: func(_ context.Context, _, _ string) ([]*models.AgentResponse, error) {
+			return agents, nil
+		},
+	}
+	s := &agentManagerService{platform: platform, logger: discardLogger()}
+	names := func(list []*models.AgentResponse) []string {
+		out := make([]string, 0, len(list))
+		for _, a := range list {
+			out = append(out, a.Name)
+		}
+		return out
+	}
+
+	for _, tc := range []struct {
+		name, search string
+		want         []string
+	}{
+		{"matches the display name ignoring case", "  SUPPORT ", []string{"support-bot"}},
+		{"matches the name", "bot", []string{"support-bot", "sales-bot"}},
+		{"matches a label as key:value", "env:dev", []string{"sales-bot"}},
+		{"matches nothing", "zzz", []string{}},
+		{"blank keeps everything", "   ", []string{"support-bot", "sales-bot", "billing"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, total, err := s.ListAgents(context.Background(), "acme", "proj1", nil, tc.search, 10, 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, names(got))
+			assert.Equal(t, int32(len(tc.want)), total)
+		})
+	}
+
+	t.Run("pages the matches and counts them in the total", func(t *testing.T) {
+		got, total, err := s.ListAgents(context.Background(), "acme", "proj1", nil, "bot", 1, 1)
+		require.NoError(t, err)
+		assert.Equal(t, int32(2), total)
+		assert.Equal(t, []string{"sales-bot"}, names(got))
+	})
+
+	t.Run("applies with a label filter", func(t *testing.T) {
+		got, total, err := s.ListAgents(context.Background(), "acme", "proj1", map[string]string{"env": "prod"}, "bot", 10, 0)
+		require.NoError(t, err)
+		assert.Equal(t, int32(1), total)
+		assert.Equal(t, []string{"support-bot"}, names(got))
 	})
 }
 
@@ -565,7 +621,7 @@ func TestListAgents_WithoutProjectAggregatesAcrossProjects(t *testing.T) {
 	}
 	s := &agentManagerService{platform: platform, logger: discardLogger()}
 
-	agents, total, err := s.ListAgents(context.Background(), "acme", "", nil, 10, 0)
+	agents, total, err := s.ListAgents(context.Background(), "acme", "", nil, "", 10, 0)
 
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, total)
@@ -578,7 +634,7 @@ func TestListAgents_WithoutProjectAggregatesAcrossProjects(t *testing.T) {
 	assert.Equal(t, "proj1", byName["agent-a"].ProjectName)
 	assert.Equal(t, "proj2", byName["agent-b"].ProjectName)
 
-	page, total, err := s.ListAgents(context.Background(), "acme", "", nil, 1, 1)
+	page, total, err := s.ListAgents(context.Background(), "acme", "", nil, "", 1, 1)
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, total, "the total counts every project's agents")
 	assert.Len(t, page, 1)
@@ -592,7 +648,7 @@ func TestListAgents_WithoutProjectOrganizationNotFound(t *testing.T) {
 	}
 	s := &agentManagerService{platform: platform, logger: discardLogger()}
 
-	_, _, err := s.ListAgents(context.Background(), "acme", "", nil, 10, 0)
+	_, _, err := s.ListAgents(context.Background(), "acme", "", nil, "", 10, 0)
 
 	assert.ErrorIs(t, err, utils.ErrOrganizationNotFound)
 }
@@ -608,7 +664,7 @@ func TestListAgents_WithoutProjectProjectListFailurePropagates(t *testing.T) {
 	}
 	s := &agentManagerService{platform: platform, logger: discardLogger()}
 
-	_, _, err := s.ListAgents(context.Background(), "acme", "", nil, 10, 0)
+	_, _, err := s.ListAgents(context.Background(), "acme", "", nil, "", 10, 0)
 
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, utils.ErrOrganizationNotFound, "an unrelated openchoreo failure must not be masked as not-found")

@@ -222,8 +222,12 @@ func (c *agentController) ListAgents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	search, ok := parseListSearch(w, r, "ListAgents")
+	if !ok {
+		return
+	}
 
-	agents, total, err := c.agentService.ListAgents(ctx, ouID, projName, labelFilter, limit, offset)
+	agents, total, err := c.agentService.ListAgents(ctx, ouID, projName, labelFilter, search, limit, offset)
 	if err != nil {
 		log.Error("ListAgents: failed to list agents", "error", err)
 		HandleCommonErrors(w, err, "Failed to list agents")

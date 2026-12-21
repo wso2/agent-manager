@@ -29,6 +29,14 @@ export interface ListQuery {
   offset?: number;
 }
 
+/** One page of a list the server can also search: what a paged listing asks for. */
+export interface ListPageQuery {
+  limit: number;
+  offset: number;
+  /** Keep only the items that contain this text (ignoring case); blank means all. */
+  search?: string;
+}
+
 export interface RepositoryConfig {
   url: string;
   branch: string;

@@ -20,7 +20,7 @@ import { PageLayout, returnToState } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
   useDeleteProject,
-  useListProjects,
+  useListProjectsPage,
 } from "@agent-management-platform/api-client";
 import { generatePath, Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
@@ -34,6 +34,7 @@ import {
   ListingTable,
   SearchBar,
   Skeleton,
+  TablePagination,
 } from "@wso2/oxygen-ui";
 import {
   Package,
@@ -41,12 +42,16 @@ import {
   Search,
   Trash2 as TrashOutline,
 } from "@wso2/oxygen-ui-icons-react";
-import { type MouseEvent, useCallback, useMemo, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useState } from "react";
 import {
   formatRelativeTime,
   isListEmpty,
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
+import { useDebouncedValue } from "../useDebouncedValue";
+
+/** Page sizes that fill whole rows of the grid at 1–4 columns. */
+const ROWS_PER_PAGE_OPTIONS = [12, 24, 48];
 
 /** Matches ListingCard's own minimum so the loading skeletons line up. */
 const CARD_HEIGHT = 160;
@@ -107,10 +112,25 @@ export function ProjectListing() {
   const location = useLocation();
   const { canWrite } = useResourceAccess("project");
 
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(ROWS_PER_PAGE_OPTIONS[0]);
+
+  // The server searches and pages the list; the search waits for typing to pause.
+  const searchTerm = useDebouncedValue(search).trim();
+  const searching = searchTerm !== "";
   const {
     data: projects,
     isPending: isLoadingProjects,
-  } = useListProjects({ orgName: orgId });
+    isPlaceholderData,
+  } = useListProjectsPage(
+    { orgName: orgId },
+    { limit: rowsPerPage, offset: page * rowsPerPage, search: searchTerm },
+  );
+  // The org's projects, or with a search the matches: what the paginator pages over.
+  const total = projects?.pagination?.total ?? projects?.list?.length ?? 0;
+  // Settled on the current search: a page held over from the last one says nothing yet.
+  const settled = !!projects && !isPlaceholderData;
 
   const { addConfirmation } = useConfirmationDialog();
   const { mutate: deleteProject, isPending: isDeletingProject } = useDeleteProject();
@@ -132,15 +152,19 @@ export function ProjectListing() {
     [addConfirmation, deleteProject, orgId]
   );
 
-  const [search, setSearch] = useState("");
+  // A new search starts from the first page.
+  useEffect(() => {
+    setPage(0);
+  }, [searchTerm]);
 
-  const filteredProjects = useMemo(
-    () =>
-      projects?.list?.filter((p) =>
-        p.spec.displayName.toLowerCase().includes(search.toLowerCase())
-      ) ?? [],
-    [projects, search]
-  );
+  // Deleting a project can leave the current page past the end; step back to the last page.
+  useEffect(() => {
+    if (!settled) return;
+    const lastPage = Math.max(0, Math.ceil(total / rowsPerPage) - 1);
+    if (page > lastPage) setPage(lastPage);
+  }, [settled, total, rowsPerPage, page]);
+
+  const visibleProjects = projects?.list ?? [];
 
   const createButton = canWrite ? (
     <Button
@@ -157,8 +181,8 @@ export function ProjectListing() {
 
   const isEmpty = isListEmpty({
     isLoading: isLoadingProjects,
-    count: projects?.list?.length ?? 0,
-    isFiltered: Boolean(search),
+    count: total,
+    isFiltered: searching,
   });
 
   // The empty state carries its own create button, so the header one waits for data.
@@ -166,7 +190,7 @@ export function ProjectListing() {
     <PageLayout
       title="All Projects"
       disableIcon
-      actions={projects?.list?.length ? createButton : undefined}
+      actions={total || searching ? createButton : undefined}
     >
       {isEmpty ? (
         <ListingTable.Container>
@@ -187,7 +211,7 @@ export function ProjectListing() {
             width="standard"
           />
 
-          {filteredProjects.length === 0 && !isLoadingProjects ? (
+          {searching && settled && total === 0 ? (
             <ListingTable.Container>
               <ListingTable.EmptyState
                 illustration={<Search size={64} />}
@@ -199,7 +223,7 @@ export function ProjectListing() {
             <Box sx={{ display: "grid", gridTemplateColumns: projectGridTemplate, gap: 2, width: "100%" }}>
               {isLoadingProjects || isDeletingProject
                 ? Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)
-                : filteredProjects.map((project) => (
+                : visibleProjects.map((project) => (
                   <ProjectCard
                     key={project.metadata.name}
                     project={project}
@@ -207,6 +231,22 @@ export function ProjectListing() {
                   />
                 ))}
             </Box>
+          )}
+
+          {total > ROWS_PER_PAGE_OPTIONS[0] && (
+            <TablePagination
+              rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
+              component="div"
+              count={total}
+              rowsPerPage={rowsPerPage}
+              page={page}
+              onPageChange={(_, newPage) => setPage(newPage)}
+              onRowsPerPageChange={(e) => {
+                setRowsPerPage(parseInt(e.target.value, 10));
+                setPage(0);
+              }}
+              labelRowsPerPage="Projects per page:"
+            />
           )}
         </Box>
       )}

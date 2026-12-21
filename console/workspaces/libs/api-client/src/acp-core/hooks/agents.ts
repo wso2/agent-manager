@@ -17,7 +17,7 @@
  */
 
 import { useMemo } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import {
   createAgent,
@@ -26,6 +26,7 @@ import {
   listAgents,
   listOrgAgents,
   listAllAgents,
+  listAgentPage,
   updateAgent,
   getAgentRoles,
   getAgentGroups,
@@ -52,6 +53,7 @@ import type {
   ListAgentsPathParams,
   ListAgentsQuery,
   ListOrgAgentsPathParams,
+  ListPageQuery,
   UpdateAgentPathParams,
   UpdateAgentRequest,
   GetAgentRolesPathParams,
@@ -86,6 +88,23 @@ export function useListAgents(
     queryKey: ['agents', params, query],
     queryFn: async () => agentListFromDocuments(await listAgents(params, query, getToken)),
     enabled: !!params.orgName && !!params.projName,
+  });
+}
+
+// One page of agents (one project's, or every project's without projName), narrowed by
+// the server to those matching search, with the total for a paginator. Keeps the
+// previous page on screen while the next one loads. Keyed under 'agents' so creating or
+// deleting an agent refreshes it too.
+export function useListAgentsPage(
+  params: ListOrgAgentsPathParams & { projName?: string },
+  page: ListPageQuery,
+) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<AgentListResponse>({
+    queryKey: ['agents', params, 'page', page],
+    queryFn: async () => agentListFromDocuments(await listAgentPage(params, page, getToken)),
+    enabled: !!params.orgName,
+    placeholderData: keepPreviousData,
   });
 }
 

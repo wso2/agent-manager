@@ -228,7 +228,7 @@ export type DeleteAgentPathParams = AgentPathParams;
 export type UpdateAgentPathParams = AgentPathParams;
 export type UpdateAgentBasicInfoPathParams = AgentPathParams;
 /** `label` entries are `key:value` selectors; repeat for AND semantics. */
-export type ListAgentsQuery = ListQuery & { label?: string[] };
+export type ListAgentsQuery = ListQuery & { label?: string[]; search?: string };
 
 // Span key
 export interface TokenRequest {

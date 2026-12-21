@@ -41,7 +41,10 @@ import (
 )
 
 type AgentManagerService interface {
-	ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, limit int32, offset int32) ([]*models.AgentResponse, int32, error)
+	// ListAgents lists one project's agents (every project's when projName is empty) that carry
+	// every label in labelFilter and match search, then returns the page limit/offset asks for
+	// and how many matched.
+	ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, search string, limit int32, offset int32) ([]*models.AgentResponse, int32, error)
 	CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv1.CreateAgentRequest) error
 	UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv1.UpdateAgentBasicInfoRequest, identity AgentIdentityUpdate) (*models.AgentResponse, error)
 	DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) error
@@ -155,7 +158,7 @@ func userDisplayName(user *thundersvc.ThunderUser) string {
 	return user.Display
 }
 
-func (s *agentManagerService) ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, limit int32, offset int32) ([]*models.AgentResponse, int32, error) {
+func (s *agentManagerService) ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, search string, limit int32, offset int32) ([]*models.AgentResponse, int32, error) {
 	s.logger.Info("Listing agents", "ouID", ouID, "projectName", projName, "limit", limit, "offset", offset)
 	// Validate organization exists
 	_, err := s.platform.GetOrganization(ctx, ouID)
@@ -182,6 +185,7 @@ func (s *agentManagerService) ListAgents(ctx context.Context, ouID string, projN
 		}
 		agents = filtered
 	}
+	agents = filterBySearch(agents, search, agentMatches)
 
 	total := int32(len(agents))
 	paginatedAgents := paginateSlice(agents, offset, limit)

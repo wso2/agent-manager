@@ -55,8 +55,7 @@ import {
 } from "@agent-management-platform/feature-management";
 import {
   useDeleteAgent,
-  useListAgents,
-  useListAllAgents,
+  useListAgentsPage,
   useListAllProjects,
 } from "@agent-management-platform/api-client";
 import {
@@ -65,6 +64,7 @@ import {
   getErrorMessage,
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
+import { useDebouncedValue } from "../useDebouncedValue";
 
 const projectRoutes = absoluteRouteMap.children.org.children.projects;
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 25];
@@ -104,9 +104,20 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
   const location = useLocation();
   // No project in the URL: the org-level page, listing every project's agents.
   const allProjects = !projectId;
-  const projectAgents = useListAgents({ orgName: orgId, projName: projectId });
-  const orgAgents = useListAllAgents({ orgName: allProjects ? orgId : "" });
-  const { data, isLoading, error } = allProjects ? orgAgents : projectAgents;
+  // The server searches and pages the list; the search waits for typing to pause.
+  const searchTerm = useDebouncedValue(search).trim();
+  const searching = searchTerm !== "";
+  const {
+    data,
+    isLoading,
+    error,
+    isPlaceholderData,
+  } = useListAgentsPage(
+    { orgName: orgId, projName: projectId || undefined },
+    { limit: rowsPerPage, offset: page * rowsPerPage, search: searchTerm },
+  );
+  // The agents in scope, or with a search the matches: what the paginator pages over.
+  const total = data?.total ?? data?.agents?.length ?? 0;
   // Project display names for the Project column; the handle stands in until they load.
   const { data: projectList, error: projectsError } = useListAllProjects({
     orgName: allProjects ? orgId : "",
@@ -148,34 +159,21 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
     });
   }, [navigate, orgId, projectId, location]);
 
-  const filteredAgents = useMemo(() => {
-    const term = search.toLowerCase();
-    return (data?.agents ?? []).filter(
-      (agent) =>
-        agent.displayName.toLowerCase().includes(term) ||
-        agent.name.toLowerCase().includes(term) ||
-        (allProjects && projectLabel(agent.projectName).toLowerCase().includes(term)) ||
-        // Labels match as `key:value`, so "env:prod" (or a fragment) filters by label.
-        Object.entries(agent.labels ?? {}).some(([k, v]) =>
-          `${k}:${v}`.toLowerCase().includes(term),
-        ),
-    );
-  }, [data?.agents, search, allProjects, projectLabel]);
-
+  // A new search starts from the first page.
   useEffect(() => {
     setPage(0);
-  }, [search]);
+  }, [searchTerm]);
 
   // Deleting rows can leave the current page past the end; step back to the last page.
   useEffect(() => {
-    const lastPage = Math.max(0, Math.ceil(filteredAgents.length / rowsPerPage) - 1);
+    if (!data || isPlaceholderData) return;
+    const lastPage = Math.max(0, Math.ceil(total / rowsPerPage) - 1);
     if (page > lastPage) setPage(lastPage);
-  }, [filteredAgents.length, rowsPerPage, page]);
+  }, [data, isPlaceholderData, total, rowsPerPage, page]);
 
-  const paginatedAgents = useMemo(
-    () => filteredAgents.slice(page * rowsPerPage, (page + 1) * rowsPerPage),
-    [filteredAgents, page, rowsPerPage],
-  );
+  const visibleAgents = data?.agents ?? [];
+  // Settled on the current search: a page held over from the last one says nothing yet.
+  const settled = !!data && !isPlaceholderData;
 
   const confirmDelete = (projName: string, agentName: string, displayName: string) =>
     addConfirmation({
@@ -198,12 +196,12 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
           {getErrorMessage(error)}
         </Alert>
       ) : null}
-      {!error && !data?.agents?.length && projectsUnknown ? (
+      {!error && !total && !searching && projectsUnknown ? (
         <Alert severity="error" variant="outlined">
           {getErrorMessage(projectsError)}
         </Alert>
       ) : null}
-      {(error && !data) || (!data?.agents?.length && projectsUnknown) ? null : (
+      {(error && !data) || (!total && !searching && projectsUnknown) ? null : (
 
       <ResourceListShell
         resourceName="agents"
@@ -220,7 +218,7 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                 setSearch(e.target.value)
               }
               value={search}
-              disabled={!data?.agents?.length}
+              disabled={!total && !searching && !search}
             />
             <Box flexGrow={1} />
             {showCreateAction && canCreate && !allProjects && (
@@ -236,8 +234,8 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
             )}
           </Stack>
         }
-        isEmpty={!data?.agents?.length}
-        isSearchEmpty={filteredAgents.length === 0}
+        isEmpty={settled && !total && !searching}
+        isSearchEmpty={settled && !total && searching}
         loadingPlaceholder={<AgentListSkeleton />}
         emptyState={
           noProjects
@@ -282,7 +280,7 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
               </ResourceTable.Row>
             </ResourceTable.Head>
             <ResourceTable.Body>
-              {paginatedAgents.map((agent) => (
+              {visibleAgents.map((agent) => (
                 <ResourceTable.Row
                   // Names are unique only within a project.
                   key={`${agent.projectName}/${agent.name}`}
@@ -363,11 +361,11 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
               ))}
             </ResourceTable.Body>
           </ResourceTable>
-          {filteredAgents.length > ROWS_PER_PAGE_OPTIONS[0] && (
+          {total > ROWS_PER_PAGE_OPTIONS[0] && (
             <TablePagination
               rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
               component="div"
-              count={filteredAgents.length}
+              count={total}
               rowsPerPage={rowsPerPage}
               page={page}
               onPageChange={(_, newPage) => setPage(newPage)}
