@@ -53,7 +53,7 @@ This part runs everything on one machine, with the bundled ClickHouse. Run each 
    ```
 
 2. Check free memory: about 1 GB for ACP, more for the bundled ClickHouse, which has no memory limit, and 1 GB more for the evaluation runner in Part 2.
-3. Check free ports: 8080, 9000, 9243 and 19080, and on `127.0.0.1` also 4318 (the collector) and 9098 (observability-controller). Change a taken one in `.env` (`ACP_OTLP_PORT`, `ACP_OBSERVABILITY_CONTROLLER_PORT`).
+3. Check free ports: 9000, 9243 and 19080, and on `127.0.0.1` also 4318 (the collector) and 9098 (observability-controller). Change a taken one in `.env` (`ACP_OTLP_PORT`, `ACP_OBSERVABILITY_CONTROLLER_PORT`).
 4. On macOS with Colima, keep the bundle's folder inside your home folder.
 
 ### Start the plane
@@ -96,8 +96,8 @@ This part runs everything on one machine, with the bundled ClickHouse. Run each 
 
 Sign in at `http://localhost:9000` as `admin`, with the password `admin` unless you set `acp.admin_password` in `config.yaml`. The steps below need a role that may create projects and agents and get agent keys, such as ACP Admin or Developer.
 
-1. Open **Projects**, click **Add project**, enter a **Name** and click **Create**. The project opens.
-2. Click **New agent**. If the page offers agent types, choose **Externally-Hosted Agent** with **Register an agent**.
+1. Open **Projects**, click **Add project**, enter a **Name** and click **Create**. The project shows in **All Projects**.
+2. Click the project. A project with no agents opens **Register an Externally-Hosted Agent** at once; otherwise click **New agent**, and if the page offers agent types, choose **Externally-Hosted Agent** with **Register an agent**.
 3. Enter a **Name** and click **Register**. The agent's page opens with the **Configure instrumentation** panel, and its first step shows a new key.
 4. Copy the key. It is shown only once. To make a new one later, open the agent and click **Configure instrumentation**, then **Regenerate**.
 
@@ -105,41 +105,69 @@ The panel's other steps show the collector's address, `http://localhost:4318`, a
 
 ### Send spans from a sample agent
 
-The sample is in the repository, not in the bundle. It calls OpenAI, so it needs an OpenAI key and Python 3.10 to 3.13.
+The sample below is a few lines of Python that send one agent trace per question through the OpenTelemetry SDK, as the panel's **Other** language shows. It calls no LLM. It needs Python 3.10 or later.
 
-1. Get the sample:
+1. Make a folder with the SDK:
 
    ```bash
-   git clone --depth 1 --branch choreo-ai-gateway/v<version> https://github.com/wso2/agent-manager.git
-   cd agent-manager/samples/manual-instrumentation-agent
+   mkdir sample-agent && cd sample-agent
    python3 -m venv .venv && . .venv/bin/activate
-   pip install -r requirements.txt
+   pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-http
    ```
 
-2. Set its variables:
+2. Save this as `agent.py`:
+
+   ```python
+   import sys, time
+   from opentelemetry.sdk.resources import Resource
+   from opentelemetry.sdk.trace import TracerProvider
+   from opentelemetry.sdk.trace.export import BatchSpanProcessor
+   from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+
+   provider = TracerProvider(resource=Resource.create({"service.name": "sample-agent"}))
+   provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+   tracer = provider.get_tracer("sample-agent")
+
+   question = sys.argv[1] if len(sys.argv) > 1 else "What is ACP?"
+   with tracer.start_as_current_span("invoke_agent") as agent:
+       agent.set_attribute("gen_ai.operation.name", "invoke_agent")
+       agent.set_attribute("gen_ai.agent.name", "sample-agent")
+       agent.set_attribute("gen_ai.input.messages", f'[{{"role": "user", "content": "{question}"}}]')
+       with tracer.start_as_current_span("chat") as llm:
+           llm.set_attribute("gen_ai.operation.name", "chat")
+           llm.set_attribute("gen_ai.request.model", "example-model")
+           llm.set_attribute("gen_ai.usage.input_tokens", 12)
+           llm.set_attribute("gen_ai.usage.output_tokens", 20)
+           time.sleep(0.5)
+       agent.set_attribute("gen_ai.output.messages", '[{"role": "assistant", "content": "An answer."}]')
+   provider.shutdown()
+   print("sent one trace")
+   ```
+
+3. Set the exporter's variables. The space after `Bearer` is `%20`:
 
    ```bash
-   export AMP_OTEL_ENDPOINT="http://localhost:4318"
-   export AMP_AGENT_API_KEY="<span key>"
-   export OPENAI_API_KEY="<your OpenAI key>"
+   export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318"
+   export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
+   export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<span key>"
    ```
 
-3. Start it: `python main.py`. It listens on `localhost:8000`.
-4. In another terminal, send it a question:
+4. Send three questions:
 
    ```bash
-   curl -X POST http://localhost:8000/chat -H 'Content-Type: application/json' \
-     -d '{"session_id": "demo-1", "message": "What is ACP?"}'
+   python agent.py "What is ACP?"
+   python agent.py "How does ACP handle observability?"
+   python agent.py "How are Python agents auto-instrumented?"
    ```
 
-   You should get the agent's answer. Behind it, the agent sent one trace.
+   Each prints `sent one trace`, with no export error.
 
-Send a few more questions, so Part 2 has several traces to score. For your own agent, use `amp-instrument` or any OpenTelemetry SDK instead ([Send traces](platform/observability.md#send-traces)).
+For your own agent, use any OpenTelemetry SDK with the same variables ([Send traces](platform/observability.md#send-traces)). `amp-instrumentation` 0.5.1 sends the key only as `x-amp-api-key`, which the collector refuses with 401.
 
 ### See the trace
 
-1. In the console, open the agent and choose the **Traces** tab. You should see one row per question you sent.
-2. Click a row. You should see its spans, from `invoke_agent` down to the `chat` calls.
+1. In the console, open the agent and choose the **Traces** tab. You should see one row per question, with its input, output, duration and tokens.
+2. Click a row. **Trace Details** opens with its spans: `invoke_agent`, and `chat` under it.
 
 ## Part 2: Evaluation
 
@@ -182,7 +210,7 @@ Any role with the monitor permissions may do this, such as Developer.
 1. Open the agent from Part 1 and choose the **Monitors** tab.
 2. Click **Add monitor**.
 3. Enter a **Monitor Title**, and choose **Past Traces**.
-4. Set **Start Time** to before you sent the spans, and **End Time** to now or a little earlier. It can't be in the future.
+4. Keep **Start Time** and **End Time** as they are: the last 24 hours, ending now. They must cover the traces you sent.
 5. Click **Next**.
 6. Choose **Latency Performance**, then **Add evaluator**. It calls no LLM.
 7. Click **Create monitor**. The monitor shows in the list.
@@ -192,9 +220,9 @@ A **Future Traces** monitor scores only traces sent after it was created: its fi
 ### Read the scores
 
 1. Wait a minute or two. observability-controller makes a run for a due monitor every minute.
-2. Open the monitor from the **Monitors** tab. Its run list shows the run and its **Score**.
-3. Click the run and choose its **Scores** tab. You should see a score for each trace.
-4. Open the **Traces** tab. The **Score** column shows each trace's score.
+2. Open the monitor from the **Monitors** tab. **Evaluation Summary** shows the average score and how many traces were scored, and **Run Summary** shows the run with its **Run Score**.
+3. Click **View all runs**, then the run. **Run Details** opens on its **Scores** tab: each evaluator's mean score, and how many traces it evaluated.
+4. Open the **Traces** tab. The **Score** column, at the right end of the table, shows each trace's score.
 
 ### Custom evaluators and alerts
 
@@ -261,6 +289,7 @@ See health in two places:
 | No **Traces** tab and no **Configure instrumentation** button | The module is off, or no plane serves the organization | Check `COMPOSE_PROFILES` (or `ACP_MODULES`) lists `observability`, and the **Observability plane** page |
 | The traces pages show locked | The module is off | As above, then `docker compose up -d --wait` |
 | The panel says the observability data plane didn't answer | observability-controller is down or not connected | Check `docker compose ps -a` and the `channel` line, then click **Try again** |
+| The agent's exporter logs 401, and the collector logs `missing or empty header` | The key isn't in `Authorization: Bearer`, as with `amp-instrumentation` 0.5.1 | Send it with `OTEL_EXPORTER_OTLP_HEADERS` ([Send spans](#send-spans-from-a-sample-agent)) |
 | A span is refused with 401 | The key is wrong or expired, signed by another plane, or observability-controller has been down over 5 minutes | Get a new key; start observability-controller |
 | The agent sends, but no trace shows | The SDK sends gRPC, or the header has a literal space | Set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, and write `Bearer%20<key>` ([From your own OpenTelemetry SDK](platform/observability.md#from-your-own-opentelemetry-sdk)) |
 | observability-controller logs that `acp` doesn't accept its credential | `acp`'s database was reset | `docker compose up -d observability-credential && docker compose restart observability-controller` |
