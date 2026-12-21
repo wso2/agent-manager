@@ -197,6 +197,31 @@ To see what those calls cost and cap it, see [AI cost management: budgets](ai-co
 
 The gateway is the `ai-gateway` module. Its API is in `/api/v2` beside the core's (for example `GET /api/v2/llm-providers/{providerId}/deployments`, which takes the org from the token), and its permissions are the `acp:ai_gateway:<resource>:<action>` scopes, such as `acp:ai_gateway:llm_provider_gateway:read`. LLM providers (`/api/v2/llm-providers`, `acp:llm_provider:*`) and MCP servers (`/api/v2/mcp-servers`, `acp:mcp_server:*`) are the core's and work with the gateway off; a provider's gateway settings (`/api/v2/llm-providers/{providerId}/gateway-config`) and MCP proxies (`/api/v2/mcp-proxies`) are the gateway's. A change to a provider's or server's upstream redeploys it wherever the gateway serves it, and neither can be deleted while a gateway proxy uses it.
 
+### Scenario: keep customer details away from the model
+
+A support team's agent answers customer messages with a model. Customer email addresses and phone numbers must not reach the model, and a runaway agent must not flood the provider. You set both rules in the console; the agent's code doesn't change.
+
+Before you start, add an LLM provider, [register an agent](#register-an-agent) and attach the provider on the agent's **Configure** page. Copy the example `curl` command shown when you attach it: it holds the agent's endpoint and API key, and the key is shown only once.
+
+**Mask customer details for this agent**
+
+1. On the agent's **Configure** page, click the model configuration to open it, then click **Add guardrail**.
+2. Choose **PII Masking Regex** (listed as `pii-masking-regex` if the console can't reach the online policy catalogue), turn on **Email** and **Phone**, and click **Add**.
+3. Click **Save**.
+
+**Cap the requests to the provider**
+
+1. Go to **Models** > **LLM providers** and open the provider.
+2. On the **Rate Limiting** tab, stay on **Provider Level**, open **Request Counts** and turn it on.
+3. Set **Quota (requests)** to `3`, **Duration** to `1` and **Unit** to **Minute(s)**, and click **Save**. A low quota makes the limit easy to see.
+
+**See it work**
+
+In the `curl` command, replace the message with `Customer maya@example.com, phone 415-555-0100, asks about a refund.` and run it.
+
+- The model receives `Customer [EMAIL_0000], phone [PHONE_0001], asks about a refund.` If its reply repeats a placeholder, the gateway puts the real value back, so your agent still reads the real details.
+- Run it three more times within a minute. The fourth request gets `429` with `Message throttled out`; add `-i` to see the `Retry-After` header. The quota is shared by all agents that use the provider.
+
 ### Create artifacts on the gateway
 
 You can also create LLM provider templates, LLM providers, LLM proxies and MCP servers directly on the gateway, through its management API. The gateway sends each one to ACP, which shows it as managed by the gateway: only its description is editable. An MCP server created for a project can't be edited at all, as ACP refuses any change to a project's MCP proxy with 409 `PROJECT_OWNED`. The rules are in [Artifacts created on a gateway](platform/ai-gateway.md#artifacts-created-on-a-gateway).
