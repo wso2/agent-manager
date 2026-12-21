@@ -221,11 +221,6 @@ func setAgentDeploySettings(t *Tools) func(context.Context, setAgentDeploySettin
 		if _, end := dec.Token(); !errors.Is(end, io.EOF) {
 			return nil, errors.New("settings is invalid: content after the object")
 		}
-		// The service keeps the pinned instrumentation version whatever the request says, so a change would be
-		// reported as done and not made.
-		if req.GetInstrumentationVersion() != "" {
-			return nil, errors.New("settings.instrumentationVersion cannot be changed: the agent keeps its pinned version. Leave it out")
-		}
 		if err := requirePermission(ctx, t, toolName, gwperm.DeployNonProduction); err != nil {
 			return nil, err
 		}

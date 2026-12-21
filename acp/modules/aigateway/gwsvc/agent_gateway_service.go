@@ -464,12 +464,6 @@ func (s *AgentGatewayService) UpdateAgentDeploySettings(ctx context.Context, ouI
 	if err := validateOAuthSecurityConfig(apiCfg); err != nil {
 		return err
 	}
-	var existingInstrumentationVersion *string
-	if existingConfig != nil {
-		existingInstrumentationVersion = existingConfig.InstrumentationVersion
-	}
-	resolvedInstrumentationVersion := existingInstrumentationVersion
-
 	var settingsResilienceTimeoutSeconds *int32
 	if resilienceTimeoutSeconds > 0 {
 		settingsResilienceTimeoutSeconds = &resilienceTimeoutSeconds
@@ -477,7 +471,6 @@ func (s *AgentGatewayService) UpdateAgentDeploySettings(ctx context.Context, ouI
 	// Persist resolved config so subsequent deploy/promote calls see the current values.
 	agentConfig := agentConfigFromAPIConfig(ouID, projectName, agentName, envName, apiCfg)
 	agentConfig.EnableAutoInstrumentation = tracingCfg.EnableAutoInstrumentation
-	agentConfig.InstrumentationVersion = resolvedInstrumentationVersion
 	agentConfig.ResilienceTimeoutSeconds = settingsResilienceTimeoutSeconds
 	agentConfig.SetCardCORSOverride(cardCORSOverride)
 	artifact := s.agentEnvArtifactFunc(agent, ouID, projectName, agentName, targetEnv.ID)

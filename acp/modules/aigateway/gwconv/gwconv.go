@@ -800,7 +800,6 @@ func PopulateAgentConfiguration(resp *apiv1.AgentConfigurationResponse, cfg *gwm
 		return
 	}
 	resp.EnableAutoInstrumentation = apiv1.PtrBool(cfg.EnableAutoInstrumentation)
-	resp.InstrumentationVersion = cfg.InstrumentationVersion
 	resp.EnableApiKeySecurity = apiv1.PtrBool(cfg.EnableApiKeySecurity)
 	resp.EnableOAuthSecurity = apiv1.PtrBool(cfg.EnableOAuthSecurity)
 	resp.ResilienceTimeoutSeconds = cfg.ResilienceTimeoutSeconds

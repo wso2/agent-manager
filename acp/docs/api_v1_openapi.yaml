@@ -19091,8 +19091,6 @@ components:
           type: string
         enableAutoInstrumentation:
           type: boolean
-        instrumentationVersion:
-          type: string
         enableApiKeySecurity:
           type: boolean
         enableOAuthSecurity:
@@ -20173,17 +20171,6 @@ components:
         enableAutoInstrumentation:
           type: boolean
           description: Enable auto instrumentation for observability in this environment. Omit to keep the current value.
-        instrumentationVersion:
-          type: string
-          nullable: true
-          description: |
-            ACP instrumentation version to pin for this agent. Selects the
-            pre-built init-container image
-            (`amp-python-instrumentation-provider:<version>-python<X.Y>`) and the
-            `traceloop-sdk` it bundles. Applies only to Python buildpack agents
-            with auto-instrumentation enabled. Omit (or send null) to keep the
-            currently-pinned version. Must be one of the versions supported by
-            the deployment; unknown or python-incompatible values are rejected.
         enableApiKeySecurity:
           type: boolean
           description: Enable API key security for the agent endpoint in this environment. Omit to keep the current value.

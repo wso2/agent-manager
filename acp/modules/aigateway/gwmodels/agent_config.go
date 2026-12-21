@@ -34,17 +34,14 @@ type AgentConfig struct {
 	AgentName                 string     `gorm:"-"`
 	EnvironmentName           string     `gorm:"-"`
 	EnableAutoInstrumentation bool       `gorm:"-"`
-	// InstrumentationVersion is the ACP instrumentation version selected for the
-	// agent. Nil means "use the platform default".
-	InstrumentationVersion *string   `gorm:"-"`
-	CreatedAt              time.Time `gorm:"column:created_at"`
-	UpdatedAt              time.Time `gorm:"column:updated_at"`
-	EnableApiKeySecurity   bool      `gorm:"column:api_key_security"`
-	CORSEnabled            bool      `gorm:"column:cors_enabled"`
-	CORSAllowOrigins       []string  `gorm:"column:cors_allow_origins;serializer:json"`
-	CORSAllowMethods       []string  `gorm:"column:cors_allow_methods;serializer:json"`
-	CORSAllowHeaders       []string  `gorm:"column:cors_allow_headers;serializer:json"`
-	CORSAllowCredentials   bool      `gorm:"column:cors_allow_credentials"`
+	CreatedAt                 time.Time  `gorm:"column:created_at"`
+	UpdatedAt                 time.Time  `gorm:"column:updated_at"`
+	EnableApiKeySecurity      bool       `gorm:"column:api_key_security"`
+	CORSEnabled               bool       `gorm:"column:cors_enabled"`
+	CORSAllowOrigins          []string   `gorm:"column:cors_allow_origins;serializer:json"`
+	CORSAllowMethods          []string   `gorm:"column:cors_allow_methods;serializer:json"`
+	CORSAllowHeaders          []string   `gorm:"column:cors_allow_headers;serializer:json"`
+	CORSAllowCredentials      bool       `gorm:"column:cors_allow_credentials"`
 	// OAuth security. EnableApiKeySecurity and EnableOAuthSecurity are mutually
 	// exclusive — enforced at the service layer before persistence.
 	EnableOAuthSecurity      bool     `gorm:"column:oauth_enabled"`

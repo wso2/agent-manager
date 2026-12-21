@@ -23,7 +23,6 @@ type AgentConfigurationResponse struct {
 	AgentName                 string               `json:"agentName"`
 	Environment               string               `json:"environment"`
 	EnableAutoInstrumentation *bool                `json:"enableAutoInstrumentation,omitempty"`
-	InstrumentationVersion    *string              `json:"instrumentationVersion,omitempty"`
 	EnableApiKeySecurity      *bool                `json:"enableApiKeySecurity,omitempty"`
 	EnableOAuthSecurity       *bool                `json:"enableOAuthSecurity,omitempty"`
 	CorsConfig                *CORSConfig          `json:"corsConfig,omitempty"`
@@ -154,38 +153,6 @@ func (o *AgentConfigurationResponse) HasEnableAutoInstrumentation() bool {
 // SetEnableAutoInstrumentation gets a reference to the given bool and assigns it to the EnableAutoInstrumentation field.
 func (o *AgentConfigurationResponse) SetEnableAutoInstrumentation(v bool) {
 	o.EnableAutoInstrumentation = &v
-}
-
-// GetInstrumentationVersion returns the InstrumentationVersion field value if set, zero value otherwise.
-func (o *AgentConfigurationResponse) GetInstrumentationVersion() string {
-	if o == nil || IsNil(o.InstrumentationVersion) {
-		var ret string
-		return ret
-	}
-	return *o.InstrumentationVersion
-}
-
-// GetInstrumentationVersionOk returns a tuple with the InstrumentationVersion field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *AgentConfigurationResponse) GetInstrumentationVersionOk() (*string, bool) {
-	if o == nil || IsNil(o.InstrumentationVersion) {
-		return nil, false
-	}
-	return o.InstrumentationVersion, true
-}
-
-// HasInstrumentationVersion returns a boolean if a field has been set.
-func (o *AgentConfigurationResponse) HasInstrumentationVersion() bool {
-	if o != nil && !IsNil(o.InstrumentationVersion) {
-		return true
-	}
-
-	return false
-}
-
-// SetInstrumentationVersion gets a reference to the given string and assigns it to the InstrumentationVersion field.
-func (o *AgentConfigurationResponse) SetInstrumentationVersion(v string) {
-	o.InstrumentationVersion = &v
 }
 
 // GetEnableApiKeySecurity returns the EnableApiKeySecurity field value if set, zero value otherwise.
@@ -395,9 +362,6 @@ func (o AgentConfigurationResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["environment"] = o.Environment
 	if !IsNil(o.EnableAutoInstrumentation) {
 		toSerialize["enableAutoInstrumentation"] = o.EnableAutoInstrumentation
-	}
-	if !IsNil(o.InstrumentationVersion) {
-		toSerialize["instrumentationVersion"] = o.InstrumentationVersion
 	}
 	if !IsNil(o.EnableApiKeySecurity) {
 		toSerialize["enableApiKeySecurity"] = o.EnableApiKeySecurity
