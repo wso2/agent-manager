@@ -197,7 +197,7 @@ Evaluation runners score monitor runs: each asks observability-controller for a 
      --set runner.image.tag=<tag>
    ```
 
-2. For LLM judges, name the AI Gateway in `controller.judge_hosts`, as `host:port`, the way a judge connection names it: the address the console shows for an LLM proxy. Unset, every LLM judge fails, and built-in and custom code evaluators still run. The product chart's bundled gateway answers at `http://<release>-gateway-runtime:8080` by default, a name only ACP's own namespace resolves. For a data plane in another namespace, give the gateway its full name in the product chart, then name it here:
+2. For LLM judges, name the judge connection's host in `controller.judge_hosts`, as `host:port`, the way the judge connection names it: an LLM provider's (`api.openai.com:443`), or the AI Gateway's, from the address the console shows for an LLM proxy. Unset, every LLM judge fails, and built-in and custom code evaluators still run. The product chart's bundled gateway answers at `http://<release>-gateway-runtime:8080` by default, a name only ACP's own namespace resolves. For a data plane in another namespace, give the gateway its full name in the product chart, then name it here:
 
    ```bash
    helm upgrade acp <chart> -n acp --reuse-values \

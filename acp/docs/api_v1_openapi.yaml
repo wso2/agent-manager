@@ -24426,8 +24426,8 @@ components:
           format: uri
           maxLength: 2048
           description: |
-            The base URL of an OpenAI-style API, such as an AI gateway's proxy: http or https,
-            with no login, query or fragment.
+            The base URL of an OpenAI- or Anthropic-style API: an LLM provider's own address or an
+            AI Gateway proxy, http or https, with no login, query or fragment.
           example: https://llm.example.com/v1
         model:
           type: string
@@ -24441,8 +24441,9 @@ components:
           maxLength: 64
           pattern: "^[A-Za-z0-9-]+$"
           description: |
-            The header the key is sent in: the header the LLM proxy reads its API key from. Left out,
-            the saved header, or `api-key` when none is saved, which the document then shows. `Authorization` sends the key as a bearer token.
+            The header the key is sent in: `Authorization` for OpenAI, which sends it as a bearer token,
+            `x-api-key` for Anthropic, or the header an AI Gateway proxy reads its API key from. Left out,
+            the saved header, or `api-key` when none is saved, which the document then shows.
             Not a header the HTTP client sets itself: Host, Content-Length, Content-Type,
             Transfer-Encoding or Connection.
           example: X-API-Key
