@@ -19,7 +19,7 @@ The [architecture diagram](platform/architecture.png) shows how the services fit
 
 ## Prerequisites
 
-- Docker with Compose v2. On macOS, `make setup-colima` starts a Colima VM named `acp` with 2 CPUs and 4 GB of memory (set `COLIMA_CPU` and `COLIMA_MEMORY` to change them). Docker Desktop also works.
+- Docker Compose v2.26.0 or later, with Docker Engine 26.0 or later (see [the Compose README](../deployments/compose/README.md)). On macOS, `make setup-colima` starts a Colima VM named `acp` with 2 CPUs and 4 GB of memory (set `COLIMA_CPU` and `COLIMA_MEMORY` to change them). Docker Desktop 4.29 or later also works.
 - Go 1.26 (see `acp/go.mod`).
 - Node.js 22 or later and pnpm 9 for the console.
 - Python 3.11 or later, only to work on the Python libraries or run the samples.
