@@ -71,11 +71,14 @@ func TestReencryptLocalResealsBoundRowsWithCurrentKey(t *testing.T) {
 	var legacyRow models.Secret
 	require.NoError(t, gdb.First(&legacyRow, "id = ?", legacyID).Error)
 	require.Nil(t, legacyRow.KeyID)
-	value, found, err := NewSecretStore(vaults).Read(ctx, gdb, id)
+	// Read with the new key alone: a row still under the old key must fail here.
+	newOnly, err := vault.NewLocal(newKey)
+	require.NoError(t, err)
+	value, found, err := NewSecretStore(vault.Of(newOnly)).Read(ctx, gdb, id)
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, []byte("credential"), value)
-	value, found, err = NewSecretStore(vaults).Read(ctx, gdb, legacyID)
+	value, found, err = NewSecretStore(vault.Of(newOnly)).Read(ctx, gdb, legacyID)
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, []byte("legacy credential"), value)
