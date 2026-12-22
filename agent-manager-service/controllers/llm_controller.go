@@ -249,6 +249,7 @@ func (c *llmController) UpdateLLMProviderTemplate(w http.ResponseWriter, r *http
 		RemainingTokens:  req.RemainingTokens,
 		RequestModel:     req.RequestModel,
 		ResponseModel:    req.ResponseModel,
+		Openapi:          req.Openapi,
 	}
 	modelTemplate := utils.ConvertSpecToModelLLMProviderTemplate(template, ouID)
 

@@ -35,6 +35,7 @@ type llmProviderTemplateConfig struct {
 	RemainingTokens  *models.ExtractionIdentifier        `json:"remainingTokens,omitempty"`
 	RequestModel     *models.ExtractionIdentifier        `json:"requestModel,omitempty"`
 	ResponseModel    *models.ExtractionIdentifier        `json:"responseModel,omitempty"`
+	OpenAPISpec      string                              `json:"openapi,omitempty"`
 }
 
 // LLMProviderTemplateRepository defines the interface for LLM provider template persistence
@@ -79,6 +80,7 @@ func unmarshalConfig(template *models.LLMProviderTemplate) error {
 	template.RemainingTokens = cfg.RemainingTokens
 	template.RequestModel = cfg.RequestModel
 	template.ResponseModel = cfg.ResponseModel
+	template.OpenAPISpec = cfg.OpenAPISpec
 
 	return nil
 }
@@ -101,6 +103,7 @@ func (r *LLMProviderTemplateRepo) Create(t *models.LLMProviderTemplate) error {
 		RemainingTokens:  t.RemainingTokens,
 		RequestModel:     t.RequestModel,
 		ResponseModel:    t.ResponseModel,
+		OpenAPISpec:      t.OpenAPISpec,
 	})
 	if err != nil {
 		return err
@@ -197,6 +200,7 @@ func (r *LLMProviderTemplateRepo) Update(t *models.LLMProviderTemplate) error {
 		RemainingTokens:  t.RemainingTokens,
 		RequestModel:     t.RequestModel,
 		ResponseModel:    t.ResponseModel,
+		OpenAPISpec:      t.OpenAPISpec,
 	})
 	if err != nil {
 		return err

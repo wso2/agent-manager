@@ -116,6 +116,13 @@ type LLMProviderDeletionEvent struct {
 	ProviderID string `json:"providerId"`
 }
 
+// LLMProviderTemplateEvent is the payload of an llmprovidertemplate.created, .updated or .deleted event. It
+// carries only the handle: the gateway fetches the template from the internal API, and drops its copy on a delete
+// when nothing it serves uses the template. The payload matches the gateway's LLMProviderTemplateEventPayload.
+type LLMProviderTemplateEvent struct {
+	TemplateHandle string `json:"templateHandle"`
+}
+
 // LLMProxyDeletionEvent represents an LLM proxy deletion event.
 //
 // See LLMProviderDeletionEvent: undeploy is soft on the gateway side, so this is

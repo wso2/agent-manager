@@ -155,6 +155,22 @@ export const generatedRouteMap =  {
                   }
                 }
               }
+            },
+            "llmProviderTemplates": {
+              "path": "/organizations/:orgId/settings/llm-provider-templates",
+              "wildPath": "/organizations/:orgId/settings/llm-provider-templates/*",
+              "children": {
+                "create": {
+                  "path": "/organizations/:orgId/settings/llm-provider-templates/create",
+                  "wildPath": "/organizations/:orgId/settings/llm-provider-templates/create/*",
+                  "children": {}
+                },
+                "detail": {
+                  "path": "/organizations/:orgId/settings/llm-provider-templates/:templateId",
+                  "wildPath": "/organizations/:orgId/settings/llm-provider-templates/:templateId/*",
+                  "children": {}
+                }
+              }
             }
           }
         },

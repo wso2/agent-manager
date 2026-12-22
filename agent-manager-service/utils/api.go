@@ -30,11 +30,12 @@ import (
 // YAML file name prefixes, by the kind the gateway knows the artifact as. The single pulls and the batch fetch name
 // files the same way.
 const (
-	apiFilePrefix         = "api-"
-	llmProviderFilePrefix = "llm-provider-"
-	llmProxyFilePrefix    = "llm-proxy-"
-	mcpProxyFilePrefix    = "mcp-proxy-"
-	agentFilePrefix       = "agent-"
+	apiFilePrefix                 = "api-"
+	llmProviderFilePrefix         = "llm-provider-"
+	llmProviderTemplateFilePrefix = "llm-provider-template-"
+	llmProxyFilePrefix            = "llm-proxy-"
+	mcpProxyFilePrefix            = "mcp-proxy-"
+	agentFilePrefix               = "agent-"
 )
 
 var batchFilePrefixes = map[string]string{
@@ -110,6 +111,12 @@ func CreateAPIYamlZip(apiYamlMap map[string]string) ([]byte, error) {
 // CreateLLMProviderYamlZip creates a ZIP file containing LLM provider YAML files
 func CreateLLMProviderYamlZip(providerYamlMap map[string]string) ([]byte, error) {
 	return createYamlZip(llmProviderFilePrefix, providerYamlMap)
+}
+
+// CreateLLMProviderTemplateYamlZip creates a ZIP file containing LLM provider template YAML files, keyed by handle:
+// one entry per template, llm-provider-template-<handle>.yaml.
+func CreateLLMProviderTemplateYamlZip(templateYamlMap map[string]string) ([]byte, error) {
+	return createYamlZip(llmProviderTemplateFilePrefix, templateYamlMap)
 }
 
 // CreateLLMProxyYamlZip creates a ZIP file containing LLM proxy YAML files

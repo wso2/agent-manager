@@ -124,9 +124,12 @@ func (f *statusPathFixture) core(kinds ...reconcile.Kind) *reconcile.Core {
 
 // providerKindOf renders provider whatever artifact it is asked for.
 func providerKindOf(provider *models.LLMProvider) *LLMProviderKind {
-	return &LLMProviderKind{load: func(context.Context, models.ArtifactRef) (*models.LLMProvider, error) {
-		return provider, nil
-	}}
+	return &LLMProviderKind{
+		load: func(context.Context, models.ArtifactRef) (*models.LLMProvider, error) {
+			return provider, nil
+		},
+		isCustomTemplate: func(*gorm.DB, string, string) (bool, error) { return false, nil },
+	}
 }
 
 // renderableProvider is the least a provider needs to render.

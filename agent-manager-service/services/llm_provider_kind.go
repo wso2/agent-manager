@@ -23,7 +23,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
+	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
@@ -44,13 +46,24 @@ func renderedDeployment(handle string, content []byte) reconcile.Rendered {
 // LLMProviderKind deploys LLM providers. Gateways store a provider under its UUID.
 type LLMProviderKind struct {
 	load func(ctx context.Context, artifact models.ArtifactRef) (*models.LLMProvider, error)
+	// isCustomTemplate says whether handle is one of the organization's custom templates, read through tx.
+	isCustomTemplate func(tx *gorm.DB, handle, ouID string) (bool, error)
 }
 
 // NewLLMProviderKind reads providers through the request's transaction when there is one.
 func NewLLMProviderKind() *LLMProviderKind {
-	return &LLMProviderKind{load: func(ctx context.Context, artifact models.ArtifactRef) (*models.LLMProvider, error) {
-		return repositories.NewLLMProviderRepo(db.DB(ctx)).GetByUUID(artifact.ArtifactUUID.String(), artifact.OUID)
-	}}
+	return &LLMProviderKind{
+		load: func(ctx context.Context, artifact models.ArtifactRef) (*models.LLMProvider, error) {
+			return repositories.NewLLMProviderRepo(db.DB(ctx)).GetByUUID(artifact.ArtifactUUID.String(), artifact.OUID)
+		},
+		isCustomTemplate: func(tx *gorm.DB, handle, ouID string) (bool, error) {
+			_, err := repositories.NewLLMProviderTemplateRepo(tx).GetByHandle(handle, ouID)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return false, nil
+			}
+			return err == nil, err
+		},
+	}
 }
 
 func (k *LLMProviderKind) Name() string        { return models.KindLLMProvider }
@@ -93,6 +106,39 @@ func (k *LLMProviderKind) UndeployEvent(ref reconcile.EventRef) eventhub.Event {
 		OrganizationID: ref.OUID,
 	}
 	return eventhub.NewGatewayEvent("llmprovider.undeployed", "DELETE", payload.ProviderID, payload)
+}
+
+// PrerequisiteEvents sends the gateway the provider's custom template before the provider: an
+// llmprovidertemplate.updated event, on which the gateway fetches the template, so a gateway that never had it (one
+// registered after the template was made, or one that missed the template's events) can deploy the provider. The
+// template is the one the deployed content names, which a restore may take from an older version. A built-in
+// template sends nothing: the gateway ships it.
+func (k *LLMProviderKind) PrerequisiteEvents(ref reconcile.EventRef) ([]eventhub.Event, error) {
+	handle, err := deployedTemplateHandle(ref.Content)
+	if err != nil || handle == "" {
+		return nil, err
+	}
+	custom, err := k.isCustomTemplate(ref.Tx, handle, ref.OUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up LLM provider template %s: %w", handle, err)
+	}
+	if !custom {
+		return nil, nil
+	}
+	return []eventhub.Event{NewLLMProviderTemplateEvent(LLMProviderTemplateUpdatedEvent, handle)}, nil
+}
+
+// deployedTemplateHandle reads the template a rendered provider (LLMProviderDeploymentYAML) names.
+func deployedTemplateHandle(content []byte) (string, error) {
+	var deployed struct {
+		Spec struct {
+			Template string `yaml:"template"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal(content, &deployed); err != nil {
+		return "", fmt.Errorf("failed to read the template of the deployed LLM provider: %w", err)
+	}
+	return strings.TrimSpace(deployed.Spec.Template), nil
 }
 
 // DeleteEvent drops the provider's config from the gateway: an undeploy keeps it, its keys and its policies.

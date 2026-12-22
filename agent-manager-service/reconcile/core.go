@@ -288,9 +288,10 @@ func (c *Core) Restore(ctx context.Context, tx *gorm.DB, p models.Placement, dep
 	if err != nil {
 		return err
 	}
-	return c.publish(ctx, tx, p.GatewayUUID, kind.DeployEvent(EventRef{
-		Placement: p, DeploymentID: deploymentID.String(), DeploymentName: deployment.Name, PerformedAt: performedAt, Tx: tx,
-	}))
+	return c.publishDeployEvents(ctx, tx, kind, EventRef{
+		Placement: p, DeploymentID: deploymentID.String(), DeploymentName: deployment.Name, Content: deployment.Content,
+		PerformedAt: performedAt, Tx: tx,
+	})
 }
 
 // DeleteEvents are the delete events of an artifact, built before it is deleted.
@@ -496,10 +497,26 @@ func (c *Core) abandon(ctx context.Context, kind Kind, claim models.ClaimedRende
 }
 
 func (c *Core) publishDeploy(ctx context.Context, tx *gorm.DB, kind Kind, p models.Placement, deployment *models.Deployment) error {
-	return c.publish(ctx, tx, p.GatewayUUID, kind.DeployEvent(EventRef{
+	return c.publishDeployEvents(ctx, tx, kind, EventRef{
 		Placement: p, DeploymentID: deployment.DeploymentID.String(), DeploymentName: deployment.Name,
-		PerformedAt: *deployment.UpdatedAt, Tx: tx,
-	}))
+		Content: deployment.Content, PerformedAt: *deployment.UpdatedAt, Tx: tx,
+	})
+}
+
+// publishDeployEvents writes a deploy's prerequisite events (DeployPrerequisites), then its deploy event.
+func (c *Core) publishDeployEvents(ctx context.Context, tx *gorm.DB, kind Kind, ref EventRef) error {
+	if prereqs, ok := kind.(DeployPrerequisites); ok {
+		events, err := prereqs.PrerequisiteEvents(ref)
+		if err != nil {
+			return fmt.Errorf("failed to build the prerequisite events of %s %s: %w", kind.Name(), ref.ArtifactUUID, err)
+		}
+		for _, event := range events {
+			if err := c.publish(ctx, tx, ref.GatewayUUID, event); err != nil {
+				return err
+			}
+		}
+	}
+	return c.publish(ctx, tx, ref.GatewayUUID, kind.DeployEvent(ref))
 }
 
 func (c *Core) publishUndeploy(ctx context.Context, tx *gorm.DB, kind Kind, p models.Placement) error {
