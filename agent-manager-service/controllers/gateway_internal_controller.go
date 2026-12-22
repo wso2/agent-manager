@@ -55,7 +55,7 @@ type gatewayInternalController struct {
 	gatewayService         *services.PlatformGatewayService
 	gatewayInternalService *services.GatewayInternalAPIService
 	apiKeyRepo             repositories.APIKeyRepository
-	aiApplicationRepo      repositories.AIApplicationRepository
+	aiApplicationService   *services.AIApplicationService
 }
 
 // NewGatewayInternalController creates a new gateway internal controller
@@ -63,13 +63,13 @@ func NewGatewayInternalController(
 	gatewayService *services.PlatformGatewayService,
 	gatewayInternalService *services.GatewayInternalAPIService,
 	apiKeyRepo repositories.APIKeyRepository,
-	aiApplicationRepo repositories.AIApplicationRepository,
+	aiApplicationService *services.AIApplicationService,
 ) GatewayInternalController {
 	return &gatewayInternalController{
 		gatewayService:         gatewayService,
 		gatewayInternalService: gatewayInternalService,
 		apiKeyRepo:             apiKeyRepo,
-		aiApplicationRepo:      aiApplicationRepo,
+		aiApplicationService:   aiApplicationService,
 	}
 }
 
@@ -470,7 +470,7 @@ func (c *gatewayInternalController) GetApplications(w http.ResponseWriter, r *ht
 		return
 	}
 
-	apps, err := c.aiApplicationRepo.ListByOrg(ctx, identity.OUID)
+	apps, err := c.aiApplicationService.ListWithKeys(ctx, identity.OUID)
 	if err != nil {
 		log.Error("Failed to list AI applications", "error", err)
 		http.Error(w, "Failed to list applications", http.StatusInternalServerError)
@@ -478,15 +478,10 @@ func (c *gatewayInternalController) GetApplications(w http.ResponseWriter, r *ht
 	}
 
 	result := make([]gatewayApplicationResponse, 0, len(apps))
-	for _, app := range apps {
-		keys, err := c.apiKeyRepo.ListByApplicationUUID(app.UUID.String())
-		if err != nil {
-			log.Error("Failed to list API keys for application", "applicationUUID", app.UUID, "error", err)
-			http.Error(w, "Failed to list application key bindings", http.StatusInternalServerError)
-			return
-		}
-		mappings := make([]models.ApplicationAPIKeyMapping, 0, len(keys))
-		for _, k := range keys {
+	for _, entry := range apps {
+		app := entry.Application
+		mappings := make([]models.ApplicationAPIKeyMapping, 0, len(entry.Keys))
+		for _, k := range entry.Keys {
 			mappings = append(mappings, models.ApplicationAPIKeyMapping{APIKeyUUID: k.UUID.String()})
 		}
 		result = append(result, gatewayApplicationResponse{

@@ -22,10 +22,13 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 // AIApplicationService manages AI application records and broadcasts application-key binding
@@ -38,6 +41,7 @@ type AIApplicationService struct {
 	apiKeyRepo     repositories.APIKeyRepository
 	gatewayRepo    repositories.GatewayRepository
 	gatewayService *GatewayEventsService
+	ocClient       client.OpenChoreoClient
 	logger         *slog.Logger
 }
 
@@ -47,6 +51,7 @@ func NewAIApplicationService(
 	apiKeyRepo repositories.APIKeyRepository,
 	gatewayRepo repositories.GatewayRepository,
 	gatewayService *GatewayEventsService,
+	ocClient client.OpenChoreoClient,
 	logger *slog.Logger,
 ) *AIApplicationService {
 	return &AIApplicationService{
@@ -54,12 +59,13 @@ func NewAIApplicationService(
 		apiKeyRepo:     apiKeyRepo,
 		gatewayRepo:    gatewayRepo,
 		gatewayService: gatewayService,
+		ocClient:       ocClient,
 		logger:         logger,
 	}
 }
 
 // EnsureAndBind upserts the AIApplication for the given agent+environment and tells every
-// gateway which API keys belong to it. Call it after creating the keys. Returns the application
+// gateway which API keys belong to it. Call it after saving the keys and the environment mapping. Returns the application
 // and a boolean indicating whether it was newly created (true) or already existed (false). The
 // boolean is valid even when an error is returned, so the caller can roll the application back.
 func (s *AIApplicationService) EnsureAndBind(
@@ -91,7 +97,15 @@ func (s *AIApplicationService) EnsureAndBind(
 	}
 
 	// The gateway replaces its whole key list on each event, so send every key the application owns.
-	keys, err := s.apiKeyRepo.ListByApplicationUUID(app.UUID.String())
+	envUUIDs, err := s.environmentUUIDs(ctx, ouID)
+	if err != nil {
+		return nil, created, err
+	}
+	envUUID, ok := envUUIDs[envName]
+	if !ok {
+		return nil, created, fmt.Errorf("%w: %s", utils.ErrEnvironmentNotFound, envName)
+	}
+	keys, err := s.apiKeyRepo.ListByAgentEnvironment(ctx, ouID, projectName, agentID, envUUID)
 	if err != nil {
 		return nil, created, fmt.Errorf("failed to list API keys of AI application: %w", err)
 	}
@@ -208,23 +222,72 @@ func (s *AIApplicationService) broadcastToAllGateways(ctx context.Context, ouID 
 	}
 }
 
+// AIApplicationKeys is an AI application with the API keys that belong to it.
+type AIApplicationKeys struct {
+	Application models.AIApplication
+	Keys        []models.StoredAPIKey
+}
+
+// ListWithKeys returns every AI application in the org with its API keys. An application whose
+// environment no longer exists is returned without keys.
+func (s *AIApplicationService) ListWithKeys(ctx context.Context, ouID string) ([]AIApplicationKeys, error) {
+	apps, err := s.appRepo.ListByOrg(ctx, ouID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list AI applications: %w", err)
+	}
+	if len(apps) == 0 {
+		return []AIApplicationKeys{}, nil
+	}
+	envUUIDs, err := s.environmentUUIDs(ctx, ouID)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]AIApplicationKeys, 0, len(apps))
+	for _, app := range apps {
+		entry := AIApplicationKeys{Application: app, Keys: []models.StoredAPIKey{}}
+		if envUUID, ok := envUUIDs[app.EnvironmentName]; ok {
+			entry.Keys, err = s.apiKeyRepo.ListByAgentEnvironment(ctx, ouID, app.ProjectName, app.AgentID, envUUID)
+			if err != nil {
+				return nil, fmt.Errorf("failed to list API keys of AI application %s: %w", app.UUID, err)
+			}
+		}
+		result = append(result, entry)
+	}
+	return result, nil
+}
+
+// environmentUUIDs maps environment names to UUIDs. AI applications store the name, while the
+// mappings that lead to their keys store the UUID.
+func (s *AIApplicationService) environmentUUIDs(ctx context.Context, ouID string) (map[string]uuid.UUID, error) {
+	envs, err := s.ocClient.ListEnvironments(ctx, ouID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list environments: %w", err)
+	}
+	result := make(map[string]uuid.UUID, len(envs))
+	for _, env := range envs {
+		id, err := uuid.Parse(env.UUID)
+		if err != nil {
+			return nil, fmt.Errorf("invalid UUID of environment %q: %w", env.Name, err)
+		}
+		result[env.Name] = id
+	}
+	return result, nil
+}
+
 // PushToGateway sends one gateway the key links of every AI application in the org. Gateways do not
 // fetch these when they reconnect, so without a push they miss links made while they were away.
 func (s *AIApplicationService) PushToGateway(ctx context.Context, ouID, gatewayID string) error {
-	apps, err := s.appRepo.ListByOrg(ctx, ouID)
+	apps, err := s.ListWithKeys(ctx, ouID)
 	if err != nil {
-		return fmt.Errorf("failed to list AI applications: %w", err)
+		return err
 	}
 	for i := range apps {
-		keys, err := s.apiKeyRepo.ListByApplicationUUID(apps[i].UUID.String())
-		if err != nil {
-			return fmt.Errorf("failed to list API keys of AI application %s: %w", apps[i].UUID, err)
-		}
-		if len(keys) == 0 {
+		if len(apps[i].Keys) == 0 {
 			continue
 		}
-		if err := s.gatewayService.BroadcastApplicationUpdatedEvent(gatewayID, applicationUpdatedEvent(&apps[i], keys)); err != nil {
-			return fmt.Errorf("failed to push AI application %s: %w", apps[i].UUID, err)
+		event := applicationUpdatedEvent(&apps[i].Application, apps[i].Keys)
+		if err := s.gatewayService.BroadcastApplicationUpdatedEvent(gatewayID, event); err != nil {
+			return fmt.Errorf("failed to push AI application %s: %w", apps[i].Application.UUID, err)
 		}
 	}
 	return nil

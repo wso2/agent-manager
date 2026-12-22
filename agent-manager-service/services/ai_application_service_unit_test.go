@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
 	"github.com/wso2/agent-manager/agent-manager-service/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
@@ -45,12 +46,12 @@ func mappedKeyUUIDs(t *testing.T, evt eventhub.Event) []string {
 	return uuids
 }
 
-// appKeysOf backs the API key repository mock with a fixed application→keys map.
-func appKeysOf(byApp map[uuid.UUID][]string) *repomocks.APIKeyRepositoryMock {
+// appKeysOf backs the API key repository mock with a fixed environment→keys map.
+func appKeysOf(byEnv map[uuid.UUID][]string) *repomocks.APIKeyRepositoryMock {
 	return &repomocks.APIKeyRepositoryMock{
-		ListByApplicationUUIDFunc: func(applicationUUID string) ([]models.StoredAPIKey, error) {
+		ListByAgentEnvironmentFunc: func(_ context.Context, _, _, _ string, envUUID uuid.UUID) ([]models.StoredAPIKey, error) {
 			keys := []models.StoredAPIKey{}
-			for _, k := range byApp[uuid.MustParse(applicationUUID)] {
+			for _, k := range byEnv[envUUID] {
 				keys = append(keys, models.StoredAPIKey{UUID: uuid.MustParse(k)})
 			}
 			return keys, nil
@@ -58,9 +59,22 @@ func appKeysOf(byApp map[uuid.UUID][]string) *repomocks.APIKeyRepositoryMock {
 	}
 }
 
+// environments backs the OpenChoreo client mock with a fixed name→UUID map.
+func environments(byName map[string]uuid.UUID) *clientmocks.OpenChoreoClientMock {
+	return &clientmocks.OpenChoreoClientMock{
+		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+			envs := []*models.EnvironmentResponse{}
+			for name, id := range byName {
+				envs = append(envs, &models.EnvironmentResponse{Name: name, UUID: id.String()})
+			}
+			return envs, nil
+		},
+	}
+}
+
 func TestAIApplicationService_EnsureAndBind(t *testing.T) {
 	const ou, project, agent, env = "ou-1", "proj", "agent-a", "default"
-	appUUID := uuid.New()
+	appUUID, envUUID := uuid.New(), uuid.New()
 	gateways := &repomocks.GatewayRepositoryMock{
 		GetByOrganizationIDFunc: func(_ context.Context, _ string) ([]*models.Gateway, error) {
 			return []*models.Gateway{{UUID: uuid.New()}}, nil
@@ -77,8 +91,8 @@ func TestAIApplicationService_EnsureAndBind(t *testing.T) {
 		// The gateway replaces its whole list on each event, so omitting a key unlinks it.
 		proxyKey, providerKey := uuid.NewString(), uuid.NewString()
 		hub := &stubEventHub{}
-		svc := NewAIApplicationService(existingApp, appKeysOf(map[uuid.UUID][]string{appUUID: {proxyKey, providerKey}}),
-			gateways, NewGatewayEventsService(hub), discardLogger())
+		svc := NewAIApplicationService(existingApp, appKeysOf(map[uuid.UUID][]string{envUUID: {proxyKey, providerKey}}),
+			gateways, NewGatewayEventsService(hub), environments(map[string]uuid.UUID{env: envUUID}), discardLogger())
 
 		_, created, err := svc.EnsureAndBind(context.Background(), ou, project, agent, env, "h", "n")
 
@@ -98,10 +112,13 @@ func TestAIApplicationService_EnsureAndBind(t *testing.T) {
 			},
 		}
 		keys := &repomocks.APIKeyRepositoryMock{
-			ListByApplicationUUIDFunc: func(_ string) ([]models.StoredAPIKey, error) { return nil, listErr },
+			ListByAgentEnvironmentFunc: func(_ context.Context, _, _, _ string, _ uuid.UUID) ([]models.StoredAPIKey, error) {
+				return nil, listErr
+			},
 		}
 		hub := &stubEventHub{}
-		svc := NewAIApplicationService(newApp, keys, gateways, NewGatewayEventsService(hub), discardLogger())
+		svc := NewAIApplicationService(newApp, keys, gateways, NewGatewayEventsService(hub),
+			environments(map[string]uuid.UUID{env: envUUID}), discardLogger())
 
 		_, created, err := svc.EnsureAndBind(context.Background(), ou, project, agent, env, "h", "n")
 
@@ -113,16 +130,21 @@ func TestAIApplicationService_EnsureAndBind(t *testing.T) {
 
 // Gateways do not fetch these links when they reconnect, so any they missed only reach them if pushed.
 func TestAIApplicationService_PushToGateway(t *testing.T) {
-	linkedApp, unlinkedApp := uuid.New(), uuid.New()
+	linkedApp, devUUID, prodUUID := uuid.New(), uuid.New(), uuid.New()
 	proxyKey, providerKey := uuid.NewString(), uuid.NewString()
 	apps := &repomocks.AIApplicationRepositoryMock{
 		ListByOrgFunc: func(_ context.Context, _ string) ([]models.AIApplication, error) {
-			return []models.AIApplication{{UUID: linkedApp}, {UUID: unlinkedApp}}, nil
+			return []models.AIApplication{
+				{UUID: linkedApp, EnvironmentName: "dev"},
+				{UUID: uuid.New(), EnvironmentName: "prod"},
+				{UUID: uuid.New(), EnvironmentName: "deleted"},
+			}, nil
 		},
 	}
-	keys := appKeysOf(map[uuid.UUID][]string{linkedApp: {proxyKey, providerKey}})
+	keys := appKeysOf(map[uuid.UUID][]string{devUUID: {proxyKey, providerKey}})
 	hub := &stubEventHub{}
-	svc := NewAIApplicationService(apps, keys, &repomocks.GatewayRepositoryMock{}, NewGatewayEventsService(hub), discardLogger())
+	svc := NewAIApplicationService(apps, keys, &repomocks.GatewayRepositoryMock{}, NewGatewayEventsService(hub),
+		environments(map[string]uuid.UUID{"dev": devUUID, "prod": prodUUID}), discardLogger())
 
 	require.NoError(t, svc.PushToGateway(context.Background(), "ou-1", "gw-1"))
 

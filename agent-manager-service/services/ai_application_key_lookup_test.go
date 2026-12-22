@@ -29,41 +29,43 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
-// TestListByApplicationUUID_FindsKeysByGeneratedName ties the SQL lookup to scopedProxyIdentifier. The link
-// between an agent and its keys is stored nowhere else, so if the name format changes and the query does not,
-// agents silently go back to sharing one rate limit.
-func TestListByApplicationUUID_FindsKeysByGeneratedName(t *testing.T) {
+// The link between an agent and its keys is not stored directly, so if this lookup misses a key the agent
+// silently goes back to sharing one rate limit with others.
+func TestAPIKeyRepoListByAgentEnvironment(t *testing.T) {
 	const ou, project = "key-lookup-ou", "My Project"
 	tx := db.DB(context.Background()).Begin()
 	require.NoError(t, tx.Error)
 	t.Cleanup(func() { require.NoError(t, tx.Rollback().Error) })
-	// Artifact foreign keys are not under test; this applies to this transaction only.
+	// Foreign keys to rows irrelevant here are not under test; this applies to this transaction only.
 	require.NoError(t, tx.Exec("SET LOCAL session_replication_role = 'replica'").Error)
 
-	addApp := func(agent, env string) uuid.UUID {
+	exec := func(sql string, args ...any) {
+		require.NoError(t, tx.Exec(sql, args...).Error)
+	}
+	addConfig := func(agent, name string) uuid.UUID {
 		id := uuid.New()
-		require.NoError(t, tx.Exec(
-			`INSERT INTO ai_applications (uuid, handle, name, agent_id, project_name, environment_name, ou_id)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`, id, agent, agent, agent, project, env, ou,
-		).Error)
+		exec(`INSERT INTO agent_configurations (uuid, name, agent_id, project_name, ou_id) VALUES (?, ?, ?, ?, ?)`,
+			id, name, agent, project, ou)
 		return id
 	}
-	addConfig := func(agent, config string) {
-		require.NoError(t, tx.Exec(
-			`INSERT INTO agent_configurations (name, agent_id, project_name, ou_id) VALUES (?, ?, ?, ?)`,
-			config, agent, project, ou,
-		).Error)
-	}
-	addKey := func(name, keyOU string) uuid.UUID {
+	addProxy := func(config, env, provider uuid.UUID, handle string) uuid.UUID {
 		id := uuid.New()
-		require.NoError(t, tx.Exec(
-			`INSERT INTO api_keys (uuid, name, artifact_uuid, api_key_hash, ou_id) VALUES (?, ?, ?, 'hash', ?)`,
-			id, name, uuid.New(), keyOU,
-		).Error)
+		exec(`INSERT INTO artifacts (uuid, handle, name, version, kind, ou_id) VALUES (?, ?, ?, 'v1.0', 'LlmProxy', ?)`,
+			id, handle, handle, ou)
+		exec(`INSERT INTO llm_proxies (uuid, project_uuid, provider_uuid, configuration) VALUES (?, ?, ?, '{}')`,
+			id, uuid.New(), provider)
+		exec(`INSERT INTO env_agent_model_mapping (config_uuid, environment_uuid, llm_proxy_uuid) VALUES (?, ?, ?)`,
+			config, env, id)
 		return id
 	}
-	keysFor := func(app uuid.UUID) []uuid.UUID {
-		keys, err := repositories.NewAPIKeyRepo(tx).ListByApplicationUUID(app.String())
+	addKey := func(name string, artifact uuid.UUID, keyOU string) uuid.UUID {
+		id := uuid.New()
+		exec(`INSERT INTO api_keys (uuid, name, artifact_uuid, api_key_hash, ou_id) VALUES (?, ?, ?, 'hash', ?)`,
+			id, name, artifact, keyOU)
+		return id
+	}
+	keysFor := func(agent string, env uuid.UUID) []uuid.UUID {
+		keys, err := repositories.NewAPIKeyRepo(tx).ListByAgentEnvironment(context.Background(), ou, project, agent, env)
 		require.NoError(t, err)
 		ids := make([]uuid.UUID, 0, len(keys))
 		for _, k := range keys {
@@ -72,25 +74,30 @@ func TestListByApplicationUUID_FindsKeysByGeneratedName(t *testing.T) {
 		return ids
 	}
 
-	aDev, aProd, bDev := addApp("agent-a", "dev"), addApp("agent-a", "prod"), addApp("agent-b", "dev")
-	addConfig("agent-a", "Chat LLM")
-	addConfig("agent-a", "日本") // sanitizes to an empty prefix
-	addConfig("agent-b", "Chat LLM")
+	dev, prod, provider := uuid.New(), uuid.New(), uuid.New()
+	configA, mcpConfigA, configB := addConfig("agent-a", "Chat LLM"), addConfig("agent-a", "Tools"), addConfig("agent-b", "Chat LLM")
 
-	const providerHash = "-33be111b"
-	chatDev := scopedProxyIdentifier(project, "agent-a", "Chat LLM", "dev")
+	aDevProxy := addProxy(configA, dev, provider, "a-dev-proxy")
+	addProxy(configA, prod, provider, "a-prod-proxy")
+	addProxy(configB, dev, provider, "b-dev-proxy")
+	mcpArtifact := uuid.New()
+	exec(`INSERT INTO env_agent_mcp_mapping (config_uuid, environment_uuid, mcp_proxy_uuid, artifact_uuid) VALUES (?, ?, ?, ?)`,
+		mcpConfigA, dev, uuid.New(), mcpArtifact)
+
 	wantADev := []uuid.UUID{
-		addKey(chatDev+providerHash+"-key", ou),   // agent to its proxy
-		addKey(chatDev+providerHash+"-proxy", ou), // proxy to the provider
-		addKey(chatDev+"-key", ou),                // MCP
-		addKey(scopedProxyIdentifier(project, "agent-a", "日本", "dev")+providerHash+"-proxy", ou),
+		addKey("a-dev-key", aDevProxy, ou),
+		addKey("a-dev-proxy", provider, ou),
+		addKey("a-dev-mcp-key", mcpArtifact, ou),
 	}
-	aProdKey := addKey(scopedProxyIdentifier(project, "agent-a", "Chat LLM", "prod")+providerHash+"-proxy", ou)
-	bDevKey := addKey(scopedProxyIdentifier(project, "agent-b", "Chat LLM", "dev")+providerHash+"-proxy", ou)
-	addKey("provider-test-openai-9yhqp6zk", ou)            // created by a user
-	addKey(chatDev+providerHash+"-proxy", "some-other-ou") // same name in another organization
+	aProdKey := addKey("a-prod-proxy", provider, ou)
+	bDevKey := addKey("b-dev-proxy", provider, ou)
+	addKey("created-by-a-user", provider, ou)
+	addKey("a-dev-proxy", uuid.New(), ou) // same name on another provider
 
-	require.ElementsMatch(t, wantADev, keysFor(aDev))
-	require.Equal(t, []uuid.UUID{aProdKey}, keysFor(aProd))
-	require.Equal(t, []uuid.UUID{bDevKey}, keysFor(bDev))
+	require.ElementsMatch(t, wantADev, keysFor("agent-a", dev))
+	require.Equal(t, []uuid.UUID{aProdKey}, keysFor("agent-a", prod))
+	require.Equal(t, []uuid.UUID{bDevKey}, keysFor("agent-b", dev))
+
+	exec("UPDATE agent_configurations SET name = 'Renamed ' || name WHERE ou_id = ?", ou)
+	require.ElementsMatch(t, wantADev, keysFor("agent-a", dev), "renaming a configuration must not unlink its keys")
 }

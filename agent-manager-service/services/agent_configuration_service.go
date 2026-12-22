@@ -307,9 +307,6 @@ func agentAppIdentifier(projectName, agentID, envName string) string {
 // from the config name and a hash of all scoping segments (project, agent, config, env).
 // Format: "<configPrefix>-<16-hex-chars>" where configPrefix is the first 10 chars
 // of the sanitized config name.
-//
-// APIKeyRepo.ListByApplicationUUID recomputes this hash in SQL to find an agent's keys by
-// name; change both together.
 func scopedProxyIdentifier(projectName, agentName, configName, envName string) string {
 	return hashSuffixedName(configName, fmt.Sprintf("%s/%s/%s/%s", projectName, agentName, configName, envName))
 }

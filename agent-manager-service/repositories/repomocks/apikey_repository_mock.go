@@ -32,8 +32,8 @@ import (
 //			ListActiveByArtifactTxFunc: func(ctx context.Context, tx *gorm.DB, artifactUUID uuid.UUID, now time.Time) ([]models.StoredAPIKey, error) {
 //				panic("mock out the ListActiveByArtifactTx method")
 //			},
-//			ListByApplicationUUIDFunc: func(applicationUUID string) ([]models.StoredAPIKey, error) {
-//				panic("mock out the ListByApplicationUUID method")
+//			ListByAgentEnvironmentFunc: func(ctx context.Context, ouID string, projectName string, agentID string, environmentUUID uuid.UUID) ([]models.StoredAPIKey, error) {
+//				panic("mock out the ListByAgentEnvironment method")
 //			},
 //			ListByArtifactFunc: func(ctx context.Context, artifactUUID string) ([]models.StoredAPIKey, error) {
 //				panic("mock out the ListByArtifact method")
@@ -75,8 +75,8 @@ type APIKeyRepositoryMock struct {
 	// ListActiveByArtifactTxFunc mocks the ListActiveByArtifactTx method.
 	ListActiveByArtifactTxFunc func(ctx context.Context, tx *gorm.DB, artifactUUID uuid.UUID, now time.Time) ([]models.StoredAPIKey, error)
 
-	// ListByApplicationUUIDFunc mocks the ListByApplicationUUID method.
-	ListByApplicationUUIDFunc func(applicationUUID string) ([]models.StoredAPIKey, error)
+	// ListByAgentEnvironmentFunc mocks the ListByAgentEnvironment method.
+	ListByAgentEnvironmentFunc func(ctx context.Context, ouID string, projectName string, agentID string, environmentUUID uuid.UUID) ([]models.StoredAPIKey, error)
 
 	// ListByArtifactFunc mocks the ListByArtifact method.
 	ListByArtifactFunc func(ctx context.Context, artifactUUID string) ([]models.StoredAPIKey, error)
@@ -131,10 +131,18 @@ type APIKeyRepositoryMock struct {
 			// Now is the now argument value.
 			Now time.Time
 		}
-		// ListByApplicationUUID holds details about calls to the ListByApplicationUUID method.
-		ListByApplicationUUID []struct {
-			// ApplicationUUID is the applicationUUID argument value.
-			ApplicationUUID string
+		// ListByAgentEnvironment holds details about calls to the ListByAgentEnvironment method.
+		ListByAgentEnvironment []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ProjectName is the projectName argument value.
+			ProjectName string
+			// AgentID is the agentID argument value.
+			AgentID string
+			// EnvironmentUUID is the environmentUUID argument value.
+			EnvironmentUUID uuid.UUID
 		}
 		// ListByArtifact holds details about calls to the ListByArtifact method.
 		ListByArtifact []struct {
@@ -190,7 +198,7 @@ type APIKeyRepositoryMock struct {
 	lockGetByArtifactAndName         sync.RWMutex
 	lockInsert                       sync.RWMutex
 	lockListActiveByArtifactTx       sync.RWMutex
-	lockListByApplicationUUID        sync.RWMutex
+	lockListByAgentEnvironment       sync.RWMutex
 	lockListByArtifact               sync.RWMutex
 	lockListByArtifactKind           sync.RWMutex
 	lockListByArtifactKindAndEnvs    sync.RWMutex
@@ -348,35 +356,51 @@ func (mock *APIKeyRepositoryMock) ListActiveByArtifactTxCalls() []struct {
 	return calls
 }
 
-// ListByApplicationUUID calls ListByApplicationUUIDFunc.
-func (mock *APIKeyRepositoryMock) ListByApplicationUUID(applicationUUID string) ([]models.StoredAPIKey, error) {
-	if mock.ListByApplicationUUIDFunc == nil {
-		panic("APIKeyRepositoryMock.ListByApplicationUUIDFunc: method is nil but APIKeyRepository.ListByApplicationUUID was just called")
+// ListByAgentEnvironment calls ListByAgentEnvironmentFunc.
+func (mock *APIKeyRepositoryMock) ListByAgentEnvironment(ctx context.Context, ouID string, projectName string, agentID string, environmentUUID uuid.UUID) ([]models.StoredAPIKey, error) {
+	if mock.ListByAgentEnvironmentFunc == nil {
+		panic("APIKeyRepositoryMock.ListByAgentEnvironmentFunc: method is nil but APIKeyRepository.ListByAgentEnvironment was just called")
 	}
 	callInfo := struct {
-		ApplicationUUID string
+		Ctx             context.Context
+		OuID            string
+		ProjectName     string
+		AgentID         string
+		EnvironmentUUID uuid.UUID
 	}{
-		ApplicationUUID: applicationUUID,
+		Ctx:             ctx,
+		OuID:            ouID,
+		ProjectName:     projectName,
+		AgentID:         agentID,
+		EnvironmentUUID: environmentUUID,
 	}
-	mock.lockListByApplicationUUID.Lock()
-	mock.calls.ListByApplicationUUID = append(mock.calls.ListByApplicationUUID, callInfo)
-	mock.lockListByApplicationUUID.Unlock()
-	return mock.ListByApplicationUUIDFunc(applicationUUID)
+	mock.lockListByAgentEnvironment.Lock()
+	mock.calls.ListByAgentEnvironment = append(mock.calls.ListByAgentEnvironment, callInfo)
+	mock.lockListByAgentEnvironment.Unlock()
+	return mock.ListByAgentEnvironmentFunc(ctx, ouID, projectName, agentID, environmentUUID)
 }
 
-// ListByApplicationUUIDCalls gets all the calls that were made to ListByApplicationUUID.
+// ListByAgentEnvironmentCalls gets all the calls that were made to ListByAgentEnvironment.
 // Check the length with:
 //
-//	len(mockedAPIKeyRepository.ListByApplicationUUIDCalls())
-func (mock *APIKeyRepositoryMock) ListByApplicationUUIDCalls() []struct {
-	ApplicationUUID string
+//	len(mockedAPIKeyRepository.ListByAgentEnvironmentCalls())
+func (mock *APIKeyRepositoryMock) ListByAgentEnvironmentCalls() []struct {
+	Ctx             context.Context
+	OuID            string
+	ProjectName     string
+	AgentID         string
+	EnvironmentUUID uuid.UUID
 } {
 	var calls []struct {
-		ApplicationUUID string
+		Ctx             context.Context
+		OuID            string
+		ProjectName     string
+		AgentID         string
+		EnvironmentUUID uuid.UUID
 	}
-	mock.lockListByApplicationUUID.RLock()
-	calls = mock.calls.ListByApplicationUUID
-	mock.lockListByApplicationUUID.RUnlock()
+	mock.lockListByAgentEnvironment.RLock()
+	calls = mock.calls.ListByAgentEnvironment
+	mock.lockListByAgentEnvironment.RUnlock()
 	return calls
 }
 

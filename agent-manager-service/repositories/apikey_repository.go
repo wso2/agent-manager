@@ -24,7 +24,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -59,9 +58,9 @@ type APIKeyRepository interface {
 	ListPermanentByArtifactKinds(ouID string, kinds []string) ([]models.StoredAPIKey, error)
 	// GetByArtifactAndName returns gorm.ErrRecordNotFound when no row matches.
 	GetByArtifactAndName(artifactUUID, name string) (*models.StoredAPIKey, error)
-	// ListByApplicationUUID returns the generated API keys of the given AI application's agent and environment.
-	// Used to tell gateways which keys belong to which application.
-	ListByApplicationUUID(applicationUUID string) ([]models.StoredAPIKey, error)
+	// ListByAgentEnvironment returns the API keys an agent uses in one environment.
+	// Used to tell gateways which keys belong to which AI application.
+	ListByAgentEnvironment(ctx context.Context, ouID, projectName, agentID string, environmentUUID uuid.UUID) ([]models.StoredAPIKey, error)
 	// ListActiveByArtifactTx returns the artifact's keys a gateway would still accept at now.
 	ListActiveByArtifactTx(ctx context.Context, tx *gorm.DB, artifactUUID uuid.UUID, now time.Time) ([]models.StoredAPIKey, error)
 	// Transaction runs fn in a database transaction, with a repository bound to it and the transaction itself, so a
@@ -192,27 +191,38 @@ func (r *APIKeyRepo) GetByArtifactAndName(artifactUUID, name string) (*models.St
 	return &key, nil
 }
 
-// ListByApplicationUUID returns the generated API keys of the given AI application's agent and environment.
-//
-// The link is not stored. Generated key names contain the first 8 bytes of
-// sha256("project/agent/config/environment") in hex (see scopedProxyIdentifier in services), so it is
-// recomputed here for each of the agent's configurations:
-//
-//	LLM:  <prefix>-<hash>-<providerHash>-key (agent to proxy), ...-proxy (proxy to provider)
-//	MCP:  <prefix>-<hash>-key
-func (r *APIKeyRepo) ListByApplicationUUID(applicationUUID string) ([]models.StoredAPIKey, error) {
+// ListByAgentEnvironment returns the API keys an agent uses in one environment, found through the
+// proxies its configurations are mapped to:
+//   - keys attached to its LLM proxies or MCP mappings (agent to proxy)
+//   - keys its LLM proxies present to their provider. These are attached to the provider, which other
+//     agents share, and are named after the proxy.
+func (r *APIKeyRepo) ListByAgentEnvironment(
+	ctx context.Context, ouID, projectName, agentID string, environmentUUID uuid.UUID,
+) ([]models.StoredAPIKey, error) {
 	var keys []models.StoredAPIKey
-	err := r.db.Raw(`
-		SELECT k.*
-		FROM ai_applications app
-		JOIN agent_configurations c
-			ON c.ou_id = app.ou_id AND c.project_name = app.project_name AND c.agent_id = app.agent_id
-		JOIN api_keys k ON k.ou_id = app.ou_id
-		WHERE app.uuid = ?
-			AND k.name ~ ('(^|-)' || encode(substring(sha256(convert_to(
-				app.project_name || '/' || app.agent_id || '/' || c.name || '/' || app.environment_name,
-				'UTF8')) FOR 8), 'hex') || '(-[0-9a-f]{8}-(key|proxy)|-key)$')`,
-		applicationUUID).Scan(&keys).Error
+	err := r.db.WithContext(ctx).Raw(
+		`
+		WITH configs AS (
+			SELECT uuid FROM agent_configurations
+			WHERE ou_id = @ou AND project_name = @project AND agent_id = @agent
+		), proxies AS (
+			SELECT p.uuid, p.provider_uuid, a.handle
+			FROM env_agent_model_mapping m
+			JOIN llm_proxies p ON p.uuid = m.llm_proxy_uuid
+			JOIN artifacts a ON a.uuid = p.uuid
+			WHERE m.environment_uuid = @env AND m.config_uuid IN (SELECT uuid FROM configs)
+		)
+		SELECT k.* FROM api_keys k
+		WHERE k.ou_id = @ou AND (
+			k.artifact_uuid IN (SELECT uuid FROM proxies)
+			OR (k.artifact_uuid, k.name) IN (SELECT provider_uuid, handle FROM proxies)
+			OR k.artifact_uuid IN (
+				SELECT m.artifact_uuid FROM env_agent_mcp_mapping m
+				WHERE m.environment_uuid = @env AND m.config_uuid IN (SELECT uuid FROM configs)
+			)
+		)`,
+		map[string]interface{}{"ou": ouID, "project": projectName, "agent": agentID, "env": environmentUUID},
+	).Scan(&keys).Error
 	return keys, err
 }
 

@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -62,7 +63,7 @@ func newAIAppServiceForCleanup() *AIApplicationService {
 		},
 		DeleteByAgentFunc: func(_ context.Context, _, _, _ string) error { return nil },
 	}
-	return NewAIApplicationService(appRepo, &repomocks.APIKeyRepositoryMock{}, &repomocks.GatewayRepositoryMock{}, nil, discardLogger())
+	return NewAIApplicationService(appRepo, &repomocks.APIKeyRepositoryMock{}, &repomocks.GatewayRepositoryMock{}, nil, &clientmocks.OpenChoreoClientMock{}, discardLogger())
 }
 
 // shrinkCleanupRetryDelay drops the backoff for the duration of a test so a case that
