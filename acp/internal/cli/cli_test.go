@@ -214,12 +214,20 @@ func TestSecretShowUnknown(t *testing.T) {
 }
 
 func TestSecretReencryptCommand(t *testing.T) {
+	// Local rows outlive a move to an external vault, which the command neither needs nor opens.
+	for _, provider := range []string{"local", "openbao"} {
+		t.Run(provider, func(t *testing.T) { testSecretReencryptCommand(t, provider) })
+	}
+}
+
+func testSecretReencryptCommand(t *testing.T, provider string) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "secrets.db")
 	oldKey := bytes.Repeat([]byte{1}, vault.KeySize)
 	newKey := bytes.Repeat([]byte{2}, vault.KeySize)
 	t.Setenv("DB_DRIVER", "sqlite")
 	t.Setenv("DB_PATH", path)
-	t.Setenv("SECRET_VAULT_PROVIDER", "local")
+	t.Setenv("SECRET_VAULT_PROVIDER", provider)
 	t.Setenv("ENCRYPTION_KEY", hex.EncodeToString(newKey))
 	t.Setenv("ENCRYPTION_KEY_PREVIOUS", hex.EncodeToString(oldKey))
 	require.NoError(t, config.Load(""))

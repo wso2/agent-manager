@@ -369,7 +369,7 @@ ACP seals new secrets with the new key. Keep all previous keys configured until 
    docker compose exec acp acp secret reencrypt
    ```
 
-   The command commits each local secret separately and stops on the first failure. If it fails, keep the previous keys configured, correct the error and rerun the command. Values in OpenBao and HashiCorp Vault are unchanged.
+   The command commits each local secret separately. It continues past a secret that no configured key can open, then fails and lists every such secret; a database error stops it. If it fails, keep the previous keys configured, add the missing key or save the listed credentials again, and rerun the command. It also re-encrypts secrets still in the database after a move to OpenBao or HashiCorp Vault; values in those vaults are unchanged.
 
 5. After the command succeeds, verify the affected credentials through the gateway. Remove the previous keys from the setting or file identified in step 1 and restart all ACP instances as in step 3. Verify the credentials again with only the new key configured.
 

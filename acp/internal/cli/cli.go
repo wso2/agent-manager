@@ -44,6 +44,7 @@ import (
 	"github.com/wso2/agent-manager/acp/modkit"
 	"github.com/wso2/agent-manager/acp/repositories"
 	"github.com/wso2/agent-manager/acp/services"
+	"github.com/wso2/agent-manager/acp/vault"
 	"github.com/wso2/agent-manager/acp/wiring"
 )
 
@@ -539,11 +540,11 @@ func secretCmd(args []string, w io.Writer) error {
 	return errUsage
 }
 
+// reencryptSecrets reseals the secrets kept in the database with the current
+// key. It opens only the local vault, whichever provider seals new values:
+// rows from before a move to an external vault stay local until rewritten.
 func reencryptSecrets(w io.Writer) error {
 	cfg := config.GetConfig()
-	if strings.TrimSpace(cfg.SecretManager.VaultProvider) != "" && cfg.SecretManager.VaultProvider != "local" {
-		return fmt.Errorf("secret reencrypt requires SECRET_VAULT_PROVIDER=local, got %q", cfg.SecretManager.VaultProvider)
-	}
 	key, err := wiring.ProvideEncryptionKey(*cfg)
 	if err != nil {
 		return err
@@ -552,7 +553,7 @@ func reencryptSecrets(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	vaults, err := wiring.ProvideSecretVaults(*cfg, keys)
+	local, err := vault.NewLocal(keys[0], keys[1:]...)
 	if err != nil {
 		return err
 	}
@@ -563,9 +564,9 @@ func reencryptSecrets(w io.Writer) error {
 	if sqlDB, err := conn.DB(); err == nil {
 		defer func() { _ = sqlDB.Close() }()
 	}
-	result, err := repositories.NewSecretStore(vaults).ReencryptLocal(context.Background(), conn)
+	result, err := repositories.NewSecretStore(vault.Of(local)).ReencryptLocal(context.Background(), conn)
 	if err != nil {
-		return fmt.Errorf("reencrypted %d local secrets before failure: %w", result.Reencrypted, err)
+		return fmt.Errorf("reencrypted %d local secrets, but not all: %w", result.Reencrypted, err)
 	}
 	_, err = fmt.Fprintf(w, "reencrypted %d local secrets\n", result.Reencrypted)
 	return err

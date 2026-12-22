@@ -18,6 +18,7 @@ package repositories
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -38,7 +39,9 @@ type ReencryptResult struct {
 // Each row is committed independently so a large database can resume after a
 // failure without holding one transaction for the whole operation. External
 // vault rows are left untouched because their values are not encrypted by the
-// platform key.
+// platform key. A row deleted or promoted meanwhile is skipped. A value that
+// cannot be opened or resealed does not stop the others: the returned error
+// names every such row. A database error stops the run.
 func (s *SecretStore) ReencryptLocal(ctx context.Context, tx *gorm.DB) (ReencryptResult, error) {
 	local, err := s.vaults.For(vault.ProviderLocal)
 	if err != nil {
@@ -49,10 +52,14 @@ func (s *SecretStore) ReencryptLocal(ctx context.Context, tx *gorm.DB) (Reencryp
 		return ReencryptResult{}, fmt.Errorf("list local secrets: %w", err)
 	}
 	result := ReencryptResult{}
+	var failed []error
 	for _, id := range ids {
 		var changed bool
+		var valueErr error
 		err := tx.WithContext(ctx).Transaction(func(db *gorm.DB) error {
-			if err := dbx.LockRow(db, models.Secret{}.TableName(), "version", "id = ?", id); err != nil {
+			if err := dbx.LockRow(db, models.Secret{}.TableName(), "version", "id = ?", id); errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil // deleted since the ids were listed
+			} else if err != nil {
 				return fmt.Errorf("lock secret %s: %w", id, err)
 			}
 			var row models.Secret
@@ -64,7 +71,8 @@ func (s *SecretStore) ReencryptLocal(ctx context.Context, tx *gorm.DB) (Reencryp
 			}
 			value, err := s.open(ctx, &row)
 			if err != nil {
-				return fmt.Errorf("open secret %s: %w", id, err)
+				valueErr = err
+				return nil
 			}
 			ref := vault.Ref{OrgID: row.OrgID, SecretID: row.ID, OwnerKind: row.OwnerKind}
 			var sealed vault.Sealed
@@ -82,7 +90,8 @@ func (s *SecretStore) ReencryptLocal(ctx context.Context, tx *gorm.DB) (Reencryp
 				sealed, err = legacy.SealUnbound(ctx, ref, value)
 			}
 			if err != nil {
-				return fmt.Errorf("reseal secret %s: %w", id, err)
+				valueErr = fmt.Errorf("reseal secret %s: %w", id, err)
+				return nil
 			}
 			// Re-encryption changes only ciphertext metadata. Keep the logical
 			// version stable so queued promotions remain valid.
@@ -93,13 +102,16 @@ func (s *SecretStore) ReencryptLocal(ctx context.Context, tx *gorm.DB) (Reencryp
 			return nil
 		})
 		if err != nil {
-			return result, err
+			return result, errors.Join(append(failed, err)...)
 		}
-		if changed {
+		switch {
+		case valueErr != nil:
+			failed = append(failed, valueErr)
+		case changed:
 			result.Reencrypted++
-		} else {
+		default:
 			result.Skipped++
 		}
 	}
-	return result, nil
+	return result, errors.Join(failed...)
 }

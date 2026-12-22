@@ -80,3 +80,63 @@ func TestReencryptLocalResealsBoundRowsWithCurrentKey(t *testing.T) {
 	require.True(t, found)
 	require.Equal(t, []byte("legacy credential"), value)
 }
+
+// reencryptFixture is a database of three secrets sealed with an old key, and a store whose current key is new.
+func reencryptFixture(t *testing.T) (*gorm.DB, *SecretStore, []uuid.UUID) {
+	t.Helper()
+	gdb, err := gorm.Open(sqlitedialect.Open(filepath.Join(t.TempDir(), "secrets.db")), &gorm.Config{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if db, err := gdb.DB(); err == nil {
+			_ = db.Close()
+		}
+	})
+	require.NoError(t, gdb.AutoMigrate(&models.Secret{}))
+	oldKey, newKey := bytes.Repeat([]byte{1}, vault.KeySize), bytes.Repeat([]byte{2}, vault.KeySize)
+	oldVault, err := vault.NewLocal(oldKey)
+	require.NoError(t, err)
+	var ids []uuid.UUID
+	for range 3 {
+		id := uuid.New()
+		ids = append(ids, id)
+		require.NoError(t, NewSecretStore(vault.Of(oldVault)).Write(t.Context(), gdb, uuid.NewString(), "test", uuid.New(), id, []byte("credential")))
+	}
+	newVault, err := vault.NewLocal(newKey, oldKey)
+	require.NoError(t, err)
+	return gdb, NewSecretStore(vault.Of(newVault)), ids
+}
+
+func TestReencryptLocalSkipsASecretDeletedMeanwhile(t *testing.T) {
+	gdb, store, ids := reencryptFixture(t)
+	deleted := false
+	// The first query lists the ids: delete one of them right after it.
+	require.NoError(t, gdb.Callback().Query().After("gorm:query").Register("test:delete", func(db *gorm.DB) {
+		if !deleted {
+			deleted = true
+			require.NoError(t, db.Session(&gorm.Session{NewDB: true}).Exec("DELETE FROM secrets WHERE id = ?", ids[1]).Error)
+		}
+	}))
+
+	result, err := store.ReencryptLocal(t.Context(), gdb)
+	require.NoError(t, err)
+	require.True(t, deleted)
+	require.Equal(t, ReencryptResult{Reencrypted: 2, Skipped: 1}, result)
+}
+
+func TestReencryptLocalReportsEveryUnreadableSecretAndReencryptsTheRest(t *testing.T) {
+	gdb, store, ids := reencryptFixture(t)
+	require.NoError(t, gdb.Exec("UPDATE secrets SET key_id = 'lost' WHERE id IN ?", ids[:2]).Error)
+
+	result, err := store.ReencryptLocal(t.Context(), gdb)
+	require.ErrorIs(t, err, ErrSecretUnreadable)
+	require.ErrorContains(t, err, ids[0].String())
+	require.ErrorContains(t, err, ids[1].String())
+	require.Equal(t, ReencryptResult{Reencrypted: 1, Skipped: 0}, result)
+
+	newOnly, err := vault.NewLocal(bytes.Repeat([]byte{2}, vault.KeySize))
+	require.NoError(t, err)
+	value, found, err := NewSecretStore(vault.Of(newOnly)).Read(t.Context(), gdb, ids[2])
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, []byte("credential"), value)
+}
