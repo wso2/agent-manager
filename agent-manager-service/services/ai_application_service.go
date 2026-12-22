@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -154,6 +155,18 @@ func (s *AIApplicationService) Delete(ctx context.Context, ouID, projectName, ag
 	return nil
 }
 
+// DeleteIfUnused deletes the application unless the agent still has API keys in the environment.
+func (s *AIApplicationService) DeleteIfUnused(ctx context.Context, ouID, projectName, agentID, envName string, envUUID uuid.UUID) error {
+	keys, err := s.apiKeyRepo.ListByAgentEnvironment(ctx, ouID, projectName, agentID, envUUID)
+	if err != nil {
+		return fmt.Errorf("failed to list API keys of AI application: %w", err)
+	}
+	if len(keys) > 0 {
+		return nil
+	}
+	return s.Delete(ctx, ouID, projectName, agentID, envName)
+}
+
 // DeleteAllByAgent removes all AIApplication records for the given org+project+agent and
 // broadcasts deletion to all gateways so they revoke the applications immediately without
 // waiting for a reconnect-triggered bulk-sync.
@@ -195,7 +208,7 @@ func (s *AIApplicationService) broadcastDeletionToAllGateways(ctx context.Contex
 	}
 
 	for _, gw := range gateways {
-		if err := s.gatewayService.BroadcastApplicationUpdatedEvent(gw.UUID.String(), event); err != nil {
+		if err := s.gatewayService.BroadcastApplicationUpdatedEvent(context.WithoutCancel(ctx), gw.UUID.String(), event); err != nil {
 			s.logger.Warn("Failed to broadcast application deletion to gateway; will sync on reconnect",
 				"gatewayID", gw.UUID, "applicationUUID", app.UUID, "error", err)
 		}
@@ -215,7 +228,7 @@ func (s *AIApplicationService) broadcastToAllGateways(ctx context.Context, ouID 
 	event := applicationUpdatedEvent(app, keys)
 
 	for _, gw := range gateways {
-		if err := s.gatewayService.BroadcastApplicationUpdatedEvent(gw.UUID.String(), event); err != nil {
+		if err := s.gatewayService.BroadcastApplicationUpdatedEvent(context.WithoutCancel(ctx), gw.UUID.String(), event); err != nil {
 			s.logger.Warn("Failed to broadcast application.updated to gateway; will sync on reconnect",
 				"gatewayID", gw.UUID, "applicationUUID", app.UUID, "error", err)
 		}
@@ -274,21 +287,56 @@ func (s *AIApplicationService) environmentUUIDs(ctx context.Context, ouID string
 	return result, nil
 }
 
+// maxKeyPushes bounds how often PushToGateway resends an application whose keys keep changing.
+const maxKeyPushes = 3
+
 // PushToGateway sends one gateway the key links of every AI application in the org. Gateways do not
 // fetch these when they reconnect, so without a push they miss links made while they were away.
 func (s *AIApplicationService) PushToGateway(ctx context.Context, ouID, gatewayID string) error {
-	apps, err := s.ListWithKeys(ctx, ouID)
+	apps, err := s.appRepo.ListByOrg(ctx, ouID)
+	if err != nil {
+		return fmt.Errorf("failed to list AI applications: %w", err)
+	}
+	if len(apps) == 0 {
+		return nil
+	}
+	envUUIDs, err := s.environmentUUIDs(ctx, ouID)
 	if err != nil {
 		return err
 	}
 	for i := range apps {
-		if len(apps[i].Keys) == 0 {
+		envUUID, ok := envUUIDs[apps[i].EnvironmentName]
+		if !ok {
 			continue
 		}
-		event := applicationUpdatedEvent(&apps[i].Application, apps[i].Keys)
-		if err := s.gatewayService.BroadcastApplicationUpdatedEvent(gatewayID, event); err != nil {
-			return fmt.Errorf("failed to push AI application %s: %w", apps[i].Application.UUID, err)
+		if err := s.pushApplication(ctx, gatewayID, &apps[i], envUUID); err != nil {
+			return fmt.Errorf("failed to push AI application %s: %w", apps[i].UUID, err)
 		}
+	}
+	return nil
+}
+
+// pushApplication sends one gateway the application's keys, and sends them again if they changed
+// meanwhile. The gateway keeps the list that arrives last, so a list read before a concurrent save but
+// published after it would otherwise unlink the keys that save added.
+func (s *AIApplicationService) pushApplication(ctx context.Context, gatewayID string, app *models.AIApplication, envUUID uuid.UUID) error {
+	sent := map[uuid.UUID]bool{}
+	for range maxKeyPushes {
+		keys, err := s.apiKeyRepo.ListByAgentEnvironment(ctx, app.OUID, app.ProjectName, app.AgentID, envUUID)
+		if err != nil {
+			return fmt.Errorf("failed to list API keys: %w", err)
+		}
+		current := make(map[uuid.UUID]bool, len(keys))
+		for _, k := range keys {
+			current[k.UUID] = true
+		}
+		if maps.Equal(sent, current) {
+			return nil
+		}
+		if err := s.gatewayService.BroadcastApplicationUpdatedEvent(ctx, gatewayID, applicationUpdatedEvent(app, keys)); err != nil {
+			return err
+		}
+		sent = current
 	}
 	return nil
 }

@@ -20,7 +20,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -841,47 +840,65 @@ func TestEnsureMCPMappingCredentials_RecordsTheKeyItMints(t *testing.T) {
 	})
 }
 
-// A failure after the AI application was created must not leave it behind, and must not remove one
-// that other configurations already use.
-func TestEnsureMCPMappingCredentials_RemovesOnlyTheApplicationItCreated(t *testing.T) {
-	for _, created := range []bool{true, false} {
-		for _, failAt := range []string{"environment lookup", "secret creation"} {
-			t.Run(fmt.Sprintf("created=%t, failing at %s", created, failAt), func(t *testing.T) {
-				svc, keyRepo, config, mapping := mcpKeyAuditEnsureFixture(t)
-				keyRepo.ListByAgentEnvironmentFunc = func(context.Context, string, string, string, uuid.UUID) ([]models.StoredAPIKey, error) {
-					return []models.StoredAPIKey{}, nil
+// A failure after the AI application was created must not leave it behind, even when the request was
+// cancelled, and must not remove one that other configurations use.
+func TestEnsureMCPMappingCredentials_RemovesOnlyAnUnusedApplicationItCreated(t *testing.T) {
+	tests := []struct {
+		name                          string
+		created, usedByOthers, noEnv  bool
+		cancelRequest, wantAppRemoved bool
+	}{
+		{name: "created, binding fails", created: true, noEnv: true, wantAppRemoved: true},
+		{name: "created, secret creation fails", created: true, wantAppRemoved: true},
+		{name: "created, request cancelled", created: true, cancelRequest: true, wantAppRemoved: true},
+		{name: "created, then used by another configuration", created: true, usedByOthers: true},
+		{name: "already existed, binding fails", noEnv: true},
+		{name: "already existed, secret creation fails"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, keyRepo, config, mapping := mcpKeyAuditEnsureFixture(t)
+			keyRepo.ListByAgentEnvironmentFunc = func(ctx context.Context, _, _, _ string, _ uuid.UUID) ([]models.StoredAPIKey, error) {
+				if tc.usedByOthers {
+					return []models.StoredAPIKey{{UUID: uuid.New()}}, ctx.Err()
 				}
-				apps := &repomocks.AIApplicationRepositoryMock{
-					CreateFunc: func(context.Context, *gorm.DB, *models.AIApplication) (bool, error) { return created, nil },
-					GetByAgentEnvFunc: func(context.Context, string, string, string, string) (*models.AIApplication, error) {
-						return &models.AIApplication{UUID: uuid.New()}, nil
-					},
-					DeleteByAgentEnvFunc: func(context.Context, *gorm.DB, string, string, string, string) error { return nil },
-				}
-				gateways := &repomocks.GatewayRepositoryMock{
-					GetByOrganizationIDFunc: func(context.Context, string) ([]*models.Gateway, error) { return []*models.Gateway{}, nil },
-				}
-				envs := map[string]uuid.UUID{"dev": uuid.New()}
-				if failAt == "environment lookup" {
-					envs = nil
-				}
-				svc.aiApplicationService = NewAIApplicationService(apps, keyRepo, gateways, nil, environments(envs), discardLogger())
-				svc.secretClient = &clientmocks.SecretManagementClientMock{
-					CreateSecretFunc: func(context.Context, secretmanagersvc.SecretLocation, map[string]string) (string, error) {
-						return "", errors.New("secret store unavailable")
-					},
-				}
+				return []models.StoredAPIKey{}, ctx.Err()
+			}
+			removed := false
+			apps := &repomocks.AIApplicationRepositoryMock{
+				CreateFunc: func(context.Context, *gorm.DB, *models.AIApplication) (bool, error) { return tc.created, nil },
+				GetByAgentEnvFunc: func(ctx context.Context, _, _, _, _ string) (*models.AIApplication, error) {
+					return &models.AIApplication{UUID: uuid.New()}, ctx.Err()
+				},
+				DeleteByAgentEnvFunc: func(ctx context.Context, _ *gorm.DB, _, _, _, _ string) error {
+					removed = ctx.Err() == nil
+					return ctx.Err()
+				},
+			}
+			gateways := &repomocks.GatewayRepositoryMock{
+				GetByOrganizationIDFunc: func(context.Context, string) ([]*models.Gateway, error) { return []*models.Gateway{}, nil },
+			}
+			envs := map[string]uuid.UUID{"dev": mapping.EnvironmentUUID}
+			if tc.noEnv {
+				envs = nil
+			}
+			svc.aiApplicationService = NewAIApplicationService(apps, keyRepo, gateways, nil, environments(envs), discardLogger())
+			ctx, cancel := context.WithCancel(auditableCtx(t))
+			defer cancel()
+			svc.secretClient = &clientmocks.SecretManagementClientMock{
+				CreateSecretFunc: func(context.Context, secretmanagersvc.SecretLocation, map[string]string) (string, error) {
+					if tc.cancelRequest {
+						cancel()
+					}
+					return "", errors.New("secret store unavailable")
+				},
+			}
 
-				_, err := svc.ensureMCPMappingCredentials(auditableCtx(t), config, mapping, "dev", config.OUID)
+			_, err := svc.ensureMCPMappingCredentials(ctx, config, mapping, "dev", config.OUID)
 
-				require.Error(t, err)
-				if created {
-					require.Len(t, apps.DeleteByAgentEnvCalls(), 1)
-				} else {
-					require.Empty(t, apps.DeleteByAgentEnvCalls())
-				}
-			})
-		}
+			require.Error(t, err)
+			assert.Equal(t, tc.wantAppRemoved, removed)
+		})
 	}
 }
 

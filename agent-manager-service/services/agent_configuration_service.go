@@ -6440,20 +6440,23 @@ func (s *agentConfigurationService) ensureMCPMappingCredentials(ctx context.Cont
 		agentAppHandle,
 		fmt.Sprintf("%s Application", config.AgentID),
 	)
-	// createdApp is valid even when err is set. An application that already existed is kept.
-	removeCreatedApp := func() {
+	// undo revokes the key and removes the application if this call created it (createdApp is valid even
+	// when err is set) and nothing else uses it. It must also finish when the request was cancelled.
+	undo := func(cause string) {
+		undoCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mcpActivationCleanupTimeout)
+		defer cancel()
+		if revokeErr := s.revokeMCPMappingAPIKey(undoCtx, ouID, config, envName, apiID, storageUUID, createdKeyName); revokeErr != nil {
+			s.logger.Warn("failed to revoke MCP API key after "+cause, "environment", envName, "err", revokeErr)
+		}
 		if !createdApp {
 			return
 		}
-		if delErr := s.aiApplicationService.Delete(ctx, ouID, config.ProjectName, config.AgentID, envName); delErr != nil {
-			s.logger.Warn("failed to delete AI application after MCP credential failure", "environment", envName, "err", delErr)
+		if delErr := s.aiApplicationService.DeleteIfUnused(undoCtx, ouID, config.ProjectName, config.AgentID, envName, mapping.EnvironmentUUID); delErr != nil {
+			s.logger.Warn("failed to delete AI application after "+cause, "environment", envName, "err", delErr)
 		}
 	}
 	if err != nil {
-		if revokeErr := s.revokeMCPMappingAPIKey(ctx, ouID, config, envName, apiID, storageUUID, createdKeyName); revokeErr != nil {
-			s.logger.Warn("failed to revoke MCP API key after AI application failure", "environment", envName, "err", revokeErr)
-		}
-		removeCreatedApp()
+		undo("AI application failure")
 		return "", fmt.Errorf("failed to ensure AI application for MCP environment %s: %w", envName, err)
 	}
 
@@ -6461,10 +6464,7 @@ func (s *agentConfigurationService) ensureMCPMappingCredentials(ctx context.Cont
 	newSecretRefName, err := s.secretClient.CreateSecret(ctx, secretLoc,
 		map[string]string{secretmanagersvc.SecretKeyAPIKey: proxyAPIKey.APIKey})
 	if err != nil {
-		if revokeErr := s.revokeMCPMappingAPIKey(ctx, ouID, config, envName, apiID, storageUUID, createdKeyName); revokeErr != nil {
-			s.logger.Warn("failed to revoke MCP API key after secret persistence failure", "environment", envName, "err", revokeErr)
-		}
-		removeCreatedApp()
+		undo("secret persistence failure")
 		return "", fmt.Errorf("failed to store MCP API key in KV for environment %s: %w", envName, err)
 	}
 
@@ -6472,10 +6472,7 @@ func (s *agentConfigurationService) ensureMCPMappingCredentials(ctx context.Cont
 		if delErr := s.secretClient.DeleteSecret(ctx, secretLoc, newSecretRefName); delErr != nil {
 			s.logger.Warn("failed to delete MCP API key secret after env var update failure", "environment", envName, "err", delErr)
 		}
-		if revokeErr := s.revokeMCPMappingAPIKey(ctx, ouID, config, envName, apiID, storageUUID, createdKeyName); revokeErr != nil {
-			s.logger.Warn("failed to revoke MCP API key after env var update failure", "environment", envName, "err", revokeErr)
-		}
-		removeCreatedApp()
+		undo("env var update failure")
 		return "", fmt.Errorf("failed to update MCP API key env reference for %s: %w", envName, err)
 	}
 	if secretRefName != "" && secretRefName != newSecretRefName {

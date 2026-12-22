@@ -96,6 +96,8 @@ func (s *GatewayEventsService) BroadcastAPIKeyUpdatedEvent(gatewayID string, eve
 	return s.broadcastEvent(gatewayID, "apikey.updated", "UPDATE", uuid.New().String(), event)
 }
 
-func (s *GatewayEventsService) BroadcastApplicationUpdatedEvent(gatewayID string, event *models.ApplicationUpdatedEvent) error {
-	return s.broadcastEvent(gatewayID, "application.updated", "UPDATE", event.ApplicationUUID, event)
+func (s *GatewayEventsService) BroadcastApplicationUpdatedEvent(ctx context.Context, gatewayID string, event *models.ApplicationUpdatedEvent) error {
+	return s.publish(gatewayID, "application.updated", "UPDATE", event.ApplicationUUID, event, func(evt eventhub.Event) error {
+		return s.hub.PublishEvent(ctx, gatewayID, evt)
+	})
 }

@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -152,4 +153,58 @@ func TestAIApplicationService_PushToGateway(t *testing.T) {
 	assert.Equal(t, "gw-1", hub.published[0].GatewayID)
 	assert.Equal(t, linkedApp.String(), hub.published[0].EntityID)
 	assert.ElementsMatch(t, []string{proxyKey, providerKey}, mappedKeyUUIDs(t, hub.published[0]))
+}
+
+// blockedEventHub never gets to publish, like a hub waiting for a lock.
+type blockedEventHub struct{ stubEventHub }
+
+func (*blockedEventHub) PublishEvent(ctx context.Context, _ string, _ eventhub.Event) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(2 * time.Second):
+		return errors.New("publishing ignored the caller's context")
+	}
+}
+
+func TestAIApplicationService_PushToGatewayStopsPublishingWithItsContext(t *testing.T) {
+	devUUID := uuid.New()
+	apps := &repomocks.AIApplicationRepositoryMock{
+		ListByOrgFunc: func(context.Context, string) ([]models.AIApplication, error) {
+			return []models.AIApplication{{UUID: uuid.New(), EnvironmentName: "dev"}}, nil
+		},
+	}
+	svc := NewAIApplicationService(apps, appKeysOf(map[uuid.UUID][]string{devUUID: {uuid.NewString()}}), &repomocks.GatewayRepositoryMock{},
+		NewGatewayEventsService(&blockedEventHub{}), environments(map[string]uuid.UUID{"dev": devUUID}), discardLogger())
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+
+	require.ErrorIs(t, svc.PushToGateway(ctx, "ou-1", "gw-1"), context.DeadlineExceeded)
+}
+
+// A save can publish a newer key list between the push reading the keys and sending them. The gateway keeps
+// whichever list arrives last, so the push must end on the current one.
+func TestAIApplicationService_PushToGatewayEndsOnTheCurrentKeys(t *testing.T) {
+	devUUID, oldKey, newKey := uuid.New(), uuid.NewString(), uuid.NewString()
+	stored := map[uuid.UUID][]string{devUUID: {oldKey}}
+	apps := &repomocks.AIApplicationRepositoryMock{
+		ListByOrgFunc: func(context.Context, string) ([]models.AIApplication, error) {
+			return []models.AIApplication{{UUID: uuid.New(), EnvironmentName: "dev"}}, nil
+		},
+	}
+	keys := appKeysOf(stored)
+	list := keys.ListByAgentEnvironmentFunc
+	keys.ListByAgentEnvironmentFunc = func(ctx context.Context, ou, project, agent string, env uuid.UUID) ([]models.StoredAPIKey, error) {
+		result, err := list(ctx, ou, project, agent, env)
+		stored[devUUID] = []string{oldKey, newKey} // saved right after the push first read the keys
+		return result, err
+	}
+	hub := &stubEventHub{}
+	svc := NewAIApplicationService(apps, keys, &repomocks.GatewayRepositoryMock{}, NewGatewayEventsService(hub),
+		environments(map[string]uuid.UUID{"dev": devUUID}), discardLogger())
+
+	require.NoError(t, svc.PushToGateway(context.Background(), "ou-1", "gw-1"))
+
+	require.NotEmpty(t, hub.published)
+	assert.ElementsMatch(t, []string{oldKey, newKey}, mappedKeyUUIDs(t, hub.published[len(hub.published)-1]))
 }
