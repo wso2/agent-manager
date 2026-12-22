@@ -21,6 +21,7 @@ package aihub
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 
 	"github.com/wso2/agent-manager/acp/db"
 	"github.com/wso2/agent-manager/acp/db/dbtest"
+	"github.com/wso2/agent-manager/acp/modkit"
 	"github.com/wso2/agent-manager/acp/pkg/httpx"
 )
 
@@ -854,4 +856,37 @@ func TestPublicationRepositoryLocksAddedPlansAndCountsListings(t *testing.T) {
 	next.Plans = []PublicationPlan{bronze}
 	require.Error(t, repo.UpdateDraft(ctx, next, next.UpdatedAt), "a plan that can't be locked (deleted) isn't added")
 	assert.Equal(t, 0, listings(bronze))
+}
+
+// With the AI Hub off, its plan hook keeps a plan that a draft or a published listing offers from changing its
+// name, conditions or expiry (#3095), as it does for a plan with subscriptions; a plan no listing offers is free.
+func TestPlanLockHookRefusesAListedPlan(t *testing.T) {
+	ctx := context.Background()
+	orgID := dbtest.Org(t, db.GetDB())
+	portal := newTestPortal(t, NewPortalRepository(db.GetDB()), orgID, "hook-portal")
+	repo := NewPublicationRepository(db.GetDB())
+	listed := PublicationPlan{SubscriptionPlanID: newID().String(), PlanHandle: "test1234", DisplayName: "test1234"}
+	free := newID().String()
+	hook := planLockHook(db.GetDB)
+	update := func(planID string) error {
+		return hook(ctx, modkit.HookRequest{
+			Action: modkit.ActionUpdate, OrgID: orgID, ID: planID, Object: map[string]any{"name": "test1234"},
+		})
+	}
+
+	draft := newTestDraft(t, repo, orgID, portal.ID, newID(), "v1")
+	draft.Plans = []PublicationPlan{listed}
+	require.NoError(t, repo.UpdateDraft(ctx, draft, draft.UpdatedAt))
+	var refused *modkit.Error
+	require.ErrorAs(t, update(listed.SubscriptionPlanID), &refused, "a draft offers it")
+	assert.Equal(t, http.StatusConflict, refused.Status)
+	assert.Contains(t, refused.Message, "is offered on a developer portal")
+
+	_, _, err := repo.Promote(ctx, orgID, draft.ID, draft.UpdatedAt, "alice")
+	require.NoError(t, err)
+	require.ErrorAs(t, update(listed.SubscriptionPlanID), &refused, "a published listing offers it")
+
+	require.NoError(t, update(free), "no listing offers it")
+	require.NoError(t, hook(ctx, modkit.HookRequest{Action: modkit.ActionDelete, OrgID: orgID, ID: listed.SubscriptionPlanID}),
+		"deletes are checked by the core")
 }

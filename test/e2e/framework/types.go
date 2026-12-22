@@ -1190,8 +1190,9 @@ func (p *SubscriptionPlanResponse) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// SubscriptionPlanUsage is what offers or uses a plan. A plan in use (one with subscriptions) keeps its name,
-// conditions and expiry; an offer alone doesn't lock it.
+// SubscriptionPlanUsage is what offers or uses a plan. A plan in use (one with subscriptions, or one a developer
+// portal listing offers, as a draft or published) keeps its name, conditions and expiry; an MCP proxy offering it
+// alone doesn't lock it.
 type SubscriptionPlanUsage struct {
 	InUse         bool `json:"inUse"`
 	MCPProxies    int  `json:"mcpProxies"`

@@ -101,13 +101,15 @@ export function SubscriptionPlanFormPage() {
   });
   const returnTo = useReturnTo(listPath);
 
-  // The plan with its usage: a plan in use (one with subscriptions) keeps its name, conditions and
-  // expiry (the server refuses a change); its description can still change.
+  // The plan with its usage: a plan in use (one with subscriptions, or one a developer portal
+  // listing offers) keeps its name, conditions and expiry (the server refuses a change); its
+  // description can still change.
   const planQuery = useGetSubscriptionPlan({ orgName: orgId, planId });
   const plan = planQuery.data;
   // A deprecated plan is read only: it is shown, but nothing can be changed or saved.
   const deprecated = isEdit && plan?.deprecated === true;
-  // A plan with subscriptions keeps its name, conditions and expiry.
+  // A plan with subscriptions, or offered on a developer portal, keeps its name, conditions and
+  // expiry.
   const inUse = isEdit && (plan?.usage?.inUse === true || deprecated);
 
   const createPlan = useCreateSubscriptionPlan();
@@ -328,8 +330,8 @@ export function SubscriptionPlanFormPage() {
             )}
             {inUse && !deprecated && (
               <Alert severity="info">
-                This plan has subscriptions. To change its name, conditions or expiry, create a new
-                plan.
+                This plan has subscriptions or is offered on a developer portal (in a draft or a
+                published listing). To change its name, conditions or expiry, create a new plan.
               </Alert>
             )}
             {conflict && (

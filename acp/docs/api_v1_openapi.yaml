@@ -11487,8 +11487,8 @@ paths:
       description: >-
         `metadata.name` must be the plan's handle, which can't change. Spec fields left out are kept, so a document
         read with GET can be sent back as it is; `spec.expiryTime: null` clears the expiry. A plan in use (one with
-        subscriptions) keeps its name, conditions and expiry (409 SUBSCRIPTION_PLAN_IN_USE); its description and status
-        can change. A deprecated plan can't change (409 SUBSCRIPTION_PLAN_DEPRECATED).
+        subscriptions, or one a developer portal listing offers, as a draft or published) keeps its name, conditions and
+        expiry (409 SUBSCRIPTION_PLAN_IN_USE); its description and status can change. A deprecated plan can't change (409 SUBSCRIPTION_PLAN_DEPRECATED).
       requestBody:
         required: true
         content:
@@ -22990,13 +22990,16 @@ components:
     SubscriptionPlanUsage:
       type: object
       description: >-
-        What offers or uses the plan. A plan in use (one with subscriptions) keeps its name, conditions and expiry.
-        Offering a plan on an MCP proxy doesn't put it in use.
+        What offers or uses the plan. A plan in use (one with subscriptions, or one a developer portal listing offers,
+        as a draft or published) keeps its name, conditions and expiry. Offering a plan on an MCP proxy alone doesn't
+        put it in use.
       required: [inUse, mcpProxies, subscriptions]
       properties:
         inUse:
           type: boolean
-          description: Whether the plan has subscriptions, so its name, conditions and expiry can't change.
+          description: >-
+            Whether the plan has subscriptions or a developer portal listing (a draft or a published one) offers it, so
+            its name, conditions and expiry can't change.
         mcpProxies:
           type: integer
           description: The MCP proxies offering the plan.

@@ -71,16 +71,17 @@ type SubscriptionPlanUpdate struct {
 	SourceChangedAt *time.Time
 }
 
-// SubscriptionPlanUsage is what offers or uses a plan. A plan in use (one with subscriptions; later also one
-// published to a developer portal) keeps its name, conditions and expiry. Offering a plan on an MCP proxy doesn't
-// lock it.
+// SubscriptionPlanUsage is what offers or uses a plan. A plan in use (one with subscriptions, or one a developer
+// portal listing offers, as a draft or published) keeps its name, conditions and expiry. Offering a plan on an MCP
+// proxy alone doesn't lock it.
 type SubscriptionPlanUsage struct {
 	MCPProxies    int
 	Subscriptions int
+	Listings      int
 }
 
-// InUse reports whether the plan has subscriptions.
-func (u SubscriptionPlanUsage) InUse() bool { return u.Subscriptions > 0 }
+// InUse reports whether the plan has subscriptions or a developer portal listing offers it.
+func (u SubscriptionPlanUsage) InUse() bool { return u.Subscriptions > 0 || u.Listings > 0 }
 
 // SubscriptionPlanListOptions pages and filters a plan list (GET /subscription-plans).
 type SubscriptionPlanListOptions struct {

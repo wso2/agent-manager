@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -283,6 +284,115 @@ func TestPublishLeavesThePortalsMatchingPlansAlone(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// allConditions is a plan with every kind of condition, as in #3097.
+func allConditions(t *testing.T) []subscriptionplan.Condition {
+	t.Helper()
+	out, err := subscriptionplan.NormalizeConditions([]subscriptionplan.Condition{
+		{Type: "request-count", Params: json.RawMessage(`{"limits":[{"count":23,"timeAmount":1,"timeUnit":"MINUTE"},{"count":324,"timeAmount":1,"timeUnit":"HOUR"}]}`)},
+		{Type: "tool-call-count", Params: json.RawMessage(`{"limits":[{"count":34,"timeAmount":1,"timeUnit":"MINUTE"}]}`)},
+		{Type: "token-count", Params: json.RawMessage(`{"limits":[{"count":543,"timeAmount":1,"timeUnit":"MINUTE"}],"tokenType":"total"}`)},
+		{ID: "region", Type: "custom", Params: json.RawMessage(`{"key":"val"}`)},
+	})
+	require.NoError(t, err)
+	return out
+}
+
+// A publish creates the portal's copy with every condition, not only the request limits (#3097), and updates a
+// copy that lists fewer.
+func TestPublishSendsEveryCondition(t *testing.T) {
+	conditions := allConditions(t)
+	f := newFixture(t)
+	s := f.withPlans([]string{"test", "tools-only"},
+		ListingPlan{Handle: "test", Name: "Test", Usable: true, Limits: requestLimits(conditions), Conditions: conditions},
+		ListingPlan{Handle: "tools-only", Name: "Tools only", Usable: true, Limits: []portalclient.PlanLimit{}, Conditions: conditions[1:2]})
+	d := f.draft(twoTools)
+	d.Plans = plansOf("test", "tools-only")
+	f.onlyDraft(d)
+	f.client.ExistsFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+		return false, nil
+	}
+	f.pubs.PromoteFunc = func(_ context.Context, _ string, _ uuid.UUID, _ time.Time, _ string) (*Publication, bool, error) {
+		live := *d
+		live.IsDraft = false
+		return &live, true, nil
+	}
+	f.client.FindPlansFunc = func(context.Context, portalclient.Target, []string) (map[string]portalclient.Plan, error) {
+		// The portal has test as an earlier publish left it: the request limits only.
+		return map[string]portalclient.Plan{"test": {
+			Handle: "test", DisplayName: "Test", Limits: requestLimits(conditions),
+			Conditions: conditions[:1], ConditionsListed: true,
+		}}, nil
+	}
+	var created, updated []portalclient.Plan
+	f.client.CreatePlansFunc = func(_ context.Context, _ portalclient.Target, plans []portalclient.Plan) error {
+		created = plans
+		return nil
+	}
+	f.client.UpdatePlansFunc = func(_ context.Context, _ portalclient.Target, plans []portalclient.Plan) error {
+		updated = plans
+		return nil
+	}
+	f.client.CreateFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, portalclient.Listing) error {
+		return nil
+	}
+	_, _, err := s.Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
+	require.NoError(t, err)
+	require.Len(t, created, 1)
+	assert.Equal(t, "tools-only", created[0].Handle)
+	assert.Equal(t, conditions[1:2], created[0].Conditions, "a plan with only a tool-call condition isn't sent as unlimited")
+	require.Len(t, updated, 1)
+	assert.Equal(t, "test", updated[0].Handle)
+	assert.Equal(t, conditions, updated[0].Conditions, "all four conditions reach the portal")
+}
+
+func TestSameConditionSet(t *testing.T) {
+	c := allConditions(t)
+	reversed := []subscriptionplan.Condition{c[3], c[2], c[1], c[0]}
+	assert.True(t, sameConditionSet(c, reversed), "the portal's order doesn't matter")
+	assert.True(t, sameConditionSet(nil, []subscriptionplan.Condition{}))
+	assert.False(t, sameConditionSet(c, c[:1]))
+	changed := slices.Clone(c)
+	changed[1].Params = json.RawMessage(`{"limits":[{"count":35,"timeAmount":1,"timeUnit":"MINUTE"}]}`)
+	assert.False(t, sameConditionSet(c, changed), "a changed limit is an update")
+	// Written another way (default onExceed left out): the same.
+	plain := []subscriptionplan.Condition{{
+		ID: "tool-calls", Type: "tool-call-count",
+		Params: json.RawMessage(`{"limits":[{"count":34,"timeAmount":1,"timeUnit":"MINUTE"}]}`),
+	}}
+	assert.True(t, sameConditionSet(c[1:2], plain))
+}
+
+// A portal copy with the same conditions, or a portal that doesn't list conditions, is left alone.
+func TestPublishLeavesMatchingConditionsAlone(t *testing.T) {
+	conditions := allConditions(t)
+	for name, portalCopy := range map[string]portalclient.Plan{
+		"same, another order": {
+			Handle: "test", DisplayName: "Test", Limits: requestLimits(conditions),
+			Conditions: []subscriptionplan.Condition{conditions[3], conditions[0], conditions[2], conditions[1]}, ConditionsListed: true,
+		},
+		"portal without conditions": {Handle: "test", DisplayName: "Test", Limits: requestLimits(conditions)},
+	} {
+		f := newFixture(t)
+		s := f.withPlans([]string{"test"},
+			ListingPlan{Handle: "test", Name: "Test", Usable: true, Limits: requestLimits(conditions), Conditions: conditions})
+		f.client.FindPlansFunc = func(context.Context, portalclient.Target, []string) (map[string]portalclient.Plan, error) {
+			return map[string]portalclient.Plan{"test": portalCopy}, nil
+		}
+		f.client.CreatePlansFunc = func(_ context.Context, _ portalclient.Target, plans []portalclient.Plan) error {
+			assert.Empty(t, plans, name)
+			return nil
+		}
+		f.client.UpdatePlansFunc = func(_ context.Context, _ portalclient.Target, plans []portalclient.Plan) error {
+			assert.Empty(t, plans, name)
+			return nil
+		}
+		plans, err := s.lookupPlans(context.Background(), testPortalOU, []string{"test"})
+		require.NoError(t, err)
+		_, err = s.syncPlans(context.Background(), testPortalOU, f.portal, portalclient.Target{}, []ListingPlan{plans["test"]})
+		require.NoError(t, err, name)
+	}
+}
+
 func TestPublishRemovesThePlansItCreatedWhenTheListingFails(t *testing.T) {
 	f, s, _ := publishFixture(t)
 	f.client.FindPlansFunc = func(context.Context, portalclient.Target, []string) (map[string]portalclient.Plan, error) {
@@ -396,7 +506,7 @@ func TestRequestLimits(t *testing.T) {
 	assert.Equal(t, []portalclient.PlanLimit{
 		{LimitType: "REQUEST_COUNT", LimitCount: 100, TimeUnit: "MINUTE", TimeAmount: 1},
 		{LimitType: "REQUEST_COUNT", LimitCount: 5000, TimeUnit: "DAY", TimeAmount: 1},
-	}, got, "only request limits reach the portal")
+	}, got, "the legacy limits carry only the request windows; the conditions carry the rest")
 	assert.Empty(t, requestLimits(nil), "no conditions: unlimited")
 }
 

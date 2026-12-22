@@ -34,7 +34,6 @@ import type {
   SubscriptionPlan,
 } from "@agent-management-platform/types";
 import {
-  ATTACH_POLICIES_ENABLED,
   offeredFirst,
   MCPProxySubscriptionPlansTab,
   conditionsKnown,
@@ -118,13 +117,10 @@ const allPolicies: MCPProxyPolicy[] = [
   { name: "subscription-tool-ratelimit", version: "v1" },
 ];
 
-// Attaching is on here, as it will be once ATTACH_POLICIES_ENABLED is; "with attaching off"
-// checks the default.
-const renderTab = (p: MCPProxy, onSave = vi.fn(), attachPolicies = true) =>
+const renderTab = (p: MCPProxy, onSave = vi.fn()) =>
   render(
     <MemoryRouter>
       <MCPProxySubscriptionPlansTab
-        attachPolicies={attachPolicies}
         isSaving={false}
         onSave={onSave}
         orgName="default"
@@ -250,7 +246,7 @@ describe("MCPProxySubscriptionPlansTab", () => {
       ...state.plans,
       plan("retired", "Retired", { deprecated: true }),
     ];
-    renderTab(proxy(["retired"], allPolicies), vi.fn(), false);
+    renderTab(proxy(["retired"], allPolicies));
     fireEvent.click(screen.getByRole("checkbox", { name: "Retired" }));
     fireEvent.click(
       within(
@@ -288,7 +284,6 @@ describe("MCPProxySubscriptionPlansTab", () => {
     const { rerender } = renderTab(
       proxy(["gold", "retired"], allPolicies),
       onSave,
-      false,
     );
     await confirmRemoval(
       screen.getByRole("checkbox", { name: "Retired" }),
@@ -302,7 +297,6 @@ describe("MCPProxySubscriptionPlansTab", () => {
     rerender(
       <MemoryRouter>
         <MCPProxySubscriptionPlansTab
-          attachPolicies={false}
           isSaving={false}
           onSave={onSave}
           orgName="default"
@@ -339,23 +333,6 @@ describe("MCPProxySubscriptionPlansTab", () => {
       "aria-disabled",
       "true",
     );
-  });
-
-  it("with attaching off (the default), shows no warning and offers no attach", async () => {
-    expect(ATTACH_POLICIES_ENABLED).toBe(false);
-    render(
-      <MemoryRouter>
-        <MCPProxySubscriptionPlansTab
-          isSaving={false}
-          onSave={vi.fn()}
-          orgName="default"
-          proxy={proxy(["gold"])}
-        />
-      </MemoryRouter>,
-    );
-    expect(screen.queryByText(/not yet attached/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: /Silver/ }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("warns when an offered plan's policies are not attached", () => {
@@ -446,7 +423,8 @@ describe("MCPProxySubscriptionPlansTab", () => {
   });
 
   it("lists the offered plans first, and moves a plan up only once it is saved", () => {
-    renderTab(proxy(["silver"]), vi.fn(), false);
+    // The policies are attached, so ticking a plan opens no attach popup.
+    renderTab(proxy(["silver"], allPolicies));
     const names = () =>
       screen
         .getAllByRole("checkbox")
@@ -468,7 +446,7 @@ describe("MCPProxySubscriptionPlansTab", () => {
   });
 
   it("narrows the cards by name, description or id, keeping their order and ticks", () => {
-    renderTab(proxy(["gold"], allPolicies), vi.fn(), false);
+    renderTab(proxy(["gold"], allPolicies));
     const search = screen.getByPlaceholderText("Search plans");
     const cards = () =>
       screen.getAllByRole("checkbox").map((c) => c.getAttribute("aria-label"));
@@ -492,7 +470,7 @@ describe("MCPProxySubscriptionPlansTab", () => {
   });
 
   it("says when no plan matches the search, and clears it", () => {
-    renderTab(proxy([], allPolicies), vi.fn(), false);
+    renderTab(proxy([], allPolicies));
     fireEvent.change(screen.getByPlaceholderText("Search plans"), {
       target: { value: "nothing" },
     });
@@ -513,7 +491,7 @@ describe("MCPProxySubscriptionPlansTab", () => {
   });
 
   it("counts the ticked plans out of those listed, and the offered ones when read only", () => {
-    renderTab(proxy(["gold"], allPolicies), vi.fn(), false);
+    renderTab(proxy(["gold"], allPolicies));
     const summary = () => screen.getByTestId("offered-summary");
     expect(summary()).toHaveTextContent("1 of 2 plans offered");
     fireEvent.click(screen.getByRole("checkbox", { name: "Silver" }));
@@ -535,7 +513,6 @@ describe("MCPProxySubscriptionPlansTab", () => {
     renderTab(
       proxy(["retired", "lapsed", "paused"], allPolicies),
       vi.fn(),
-      false,
     );
     const hover = async (card: string, chip: string) => {
       const el = within(screen.getByRole("checkbox", { name: card })).getByText(
