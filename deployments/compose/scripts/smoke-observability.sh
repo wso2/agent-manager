@@ -367,15 +367,19 @@ stored() {
   done
   echo no
 }
-# Calls the smoke's LLM provider through the bundled gateway with no API key,
-# under SPAN of TRACE, until its route is there: TRACE SPAN.
+# The route can appear (404 clears) just before its policy chain loads (500).
+# Keep readiness probes out of TRACE so only the final call can supply its span.
 gateway_call() {
-  local _ code=
+  local _ code
+  local -a request=(-s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json'
+    -d '{"model":"smoke","messages":[]}' "$GW/$LP/chat/completions")
   for _ in $(seq 60); do
-    code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "traceparent: 00-$1-$2-01" \
-      -H 'Content-Type: application/json' -d '{"model":"smoke","messages":[]}' "$GW/$LP/chat/completions")
-    [ "$code" = 404 ] || break
-    sleep 1
+    code=$(curl "${request[@]}")
+    case "$code" in
+      401) curl -H "traceparent: 00-$1-$2-01" "${request[@]}"; return ;;
+      404|500) sleep 1 ;;
+      *) break ;;
+    esac
   done
   printf '%s' "$code"
 }
