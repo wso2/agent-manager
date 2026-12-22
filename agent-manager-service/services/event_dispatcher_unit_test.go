@@ -63,7 +63,7 @@ func (f *queueBus) Enqueue(_ context.Context, _ string, key string, body []byte)
 	return nil
 }
 
-func (f *queueBus) Consume(context.Context, string, string, func(events.Message)) (events.Subscription, error) {
+func (f *queueBus) Consume(context.Context, string, string, int, func(events.Message)) (events.Subscription, error) {
 	return stopNoop{}, nil
 }
 func (f *queueBus) Close() {}
@@ -811,4 +811,29 @@ func TestEventDispatcherPruneFailsLostDeliveries(t *testing.T) {
 	}
 	f.dispatcher.prune(context.Background())
 	assert.Equal(t, []string{"fail", "prune"}, order)
+}
+
+func TestEventDispatcher_DeliveryWorkersFollowTheConfig(t *testing.T) {
+	for configured, want := range map[int]int{0: config.DefaultEventsDeliveryWorkers, 1: 1, 20: 20} {
+		bus := &workersBus{}
+		cfg := config.Config{Events: config.EventsConfig{DeliveryWorkers: configured}}
+		d := NewEventDispatcherService(bus, &repomocks.EventRepositoryMock{
+			PruneDeliveriesFunc:     func(context.Context, time.Time) (int64, error) { return 0, nil },
+			FailStaleDeliveriesFunc: func(context.Context, time.Time, string) (int64, error) { return 0, nil },
+		}, nil, cfg, discardSlog())
+		require.NoError(t, d.Start(context.Background()))
+		require.NoError(t, d.Stop())
+		assert.Equal(t, want, bus.workers, "the bus fetches ahead for the same number of workers")
+		assert.Equal(t, want, cap(d.(*eventDispatcher).workers))
+	}
+}
+
+type workersBus struct {
+	queueBus
+	workers int
+}
+
+func (b *workersBus) Consume(_ context.Context, _, _ string, workers int, _ func(events.Message)) (events.Subscription, error) {
+	b.workers = workers
+	return stopNoop{}, nil
 }

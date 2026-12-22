@@ -40,12 +40,53 @@ The event goes to each destination once, however many subscriptions send it ther
 
 Lower levels see the wider levels' subscriptions that reach them, read-only and narrowed to the types that can happen there, so owners do not duplicate them.
 
+## Event data
+
+Each event type carries a defined set of fields in `data`: identifiers, names, versions, status and a short summary. An event holds those fields and nothing else, and leaves out the ones that have no value. Fields may be added to a type; they are not removed or renamed. Everything else a receiver needs, such as a resource's settings, comes from the API: the CloudEvents attributes say which resource it is.
+
+`a.b` is the field `b` of the object `a`, or of each object when `a` is a list. `scores.aggregations.*` is every aggregation the evaluator reported.
+
+| Event types | Fields in `data` |
+|---|---|
+| `project.created`, `project.updated` | `uuid`, `name`, `displayName`, `description`, `deploymentPipeline`, `createdAt` |
+| `mcp_server.created`, `mcp_server.updated` | `id`, `name`, `description`, `version`, `projectName`, `inCatalog`, `createdBy`, `createdAt`, `updatedAt` |
+| `llm_provider.created`, `llm_provider.updated` | `uuid`, `id`, `name`, `description`, `version`, `template`, `status`, `inCatalog`, `createdBy`, `createdAt`, `updatedAt` |
+| `llm_provider.deployed` | `deploymentId`, `name`, `artifactId`, `gatewayId`, `status`, `statusReason`, `createdAt`, `updatedAt` |
+| `llm_provider.undeployed` | `message` |
+| `environment.created`, `environment.updated` | `id`, `name`, `displayName`, `description`, `isolationTier`, `isProduction`, `createdAt`, `updatedAt` |
+| `gateway.updated` | `uuid`, `name`, `displayName`, `gatewayType`, `hosting`, `region`, `isCritical`, `status`, `createdAt`, `updatedAt` |
+| `deployment_pipeline.created`, `deployment_pipeline.updated` | `name`, `displayName`, `description`, `createdAt` |
+| `evaluator.created`, `evaluator.updated` | `id`, `identifier`, `displayName`, `description`, `version`, `provider`, `level`, `type`, `tags` |
+| `agent_kind.version_added`, `agent.kind_published` | `version`, `buildName`, `imageId`, `sourceAgentName`, `sourceProjectName`, `agentSubType`, `createdAt` |
+| `agent_kind.updated` | `uuid`, `name`, `displayName`, `description`, `kind`, `latestVersion`, `createdAt`, `updatedAt` |
+| `role.created`, `role.updated` | `id`, `name`, `description`, `isReadOnly` |
+| `group.created`, `group.updated` | `id`, `name`, `description` |
+| `agent.created`, `agent.updated`, `agent.build_parameters_updated` | `uuid`, `name`, `displayName`, `description`, `projectName`, `status`, `agentType.type`, `agentType.subType`, `provisioning.type`, `kindName`, `kindVersion`, `createdBy.id`, `createdBy.display`, `createdAt` |
+| `agent.deleted` | `warnings.code`, `warnings.message` |
+| `agent.build_triggered` | `buildId`, `buildName`, `projectName`, `agentName`, `status`, `imageId`, `startedAt`, `endedAt` |
+| `agent.configuration_updated` | `replicas` |
+| `agent.deployed` | `agentName`, `projectName`, `environment`, `imageId` |
+| `agent.promoted` | `agentName`, `projectName`, `sourceEnvironment`, `targetEnvironment` |
+| `agent.deployment_state_changed` | `message`, `environment`, `state` |
+| `agent.api_key_created`, `agent.api_key_rotated` | `name` |
+| `monitor.created`, `monitor.updated`, `monitor.started`, `monitor.stopped` | `id`, `name`, `displayName`, `description`, `type`, `projectName`, `agentName`, `environmentName`, `status`, `evaluators.identifier`, `evaluators.displayName`, `intervalMinutes`, `samplingRate`, `nextRunTime`, `traceStart`, `traceEnd`, `latestRun.id`, `latestRun.status`, `createdAt` |
+| `monitor.rerun_requested` | `id`, `monitorName`, `status`, `evaluators.identifier`, `evaluators.displayName`, `traceStart`, `traceEnd`, `startedAt`, `completedAt`, `errorMessage` |
+| `monitor_run.succeeded` | `monitor.id`, `monitor.name`, `monitor.displayName`, `monitor.type`, `run.id`, `run.name`, `run.status`, `run.traceStart`, `run.traceEnd`, `run.startedAt`, `run.completedAt`, `run.error`, `scores.evaluator`, `scores.identifier`, `scores.level`, `scores.count`, `scores.skippedCount`, `scores.aggregations.*` |
+| `monitor_run.failed` | `monitor.id`, `monitor.name`, `monitor.displayName`, `monitor.type`, `run.id`, `run.name`, `run.status`, `run.traceStart`, `run.traceEnd`, `run.startedAt`, `run.completedAt`, `run.error` |
+| `project.deleted`, `mcp_server.deleted`, `llm_provider.deleted`, `environment.deleted`, `gateway.created`, `gateway.deleted`, `deployment_pipeline.deleted`, `evaluator.deleted`, `agent_kind.deleted`, `git_secret.created`, `git_secret.deleted`, `user.invited`, `user.created`, `user.deleted`, `role.deleted`, `group.deleted`, `agent.api_key_revoked`, `monitor.deleted` | none |
+
+- An event also has no `data` when the API response it is taken from exceeds 256 KiB.
+- `destination.test`, sent by a destination's test action, carries `message`, `destinationId` and `name`. The `monitor.alert.*` events sent by monitor alerting carry `title`, `body` and `monitor`. Subscriptions cannot name either.
+- The fields are defined in `events/data.go`. A field added to an API response reaches events only when it is added there. A new event type needs an entry; tests fail without one, or when this table differs.
+
 ## Delivery guarantees
 
-- **Durable acceptance.** Events accepted by the publisher are stored in PostgreSQL's `event_outbox` before returning. A background worker leases rows, publishes to NATS, and removes them only after confirmation. Bus failures retry without a fixed attempt limit; interrupted leases expire after two minutes.
+- **Durable acceptance.** An event is accepted once it is stored in PostgreSQL's `event_outbox`. A background worker leases rows, publishes to NATS, and removes them only after confirmation. Bus failures retry without a fixed attempt limit; interrupted leases expire after two minutes.
 - **Fan-out retries.** If matching an event to its subscriptions or monitor alerts, or queuing its deliveries, fails, the event is retried after 5s, doubling up to 5 minutes, for 20 attempts (about 75 minutes). After that it logs an error and gives up on the event.
 - **Monitor replay.** Terminal runs remain replayable until their complete event (including scores) is accepted by the outbox. A score-query or outbox-write failure retries on a later scheduler tick, without holding back the other runs waiting for replay. Replay retains the run's completion time and event ID.
-- **Publication boundary.** Monitor outcomes have a durable source. Other route events are recorded after the operation completes; a crash or database failure between that operation and outbox insertion is still outside the delivery guarantee. The route logs an explicit persistence failure.
+- **Publication boundary.** Monitor outcomes have a durable source. Other route events are recorded after the operation completes; a crash or database failure between that operation and outbox insertion is still outside the delivery guarantee. The failure is logged as `Failed to persist event; it will not be delivered`, with the event's ID and type.
+- **Responses do not wait for the insert.** A route event is inserted in the background, after the response. Each insert has 15 seconds, enough to ride out a brief database failover, and does not depend on the client staying connected. Each replica runs at most 16 of these inserts at once. A request that finishes while all 16 are running waits for one to end before its response completes: a database that slow holds requests back rather than losing their events. A graceful shutdown waits for the inserts in progress.
+- **Insert latency and failures** are logged once a minute by each replica that inserted anything, as `Event outbox inserts` with `inserted`, `failed`, `waitedAtLimit`, `avgMs` and `maxMs`. Alert on `failed` above zero: those route events are lost (a monitor outcome is retried). A `waitedAtLimit` above zero means the database is too slow for the request rate.
 - **At least once.** A receiver may see an event twice after a crash or a lost acknowledgement; it should drop duplicates by `webhook-id`, which is the same on every attempt.
 - **Retries** follow the driver: a webhook retries network errors, 408, 425, 429 and 5xx after 10s, 1m, 5m, 30m and 2h, up to `EVENTS_DELIVERY_MAX_ATTEMPTS`. Other responses fail at once. Shoutrrr reports no status codes, so a failed `notify` send is retried, except an email whose recipient or login the mail server refuses with a 5xx reply to `RCPT` or `AUTH` (a 4xx reply, such as greylisting, is retried); an invalid URL is refused when the destination is saved.
 - **A delivery already recorded as delivered is not sent again** when its job comes back. A worker claims a delivery for two minutes before sending it, so a job the bus redelivers while another worker is still sending waits instead of sending twice; and a send that succeeded is not retried even when recording its outcome fails.
@@ -82,14 +123,24 @@ The Standard Webhooks libraries do all of this given the `whsec_` secret. Rotati
 | `EVENTS_NATS_URL` | – | NATS server for `nats` mode |
 | `EVENTS_NATS_TOKEN` | – | Token for a NATS server that requires one |
 | `EVENTS_DELIVERY_MAX_ATTEMPTS` | `6` | Attempts before a delivery is marked failed |
+| `EVENTS_DELIVERY_WORKERS` | `8` | Deliveries each replica sends at once, 1 to 64. The service does not start with a value outside that range. See below. |
 | `EVENTS_DELIVERY_RETENTION_DAYS` | `14` | Delivery history retention |
 | `EVENTS_ALLOW_PRIVATE_DESTINATIONS` | `false` | Allow private or plain-http destination URLs. Local development only. |
 
 `embedded` supports a single replica; several replicas, or autoscaling, need `nats`. The console learns whether Events is on from `GET /api/v1/config` (`eventsEnabled`).
 
+### Choosing the number of delivery workers
+
+A worker is busy for as long as the destination takes to answer, up to 10 seconds. A replica therefore delivers about *workers ÷ average send time* events a second: 8 workers and destinations answering in 200 ms give about 40 a second, but only about one a second when every destination times out. Raise the number when deliveries stay `pending` in the delivery log although the destinations are up, or when a slow destination delays the others.
+
+- **It is per replica.** Three replicas with 8 workers send up to 24 deliveries at once. Adding replicas adds workers.
+- **Outgoing requests.** Each busy worker holds one request open. All of them can go to the same destination, so stay within its rate limit.
+- **Database connections.** Each worker uses a connection for the short queries before and after a send, not during it. Allow for one per worker on top of what the API uses when `DB_MAX_OPEN_COUNT` is set.
+- **Messages fetched ahead** follow the worker count: a replica holds at most one waiting delivery per worker, so each one waits for a single send at most and is sent well inside the 30 seconds the bus allows before it redelivers.
+
 ### Helm
 
-`agentManagerService.config.events.mode` is the only switch. With `nats` and no `events.natsUrl`, the chart deploys a NATS StatefulSet (`amp-nats`, JetStream on a 2Gi volume); with `natsUrl` set it uses that server instead. The bundled NATS requires a token the chart generates (Secret `amp-nats-auth`), and a NetworkPolicy (`nats.networkPolicy.enabled`) lets only the service connect: the bus carries every org's events. For an external server that requires a token, name its Secret in `events.natsToken.existingSecret`. The chart refuses `embedded` with more than one replica or with autoscaling on. `embedded` and `off` deploy no NATS. The quick-start installer uses `embedded`. `events.deliveryMaxAttempts`, `events.deliveryRetentionDays` and `events.allowPrivateDestinations` set the delivery settings.
+`agentManagerService.config.events.mode` is the only switch. With `nats` and no `events.natsUrl`, the chart deploys a NATS StatefulSet (`amp-nats`, JetStream on a 2Gi volume); with `natsUrl` set it uses that server instead. The bundled NATS requires a token the chart generates (Secret `amp-nats-auth`), and a NetworkPolicy (`nats.networkPolicy.enabled`) lets only the service connect: the bus carries every org's events. For an external server that requires a token, name its Secret in `events.natsToken.existingSecret`. The chart refuses `embedded` with more than one replica or with autoscaling on. `embedded` and `off` deploy no NATS. The quick-start installer uses `embedded`. `events.deliveryMaxAttempts`, `events.deliveryWorkers`, `events.deliveryRetentionDays` and `events.allowPrivateDestinations` set the delivery settings.
 
 ### docker-compose
 
@@ -112,6 +163,18 @@ Project and agent callers see only the destinations available to them, as name, 
 Offered: Slack, Microsoft Teams, Google Chat, Discord, Telegram, Mattermost, Rocket.Chat, Zulip, Email (SMTP), PagerDuty, Opsgenie, ntfy, Gotify, Pushover and Twilio SMS.
 
 - **Adding a service** Shoutrrr supports is one entry in `offered` (`notify.go`) and a sample URL in its test. Offer only services that send through the client the driver supplies (`types.HTTPClientSetter`); the test fails otherwise.
+- **Names and errors appear as they were entered.** Chat services read what they are sent as markup, so each one has an encoder in `encode.go`, set in `offered`, that rewrites the outgoing request just before it is sent. Text like `@all` is shown and notifies nobody. A new chat service needs an encoder too; the tests fail without one. Email and the other services take the text as it is.
+
+  | Service | How the text is sent |
+  | --- | --- |
+  | Slack | `plain_text` blocks, with `&`, `<` and `>` as entities |
+  | Microsoft Teams | `RichTextBlock`, which reads no Markdown |
+  | Google Chat | Markdown (`markupSyntax`) with a backslash before punctuation |
+  | Discord | A backslash before punctuation, and `allowed_mentions` empty. Text over Discord's limits is cut |
+  | Telegram | HTML with entities, whatever `parsemode` the URL sets |
+  | Mattermost, Rocket.Chat, Zulip | A code block, as their Markdown cannot escape everything |
+
+  Telegram, Mattermost and Rocket.Chat still recognise some mentions in such text. An invisible zero-width space breaks those up, so it is also in text copied from the message.
 - **SSRF.** HTTP services send through the same SSRF-hardened client as webhooks. Hosts named in a self-hosted service's URL (Mattermost, Gotify, an SMTP relay, …) must resolve to public addresses when the destination is saved; SMTP does not go over HTTP, so its connection resolves and validates every address, then dials a validated IP directly while retaining the original hostname for TLS and authentication. `EVENTS_ALLOW_PRIVATE_DESTINATIONS` lifts both checks for local development.
 - **Upgrading Shoutrrr.** Releases from v0.19.0 need Go 1.27; the service pins v0.18.0 until it moves to Go 1.27. Update `libraryVersion` in `notify.go` with it, which versions the docs links.
 

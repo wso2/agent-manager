@@ -118,7 +118,7 @@ func TestNATSQueueKeepsDeliveringBehindDelayedRetries(t *testing.T) {
 		require.NoError(t, bus.Enqueue(ctx, QueueEventDeliveries, fmt.Sprintf("retry-%d", i), []byte("retry")))
 	}
 	fresh := make(chan struct{}, 1)
-	sub, err := bus.Consume(ctx, QueueEventDeliveries, "delivery-test", func(msg Message) {
+	sub, err := bus.Consume(ctx, QueueEventDeliveries, "delivery-test", 1, func(msg Message) {
 		if string(msg.Data()) == "fresh" {
 			_ = msg.Ack()
 			fresh <- struct{}{}
@@ -168,4 +168,49 @@ func TestNATSConnectAuthenticatesWithToken(t *testing.T) {
 	short, cancelShort := context.WithTimeout(context.Background(), time.Second)
 	t.Cleanup(cancelShort)
 	assert.Error(t, anonymous.Setup(short), "a client without the token is refused")
+}
+
+// The ack timer runs from the fetch, so an item must not wait behind more
+// than one send: whatever the worker count, no more wait than are being sent.
+func TestNATSQueueFetchesNoMoreThanItsWorkersCanTake(t *testing.T) {
+	for _, workers := range []int{1, 3, 40} {
+		t.Run(fmt.Sprint(workers), func(t *testing.T) {
+			bus, err := StartEmbedded(slog.New(slog.DiscardHandler))
+			require.NoError(t, err)
+			t.Cleanup(bus.Close)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			t.Cleanup(cancel)
+			require.NoError(t, bus.Setup(ctx))
+			for i := range 4 * workers {
+				require.NoError(t, bus.Enqueue(ctx, QueueEventDeliveries, fmt.Sprintf("job-%d", i), []byte("job")))
+			}
+
+			slots := make(chan struct{}, workers)
+			release := make(chan struct{})
+			sub, err := bus.Consume(ctx, QueueEventDeliveries, "prefetch-test", workers, func(msg Message) {
+				select {
+				case slots <- struct{}{}:
+				case <-release:
+				}
+				_ = msg // held unanswered, as a send in progress would be
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { close(release); sub.Stop() })
+
+			consumer, err := bus.js.Consumer(ctx, "AMP_EVENT_DELIVERIES", "prefetch-test")
+			require.NoError(t, err)
+			fetched := func() int {
+				info, infoErr := consumer.Info(ctx)
+				require.NoError(t, infoErr)
+				return info.NumAckPending
+			}
+			for len(slots) < workers || fetched() <= workers { // ctx bounds the wait
+				time.Sleep(10 * time.Millisecond)
+			}
+			for range 10 {
+				require.LessOrEqual(t, fetched(), 2*workers, "at most one item waits per worker")
+				time.Sleep(20 * time.Millisecond)
+			}
+		})
+	}
 }

@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -73,6 +74,11 @@ type service struct {
 	// (PagerDuty), which can echo the credential. Their failed responses reach
 	// Shoutrrr with an empty body, so the error names only the HTTP status.
 	statusOnly bool
+	// encode rewrites a request body so the service shows names and errors as
+	// they were entered: see encode.go. Nil for services that take plain text.
+	encode func(body []byte) ([]byte, bool)
+	// params override the settings of the destination's URL.
+	params types.Params
 }
 
 // offered lists the services destinations can use. A service is offered only if
@@ -80,14 +86,16 @@ type service struct {
 // SMTP, if its host can be checked before sending); adding one is one entry.
 // docs is the service's anchor in the notification service URLs guide.
 var offered = []service{
-	svc("slack", "Slack", "Chat", "slack://hook:<webhook-token>@webhook or slack://xoxb:<bot-token>@<channel>", "slack", false, true),
-	svc("teams", "Microsoft Teams", "Chat", "teams://?host=<Power Automate workflow URL>", "microsoft-teams", false, true),
-	svc("googlechat", "Google Chat", "Chat", "googlechat://chat.googleapis.com/v1/spaces/FOO/messages?key=bar&token=baz", "google-chat", false, true),
-	svc("discord", "Discord", "Chat", "discord://token@id", "discord", false, true),
-	svc("telegram", "Telegram", "Chat", "telegram://token@telegram?chats=@channel", "telegram", false, true),
-	svc("mattermost", "Mattermost", "Chat", "mattermost://[username@]mattermost-host/token[/channel]", "mattermost", true, true),
-	svc("rocketchat", "Rocket.Chat", "Chat", "rocketchat://[username@]rocketchat-host/token[/channel]", "rocketchat", true, true),
-	svc("zulip", "Zulip", "Chat", "zulip://bot-mail:bot-key@zulip-domain/?stream=name&topic=name", "zulip", true, true),
+	encoded(svc("slack", "Slack", "Chat", "slack://hook:<webhook-token>@webhook or slack://xoxb:<bot-token>@<channel>", "slack", false, true), encodeSlack),
+	encoded(svc("teams", "Microsoft Teams", "Chat", "teams://?host=<Power Automate workflow URL>", "microsoft-teams", false, true), encodeTeams),
+	encoded(svc("googlechat", "Google Chat", "Chat", "googlechat://chat.googleapis.com/v1/spaces/FOO/messages?key=bar&token=baz", "google-chat", false, true), encodeGoogleChat),
+	encoded(svc("discord", "Discord", "Chat", "discord://token@id", "discord", false, true), encodeDiscord),
+	// Without a parsemode Shoutrrr sends HTML and escapes the text for it. The
+	// others send it as it is, for the sender to escape.
+	withParam(encoded(svc("telegram", "Telegram", "Chat", "telegram://token@telegram?chats=@channel", "telegram", false, true), encodeTelegram), "parsemode", "None"),
+	encoded(svc("mattermost", "Mattermost", "Chat", "mattermost://[username@]mattermost-host/token[/channel]", "mattermost", true, true), encodeMattermost),
+	encoded(svc("rocketchat", "Rocket.Chat", "Chat", "rocketchat://[username@]rocketchat-host/token[/channel]", "rocketchat", true, true), encodeRocketChat),
+	encoded(svc("zulip", "Zulip", "Chat", "zulip://bot-mail:bot-key@zulip-domain/?stream=name&topic=name", "zulip", true, true), encodeZulip),
 	svc("smtp", "Email (SMTP)", "Email", "smtp://username:password@host:port/?fromaddress=from@example.com&toaddresses=to@example.com", "smtp", true, false),
 	statusOnly(withoutTitle(svc("pagerduty", "PagerDuty", "Incident", "pagerduty://[host[:port]]/integration-key", "pagerduty", false, true))),
 	svc("opsgenie", "Opsgenie", "Incident", "opsgenie://api.opsgenie.com/token?responders=team:ops", "opsgenie", false, true),
@@ -114,6 +122,16 @@ func withoutTitle(s service) service {
 
 func statusOnly(s service) service {
 	s.statusOnly = true
+	return s
+}
+
+func encoded(s service, encode func([]byte) ([]byte, bool)) service {
+	s.encode = encode
+	return s
+}
+
+func withParam(s service, key, value string) service {
+	s.params = types.Params{key: value}
 	return s
 }
 
@@ -246,6 +264,7 @@ func (d *Driver) Deliver(ctx context.Context, dest eventdestinations.Destination
 	}
 	text := eventdestinations.Render(msg)
 	params := types.Params{}
+	maps.Copy(params, s.params)
 	if !s.noTitle {
 		params.SetTitle(text.Title)
 	}
@@ -287,10 +306,14 @@ func (d *Driver) locate(rawURL string) (types.Service, error) {
 // locateFor builds the Shoutrrr service for rawURL with the client s sends
 // through.
 func (d *Driver) locateFor(s service, rawURL string) (types.Service, error) {
+	client := d.client
 	if s.statusOnly {
-		return d.locateWith(statusOnlyClient{next: d.client}, rawURL)
+		client = statusOnlyClient{next: client}
 	}
-	return d.locate(rawURL)
+	if s.encode != nil {
+		client = encodingClient{next: client, encode: s.encode}
+	}
+	return d.locateWith(client, rawURL)
 }
 
 func (d *Driver) locateWith(client types.HTTPClient, rawURL string) (types.Service, error) {

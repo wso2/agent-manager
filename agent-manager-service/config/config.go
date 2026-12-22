@@ -407,6 +407,13 @@ const (
 	EventsModeOff = "off"
 )
 
+// Delivery worker limits. The upper one keeps a mistyped value from opening
+// hundreds of outgoing requests and database connections per replica.
+const (
+	DefaultEventsDeliveryWorkers = 8
+	MaxEventsDeliveryWorkers     = 64
+)
+
 // EventsConfig configures the platform event bus and the delivery of events
 // to event destinations.
 type EventsConfig struct {
@@ -427,6 +434,8 @@ type EventsConfig struct {
 	// DeliveryMaxAttempts is how many times a delivery is tried before it is
 	// marked failed.
 	DeliveryMaxAttempts int
+	// DeliveryWorkers is how many deliveries each replica sends at once.
+	DeliveryWorkers int
 	// DeliveryRetentionDays is how long the delivery log is kept.
 	DeliveryRetentionDays int
 }

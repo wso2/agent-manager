@@ -562,6 +562,19 @@ assert_cm "NATS events can be enabled explicitly" EVENTS_MODE "nats" \
 assert_cm "quick-start embedded events remain enabled" EVENTS_MODE "embedded" \
   --set agentManagerService.config.events.mode=embedded \
   --set agentManagerService.autoscaling.enabled=false
+assert_cm "event delivery uses eight workers by default" EVENTS_DELIVERY_WORKERS "8"
+assert_cm "event delivery workers are configurable" EVENTS_DELIVERY_WORKERS "20" \
+  --set agentManagerService.config.events.deliveryWorkers=20
+for workers in 0 65; do
+  if rendered="$(helm template test-release "$CHART_DIR" \
+    --set agentManagerService.config.events.deliveryWorkers=$workers 2>&1)" ||
+    ! grep -q 'deliveryWorkers' <<<"$rendered"; then
+    printf 'FAIL - deliveryWorkers=%s is not refused by the schema\n' "$workers"
+    FAILURES=$((FAILURES + 1))
+  else
+    printf 'ok   - deliveryWorkers=%s is refused\n' "$workers"
+  fi
+done
 
 # Default installs must not deploy the optional messaging infrastructure.
 if rendered="$(helm template test-release "$CHART_DIR" 2>&1)"; then

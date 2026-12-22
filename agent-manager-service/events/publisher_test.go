@@ -17,6 +17,7 @@
 package events
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -263,8 +264,112 @@ func TestPublisherConcurrentStartStopPublish(t *testing.T) {
 		wg.Go(p.Start)
 		wg.Go(p.Stop)
 		wg.Go(func() { _ = p.Publish(context.Background(), publisherTestEvent()) })
+		wg.Go(func() { p.PublishInBackground(context.Background(), publisherTestEvent()) })
 		wg.Wait()
 		p.Start()
 		p.Stop()
+	}
+}
+
+func TestAsyncPublisher_BackgroundInsertsAreBounded(t *testing.T) {
+	const extra = 5
+	release := make(chan struct{})
+	entered := make(chan struct{}, maxBackgroundInserts+extra)
+	var mu sync.Mutex
+	saved := map[string]bool{}
+	outbox := publisherTestOutbox{put: func(_ context.Context, e Event) error {
+		entered <- struct{}{}
+		<-release
+		mu.Lock()
+		defer mu.Unlock()
+		saved[e.ID] = true
+		return nil
+	}}
+	p := NewAsyncPublisher(nil, outbox, slog.New(slog.DiscardHandler))
+	send := func(i int) {
+		e := publisherTestEvent()
+		e.ID = fmt.Sprintf("evt-%d", i)
+		p.PublishInBackground(context.Background(), e)
+	}
+	// Up to the limit the caller moves on while the inserts are held.
+	for i := range maxBackgroundInserts {
+		send(i)
+		<-entered
+	}
+	// Past it the callers wait, and no further insert starts.
+	var callers sync.WaitGroup
+	for i := range extra {
+		callers.Go(func() { send(maxBackgroundInserts + i) })
+	}
+	require.Eventually(t, func() bool {
+		p.stats.mu.Lock()
+		defer p.stats.mu.Unlock()
+		return p.stats.atFull == extra
+	}, time.Second, time.Millisecond)
+	assert.Empty(t, entered, "the limit holds")
+
+	close(release)
+	callers.Wait()
+	p.Stop()
+	assert.Len(t, saved, maxBackgroundInserts+extra, "an event over the limit waits; it is not dropped")
+}
+
+func TestAsyncPublisher_StopWaitsForBackgroundInserts(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	saved := false
+	outbox := publisherTestOutbox{put: func(ctx context.Context, _ Event) error {
+		close(entered)
+		<-release
+		saved = true
+		return ctx.Err()
+	}}
+	p := NewAsyncPublisher(nil, outbox, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithCancel(context.Background())
+	p.PublishInBackground(ctx, publisherTestEvent())
+	cancel() // the request ends at once
+	<-entered
+	stopped := make(chan struct{})
+	go func() { p.Stop(); close(stopped) }()
+	select {
+	case <-stopped:
+		t.Fatal("Stop returned with an insert still running")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	<-stopped
+	assert.True(t, saved)
+}
+
+func TestAsyncPublisher_BackgroundPublishAfterStopInsertsBeforeReturning(t *testing.T) {
+	saved := false
+	outbox := publisherTestOutbox{put: func(context.Context, Event) error { saved = true; return nil }}
+	p := NewAsyncPublisher(nil, outbox, slog.New(slog.DiscardHandler))
+	p.Stop()
+	p.PublishInBackground(context.Background(), publisherTestEvent())
+	assert.True(t, saved, "nothing would wait for a later insert")
+}
+
+func TestAsyncPublisher_LogsInsertFailuresAndStats(t *testing.T) {
+	for name, put := range map[string]func(context.Context, Event) error{
+		"error": func(context.Context, Event) error { return errors.New("database unavailable") },
+		"panic": func(context.Context, Event) error { panic("database unavailable") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			p := NewAsyncPublisher(nil, publisherTestOutbox{put: put}, slog.New(slog.NewJSONHandler(&logs, nil)))
+			p.PublishInBackground(context.Background(), publisherTestEvent())
+			p.Stop()
+			var failure, stats map[string]any
+			dec := json.NewDecoder(&logs)
+			require.NoError(t, dec.Decode(&failure))
+			require.NoError(t, dec.Decode(&stats))
+			assert.Equal(t, "evt-durable", failure["eventId"])
+			assert.Contains(t, failure["error"], "database unavailable")
+			assert.Equal(t, "Event outbox inserts", stats["msg"])
+			assert.EqualValues(t, 1, stats["failed"])
+			assert.EqualValues(t, 0, stats["inserted"])
+			assert.Contains(t, stats, "avgMs")
+			assert.Contains(t, stats, "maxMs")
+		})
 	}
 }

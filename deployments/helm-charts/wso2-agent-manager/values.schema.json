@@ -1614,6 +1614,15 @@
                   "title": "deliveryRetentionDays",
                   "type": "integer"
                 },
+                "deliveryWorkers": {
+                  "default": 8,
+                  "description": "Deliveries each replica sends at once. Each one can hold an outgoing request for up to 10s and uses a database connection.",
+                  "maximum": 64,
+                  "minimum": 1,
+                  "required": [],
+                  "title": "deliveryWorkers",
+                  "type": "integer"
+                },
                 "mode": {
                   "default": "off",
                   "description": "Disabled by default; explicitly enable nats or embedded. nats: a NATS JetStream server (bundled unless natsUrl is set), events on disk; for production. embedded: NATS inside the service process, in memory, single replica only; for quick start. off: no event bus, Events hidden.",

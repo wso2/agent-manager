@@ -43,7 +43,6 @@ const (
 	// eventFanoutMaxRetryDelay caps the doubling fan-out delay. With the bus's
 	// delivery limit, an event survives about 75 minutes of failures.
 	eventFanoutMaxRetryDelay = 5 * time.Minute
-	eventDeliveryWorkers     = 8
 	eventPruneInterval       = time.Hour
 	// eventDeliveryLostAfter is how long a delivery may stay pending without
 	// activity before it is failed as lost. A delivery in progress is
@@ -114,6 +113,9 @@ func NewEventDispatcherService(
 	cfg config.Config,
 	logger *slog.Logger,
 ) EventDispatcherService {
+	if cfg.Events.DeliveryWorkers <= 0 {
+		cfg.Events.DeliveryWorkers = config.DefaultEventsDeliveryWorkers
+	}
 	return &eventDispatcher{
 		bus:      bus,
 		repo:     repo,
@@ -121,7 +123,7 @@ func NewEventDispatcherService(
 		cfg:      cfg.Events,
 		logger:   logger.With("component", "event-dispatcher"),
 		now:      time.Now,
-		workers:  make(chan struct{}, eventDeliveryWorkers),
+		workers:  make(chan struct{}, cfg.Events.DeliveryWorkers),
 	}
 }
 
@@ -140,7 +142,7 @@ func (d *eventDispatcher) Start(ctx context.Context) error {
 		cancel()
 		return fmt.Errorf("failed to consume events: %w", err)
 	}
-	delivery, err := d.bus.Consume(runCtx, events.QueueEventDeliveries, eventDeliveryConsumer,
+	delivery, err := d.bus.Consume(runCtx, events.QueueEventDeliveries, eventDeliveryConsumer, cap(d.workers),
 		func(msg events.Message) {
 			// Deliveries run on a bounded pool so one slow destination does
 			// not stall the rest; the pool blocks the consumer when every
@@ -166,7 +168,7 @@ func (d *eventDispatcher) Start(ctx context.Context) error {
 	d.wg.Add(1)
 	go d.pruneLoop(runCtx)
 
-	d.logger.Info("Event dispatcher started", "maxAttempts", d.maxAttempts())
+	d.logger.Info("Event dispatcher started", "maxAttempts", d.maxAttempts(), "deliveryWorkers", cap(d.workers))
 	return nil
 }
 

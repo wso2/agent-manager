@@ -45,9 +45,10 @@ const (
 	// natsAckWait is how long a handler has before an unanswered message is
 	// redelivered; it must outlast a delivery to a destination.
 	natsAckWait = 30 * time.Second
-	// natsPullBuffer bounds the messages fetched ahead of the handler. The
-	// ack timer starts at fetch, so a large buffer behind a few slow
-	// deliveries would time out and be redelivered, sending them twice.
+	// natsPullBuffer bounds the events fetched ahead of a fan-out handler,
+	// which handles one at a time. The ack timer starts at fetch, so a large
+	// buffer behind a slow handler would time out and be redelivered. Work
+	// queues size theirs by their workers instead: see Consume.
 	natsPullBuffer = 16
 	// natsQueueMaxAckPending bounds the work items a queue consumer holds
 	// unacknowledged. An item retried with a delay stays pending until the
@@ -176,7 +177,7 @@ func (b *NATSBus) PublishEvent(ctx context.Context, e Event, body []byte) error 
 }
 
 func (b *NATSBus) SubscribeEvents(ctx context.Context, consumer string, handle func(Message)) (Subscription, error) {
-	return b.consume(ctx, EventsStream, eventConsumerConfig(consumer), handle)
+	return b.consume(ctx, EventsStream, eventConsumerConfig(consumer), natsPullBuffer, handle)
 }
 
 func eventConsumerConfig(consumer string) jetstream.ConsumerConfig {
@@ -199,7 +200,13 @@ func (b *NATSBus) Enqueue(ctx context.Context, queue, key string, body []byte) e
 	return err
 }
 
-func (b *NATSBus) Consume(ctx context.Context, queue, consumer string, handle func(Message)) (Subscription, error) {
+// Consume fetches at most workers items ahead, the one its blocked handler
+// holds included. With every worker busy, each waiting item is picked up as
+// soon as one worker finishes, so it waits one send at most: a delivery's 10s
+// send timeout twice over stays inside natsAckWait, whatever the worker count.
+func (b *NATSBus) Consume(
+	ctx context.Context, queue, consumer string, workers int, handle func(Message),
+) (Subscription, error) {
 	q, ok := natsQueues[queue]
 	if !ok {
 		return nil, fmt.Errorf("unknown queue %q", queue)
@@ -209,17 +216,17 @@ func (b *NATSBus) Consume(ctx context.Context, queue, consumer string, handle fu
 		AckPolicy:     jetstream.AckExplicitPolicy,
 		AckWait:       natsAckWait,
 		MaxAckPending: natsQueueMaxAckPending,
-	}, handle)
+	}, max(workers, 1), handle)
 }
 
 func (b *NATSBus) consume(
-	ctx context.Context, stream string, cfg jetstream.ConsumerConfig, handle func(Message),
+	ctx context.Context, stream string, cfg jetstream.ConsumerConfig, prefetch int, handle func(Message),
 ) (Subscription, error) {
 	c, err := b.js.CreateOrUpdateConsumer(ctx, stream, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create consumer %s: %w", cfg.Durable, err)
 	}
-	cc, err := c.Consume(func(m jetstream.Msg) { handle(natsMessage{m}) }, jetstream.PullMaxMessages(natsPullBuffer))
+	cc, err := c.Consume(func(m jetstream.Msg) { handle(natsMessage{m}) }, jetstream.PullMaxMessages(prefetch))
 	if err != nil {
 		return nil, fmt.Errorf("failed to consume %s: %w", stream, err)
 	}

@@ -189,6 +189,9 @@ agentManagerService:
       # Delivery attempts before an event is marked failed. Retries back off
       # 10s, 1m, 5m, 30m, then every 2h.
       deliveryMaxAttempts: 6
+      # Deliveries each replica sends at once, 1 to 64. Each one can hold an
+      # outgoing request for up to 10s and uses a database connection.
+      deliveryWorkers: 8
       # Days the delivery history is kept.
       deliveryRetentionDays: 14
       # Let destination URLs resolve to private addresses or use plain

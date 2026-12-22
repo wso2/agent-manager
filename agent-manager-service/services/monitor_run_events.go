@@ -182,7 +182,7 @@ func (m *monitorRunEvents) publish(ctx context.Context, monitor *models.Monitor,
 	e.Environment = monitor.EnvironmentName
 	e.Subject = monitor.Name
 	e.ActorType = "system"
-	e.Data = data
+	e.Data = events.SelectData(eventType, data)
 	return m.publisher.Publish(ctx, e)
 }
 

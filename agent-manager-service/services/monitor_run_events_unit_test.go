@@ -37,6 +37,8 @@ type runEventPublisher func(context.Context, events.Event) error
 
 func (p runEventPublisher) Publish(ctx context.Context, e events.Event) error { return p(ctx, e) }
 
+func (p runEventPublisher) PublishInBackground(ctx context.Context, e events.Event) { _ = p(ctx, e) }
+
 func TestMonitorRunEventScoreFailureDoesNotBlockTerminalPersistence(t *testing.T) {
 	scoreError := errors.New("scores temporarily unavailable")
 	persisted := false
