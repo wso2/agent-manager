@@ -18,6 +18,8 @@ package cmdutil
 
 import (
 	"fmt"
+	"math"
+	"strconv"
 	"time"
 )
 
@@ -29,11 +31,13 @@ func ParseDuration(s string) (time.Duration, error) {
 		return 24 * time.Hour, nil
 	}
 	if s[len(s)-1] == 'd' {
-		var n int
-		if _, err := fmt.Sscanf(s[:len(s)-1], "%d", &n); err != nil || n <= 0 {
+		const day = 24 * time.Hour
+		const maxDays = math.MaxInt64 / int64(day)
+		n, err := strconv.ParseInt(s[:len(s)-1], 10, 64)
+		if err != nil || n <= 0 || n > maxDays {
 			return 0, fmt.Errorf("invalid duration: %s", s)
 		}
-		return time.Duration(n) * 24 * time.Hour, nil
+		return time.Duration(n) * day, nil
 	}
 	d, err := time.ParseDuration(s)
 	if err != nil {
