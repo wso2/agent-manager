@@ -63,6 +63,7 @@ type monitorAlertService struct {
 	repo        repositories.MonitorAlertRepository
 	monitorRepo repositories.MonitorRepository
 	eventRepo   repositories.EventRepository
+	projects    *ProjectIdentities
 }
 
 // NewMonitorAlertService creates a MonitorAlertService.
@@ -70,8 +71,9 @@ func NewMonitorAlertService(
 	repo repositories.MonitorAlertRepository,
 	monitorRepo repositories.MonitorRepository,
 	eventRepo repositories.EventRepository,
+	projects *ProjectIdentities,
 ) MonitorAlertService {
-	return &monitorAlertService{repo: repo, monitorRepo: monitorRepo, eventRepo: eventRepo}
+	return &monitorAlertService{repo: repo, monitorRepo: monitorRepo, eventRepo: eventRepo, projects: projects}
 }
 
 func (s *monitorAlertService) monitor(ref MonitorRef) (*models.Monitor, error) {
@@ -151,6 +153,9 @@ func (s *monitorAlertService) SaveAlert(
 				return nil, fmt.Errorf("%w: destination is unavailable", utils.ErrInvalidInput)
 			}
 			return nil, fmt.Errorf("failed to get alert destination: %w", err)
+		}
+		if err := dropReplaced(ctx, destination, ref.ProjectName, s.projects.Current); err != nil {
+			return nil, err
 		}
 		if destination.OUID != ref.OUID || !destination.UsableBy(models.EventScopeAgent, ref.ProjectName) {
 			return nil, fmt.Errorf("%w: destination is unavailable to this monitor", utils.ErrInvalidInput)

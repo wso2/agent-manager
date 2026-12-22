@@ -170,6 +170,7 @@ data:
   {{- end }}
   EVENTS_MODE: {{ $eventsMode | quote }}
   EVENTS_NATS_URL: {{ include "agent-management-platform.natsUrl" . | quote }}
+  EVENTS_NATS_CA_FILE: {{ ternary "/etc/amp-nats/ca.crt" "" (not (empty (include "agent-management-platform.natsCA" . | fromJson).secret)) | quote }}
   {{- with .Values.agentManagerService.config.events }}
   EVENTS_DELIVERY_MAX_ATTEMPTS: {{ .deliveryMaxAttempts | default 6 | quote }}
   EVENTS_DELIVERY_WORKERS: {{ .deliveryWorkers | default 8 | quote }}

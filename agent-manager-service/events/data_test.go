@@ -81,9 +81,9 @@ func TestMonitorRunData(t *testing.T) {
 	}
 	run := []string{
 		"monitor.id", "monitor.name", "monitor.displayName", "monitor.type", "run.id", "run.name", "run.status",
-		"run.traceStart", "run.traceEnd", "run.startedAt", "run.completedAt", "run.error",
+		"run.traceStart", "run.traceEnd", "run.startedAt", "run.completedAt",
 	}
-	assert.ElementsMatch(t, run, leafPaths(SelectData(TypeMonitorRunFailed, data), ""))
+	assert.ElementsMatch(t, append(slices.Clone(run), "run.error"), leafPaths(SelectData(TypeMonitorRunFailed, data), ""))
 	assert.ElementsMatch(t, append(run, "scores.evaluator", "scores.identifier", "scores.level", "scores.count",
 		"scores.skippedCount", "scores.aggregations.mean", "scores.aggregations.pass_rate"),
 		leafPaths(SelectData(TypeMonitorRunSucceeded, data), ""))

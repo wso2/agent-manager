@@ -52,7 +52,7 @@ var (
 	}
 	monitorRunData = []string{
 		"monitor.id", "monitor.name", "monitor.displayName", "monitor.type",
-		"run.id", "run.name", "run.status", "run.traceStart", "run.traceEnd", "run.startedAt", "run.completedAt", "run.error",
+		"run.id", "run.name", "run.status", "run.traceStart", "run.traceEnd", "run.startedAt", "run.completedAt",
 	}
 )
 
@@ -132,12 +132,12 @@ var dataFields = map[string][]string{
 	"monitor.stopped":                monitorData,
 	"monitor.rerun_requested": {
 		"id", "monitorName", "status", "evaluators.identifier", "evaluators.displayName",
-		"traceStart", "traceEnd", "startedAt", "completedAt", "errorMessage",
+		"traceStart", "traceEnd", "startedAt", "completedAt",
 	},
 	TypeMonitorRunSucceeded: slices.Concat(monitorRunData, []string{
 		"scores.evaluator", "scores.identifier", "scores.level", "scores.count", "scores.skippedCount", "scores.aggregations.*",
 	}),
-	TypeMonitorRunFailed: monitorRunData,
+	TypeMonitorRunFailed: slices.Concat(monitorRunData, []string{"run.error"}),
 }
 
 // anyField stands for every key of an object.

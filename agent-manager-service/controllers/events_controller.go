@@ -19,8 +19,10 @@ package controllers
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -236,12 +238,20 @@ func (c *eventsController) RotateDestinationSecret(w http.ResponseWriter, r *htt
 	if !ok {
 		return
 	}
-	secret, err := c.destinations.RotateSecret(r.Context(), middleware.OUIDFromRequest(r), id)
+	// The body is optional: none rotates with the defaults.
+	var req spec.RotateEventDestinationSecretRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	rotated, err := c.destinations.RotateSecret(r.Context(), middleware.OUIDFromRequest(r), id, req.GetImmediate())
 	if err != nil {
 		writeEventsError(w, r, err, "Failed to rotate event destination secret")
 		return
 	}
-	utils.WriteSuccessResponse(w, http.StatusOK, spec.EventDestinationSecretResponse{Secret: secret})
+	utils.WriteSuccessResponse(w, http.StatusOK, spec.EventDestinationSecretResponse{
+		Secret: rotated.Secret, PreviousSecretExpiresAt: rotated.PreviousExpiresAt,
+	})
 }
 
 func (c *eventsController) TestDestination(w http.ResponseWriter, r *http.Request) {
@@ -513,6 +523,8 @@ func writeEventsError(w http.ResponseWriter, r *http.Request, err error, fallbac
 		utils.WriteErrorResponse(w, http.StatusNotFound, "Agent not found")
 	case errors.Is(err, utils.ErrConflict):
 		utils.WriteErrorResponse(w, http.StatusConflict, "Destination changed concurrently; reload and retry")
+	case errors.Is(err, utils.ErrEventDestinationTestLimit):
+		utils.WriteErrorResponse(w, http.StatusTooManyRequests, err.Error())
 	case errors.Is(err, utils.ErrEventDestinationInUse):
 		utils.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, utils.ErrEventDestinationNameTaken):
@@ -563,6 +575,9 @@ func (c *eventsController) toDestinationResponse(
 	}
 	if resp.Projects == nil {
 		resp.Projects = []string{}
+	}
+	if d.PreviousSecretExpiresAt != nil && time.Now().Before(*d.PreviousSecretExpiresAt) {
+		resp.PreviousSecretExpiresAt = d.PreviousSecretExpiresAt
 	}
 	return resp
 }

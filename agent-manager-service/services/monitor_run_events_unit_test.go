@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -111,7 +112,7 @@ func TestMonitorRunEventDoesNotPublishOnStatusWriteFailure(t *testing.T) {
 
 func TestDisabledMonitorEventsDoNotQueryScores(t *testing.T) {
 	observer := NewMonitorRunEvents(events.NoopPublisher{}, &repomocks.ScoreRepositoryMock{}, &repomocks.MonitorRepositoryMock{}, discardLogger())
-	publish, err := observer.PrepareMonitorRunFinished(context.Background(), &models.Monitor{}, &models.MonitorRun{}, models.RunStatusSuccess, "")
+	publish, err := observer.PrepareMonitorRunFinished(context.Background(), &models.Monitor{}, &models.MonitorRun{}, models.RunStatusSuccess)
 	require.NoError(t, err)
 	publish()
 }
@@ -139,7 +140,7 @@ func TestMonitorRunEventsReplayAfterScoreReadFailure(t *testing.T) {
 	}
 	pub := runEventPublisher(func(_ context.Context, e events.Event) error { published = append(published, e); return nil })
 	observer := NewMonitorRunEvents(pub, scores, repo, discardLogger()).(*monitorRunEvents)
-	_, err := observer.PrepareMonitorRunFinished(ctx, monitor, &run, run.Status, "")
+	_, err := observer.PrepareMonitorRunFinished(ctx, monitor, &run, run.Status)
 	require.Error(t, err)
 	assert.Empty(t, published)
 	assert.False(t, marked)
@@ -191,7 +192,32 @@ func TestMonitorRunEventsDoesNotMarkRejectedPublication(t *testing.T) {
 	repo := &repomocks.MonitorRepositoryMock{} // marking would panic
 	pub := runEventPublisher(func(context.Context, events.Event) error { return errors.New("outbox unavailable") })
 	observer := NewMonitorRunEvents(pub, &repomocks.ScoreRepositoryMock{}, repo, discardLogger())
-	publish, err := observer.PrepareMonitorRunFinished(context.Background(), &models.Monitor{}, &models.MonitorRun{ID: uuid.New()}, models.RunStatusFailed, "failed")
+	publish, err := observer.PrepareMonitorRunFinished(context.Background(), &models.Monitor{}, &models.MonitorRun{ID: uuid.New()}, models.RunStatusFailed)
 	require.NoError(t, err)
 	publish()
+}
+
+func TestMonitorRunEventsCarryAGeneralReason(t *testing.T) {
+	const detail = "dial tcp 10.0.0.7:5432: connection refused"
+	var published []events.Event
+	pub := runEventPublisher(func(_ context.Context, e events.Event) error { published = append(published, e); return nil })
+	repo := &repomocks.MonitorRepositoryMock{
+		MarkRunEventQueuedFunc: func(context.Context, uuid.UUID) error { return nil },
+	}
+	observer := NewMonitorRunEvents(pub, &repomocks.ScoreRepositoryMock{}, repo, discardLogger())
+	monitor := &models.Monitor{ID: uuid.New(), OUID: "ou-1", ProjectName: "p", AgentName: "a", Name: "quality"}
+	message := detail
+	publish, err := observer.PrepareMonitorRunFinished(context.Background(), monitor,
+		&models.MonitorRun{ID: uuid.New(), ErrorMessage: &message}, models.RunStatusFailed)
+	require.NoError(t, err)
+	publish()
+	observer.OnMonitorTriggerFailed(context.Background(), monitor, errors.New(detail))
+
+	require.Len(t, published, 2)
+	for i, reason := range []string{monitorRunFailedReason, monitorRunNotStartedReason} {
+		body, err := json.Marshal(published[i])
+		require.NoError(t, err)
+		assert.NotContains(t, string(body), detail)
+		assert.Equal(t, reason, published[i].Data.(map[string]any)["run"].(map[string]any)["error"])
+	}
 }

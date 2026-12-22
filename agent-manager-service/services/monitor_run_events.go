@@ -33,7 +33,7 @@ import (
 type MonitorRunObserver interface {
 	// PrepareMonitorRunFinished loads committed data. On failure the scheduler
 	// still persists the terminal status. Call the returned publisher only after persisting status.
-	PrepareMonitorRunFinished(ctx context.Context, monitor *models.Monitor, run *models.MonitorRun, status, errorMessage string) (func(), error)
+	PrepareMonitorRunFinished(ctx context.Context, monitor *models.Monitor, run *models.MonitorRun, status string) (func(), error)
 	// OnMonitorTriggerFailed is called when a scheduled run could not be started.
 	OnMonitorTriggerFailed(ctx context.Context, monitor *models.Monitor, cause error)
 }
@@ -41,11 +41,18 @@ type MonitorRunObserver interface {
 // NoopMonitorRunObserver discards run outcomes.
 type NoopMonitorRunObserver struct{}
 
-func (NoopMonitorRunObserver) PrepareMonitorRunFinished(context.Context, *models.Monitor, *models.MonitorRun, string, string) (func(), error) {
+func (NoopMonitorRunObserver) PrepareMonitorRunFinished(context.Context, *models.Monitor, *models.MonitorRun, string) (func(), error) {
 	return func() {}, nil
 }
 
 func (NoopMonitorRunObserver) OnMonitorTriggerFailed(context.Context, *models.Monitor, error) {}
+
+// Events carry a general reason for a failed run: the error itself is for the
+// people who can open the run, and may name internal services.
+const (
+	monitorRunFailedReason     = "The monitor run failed. Open the run in Agent Manager for details."
+	monitorRunNotStartedReason = "The scheduled monitor run could not be started."
+)
 
 // monitorRunEvents publishes monitor_run.succeeded and monitor_run.failed.
 type monitorRunEvents struct {
@@ -65,7 +72,7 @@ func NewMonitorRunEvents(publisher events.Publisher, scoreRepo repositories.Scor
 }
 
 func (m *monitorRunEvents) PrepareMonitorRunFinished(
-	ctx context.Context, monitor *models.Monitor, run *models.MonitorRun, status, errorMessage string,
+	ctx context.Context, monitor *models.Monitor, run *models.MonitorRun, status string,
 ) (func(), error) {
 	eventType := events.TypeMonitorRunSucceeded
 	switch status {
@@ -89,8 +96,8 @@ func (m *monitorRunEvents) PrepareMonitorRunFinished(
 	if run.CompletedAt != nil {
 		runData["completedAt"] = run.CompletedAt
 	}
-	if errorMessage != "" {
-		runData["error"] = errorMessage
+	if status == models.RunStatusFailed {
+		runData["error"] = monitorRunFailedReason
 	}
 	data := map[string]any{"monitor": monitorEventData(monitor), "run": runData}
 
@@ -148,11 +155,7 @@ func (m *monitorRunEvents) Reconcile(ctx context.Context) error {
 			failed = append(failed, fmt.Errorf("failed to load monitor for replay of run %s: %w", run.ID, err))
 			continue
 		}
-		reason := ""
-		if run.ErrorMessage != nil {
-			reason = *run.ErrorMessage
-		}
-		publish, err := m.PrepareMonitorRunFinished(ctx, monitor, run, run.Status, reason)
+		publish, err := m.PrepareMonitorRunFinished(ctx, monitor, run, run.Status)
 		if err != nil {
 			failed = append(failed, fmt.Errorf("failed to replay monitor run %s: %w", run.ID, err))
 			continue
@@ -163,14 +166,11 @@ func (m *monitorRunEvents) Reconcile(ctx context.Context) error {
 }
 
 func (m *monitorRunEvents) OnMonitorTriggerFailed(ctx context.Context, monitor *models.Monitor, cause error) {
-	reason := "failed to start the evaluation run"
-	if cause != nil {
-		reason = reason + ": " + cause.Error()
-	}
+	m.logger.Warn("Scheduled monitor run could not be started", "monitorId", monitor.ID, "error", cause)
 	now := m.now()
 	data := map[string]any{
 		"monitor": monitorEventData(monitor),
-		"run":     map[string]any{"status": models.RunStatusFailed, "error": reason},
+		"run":     map[string]any{"status": models.RunStatusFailed, "error": monitorRunNotStartedReason},
 	}
 	if err := m.publish(ctx, monitor, fmt.Sprintf("evt_monstart_%s_%d", monitor.ID, now.Unix()/60), events.TypeMonitorRunFailed, data, now); err != nil {
 		m.logger.Error("Failed to persist monitor trigger failure event", "monitorId", monitor.ID, "error", err)

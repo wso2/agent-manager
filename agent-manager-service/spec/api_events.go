@@ -1562,7 +1562,7 @@ func (r ApiListAgentEventDeliveriesRequest) Limit(limit int32) ApiListAgentEvent
 	return r
 }
 
-// Number of deliveries to skip.
+// Number of deliveries to skip, at most 10000. Narrow the query to see older ones.
 func (r ApiListAgentEventDeliveriesRequest) Offset(offset int32) ApiListAgentEventDeliveriesRequest {
 	r.offset = &offset
 	return r
@@ -2311,7 +2311,7 @@ func (r ApiListOrgEventDeliveriesRequest) Limit(limit int32) ApiListOrgEventDeli
 	return r
 }
 
-// Number of deliveries to skip.
+// Number of deliveries to skip, at most 10000. Narrow the query to see older ones.
 func (r ApiListOrgEventDeliveriesRequest) Offset(offset int32) ApiListOrgEventDeliveriesRequest {
 	r.offset = &offset
 	return r
@@ -2590,7 +2590,7 @@ func (r ApiListProjectEventDeliveriesRequest) Limit(limit int32) ApiListProjectE
 	return r
 }
 
-// Number of deliveries to skip.
+// Number of deliveries to skip, at most 10000. Narrow the query to see older ones.
 func (r ApiListProjectEventDeliveriesRequest) Offset(offset int32) ApiListProjectEventDeliveriesRequest {
 	r.offset = &offset
 	return r
@@ -2951,10 +2951,16 @@ func (a *EventsAPIService) ListProjectEventSubscriptionsExecute(r ApiListProject
 }
 
 type ApiRotateEventDestinationSecretRequest struct {
-	ctx           context.Context
-	ApiService    *EventsAPIService
-	orgName       string
-	destinationId string
+	ctx                                 context.Context
+	ApiService                          *EventsAPIService
+	orgName                             string
+	destinationId                       string
+	rotateEventDestinationSecretRequest *RotateEventDestinationSecretRequest
+}
+
+func (r ApiRotateEventDestinationSecretRequest) RotateEventDestinationSecretRequest(rotateEventDestinationSecretRequest RotateEventDestinationSecretRequest) ApiRotateEventDestinationSecretRequest {
+	r.rotateEventDestinationSecretRequest = &rotateEventDestinationSecretRequest
+	return r
 }
 
 func (r ApiRotateEventDestinationSecretRequest) Execute() (*EventDestinationSecretResponse, *http.Response, error) {
@@ -2963,6 +2969,10 @@ func (r ApiRotateEventDestinationSecretRequest) Execute() (*EventDestinationSecr
 
 /*
 RotateEventDestinationSecret Rotate an event destination's signing secret
+
+The replaced secret stays in use for 24 hours, so receivers can change
+over: each event is signed with both. Set immediate to stop using it at
+once.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name
@@ -3003,7 +3013,7 @@ func (a *EventsAPIService) RotateEventDestinationSecretExecute(r ApiRotateEventD
 	localVarFormParams := url.Values{}
 
 	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
+	localVarHTTPContentTypes := []string{"application/json"}
 
 	// set Content-Type header
 	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
@@ -3019,6 +3029,8 @@ func (a *EventsAPIService) RotateEventDestinationSecretExecute(r ApiRotateEventD
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
+	// body params
+	localVarPostBody = r.rotateEventDestinationSecretRequest
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -3103,6 +3115,8 @@ func (r ApiTestEventDestinationRequest) Execute() (*EventDestinationTestResponse
 TestEventDestination Send a test event to an event destination
 
 Sends a destination.test event straight to the destination and reports the result.
+A destination can be tested 5 times a minute, one test at a time, and an
+organization can send 20 tests a minute.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name
@@ -3182,6 +3196,17 @@ func (a *EventsAPIService) TestEventDestinationExecute(r ApiTestEventDestination
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 429 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {

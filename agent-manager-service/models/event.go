@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // Event subscription scopes: where a subscription sits.
@@ -73,13 +74,22 @@ type EventDestination struct {
 	// signing secret or a notification service URL. Never returned by the
 	// API, except a generated secret right after it is generated.
 	SecretEncrypted []byte `gorm:"column:secret_encrypted" json:"-"`
+	// PreviousSecretEncrypted is the generated secret a rotation replaced. It
+	// stays in use until PreviousSecretExpiresAt, so receivers can change over.
+	PreviousSecretEncrypted []byte     `gorm:"column:previous_secret_encrypted" json:"-"`
+	PreviousSecretExpiresAt *time.Time `gorm:"column:previous_secret_expires_at" json:"-"`
 	// Availability says which subscriptions below the org may use the
 	// destination: those of every project, none, or those of Projects.
-	Availability string    `gorm:"column:availability;not null" json:"availability"`
-	Projects     []string  `gorm:"column:projects;type:jsonb;serializer:json;not null" json:"projects"`
-	CreatedBy    string    `gorm:"column:created_by;not null" json:"createdBy"`
-	CreatedAt    time.Time `gorm:"column:created_at;not null;default:NOW()" json:"createdAt"`
-	UpdatedAt    time.Time `gorm:"column:updated_at;not null;default:NOW()" json:"updatedAt"`
+	Availability string   `gorm:"column:availability;not null" json:"availability"`
+	Projects     []string `gorm:"column:projects;type:jsonb;serializer:json;not null" json:"projects"`
+	// ProjectIDs holds the ID each of Projects had when the destination was
+	// made available to it, so a later project of the same name does not take
+	// its place. Destinations saved before IDs were kept have none until the
+	// dispatcher records them.
+	ProjectIDs map[string]string `gorm:"column:project_ids;type:jsonb;serializer:json;not null" json:"-"`
+	CreatedBy  string            `gorm:"column:created_by;not null" json:"createdBy"`
+	CreatedAt  time.Time         `gorm:"column:created_at;not null;default:NOW()" json:"createdAt"`
+	UpdatedAt  time.Time         `gorm:"column:updated_at;not null;default:NOW()" json:"updatedAt"`
 }
 
 func (EventDestination) TableName() string { return "event_destinations" }
@@ -98,6 +108,35 @@ func (d *EventDestination) UsableBy(scope, project string) bool {
 	default:
 		return false
 	}
+}
+
+// BeforeSave keeps the project IDs a JSON object: the column is not nullable.
+func (d *EventDestination) BeforeSave(*gorm.DB) error {
+	if d.ProjectIDs == nil {
+		d.ProjectIDs = map[string]string{}
+	}
+	return nil
+}
+
+// BoundTo reports whether the destination is available to a project of that
+// name and holds the ID the project had.
+func (d *EventDestination) BoundTo(project string) bool {
+	return d.Availability == DestinationAvailableProjects && slices.Contains(d.Projects, project) && d.ProjectIDs[project] != ""
+}
+
+// DropReplacedProject removes project from Projects when the ID the project
+// has now, empty if it is gone, is not the one the destination holds.
+func (d *EventDestination) DropReplacedProject(project, currentID string) {
+	if !d.BoundTo(project) || d.ProjectIDs[project] == currentID {
+		return
+	}
+	kept := make([]string, 0, len(d.Projects))
+	for _, p := range d.Projects {
+		if p != project {
+			kept = append(kept, p)
+		}
+	}
+	d.Projects = kept
 }
 
 // EventSubscription sends the events it selects to a destination. Its scope

@@ -448,6 +448,8 @@ func loadEnvs() {
 		Mode:                     r.readOptionalString("EVENTS_MODE", ""),
 		NATSURL:                  r.readOptionalString("EVENTS_NATS_URL", ""),
 		NATSToken:                r.readOptionalString("EVENTS_NATS_TOKEN", ""),
+		NATSCAFile:               r.readOptionalString("EVENTS_NATS_CA_FILE", ""),
+		NATSAllowPlaintext:       r.readOptionalBool("EVENTS_NATS_ALLOW_PLAINTEXT", false),
 		AllowPrivateDestinations: r.readOptionalBool("EVENTS_ALLOW_PRIVATE_DESTINATIONS", false),
 		DeliveryMaxAttempts:      int(r.readOptionalInt64("EVENTS_DELIVERY_MAX_ATTEMPTS", 6)),
 		DeliveryWorkers:          int(r.readOptionalInt64("EVENTS_DELIVERY_WORKERS", DefaultEventsDeliveryWorkers)),

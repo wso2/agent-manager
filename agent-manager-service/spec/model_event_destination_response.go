@@ -42,6 +42,8 @@ type EventDestinationResponse struct {
 	UpdatedAt           time.Time `json:"updatedAt"`
 	// The generated secret. Only in the response that creates it.
 	Secret *string `json:"secret,omitempty"`
+	// Until when the secret a rotation replaced stays in use beside the new one.
+	PreviousSecretExpiresAt *time.Time `json:"previousSecretExpiresAt,omitempty"`
 	// The subscriptions that send to it. Only when getting one destination.
 	Subscriptions []EventSubscriptionRef `json:"subscriptions,omitempty"`
 }
@@ -484,6 +486,38 @@ func (o *EventDestinationResponse) SetSecret(v string) {
 	o.Secret = &v
 }
 
+// GetPreviousSecretExpiresAt returns the PreviousSecretExpiresAt field value if set, zero value otherwise.
+func (o *EventDestinationResponse) GetPreviousSecretExpiresAt() time.Time {
+	if o == nil || IsNil(o.PreviousSecretExpiresAt) {
+		var ret time.Time
+		return ret
+	}
+	return *o.PreviousSecretExpiresAt
+}
+
+// GetPreviousSecretExpiresAtOk returns a tuple with the PreviousSecretExpiresAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *EventDestinationResponse) GetPreviousSecretExpiresAtOk() (*time.Time, bool) {
+	if o == nil || IsNil(o.PreviousSecretExpiresAt) {
+		return nil, false
+	}
+	return o.PreviousSecretExpiresAt, true
+}
+
+// HasPreviousSecretExpiresAt returns a boolean if a field has been set.
+func (o *EventDestinationResponse) HasPreviousSecretExpiresAt() bool {
+	if o != nil && !IsNil(o.PreviousSecretExpiresAt) {
+		return true
+	}
+
+	return false
+}
+
+// SetPreviousSecretExpiresAt gets a reference to the given time.Time and assigns it to the PreviousSecretExpiresAt field.
+func (o *EventDestinationResponse) SetPreviousSecretExpiresAt(v time.Time) {
+	o.PreviousSecretExpiresAt = &v
+}
+
 // GetSubscriptions returns the Subscriptions field value if set, zero value otherwise.
 func (o *EventDestinationResponse) GetSubscriptions() []EventSubscriptionRef {
 	if o == nil || IsNil(o.Subscriptions) {
@@ -547,6 +581,9 @@ func (o EventDestinationResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["updatedAt"] = o.UpdatedAt
 	if !IsNil(o.Secret) {
 		toSerialize["secret"] = o.Secret
+	}
+	if !IsNil(o.PreviousSecretExpiresAt) {
+		toSerialize["previousSecretExpiresAt"] = o.PreviousSecretExpiresAt
 	}
 	if !IsNil(o.Subscriptions) {
 		toSerialize["subscriptions"] = o.Subscriptions

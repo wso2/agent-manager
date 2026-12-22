@@ -379,6 +379,30 @@ true
 {{- end }}
 
 {{/*
+Secret with the bundled NATS's certificate (tls.crt, tls.key) and the
+certificate authority that issued it (ca.crt): the given one, else the
+generated one.
+*/}}
+{{- define "agent-management-platform.natsTLSSecretName" -}}
+{{- .Values.nats.tls.existingSecret | default "amp-nats-tls" -}}
+{{- end }}
+
+{{/*
+The Secret and key of the certificate authority the service trusts for NATS,
+as JSON. An empty secret means the system's authorities.
+*/}}
+{{- define "agent-management-platform.natsCA" -}}
+{{- if include "agent-management-platform.bundledNats" . -}}
+{{- dict "secret" (include "agent-management-platform.natsTLSSecretName" .) "key" "ca.crt" | toJson -}}
+{{- else if eq (include "agent-management-platform.eventsMode" .) "nats" -}}
+{{- $ca := .Values.agentManagerService.config.events.natsCA -}}
+{{- dict "secret" $ca.existingSecret "key" ($ca.existingSecretKey | default "ca.crt") | toJson -}}
+{{- else -}}
+{{- dict "secret" "" "key" "" | toJson -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 NATS URL the service connects to in nats mode: the external one, else the
 bundled NATS. Empty in other modes.
 */}}

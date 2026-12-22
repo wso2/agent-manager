@@ -1,0 +1,26 @@
+{{- if and (include "agent-management-platform.bundledNats" .) (not .Values.nats.tls.existingSecret) }}
+{{- $existing := (lookup "v1" "Secret" .Release.Namespace "amp-nats-tls") -}}
+{{- $data := dict -}}
+{{- if and $existing (hasKey ($existing.data | default dict) "tls.crt") (hasKey $existing.data "tls.key") (hasKey $existing.data "ca.crt") -}}
+{{- $data = pick $existing.data "tls.crt" "tls.key" "ca.crt" -}}
+{{- else -}}
+{{- $ca := genCA "amp-nats-ca" 3650 -}}
+{{- $service := printf "amp-nats.%s" .Release.Namespace -}}
+{{- $names := list "amp-nats" $service (printf "%s.svc" $service) (printf "%s.svc.cluster.local" $service) -}}
+{{- $cert := genSignedCert "amp-nats" nil $names 3650 $ca -}}
+{{- $data = dict "tls.crt" ($cert.Cert | b64enc) "tls.key" ($cert.Key | b64enc) "ca.crt" ($ca.Cert | b64enc) -}}
+{{- end }}
+# The certificate of the bundled NATS, and the authority the service checks it
+# against. Kept across upgrades. To replace it, delete this Secret, upgrade the
+# release, then restart amp-nats and the agent manager service.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: amp-nats-tls
+  labels:
+    {{- include "agent-management-platform.labels" . | nindent 4 }}
+    app.kubernetes.io/component: nats
+type: kubernetes.io/tls
+data:
+  {{- toYaml $data | nindent 2 }}
+{{- end }}

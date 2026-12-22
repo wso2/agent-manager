@@ -22,6 +22,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -276,4 +277,159 @@ func TestCreateSubscriptionEnforcesLimitPerOwner(t *testing.T) {
 			require.NoError(t, repo.CreateSubscription(ctx, extra, nil))
 		})
 	}
+}
+
+func testDestination(ouID string, projects ...string) *models.EventDestination {
+	d := &models.EventDestination{
+		ID: uuid.New(), OUID: ouID, Name: "d-" + uuid.NewString(), Kind: models.DestinationKindWebhook,
+		Config: json.RawMessage(`{"url":"https://example.com"}`), Availability: models.DestinationAvailableAll, Projects: []string{},
+	}
+	if len(projects) > 0 {
+		d.Availability, d.Projects = models.DestinationAvailableProjects, projects
+	}
+	return d
+}
+
+func TestReserveDestinationTestLimits(t *testing.T) {
+	ctx := context.Background()
+	repo := NewEventRepository(db.GetDB())
+
+	t.Run("per destination", func(t *testing.T) {
+		ou, dest := "ou-"+uuid.NewString(), uuid.New()
+		for range MaxDestinationTestsPerMinute {
+			id, err := repo.ReserveDestinationTest(ctx, ou, dest)
+			require.NoError(t, err)
+			_, err = repo.ReserveDestinationTest(ctx, ou, dest)
+			require.ErrorIs(t, err, utils.ErrEventDestinationTestLimit, "one test at a time")
+			require.NoError(t, repo.FinishDestinationTest(ctx, id))
+		}
+		_, err := repo.ReserveDestinationTest(ctx, ou, dest)
+		require.ErrorIs(t, err, utils.ErrEventDestinationTestLimit)
+		_, err = repo.ReserveDestinationTest(ctx, ou, uuid.New())
+		assert.NoError(t, err, "another destination has its own limit")
+
+		require.NoError(t, db.GetDB().Exec(
+			"UPDATE event_destination_tests SET started_at = started_at - INTERVAL '2 minutes' WHERE ou_id = ?", ou).Error)
+		_, err = repo.ReserveDestinationTest(ctx, ou, dest)
+		assert.NoError(t, err, "the limit is per minute")
+	})
+
+	t.Run("per organization", func(t *testing.T) {
+		ou := "ou-" + uuid.NewString()
+		for range MaxOrgTestsPerMinute {
+			id, err := repo.ReserveDestinationTest(ctx, ou, uuid.New())
+			require.NoError(t, err)
+			require.NoError(t, repo.FinishDestinationTest(ctx, id))
+		}
+		_, err := repo.ReserveDestinationTest(ctx, ou, uuid.New())
+		assert.ErrorIs(t, err, utils.ErrEventDestinationTestLimit)
+		_, err = repo.ReserveDestinationTest(ctx, "ou-"+uuid.NewString(), uuid.New())
+		assert.NoError(t, err, "another organization has its own limit")
+	})
+
+	t.Run("concurrent", func(t *testing.T) {
+		ou := "ou-" + uuid.NewString()
+		results := make(chan error, 2*maxRunningTestsPerOrg)
+		for range cap(results) {
+			go func() {
+				_, err := repo.ReserveDestinationTest(ctx, ou, uuid.New())
+				results <- err
+			}()
+		}
+		reserved := 0
+		for range cap(results) {
+			if err := <-results; err == nil {
+				reserved++
+			} else {
+				assert.ErrorIs(t, err, utils.ErrEventDestinationTestLimit)
+			}
+		}
+		assert.Equal(t, maxRunningTestsPerOrg, reserved)
+	})
+}
+
+func TestDestinationProjectIDs(t *testing.T) {
+	ctx := context.Background()
+	repo := NewEventRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	d := testDestination(ou, "payments", "claims")
+	d.ProjectIDs = map[string]string{"claims": "id-claims"}
+	require.NoError(t, repo.CreateDestination(ctx, d))
+	t.Cleanup(func() { _, err := repo.DeleteDestination(ctx, ou, d.ID); assert.NoError(t, err) })
+	missing := func() bool {
+		list, err := repo.DestinationsMissingProjectIDs(ctx)
+		require.NoError(t, err)
+		return slices.ContainsFunc(list, func(m models.EventDestination) bool { return m.ID == d.ID })
+	}
+
+	assert.True(t, missing())
+	require.NoError(t, repo.RecordProjectID(ctx, d.ID, "payments", "id-payments"))
+	require.NoError(t, repo.RecordProjectID(ctx, d.ID, "claims", "id-other"))
+	require.NoError(t, repo.RecordProjectID(ctx, d.ID, "unlisted", "id-unlisted"))
+	assert.False(t, missing())
+	stored, err := repo.GetDestination(ctx, ou, d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"payments": "id-payments", "claims": "id-claims"}, stored.ProjectIDs)
+
+	require.NoError(t, repo.RemoveProjectFromDestinations(ctx, ou, "claims"))
+	stored, err = repo.GetDestination(ctx, ou, d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"payments"}, stored.Projects)
+	assert.Equal(t, map[string]string{"payments": "id-payments"}, stored.ProjectIDs)
+}
+
+func TestClearExpiredSecrets(t *testing.T) {
+	ctx := context.Background()
+	repo := NewEventRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	d := testDestination(ou)
+	require.NoError(t, repo.CreateDestination(ctx, d))
+	t.Cleanup(func() { _, err := repo.DeleteDestination(ctx, ou, d.ID); assert.NoError(t, err) })
+	expires := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	d.PreviousSecretEncrypted, d.PreviousSecretExpiresAt = []byte("previous"), &expires
+	require.NoError(t, repo.UpdateDestination(ctx, d, nil))
+
+	_, err := repo.ClearExpiredSecrets(ctx, expires.Add(-time.Second))
+	require.NoError(t, err)
+	stored, err := repo.GetDestination(ctx, ou, d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []byte("previous"), stored.PreviousSecretEncrypted, "still in its overlap")
+
+	_, err = repo.ClearExpiredSecrets(ctx, time.Now())
+	require.NoError(t, err)
+	stored, err = repo.GetDestination(ctx, ou, d.ID)
+	require.NoError(t, err)
+	assert.Empty(t, stored.PreviousSecretEncrypted)
+	assert.Nil(t, stored.PreviousSecretExpiresAt)
+}
+
+func TestListDeliveriesCountIsBounded(t *testing.T) {
+	ctx := context.Background()
+	repo := NewEventRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	d := testDestination(ou)
+	require.NoError(t, repo.CreateDestination(ctx, d))
+	t.Cleanup(func() {
+		assert.NoError(t, db.GetDB().Exec("DELETE FROM event_deliveries WHERE ou_id = ?", ou).Error)
+		_, err := repo.DeleteDestination(ctx, ou, d.ID)
+		assert.NoError(t, err)
+	})
+	insert := func(from, to int) {
+		require.NoError(t, db.GetDB().Exec(`
+			INSERT INTO event_deliveries (id, ou_id, destination_id, event_id, event_type, event_scope, subscription_ids, status)
+			SELECT gen_random_uuid(), ?, ?, 'evt_' || n, 'agent.deployed', 'agent', '[]', 'delivered'
+			FROM generate_series(?::int, ?::int) n`, ou, d.ID, from, to).Error)
+	}
+	list := func() (int, int64) {
+		rows, total, err := repo.ListDeliveries(ctx, DeliveryFilter{OUID: ou, Limit: 10})
+		require.NoError(t, err)
+		return len(rows), total
+	}
+	insert(1, 30)
+	rows, total := list()
+	assert.Equal(t, 10, rows)
+	assert.Equal(t, int64(30), total)
+	insert(31, MaxListedDeliveries+5)
+	_, total = list()
+	assert.Equal(t, int64(MaxListedDeliveries), total)
 }

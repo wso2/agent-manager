@@ -25,10 +25,13 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   IconButton,
   ListingTable,
   Menu,
   MenuItem,
+  Radio,
+  RadioGroup,
   SearchBar,
   Skeleton,
   Stack,
@@ -52,6 +55,7 @@ import {
 } from "@agent-management-platform/shared-component";
 import type {
   EventDestinationResponse,
+  EventDestinationSecretResponse,
   EventDestinationTestResponse,
   EventScope,
 } from "@agent-management-platform/types";
@@ -123,6 +127,76 @@ function InUseDialog({
   );
 }
 
+/** Rotates a signing secret, after asking how long the current one stays in use. */
+function RotateSecretDialog({
+  orgName,
+  destination,
+  onClose,
+  onRotated,
+}: {
+  orgName?: string;
+  destination: EventDestinationResponse;
+  onClose: () => void;
+  onRotated: (res: EventDestinationSecretResponse) => void;
+}) {
+  const { mutate: rotate, isPending } = useRotateEventDestinationSecret(orgName);
+  const [immediate, setImmediate] = useState(false);
+  const submit = () =>
+    rotate(
+      { id: destination.id, immediate },
+      {
+        onSuccess: (res) => {
+          onRotated(res);
+          onClose();
+        },
+      },
+    );
+  return (
+    <Dialog open onClose={isPending ? undefined : onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Rotate signing secret</DialogTitle>
+      <DialogContent>
+        <Stack spacing={1.5}>
+          <Typography variant="body2">
+            A new secret is generated for {destination.name}. Choose what happens to the current
+            one.
+          </Typography>
+          <RadioGroup
+            aria-label="Current secret"
+            value={immediate ? "now" : "overlap"}
+            onChange={(e) => setImmediate(e.target.value === "now")}
+          >
+            <FormControlLabel
+              value="overlap"
+              control={<Radio />}
+              disabled={isPending}
+              label="Keep it for 24 hours, so the receiver can change over"
+            />
+            <FormControlLabel
+              value="now"
+              control={<Radio />}
+              disabled={isPending}
+              label="Stop using it now"
+            />
+          </RadioGroup>
+          {immediate && (
+            <Alert severity="warning">
+              Deliveries fail verification until the receiver has the new secret.
+            </Alert>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={isPending}>
+          Cancel
+        </Button>
+        <Button variant="contained" onClick={submit} disabled={isPending}>
+          Rotate
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 export interface DestinationsTabProps {
   orgName?: string;
   canManage: boolean;
@@ -149,7 +223,6 @@ export function DestinationsTab({
     [kindList],
   );
   const { mutate: remove } = useDeleteEventDestination(orgName);
-  const { mutate: rotate } = useRotateEventDestinationSecret(orgName);
   const { mutate: sendTest, isPending: testing } = useTestEventDestination(orgName);
   const { addConfirmation } = useConfirmationDialog();
 
@@ -160,7 +233,12 @@ export function DestinationsTab({
     destination: EventDestinationResponse;
   } | null>(null);
   const [inUse, setInUse] = useState<EventDestinationResponse | null>(null);
-  const [secret, setSecret] = useState<{ name: string; secret: string } | null>(null);
+  const [rotating, setRotating] = useState<EventDestinationResponse | null>(null);
+  const [secret, setSecret] = useState<{
+    name: string;
+    secret: string;
+    previousExpiresAt?: string;
+  } | null>(null);
   const [testResult, setTestResult] = useState<{
     name: string;
     result: EventDestinationTestResponse;
@@ -205,18 +283,6 @@ export function DestinationsTab({
       onConfirm: () => remove(d.id),
     });
   };
-
-  const handleRotate = (d: EventDestinationResponse) =>
-    addConfirmation({
-      analytics: { entity: "event-destination", action: "rotate-secret" },
-      title: "Rotate signing secret",
-      description:
-        "A new secret is generated and the current one stops working immediately. " +
-        "Update the receiver before the next event is sent.",
-      confirmButtonText: "Rotate",
-      onConfirm: () =>
-        rotate(d.id, { onSuccess: (res) => setSecret({ name: d.name, secret: res.secret }) }),
-    });
 
   const handleTest = (d: EventDestinationResponse) => {
     setTestResult(null);
@@ -279,7 +345,12 @@ export function DestinationsTab({
   return (
     <Stack spacing={2}>
       {secret && (
-        <SecretReveal name={secret.name} secret={secret.secret} onClose={() => setSecret(null)} />
+        <SecretReveal
+          name={secret.name}
+          secret={secret.secret}
+          previousExpiresAt={secret.previousExpiresAt}
+          onClose={() => setSecret(null)}
+        />
       )}
       {testResult && (
         <Alert
@@ -426,7 +497,7 @@ export function DestinationsTab({
           <MenuItem
             onClick={() => {
               setMenu(null);
-              if (current) handleRotate(current);
+              if (current) setRotating(current);
             }}
           >
             Rotate signing secret
@@ -455,6 +526,20 @@ export function DestinationsTab({
 
       {inUse && (
         <InUseDialog orgName={orgName} destination={inUse} onClose={() => setInUse(null)} />
+      )}
+      {rotating && (
+        <RotateSecretDialog
+          orgName={orgName}
+          destination={rotating}
+          onClose={() => setRotating(null)}
+          onRotated={(res) =>
+            setSecret({
+              name: rotating.name,
+              secret: res.secret,
+              previousExpiresAt: res.previousSecretExpiresAt,
+            })
+          }
+        />
       )}
     </Stack>
   );

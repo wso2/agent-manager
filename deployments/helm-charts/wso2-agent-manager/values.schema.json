@@ -1637,10 +1637,31 @@
                 },
                 "natsUrl": {
                   "default": "",
-                  "description": "An existing NATS server with JetStream, e.g. nats://nats.infra:4222. Empty: use the bundled NATS.",
+                  "description": "An existing NATS server with JetStream, e.g. nats://nats.infra:4222. It must offer TLS, with a certificate valid for the host in the URL. Empty: use the bundled NATS.",
                   "required": [],
                   "title": "natsUrl",
                   "type": "string"
+                },
+                "natsCA": {
+                  "additionalProperties": false,
+                  "description": "The certificate authority that issued an existing NATS server's certificate, read from a Secret. Empty: the system's authorities.",
+                  "properties": {
+                    "existingSecret": {
+                      "default": "",
+                      "required": [],
+                      "title": "existingSecret",
+                      "type": "string"
+                    },
+                    "existingSecretKey": {
+                      "default": "ca.crt",
+                      "required": [],
+                      "title": "existingSecretKey",
+                      "type": "string"
+                    }
+                  },
+                  "required": [],
+                  "title": "natsCA",
+                  "type": "object"
                 },
                 "natsToken": {
                   "additionalProperties": false,
@@ -3056,6 +3077,22 @@
           "additionalProperties": true,
           "required": [],
           "title": "resources",
+          "type": "object"
+        },
+        "tls": {
+          "additionalProperties": false,
+          "description": "The server's certificate. By default the chart generates one in the Secret amp-nats-tls.",
+          "properties": {
+            "existingSecret": {
+              "default": "",
+              "description": "A Secret with tls.crt, tls.key and ca.crt, valid for amp-nats.<namespace>.svc.cluster.local.",
+              "required": [],
+              "title": "existingSecret",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "title": "tls",
           "type": "object"
         },
         "networkPolicy": {

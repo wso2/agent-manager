@@ -191,9 +191,13 @@ func newDispatcherFixture(t *testing.T) *dispatcherFixture {
 		FailStaleDeliveriesFunc: func(context.Context, time.Time, string) (int64, error) {
 			return 0, nil
 		},
+		ClearExpiredSecretsFunc: func(context.Context, time.Time) (int64, error) { return 0, nil },
+		DestinationsMissingProjectIDsFunc: func(context.Context) ([]models.EventDestination, error) {
+			return nil, nil
+		},
 	}
-	resolver := NewEventDestinationService(f.repo, eventdestinations.NewRegistry(f.driver), testEventKey, discardSlog())
-	f.dispatcher = NewEventDispatcherService(f.bus, f.repo, resolver,
+	resolver := NewEventDestinationService(f.repo, eventdestinations.NewRegistry(f.driver), testProjects(), testEventKey, discardSlog())
+	f.dispatcher = NewEventDispatcherService(f.bus, f.repo, resolver, testProjects(),
 		config.Config{Events: config.EventsConfig{DeliveryMaxAttempts: 3}}, discardSlog()).(*eventDispatcher)
 	return f
 }
@@ -533,7 +537,7 @@ func TestEventDispatcher_SkipsWhenTheDestinationWasNarrowed(t *testing.T) {
 }
 
 func TestEventDispatcher_StartWithoutBusIsANoop(t *testing.T) {
-	d := NewEventDispatcherService(nil, &repomocks.EventRepositoryMock{}, nil, config.Config{}, discardSlog())
+	d := NewEventDispatcherService(nil, &repomocks.EventRepositoryMock{}, nil, testProjects(), config.Config{}, discardSlog())
 	require.NoError(t, d.Start(context.Background()))
 	require.NoError(t, d.Stop())
 }
@@ -596,7 +600,7 @@ func TestEventDispatcher_EndToEndOverNATS(t *testing.T) {
 
 	var bus *events.NATSBus
 	if natsURL := os.Getenv("NATS_TEST_URL"); natsURL != "" {
-		bus, err = events.Connect(natsURL, "", "dispatcher-test", discardSlog())
+		bus, err = events.Connect(events.ConnectOptions{URL: natsURL, Name: "dispatcher-test", AllowPlaintext: true}, discardSlog())
 	} else {
 		bus, err = events.StartEmbedded(discardSlog())
 	}
@@ -607,8 +611,8 @@ func TestEventDispatcher_EndToEndOverNATS(t *testing.T) {
 	require.NoError(t, bus.Setup(ctx))
 
 	cfg := config.Config{Events: config.EventsConfig{DeliveryMaxAttempts: 3, AllowPrivateDestinations: true}}
-	resolver := NewEventDestinationService(f.repo, eventdestinations.NewRegistry(webhook.New(true)), testEventKey, discardSlog())
-	d := NewEventDispatcherService(bus, f.repo, resolver, cfg, discardSlog())
+	resolver := NewEventDestinationService(f.repo, eventdestinations.NewRegistry(webhook.New(true)), testProjects(), testEventKey, discardSlog())
+	d := NewEventDispatcherService(bus, f.repo, resolver, testProjects(), cfg, discardSlog())
 	require.NoError(t, d.Start(ctx))
 	defer func() { _ = d.Stop() }()
 
@@ -818,9 +822,11 @@ func TestEventDispatcher_DeliveryWorkersFollowTheConfig(t *testing.T) {
 		bus := &workersBus{}
 		cfg := config.Config{Events: config.EventsConfig{DeliveryWorkers: configured}}
 		d := NewEventDispatcherService(bus, &repomocks.EventRepositoryMock{
-			PruneDeliveriesFunc:     func(context.Context, time.Time) (int64, error) { return 0, nil },
-			FailStaleDeliveriesFunc: func(context.Context, time.Time, string) (int64, error) { return 0, nil },
-		}, nil, cfg, discardSlog())
+			PruneDeliveriesFunc:               func(context.Context, time.Time) (int64, error) { return 0, nil },
+			FailStaleDeliveriesFunc:           func(context.Context, time.Time, string) (int64, error) { return 0, nil },
+			ClearExpiredSecretsFunc:           func(context.Context, time.Time) (int64, error) { return 0, nil },
+			DestinationsMissingProjectIDsFunc: func(context.Context) ([]models.EventDestination, error) { return nil, nil },
+		}, nil, testProjects(), cfg, discardSlog())
 		require.NoError(t, d.Start(context.Background()))
 		require.NoError(t, d.Stop())
 		assert.Equal(t, want, bus.workers, "the bus fetches ahead for the same number of workers")
@@ -836,4 +842,77 @@ type workersBus struct {
 func (b *workersBus) Consume(_ context.Context, _, _ string, workers int, _ func(events.Message)) (events.Subscription, error) {
 	b.workers = workers
 	return stopNoop{}, nil
+}
+
+// A project created under a deleted one's name is not the project the
+// destination was made available to.
+func TestEventDispatcher_SkipsWhenTheProjectWasReplaced(t *testing.T) {
+	for _, tc := range []struct {
+		name, boundID, outcome string
+		sends                  int
+	}{
+		{"same project", "id-payments", "ack", 1},
+		{"another project of the same name", "id-of-the-deleted-one", "drop", 0},
+		{"saved before IDs were kept", "", "ack", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDispatcherFixture(t)
+			dest := f.destination(models.DestinationAvailableProjects, "payments")
+			if tc.boundID != "" {
+				dest.ProjectIDs = map[string]string{"payments": tc.boundID}
+				f.destinations[dest.ID] = dest
+			}
+			f.subscription("project", "payments", "", dest.ID, "agent.deployed")
+			ctx := context.Background()
+			evt := matcherEvent("agent.deployed", events.ScopeAgent, "payments", "refund-agent", "")
+			f.dispatcher.handleEvent(ctx, publish(t, evt))
+			m := &answeredMessage{data: f.bus.enqueued[evt.ID+":"+dest.ID.String()], attempt: 1}
+			require.NotNil(t, m.data)
+			f.dispatcher.handleDelivery(ctx, m)
+			assert.Equal(t, tc.outcome, m.outcome)
+			assert.Equal(t, tc.sends, f.driver.sends())
+		})
+	}
+}
+
+func TestEventDispatcher_RetriesWhenTheProjectCannotBeLookedUp(t *testing.T) {
+	f := newDispatcherFixture(t)
+	oc := existingTargets()
+	oc.GetProjectFunc = func(context.Context, string, string) (*models.ProjectResponse, error) {
+		return nil, errors.New("unavailable")
+	}
+	f.dispatcher.projects = NewProjectIdentities(oc, NewStaticPublisherCredentialProvisioner())
+	dest := f.destination(models.DestinationAvailableProjects, "payments")
+	dest.ProjectIDs = map[string]string{"payments": "id-payments"}
+	f.destinations[dest.ID] = dest
+	f.subscription("project", "payments", "", dest.ID, "agent.deployed")
+	ctx := context.Background()
+	evt := matcherEvent("agent.deployed", events.ScopeAgent, "payments", "refund-agent", "")
+	f.dispatcher.handleEvent(ctx, publish(t, evt))
+	m := &answeredMessage{data: f.bus.enqueued[evt.ID+":"+dest.ID.String()], attempt: 1}
+	f.dispatcher.handleDelivery(ctx, m)
+	assert.Equal(t, "retry", m.outcome)
+	assert.Zero(t, f.driver.sends())
+}
+
+func TestEventDispatcher_RecordsMissingProjectIDs(t *testing.T) {
+	f := newDispatcherFixture(t)
+	dest := f.destination(models.DestinationAvailableProjects, "payments", "claims", "missing")
+	dest.ProjectIDs = map[string]string{"claims": "id-claims"}
+	f.repo.DestinationsMissingProjectIDsFunc = func(context.Context) ([]models.EventDestination, error) {
+		return []models.EventDestination{dest}, nil
+	}
+	recorded, removed := map[string]string{}, []string{}
+	f.repo.RecordProjectIDFunc = func(_ context.Context, id uuid.UUID, project, projectID string) error {
+		assert.Equal(t, dest.ID, id)
+		recorded[project] = projectID
+		return nil
+	}
+	f.repo.RemoveProjectFromDestinationsFunc = func(_ context.Context, _, project string) error {
+		removed = append(removed, project)
+		return nil
+	}
+	f.dispatcher.recordProjectIDs(context.Background())
+	assert.Equal(t, map[string]string{"payments": "id-payments"}, recorded)
+	assert.Equal(t, []string{"missing"}, removed, "a project that no longer exists is taken off")
 }

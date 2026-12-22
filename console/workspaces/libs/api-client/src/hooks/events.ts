@@ -50,6 +50,7 @@ import type {
   EventSubscriptionResponse,
   EventTargetParams,
   EventTypeListResponse,
+  RotateEventDestinationSecretRequest,
 } from "@agent-management-platform/types";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { useApiMutation, useApiQuery } from "./react-query-notifications";
@@ -175,9 +176,13 @@ export function useDeleteEventDestination(orgName: string | undefined) {
 /** Hook to rotate a destination's signing secret. */
 export function useRotateEventDestinationSecret(orgName: string | undefined) {
   const { getToken } = useAuthHooks();
-  return useApiMutation<EventDestinationSecretResponse, unknown, string>({
+  return useApiMutation<
+    EventDestinationSecretResponse,
+    unknown,
+    { id: string } & RotateEventDestinationSecretRequest
+  >({
     action: { verb: "update", target: "signing secret" },
-    mutationFn: (id) => rotateEventDestinationSecret(orgName, id, getToken),
+    mutationFn: ({ id, ...body }) => rotateEventDestinationSecret(orgName, id, body, getToken),
   });
 }
 

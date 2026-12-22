@@ -137,17 +137,18 @@ type EventSubscriptionService interface {
 }
 
 type eventSubscriptionService struct {
-	repo   repositories.EventRepository
-	oc     client.OpenChoreoClient
-	logger *slog.Logger
-	now    func() time.Time
+	repo     repositories.EventRepository
+	oc       client.OpenChoreoClient
+	projects *ProjectIdentities
+	logger   *slog.Logger
+	now      func() time.Time
 }
 
 // NewEventSubscriptionService creates an EventSubscriptionService.
 func NewEventSubscriptionService(
-	repo repositories.EventRepository, oc client.OpenChoreoClient, logger *slog.Logger,
+	repo repositories.EventRepository, oc client.OpenChoreoClient, projects *ProjectIdentities, logger *slog.Logger,
 ) EventSubscriptionService {
-	return &eventSubscriptionService{repo: repo, oc: oc, logger: logger, now: time.Now}
+	return &eventSubscriptionService{repo: repo, oc: oc, projects: projects, logger: logger, now: time.Now}
 }
 
 func (s *eventSubscriptionService) EventTypes(scope string) ([]events.Type, error) {
@@ -320,6 +321,10 @@ func (s *eventSubscriptionService) Create(
 	if err := s.checkTarget(ctx, t, in.Environments); err != nil {
 		return nil, err
 	}
+	check, err := s.destinationCheck(ctx, t)
+	if err != nil {
+		return nil, err
+	}
 	sub := &models.EventSubscription{
 		ID:            uuid.New(),
 		OUID:          t.OUID,
@@ -338,7 +343,7 @@ func (s *eventSubscriptionService) Create(
 	if err != nil {
 		return nil, err
 	}
-	err = s.repo.CreateSubscription(ctx, sub, destinationCheck(t))
+	err = s.repo.CreateSubscription(ctx, sub, check)
 	if err != nil {
 		err = subscriptionSaveError(err, "failed to create event subscription")
 		attempt.Complete(ctx, err)
@@ -361,13 +366,17 @@ func (s *eventSubscriptionService) Update(
 	if err := s.checkTarget(ctx, t, in.Environments); err != nil {
 		return nil, err
 	}
+	check, err := s.destinationCheck(ctx, t)
+	if err != nil {
+		return nil, err
+	}
 	sub.Name, sub.Description, sub.DestinationID = in.Name, in.Description, in.DestinationID
 	sub.EventTypes, sub.Environments, sub.Enabled = in.EventTypes, in.Environments, in.Enabled
 	attempt, err := audit.Begin(ctx, audit.ActionEventSubscriptionUpdate, subscriptionAuditOpts(t, sub)...)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.UpdateSubscription(ctx, sub, destinationCheck(t)); err != nil {
+	if err := s.repo.UpdateSubscription(ctx, sub, check); err != nil {
 		err = subscriptionSaveError(err, "failed to update event subscription")
 		attempt.Complete(ctx, err)
 		return nil, err
@@ -404,6 +413,10 @@ func (s *eventSubscriptionService) Deliveries(
 	}
 	if q.Offset < 0 {
 		return nil, fmt.Errorf("%w: offset must not be negative", utils.ErrInvalidInput)
+	}
+	if q.Offset > repositories.MaxListedDeliveries {
+		return nil, fmt.Errorf("%w: offset must be at most %d; filter the deliveries to see older ones",
+			utils.ErrInvalidInput, repositories.MaxListedDeliveries)
 	}
 	switch q.Status {
 	case "", models.EventDeliveryPending, models.EventDeliveryDelivered, models.EventDeliveryFailed, models.EventDeliverySkipped:
@@ -559,16 +572,28 @@ func (s *eventSubscriptionService) checkTarget(ctx context.Context, t repositori
 	return nil
 }
 
-// destinationCheck vetoes saving a subscription of t to a destination that
-// is not available to t's project.
-func destinationCheck(t repositories.EventTarget) func(*models.EventDestination) error {
+// destinationCheck returns a check that vetoes saving a subscription of t to
+// a destination that is not available to t's project. The project is looked up
+// here, not by the check, which runs while the destination is locked.
+func (s *eventSubscriptionService) destinationCheck(
+	ctx context.Context, t repositories.EventTarget,
+) (func(*models.EventDestination) error, error) {
+	projectID := ""
+	if t.Scope != models.EventScopeOrg {
+		var err error
+		if projectID, err = s.projects.Current(ctx, t.OUID, t.ProjectName); err != nil {
+			return nil, err
+		}
+	}
 	return func(d *models.EventDestination) error {
-		if !d.UsableBy(t.Scope, t.ProjectName) {
+		usable := *d
+		usable.DropReplacedProject(t.ProjectName, projectID)
+		if !usable.UsableBy(t.Scope, t.ProjectName) {
 			return fmt.Errorf("%w: the destination %q is not available to project %s",
 				utils.ErrInvalidInput, d.Name, t.ProjectName)
 		}
 		return nil
-	}
+	}, nil
 }
 
 // subscriptionSaveError maps a repository error from saving a subscription.

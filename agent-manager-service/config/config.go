@@ -426,6 +426,12 @@ type EventsConfig struct {
 	// The bus carries every org's events, so a shared server must not be
 	// open to whoever can reach it.
 	NATSToken string `json:"-"`
+	// NATSCAFile is a PEM file of the certificate authority that issued the
+	// NATS server's certificate. Empty trusts the system's.
+	NATSCAFile string
+	// NATSAllowPlaintext also connects to a NATS server without TLS. Off by
+	// default; enable only for local development.
+	NATSAllowPlaintext bool
 	// AllowPrivateDestinations lets destination URLs resolve to private,
 	// loopback or link-local addresses, and allows plain http. Off by default
 	// so an admin cannot point the service at internal infrastructure; enable

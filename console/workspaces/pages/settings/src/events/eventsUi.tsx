@@ -277,10 +277,13 @@ export function timeAgo(iso?: string): string {
 export function SecretReveal({
   name,
   secret,
+  previousExpiresAt,
   onClose,
 }: {
   name: string;
   secret: string;
+  /** Until when the secret it replaced stays in use. */
+  previousExpiresAt?: string;
   onClose?: () => void;
 }) {
   return (
@@ -308,6 +311,8 @@ export function SecretReveal({
       <Typography variant="caption" color="text.secondary">
         Requests carry Standard Webhooks headers: verify webhook-signature (HMAC-SHA256 of
         &quot;id.timestamp.body&quot;) with this secret.
+        {previousExpiresAt &&
+          ` The previous secret also works until ${new Date(previousExpiresAt).toLocaleString()}.`}
       </Typography>
     </Alert>
   );

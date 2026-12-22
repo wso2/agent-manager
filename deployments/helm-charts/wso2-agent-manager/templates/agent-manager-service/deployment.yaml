@@ -338,6 +338,11 @@ spec:
               mountPath: /app/data/certs
               readOnly: true
             {{- end }}
+            {{- if (include "agent-management-platform.natsCA" . | fromJson).secret }}
+            - name: nats-ca
+              mountPath: /etc/amp-nats
+              readOnly: true
+            {{- end }}
             {{- with .Values.volumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -356,6 +361,16 @@ spec:
             secretName: {{ include "agent-management-platform.tlsCertsSecretName" . }}
             defaultMode: 0440
             optional: false
+        {{- end }}
+        {{- $natsCA := include "agent-management-platform.natsCA" . | fromJson }}
+        {{- if $natsCA.secret }}
+        - name: nats-ca
+          secret:
+            secretName: {{ $natsCA.secret }}
+            defaultMode: 0444
+            items:
+              - key: {{ $natsCA.key }}
+                path: ca.crt
         {{- end }}
         {{- with .Values.volumes }}
         {{- toYaml . | nindent 8 }}
