@@ -728,9 +728,12 @@ func normalizeBindingSecurity(in *models.MCPProxyEnvironmentSecurity) (*models.S
 		if in.APIKey != nil && !isExplicitlyFalse(in.APIKey.Enabled) {
 			return nil, fmt.Errorf("%w: apiKey and identity security are mutually exclusive", utils.ErrInvalidInput)
 		}
+		if err := validateToolScopeMatch(in.Identity); err != nil {
+			return nil, fmt.Errorf("%w: %w", utils.ErrInvalidInput, err)
+		}
 		enabled := true
 		return defaultMCPProxySecurity(&models.SecurityConfig{
-			Enabled: &enabled, Identity: &models.IdentitySecurity{Enabled: &enabled},
+			Enabled: &enabled, Identity: &models.IdentitySecurity{Enabled: &enabled, ToolScopeMatch: in.Identity.ToolScopeMatch},
 		}), nil
 	}
 	// Only an explicit enabled false turns security off. Security left on with no variant defaults to the api
