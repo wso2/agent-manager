@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "amp-instrumentation-matrix"
 version = "0.0.0"
 description = "Compatibility matrix test suite for ACP instrumentation"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 
 [tool.setuptools]
 packages = ["harness", "providers"]

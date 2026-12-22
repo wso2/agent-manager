@@ -98,8 +98,4 @@ window.__RUNTIME_CONFIG__ = {
     termsOfUseUrl: 'https://choreolabs.com/agent-platform/agent-manager/',
     supportUrl: 'https://discord.com/invite/wso2',
   },
-  instrumentationDocLinks: {
-    manualInstrumentation: '/guides/amp-instrumentation/#manual-instrumentation',
-    versionMapping: '/guides/amp-instrumentation/#amp-instrumentation-version-mapping',
-  },
 };

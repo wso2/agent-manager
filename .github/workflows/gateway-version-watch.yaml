@@ -62,23 +62,27 @@ jobs:
         run: |
           set -euo pipefail
           current="$(tr -d '[:space:]' < deployments/gateway-version)"
-          # tags <image>: the image's release tags (YYYY.MM.DD, or with a
-          # -rN re-release suffix), from the registry's anonymous pull token.
+          # tags <repository>: the release versions (1.2.3, or 1.2.3-alpha), from
+          # the registry's anonymous pull token, oldest first. A pre-release
+          # sorts before its release: "~" does that for sort -V.
           tags() {
             local repo="wso2/api-platform/$1" token
             token="$(curl -fsSL "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r .token)"
             curl -fsSL -H "Authorization: Bearer $token" "https://ghcr.io/v2/${repo}/tags/list?n=1000" |
-              jq -r '.tags[]' | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(-r[0-9]+)?$' | sort -V
+              jq -r '.tags[]' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' | sed 's/-/~/' | sort -V | sed 's/~/-/'
           }
+          newest_of() { sed 's/-/~/' | sort -V | tail -n1 | sed 's/~/-/'; }
+          # On a final release, pre-releases are not candidates.
+          eligible() { if [[ "$current" == *-* ]]; then cat; else grep -v -e '-' || true; fi; }
           if [ -n "$FORCE_TAG" ]; then
             latest="$FORCE_TAG"
           else
-            # Only a tag both images have.
-            latest="$(comm -12 <(tags gateway-controller) <(tags gateway-runtime) | sort -V | tail -n1)"
+            # Only a release the chart and both images have.
+            latest="$(comm -12 <(tags ai-gateway-controller | sort) <(tags ai-gateway-runtime | sort) | comm -12 - <(tags helm-charts/ai-gateway | sort) | eligible | newest_of)"
           fi
           [ -n "$latest" ] || { echo "::error::no gateway tag found on ghcr.io"; exit 1; }
           newer=no
-          if [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n1)" = "$latest" ]; then
+          if [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | newest_of)" = "$latest" ]; then
             newer=yes
           fi
           echo "current $current, newest $latest, newer: $newer"

@@ -1,2 +1,10 @@
-{{- /* Renders nothing: refuses a bad mode before anything installs. */ -}}
+{{- /* Renders nothing: refuses a bad mode, or cost tables given twice, before anything installs. */ -}}
 {{- include "acp.validateMode" . -}}
+{{- /* The gateway chart writes [ai_cost.tracking] and [ai_cost.budgets] from config.ai_cost, and TOML
+       allows a table only once: a copy in config_toml stops the gateway from starting. */ -}}
+{{- if .Values.aigw.enabled -}}
+{{- $toml := dig "gateway" "config_toml" "" .Values.aigw | default "" | toString -}}
+{{- if and (dig "gateway" "config" "ai_cost" "" .Values.aigw) (regexMatch `(?m)^\s*\[\s*ai_cost\.(tracking|budgets)\s*\]` $toml) -}}
+{{- fail "aigw.gateway.config_toml declares [ai_cost.tracking] or [ai_cost.budgets], which the gateway chart writes itself: remove the table and set it under aigw.gateway.config.ai_cost." -}}
+{{- end -}}
+{{- end -}}

@@ -6,7 +6,7 @@ on:
       branch:
         description: "Branch to release from"
         required: true
-        default: "main"
+        default: "amp-2.x"
         type: string
       target_version:
         description: "Target version for the release"
@@ -37,7 +37,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.10"
+          python-version: "3.11"
 
       - name: Install dependencies
         run: |
@@ -74,7 +74,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.10"
+          python-version: "3.11"
 
       # Before anything changes or is published: the version must be a
       # canonical PEP 440 public version, and its tag must not exist yet.

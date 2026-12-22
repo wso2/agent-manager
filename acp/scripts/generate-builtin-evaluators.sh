@@ -10,7 +10,7 @@
 # formatted, so a failed run leaves the checked-in files as they were.
 #
 # Usage: scripts/generate-builtin-evaluators.sh   (or make gen-evaluators)
-# PYTHON names the interpreter (default python3); the library needs 3.10 or later.
+# PYTHON names the interpreter (default python3); the library needs 3.11 or later.
 
 set -euo pipefail
 

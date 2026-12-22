@@ -3377,14 +3377,12 @@ type AgentConfigStatus struct {
 // AgentConfigurationResponse defines model for AgentConfigurationResponse.
 type AgentConfigurationResponse struct {
 	// AgentCardCorsConfig CORS for the public Agent Card route (/.well-known/agent-card.json) of an A2A agent. The card route sits outside the agent-wide policy chain, so it has its own CORS. Methods are always GET and OPTIONS. Applies only to A2A agents.
-	AgentCardCorsConfig       *AgentCardCORSConfig `json:"agentCardCorsConfig,omitempty"`
-	AgentName                 string               `json:"agentName"`
-	CorsConfig                *CORSConfig          `json:"corsConfig,omitempty"`
-	EnableApiKeySecurity      *bool                `json:"enableApiKeySecurity,omitempty"`
-	EnableAutoInstrumentation *bool                `json:"enableAutoInstrumentation,omitempty"`
-	EnableOAuthSecurity       *bool                `json:"enableOAuthSecurity,omitempty"`
-	Environment               string               `json:"environment"`
-	InstrumentationVersion    *string              `json:"instrumentationVersion,omitempty"`
+	AgentCardCorsConfig  *AgentCardCORSConfig `json:"agentCardCorsConfig,omitempty"`
+	AgentName            string               `json:"agentName"`
+	CorsConfig           *CORSConfig          `json:"corsConfig,omitempty"`
+	EnableApiKeySecurity *bool                `json:"enableApiKeySecurity,omitempty"`
+	EnableOAuthSecurity  *bool                `json:"enableOAuthSecurity,omitempty"`
+	Environment          string               `json:"environment"`
 
 	// OauthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
 	OauthConfig              *OAuthConfig `json:"oauthConfig,omitempty"`
@@ -9154,20 +9152,8 @@ type UpdateAgentDeploySettingsRequest struct {
 	// EnableApiKeySecurity Enable API key security for the agent endpoint in this environment. Omit to keep the current value.
 	EnableApiKeySecurity *bool `json:"enableApiKeySecurity,omitempty"`
 
-	// EnableAutoInstrumentation Enable auto instrumentation for observability in this environment. Omit to keep the current value.
-	EnableAutoInstrumentation *bool `json:"enableAutoInstrumentation,omitempty"`
-
 	// EnableOAuthSecurity Enable OAuth security for the agent endpoint in this environment. Mutually exclusive with enableApiKeySecurity. Omit to keep the current value.
 	EnableOAuthSecurity *bool `json:"enableOAuthSecurity,omitempty"`
-
-	// InstrumentationVersion ACP instrumentation version to pin for this agent. Selects the
-	// pre-built init-container image
-	// (`amp-python-instrumentation-provider:<version>-python<X.Y>`) and the
-	// `traceloop-sdk` it bundles. Applies only to Python buildpack agents
-	// with auto-instrumentation enabled. Omit (or send null) to keep the
-	// currently-pinned version. Must be one of the versions supported by
-	// the deployment; unknown or python-incompatible values are rejected.
-	InstrumentationVersion nullable.Nullable[string] `json:"instrumentationVersion,omitempty"`
 
 	// OauthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
 	OauthConfig *OAuthConfig `json:"oauthConfig,omitempty"`

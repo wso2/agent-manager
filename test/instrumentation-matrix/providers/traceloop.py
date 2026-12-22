@@ -11,15 +11,12 @@ class TraceloopProvider:
     def package_specs(self, version: str) -> list[str]:
         return [
             f"traceloop-sdk=={version}",
-            # Mirrors libs/amp-instrumentation/pyproject.toml: wrapt 2.x
-            # removed the `module=` kwarg that opentelemetry-instrumentation-*
-            # 0.61.0 still calls.
+            # Mirrors libs/amp-instrumentation/pyproject.toml, which keeps
+            # wrapt below 2.0 until the matrix covers wrapt 2.x.
             "wrapt<2.0.0",
             # Mirrors requirements.in: traceloop-sdk imports requests undeclared.
             "requests",
-            # Mirrors libs/amp-instrumentation/pyproject.toml: 1.46.0 removed
-            # LogExporter, which traceloop-sdk (0.61.0 through 0.63.0) imports.
-            "opentelemetry-sdk<1.46.0",
+            "opentelemetry-sdk",
             "opentelemetry-api",
         ]
 

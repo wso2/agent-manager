@@ -1,6 +1,6 @@
 # amp-instrumentation — agent guide
 
-Zero-code OpenTelemetry instrumentation for Python AI agents, built on the **Traceloop SDK**. Ships two activation paths (auto-inject CLI + manual helper) and exports OTLP/HTTP traces to the platform. Packaged with **hatchling**; Python ≥ 3.10.
+Zero-code OpenTelemetry instrumentation for Python AI agents, built on the **Traceloop SDK**. Ships two activation paths (auto-inject CLI + manual helper) and exports OTLP/HTTP traces to the platform. Packaged with **hatchling**; Python ≥ 3.11.
 
 ## Layout
 
@@ -37,10 +37,12 @@ LangGraph via Traceloop puts the thread on its own spans, so a wrapping server s
 |---|---|
 | `AMP_OTEL_ENDPOINT` | OTLP/HTTP collector base URL (required) |
 | `AMP_AGENT_API_KEY` | agent API key → sent as `authorization: Bearer <key>` (Agent Manager AMP 2.x's OTel collector) and as `x-amp-api-key` (the cloud gateway) (required) |
-| `AMP_TRACE_CONTENT` | capture prompt/completion content |
+| `AMP_TRACE_CONTENT` | capture prompt/completion content (default `true`). `false` here or in `TRACELOOP_TRACE_CONTENT` turns it off |
 | `AMP_DEBUG` | `1` → debug logging to stderr |
 
 Missing required vars raise a `ConfigurationError` at init.
+
+The bootstrap runs inside the customer's process, so it never overrides what the app already set: it defaults `TRACELOOP_METRICS_ENABLED=false` only when unset, and leaves `OTEL_EXPORTER_OTLP_*` alone (Traceloop picks TLS from the endpoint scheme).
 
 ## Commands
 
@@ -54,8 +56,8 @@ Tests use **pytest** with `conftest.py` fixtures (`clean_environment`, `mock_tra
 
 ## Pinned-version gotchas
 
-- **`traceloop-sdk==0.63.0`** is pinned exactly — bumping it is a deliberate release, not a casual change.
-- **`wrapt<2.0.0`** is required: wrapt 2.x dropped the `module=` kwarg still used by `opentelemetry-instrumentation-*` 0.61.0.
+- **`traceloop-sdk==0.64.1`** is pinned exactly — bumping it is a deliberate release, not a casual change.
+- **`wrapt<2.0.0`** stays until the instrumentation matrix covers wrapt 2.x: wrapt 2.x dropped the `module=` kwarg that older `opentelemetry-instrumentation-*` releases passed.
 - A `sitecustomize.py` in the app's own working dir will shadow the bootstrap one (a warning is printed) — don't ship one in instrumented apps.
 - `init_otel()` reads `AMP_OTEL_ENDPOINT` / `AMP_AGENT_API_KEY` at call time, not import time.
 
