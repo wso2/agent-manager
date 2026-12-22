@@ -143,6 +143,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `OPENBAO_APPROLE_ROLE_ID` | `openbao.approle_role_id` |  | Role ID of the AppRole whose tokens carry the policy in vault/openbao/policy.hcl. |
 | `OPENBAO_APPROLE_SECRET_ID_FILE` | `openbao.approle_secret_id_file` |  | File holding the AppRole secret ID. It is read on every login, so replacing the file rotates the secret ID without a restart. |
 | `OPENBAO_KV_MOUNT` | `openbao.kv_mount` | `secret` | Use a separate OpenBao KV v2 mount per deployment. Replace the secret/ prefix in the bundled policy with the configured mount name followed by /. |
+| `OPENBAO_NAMESPACE` | `openbao.namespace` |  | OpenBao namespace sent as X-Vault-Namespace. Use a namespace path such as team/platform when the KV mount and AppRole live there. |
 | `OPENBAO_ALLOW_INSECURE_HTTP` | `openbao.allow_insecure_http` | `false` | Allow plain http:// to a non-loopback OpenBao host. Sends the token unencrypted: disposable development servers only. |
 | `HCVAULT_ADDR` | `hcvault.addr` |  | Origin of a HashiCorp Vault server, with SECRET_VAULT_PROVIDER=hcvault: https://, or http:// only on a loopback host. |
 | `HCVAULT_NAMESPACE` | `hcvault.namespace` |  | Vault Enterprise or HCP Vault Dedicated namespace (such as admin), sent as X-Vault-Namespace with every request. Leave empty for Vault Community Edition. |
