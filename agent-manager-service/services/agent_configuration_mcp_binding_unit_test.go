@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -838,6 +839,50 @@ func TestEnsureMCPMappingCredentials_RecordsTheKeyItMints(t *testing.T) {
 		require.ErrorIs(t, err, audit.ErrRecorderUnavailable)
 		assert.Empty(t, keyRepo.UpsertCalls(), "no key may be stored without its record")
 	})
+}
+
+// A failure after the AI application was created must not leave it behind, and must not remove one
+// that other configurations already use.
+func TestEnsureMCPMappingCredentials_RemovesOnlyTheApplicationItCreated(t *testing.T) {
+	for _, created := range []bool{true, false} {
+		for _, failAt := range []string{"environment lookup", "secret creation"} {
+			t.Run(fmt.Sprintf("created=%t, failing at %s", created, failAt), func(t *testing.T) {
+				svc, keyRepo, config, mapping := mcpKeyAuditEnsureFixture(t)
+				keyRepo.ListByAgentEnvironmentFunc = func(context.Context, string, string, string, uuid.UUID) ([]models.StoredAPIKey, error) {
+					return []models.StoredAPIKey{}, nil
+				}
+				apps := &repomocks.AIApplicationRepositoryMock{
+					CreateFunc: func(context.Context, *gorm.DB, *models.AIApplication) (bool, error) { return created, nil },
+					GetByAgentEnvFunc: func(context.Context, string, string, string, string) (*models.AIApplication, error) {
+						return &models.AIApplication{UUID: uuid.New()}, nil
+					},
+					DeleteByAgentEnvFunc: func(context.Context, *gorm.DB, string, string, string, string) error { return nil },
+				}
+				gateways := &repomocks.GatewayRepositoryMock{
+					GetByOrganizationIDFunc: func(context.Context, string) ([]*models.Gateway, error) { return []*models.Gateway{}, nil },
+				}
+				envs := map[string]uuid.UUID{"dev": uuid.New()}
+				if failAt == "environment lookup" {
+					envs = nil
+				}
+				svc.aiApplicationService = NewAIApplicationService(apps, keyRepo, gateways, nil, environments(envs), discardLogger())
+				svc.secretClient = &clientmocks.SecretManagementClientMock{
+					CreateSecretFunc: func(context.Context, secretmanagersvc.SecretLocation, map[string]string) (string, error) {
+						return "", errors.New("secret store unavailable")
+					},
+				}
+
+				_, err := svc.ensureMCPMappingCredentials(auditableCtx(t), config, mapping, "dev", config.OUID)
+
+				require.Error(t, err)
+				if created {
+					require.Len(t, apps.DeleteByAgentEnvCalls(), 1)
+				} else {
+					require.Empty(t, apps.DeleteByAgentEnvCalls())
+				}
+			})
+		}
+	}
 }
 
 // Deleting a config, or unbinding it from an environment, revokes every key stored for

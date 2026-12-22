@@ -252,12 +252,12 @@ func (c *websocketController) Connect(w http.ResponseWriter, r *http.Request) {
 		activatedAt = time.Time{}
 	}
 
+	// Runs beside the read loop: pongs are only handled while reading, so waiting here for a slow
+	// OpenChoreo would time out the heartbeat of a healthy gateway. Closing the connection cancels it.
 	if c.applications != nil {
-		if err := c.applications.PushToGateway(ctx, ouID, gatewayID); err != nil {
-			log.Error("Failed to push AI application key links; per-agent rate limits may be shared until the next reconnect",
-				"gatewayID", gatewayID, "gatewayName", gatewayName,
-				"ouID", ouID, "error", err)
-		}
+		pushCtx, cancelPush := context.WithTimeout(ctx, applicationPushTimeout)
+		defer cancelPush()
+		go c.pushApplications(pushCtx, ouID, gatewayID)
 	}
 
 	// Start reading messages (blocks until connection closes)
@@ -293,6 +293,26 @@ func (c *websocketController) Connect(w http.ResponseWriter, r *http.Request) {
 			"gatewayID", gatewayID, "gatewayName", gatewayName,
 			"ouID", ouID, "connectionID", connection.ConnectionID)
 	}
+}
+
+// applicationPushTimeout bounds sending the AI application key links to a gateway that connected.
+const applicationPushTimeout = time.Minute
+
+// pushApplications sends a connected gateway the key links of the org's AI applications. A failure
+// is only logged, because the connection is still good without them.
+func (c *websocketController) pushApplications(ctx context.Context, ouID, gatewayID string) {
+	log := logger.GetLogger(ctx)
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error("Panic while pushing AI application key links", "gatewayID", gatewayID, "ouID", ouID, "panic", r)
+		}
+	}()
+	err := c.applications.PushToGateway(ctx, ouID, gatewayID)
+	if err == nil || errors.Is(ctx.Err(), context.Canceled) {
+		return // Canceled means the connection closed; the gateway gets the links when it reconnects.
+	}
+	log.Error("Failed to push AI application key links; per-agent rate limits may be shared until the next reconnect",
+		"gatewayID", gatewayID, "ouID", ouID, "error", err)
 }
 
 // gatewayDisconnectWriteTimeout bounds the status write made after a gateway's connection closes.

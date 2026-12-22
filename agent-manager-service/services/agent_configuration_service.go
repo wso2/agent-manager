@@ -6435,14 +6435,25 @@ func (s *agentConfigurationService) ensureMCPMappingCredentials(ctx context.Cont
 	createdKeyName := proxyAPIKey.KeyID
 
 	agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, envName)
-	if _, _, err = s.aiApplicationService.EnsureAndBind(
+	_, createdApp, err := s.aiApplicationService.EnsureAndBind(
 		ctx, ouID, config.ProjectName, config.AgentID, envName,
 		agentAppHandle,
 		fmt.Sprintf("%s Application", config.AgentID),
-	); err != nil {
+	)
+	// createdApp is valid even when err is set. An application that already existed is kept.
+	removeCreatedApp := func() {
+		if !createdApp {
+			return
+		}
+		if delErr := s.aiApplicationService.Delete(ctx, ouID, config.ProjectName, config.AgentID, envName); delErr != nil {
+			s.logger.Warn("failed to delete AI application after MCP credential failure", "environment", envName, "err", delErr)
+		}
+	}
+	if err != nil {
 		if revokeErr := s.revokeMCPMappingAPIKey(ctx, ouID, config, envName, apiID, storageUUID, createdKeyName); revokeErr != nil {
 			s.logger.Warn("failed to revoke MCP API key after AI application failure", "environment", envName, "err", revokeErr)
 		}
+		removeCreatedApp()
 		return "", fmt.Errorf("failed to ensure AI application for MCP environment %s: %w", envName, err)
 	}
 
@@ -6453,6 +6464,7 @@ func (s *agentConfigurationService) ensureMCPMappingCredentials(ctx context.Cont
 		if revokeErr := s.revokeMCPMappingAPIKey(ctx, ouID, config, envName, apiID, storageUUID, createdKeyName); revokeErr != nil {
 			s.logger.Warn("failed to revoke MCP API key after secret persistence failure", "environment", envName, "err", revokeErr)
 		}
+		removeCreatedApp()
 		return "", fmt.Errorf("failed to store MCP API key in KV for environment %s: %w", envName, err)
 	}
 
@@ -6463,6 +6475,7 @@ func (s *agentConfigurationService) ensureMCPMappingCredentials(ctx context.Cont
 		if revokeErr := s.revokeMCPMappingAPIKey(ctx, ouID, config, envName, apiID, storageUUID, createdKeyName); revokeErr != nil {
 			s.logger.Warn("failed to revoke MCP API key after env var update failure", "environment", envName, "err", revokeErr)
 		}
+		removeCreatedApp()
 		return "", fmt.Errorf("failed to update MCP API key env reference for %s: %w", envName, err)
 	}
 	if secretRefName != "" && secretRefName != newSecretRefName {
