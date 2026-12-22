@@ -31,7 +31,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -73,6 +74,15 @@ type service struct {
 	// (PagerDuty), which can echo the credential. Their failed responses reach
 	// Shoutrrr with an empty body, so the error names only the HTTP status.
 	statusOnly bool
+	// encode rewrites a request body so the service shows names and errors as
+	// they were entered: see encode.go. Nil for services that take plain text.
+	encode func(body []byte) ([]byte, bool)
+	// refusal reports whether the body of a 2xx answer is a refusal that
+	// trying again cannot change. Nil for services that answer a refusal with
+	// a 4xx status.
+	refusal func(body []byte) bool
+	// params override the settings of the destination's URL.
+	params types.Params
 }
 
 // offered lists the services destinations can use. A service is offered only if
@@ -80,14 +90,16 @@ type service struct {
 // SMTP, if its host can be checked before sending); adding one is one entry.
 // docs is the service's anchor in the notification service URLs guide.
 var offered = []service{
-	svc("slack", "Slack", "Chat", "slack://hook:<webhook-token>@webhook or slack://xoxb:<bot-token>@<channel>", "slack", false, true),
-	svc("teams", "Microsoft Teams", "Chat", "teams://?host=<Power Automate workflow URL>", "microsoft-teams", false, true),
-	svc("googlechat", "Google Chat", "Chat", "googlechat://chat.googleapis.com/v1/spaces/FOO/messages?key=bar&token=baz", "google-chat", false, true),
-	svc("discord", "Discord", "Chat", "discord://token@id", "discord", false, true),
-	svc("telegram", "Telegram", "Chat", "telegram://token@telegram?chats=@channel", "telegram", false, true),
-	svc("mattermost", "Mattermost", "Chat", "mattermost://[username@]mattermost-host/token[/channel]", "mattermost", true, true),
-	svc("rocketchat", "Rocket.Chat", "Chat", "rocketchat://[username@]rocketchat-host/token[/channel]", "rocketchat", true, true),
-	svc("zulip", "Zulip", "Chat", "zulip://bot-mail:bot-key@zulip-domain/?stream=name&topic=name", "zulip", true, true),
+	withRefusal(encoded(svc("slack", "Slack", "Chat", "slack://hook:<webhook-token>@webhook or slack://xoxb:<bot-token>@<channel>", "slack", false, true), encodeSlack), slackRefusal),
+	encoded(svc("teams", "Microsoft Teams", "Chat", "teams://?host=<Power Automate workflow URL>", "microsoft-teams", false, true), encodeTeams),
+	encoded(svc("googlechat", "Google Chat", "Chat", "googlechat://chat.googleapis.com/v1/spaces/FOO/messages?key=bar&token=baz", "google-chat", false, true), encodeGoogleChat),
+	encoded(svc("discord", "Discord", "Chat", "discord://token@id", "discord", false, true), encodeDiscord),
+	// Without a parsemode Shoutrrr sends HTML and escapes the text for it. The
+	// others send it as it is, for the sender to escape.
+	withParam(encoded(svc("telegram", "Telegram", "Chat", "telegram://token@telegram?chats=@channel", "telegram", false, true), encodeTelegram), "parsemode", "None"),
+	encoded(svc("mattermost", "Mattermost", "Chat", "mattermost://[username@]mattermost-host/token[/channel]", "mattermost", true, true), encodeMattermost),
+	encoded(svc("rocketchat", "Rocket.Chat", "Chat", "rocketchat://[username@]rocketchat-host/token[/channel]", "rocketchat", true, true), encodeRocketChat),
+	encoded(svc("zulip", "Zulip", "Chat", "zulip://bot-mail:bot-key@zulip-domain/?stream=name&topic=name", "zulip", true, true), encodeZulip),
 	svc("smtp", "Email (SMTP)", "Email", "smtp://username:password@host:port/?fromaddress=from@example.com&toaddresses=to@example.com", "smtp", true, false),
 	statusOnly(withoutTitle(svc("pagerduty", "PagerDuty", "Incident", "pagerduty://[host[:port]]/integration-key", "pagerduty", false, true))),
 	svc("opsgenie", "Opsgenie", "Incident", "opsgenie://api.opsgenie.com/token?responders=team:ops", "opsgenie", false, true),
@@ -114,6 +126,21 @@ func withoutTitle(s service) service {
 
 func statusOnly(s service) service {
 	s.statusOnly = true
+	return s
+}
+
+func encoded(s service, encode func([]byte) ([]byte, bool)) service {
+	s.encode = encode
+	return s
+}
+
+func withRefusal(s service, refusal func([]byte) bool) service {
+	s.refusal = refusal
+	return s
+}
+
+func withParam(s service, key, value string) service {
+	s.params = types.Params{key: value}
 	return s
 }
 
@@ -145,14 +172,16 @@ var (
 )
 
 // New builds the driver. Unless allowPrivate is set, every service's traffic
-// goes through an SSRF-hardened client, and hosts named in a URL must resolve
-// to public addresses. allowPrivate is for local development only.
+// goes through the ssrf client over verified TLS, and hosts named in a
+// URL must resolve to public addresses. allowPrivate is for local development
+// only.
 func New(allowPrivate bool) *Driver {
-	var client types.HTTPClient = ssrf.NewClient(sendTimeout)
 	if allowPrivate {
-		client = &http.Client{Timeout: sendTimeout}
+		return &Driver{client: &http.Client{Timeout: sendTimeout}, allowPrivate: true}
 	}
-	return &Driver{client: client, allowPrivate: allowPrivate}
+	client := ssrf.NewClient(sendTimeout)
+	client.CheckRedirect = httpsRedirect(client.CheckRedirect)
+	return &Driver{client: client}
 }
 
 func (d *Driver) Kind() string { return models.DestinationKindNotify }
@@ -240,12 +269,14 @@ func (d *Driver) Deliver(ctx context.Context, dest eventdestinations.Destination
 			return eventdestinations.Result{Err: err}
 		}
 	}
-	sender, err := d.locateFor(s, dest.Secret)
+	attempt := &attemptClient{next: d.client, requireHTTPS: !d.allowPrivate, refusal: s.refusal}
+	sender, err := d.locateFor(s, attempt, dest.Secret)
 	if err != nil {
 		return eventdestinations.Result{Err: fmt.Errorf("invalid %s URL: %s", s.ID, scrub(err, dest.Secret))}
 	}
 	text := eventdestinations.Render(msg)
 	params := types.Params{}
+	maps.Copy(params, s.params)
 	if !s.noTitle {
 		params.SetTitle(text.Title)
 	}
@@ -271,10 +302,15 @@ func (d *Driver) Deliver(ctx context.Context, dest eventdestinations.Destination
 		err = ctx.Err()
 	}
 	if err != nil {
-		// Shoutrrr reports no status code; a send that failed may succeed
-		// later (the service was down, or rate limited the request).
-		var permanent permanentSMTPError
-		return eventdestinations.Result{Err: fmt.Errorf("%s notification failed: %s", s.ID, scrub(err, dest.Secret)), Retryable: !errors.As(err, &permanent)}
+		// Shoutrrr's error does not say whether trying again could help, so
+		// the answers seen on the way do.
+		var permanent permanentError
+		status, refused := attempt.outcome()
+		return eventdestinations.Result{
+			StatusCode: status,
+			Err:        fmt.Errorf("%s notification failed: %s", s.ID, scrub(err, dest.Secret)),
+			Retryable:  !refused && !errors.As(err, &permanent),
+		}
 	}
 	return eventdestinations.Result{}
 }
@@ -284,13 +320,16 @@ func (d *Driver) locate(rawURL string) (types.Service, error) {
 	return d.locateWith(d.client, rawURL)
 }
 
-// locateFor builds the Shoutrrr service for rawURL with the client s sends
-// through.
-func (d *Driver) locateFor(s service, rawURL string) (types.Service, error) {
+// locateFor builds the Shoutrrr service for rawURL, sending through client
+// and what s adds to it.
+func (d *Driver) locateFor(s service, client types.HTTPClient, rawURL string) (types.Service, error) {
 	if s.statusOnly {
-		return d.locateWith(statusOnlyClient{next: d.client}, rawURL)
+		client = statusOnlyClient{next: client}
 	}
-	return d.locate(rawURL)
+	if s.encode != nil {
+		client = encodingClient{next: client, encode: s.encode}
+	}
+	return d.locateWith(client, rawURL)
 }
 
 func (d *Driver) locateWith(client types.HTTPClient, rawURL string) (types.Service, error) {
@@ -311,8 +350,16 @@ func (d *Driver) validateURL(ctx context.Context, s service, rawURL string) erro
 	if scheme, _, _ := strings.Cut(u.Scheme, "+"); scheme != s.ID {
 		return fmt.Errorf("%w: a %s URL starts with %s://", utils.ErrInvalidInput, s.Label, s.ID)
 	}
-	if _, err := d.locate(rawURL); err != nil {
+	sender, err := d.locate(rawURL)
+	if err != nil {
 		return fmt.Errorf("%w: url is not a valid %s URL: %s", utils.ErrInvalidInput, s.Label, scrub(err, rawURL))
+	}
+	if reason := relaxedTransport(sender, u); reason != "" {
+		if !d.allowPrivate {
+			return fmt.Errorf("%w: %s", utils.ErrInvalidInput, reason)
+		}
+		slog.WarnContext(ctx, "Notification destination does not use verified TLS; use this for local development only",
+			"service", s.ID, "reason", reason)
 	}
 	if s.networkHost && !strings.Contains(u.Scheme, "+") {
 		if err := d.checkHost(ctx, rawURL); err != nil {
@@ -400,22 +447,4 @@ func parseConfig(raw json.RawMessage) (Config, error) {
 		return cfg, err
 	}
 	return cfg, nil
-}
-
-// statusOnlyClient empties the body of a failed response, so a service that
-// quotes it in its error reports only the HTTP status.
-type statusOnlyClient struct {
-	next types.HTTPClient
-}
-
-func (c statusOnlyClient) Do(req *http.Request) (*http.Response, error) {
-	resp, err := c.next.Do(req)
-	if err != nil || resp.StatusCode/100 == 2 {
-		return resp, err
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	_ = resp.Body.Close()
-	resp.Body = http.NoBody
-	resp.ContentLength = 0
-	return resp, nil
 }

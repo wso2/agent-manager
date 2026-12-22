@@ -114,16 +114,20 @@ type alertOutcome struct {
 	Notifications []models.Notification
 	// Evaluated is true when the run's scores were checked against the
 	// thresholds; Breached is then the new set of breached threshold keys.
+	// State holds the continuing breach of each of those keys.
 	Evaluated bool
 	Breached  []string
+	State     map[string]models.ThresholdBreach
 }
 
 // evaluateAlert decides which notifications a run sends to a alert, and
 // which of their thresholds it breaches.
 //
-// Thresholds notify on change only: when a score first breaks a threshold,
-// and when it is back within it. A run with no score for a threshold (every
-// trace skipped, say) leaves that threshold as it was.
+// A threshold alerts once enough scored runs in a row have breached it, again
+// each reminder interval while the breach continues, and when the score is
+// back within it. A breach that ends before alerting is never mentioned. A run
+// with no score for a threshold (every trace skipped, say) leaves that
+// threshold as it was.
 func evaluateAlert(w *models.MonitorAlert, run monitorRunEvent) alertOutcome {
 	var out alertOutcome
 	notify := func(kind, title, body string) {
@@ -167,30 +171,42 @@ func evaluateAlert(w *models.MonitorAlert, run monitorRunEvent) alertOutcome {
 	if len(w.Thresholds) == 0 || (w.LastEvaluatedAt != nil && !run.Time.After(*w.LastEvaluatedAt)) {
 		return out
 	}
-	wasBreached := make(map[string]bool, len(w.Breached))
-	for _, k := range w.Breached {
-		wasBreached[k] = true
-	}
-	var breached, recovered []string
+	var breached, continuing, recovered []string
 	out.Evaluated = true
 	out.Breached = []string{}
+	out.State = map[string]models.ThresholdBreach{}
+	keep := func(key string, breach models.ThresholdBreach) {
+		out.Breached = append(out.Breached, key)
+		out.State[key] = breach
+	}
 	for _, t := range w.Thresholds {
 		key := t.Key()
+		breach, wasBreached := w.BreachOf(key)
 		score, ok := thresholdScore(t, run.Scores)
 		if !ok {
-			if wasBreached[key] {
-				out.Breached = append(out.Breached, key)
+			if wasBreached {
+				keep(key, breach)
 			}
 			continue
 		}
 		line := fmt.Sprintf("%s %s is %.2f", t.Evaluator, aggregationLabel(t.Aggregation), score)
 		switch {
 		case t.Breached(score):
-			out.Breached = append(out.Breached, key)
-			if !wasBreached[key] {
-				breached = append(breached, fmt.Sprintf("%s, %s %.2f.", line, t.Operator, t.Value))
+			breach.Runs++
+			line = fmt.Sprintf("%s, %s %.2f", line, t.Operator, t.Value)
+			switch {
+			case breach.AlertedAt == nil && breach.Runs >= w.ConsecutiveBreaches:
+				if breach.Runs > 1 {
+					line = fmt.Sprintf("%s for %d runs in a row", line, breach.Runs)
+				}
+				breached = append(breached, line+".")
+				breach.AlertedAt = &run.Time
+			case reminderDue(w, breach, run.Time):
+				continuing = append(continuing, line+".")
+				breach.AlertedAt = &run.Time
 			}
-		case wasBreached[key]:
+			keep(key, breach)
+		case breach.AlertedAt != nil:
 			recovered = append(recovered, fmt.Sprintf("%s, no longer %s %.2f.", line, t.Operator, t.Value))
 		}
 	}
@@ -201,6 +217,13 @@ func evaluateAlert(w *models.MonitorAlert, run monitorRunEvent) alertOutcome {
 		}
 		notify(models.NotificationScoreBreached, title, strings.Join(breached, "\n"))
 	}
+	if len(continuing) > 0 {
+		title := "Score threshold still crossed: " + monitor
+		if len(continuing) > 1 {
+			title = fmt.Sprintf("%d score thresholds still crossed: %s", len(continuing), monitor)
+		}
+		notify(models.NotificationScoreStillBreached, title, strings.Join(continuing, "\n"))
+	}
 	if len(recovered) > 0 {
 		title := "Score back within threshold: " + monitor
 		if len(recovered) > 1 {
@@ -209,6 +232,18 @@ func evaluateAlert(w *models.MonitorAlert, run monitorRunEvent) alertOutcome {
 		notify(models.NotificationScoreRecovered, title, strings.Join(recovered, "\n"))
 	}
 	return out
+}
+
+// reminderDue reports whether a breach that already alerted alerts again at a
+// run. The run may be up to a tenth of the interval early: runs take varying
+// times to finish, and an hourly reminder should not skip an hourly run that
+// finished a little sooner than the last.
+func reminderDue(w *models.MonitorAlert, breach models.ThresholdBreach, at time.Time) bool {
+	if w.ReminderIntervalMinutes <= 0 || breach.AlertedAt == nil {
+		return false
+	}
+	interval := time.Duration(w.ReminderIntervalMinutes) * time.Minute
+	return at.Sub(*breach.AlertedAt) >= interval-interval/10
 }
 
 // thresholdScore returns the run's score for a threshold. An evaluator scored

@@ -17,7 +17,7 @@ import (
 // checks if the MonitorScoreThreshold type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &MonitorScoreThreshold{}
 
-// MonitorScoreThreshold Sends an alert when a score of the monitor's runs crosses a value, and again when it crosses back.
+// MonitorScoreThreshold Sends an alert when a score of the monitor's runs crosses a value, and again when it crosses back. The alert's consecutiveBreaches and reminderIntervalMinutes decide how many breaches it takes and whether a continuing breach repeats.
 type MonitorScoreThreshold struct {
 	// Display name of one of the monitor's evaluators.
 	Evaluator string `json:"evaluator"`

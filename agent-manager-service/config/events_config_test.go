@@ -29,9 +29,9 @@ func TestValidateEventsConfig(t *testing.T) {
 		errContains string
 	}{
 		{name: "off needs nothing", cfg: EventsConfig{Mode: EventsModeOff}},
-		{name: "embedded with delivery settings", cfg: EventsConfig{Mode: EventsModeEmbedded, DeliveryMaxAttempts: 6, DeliveryRetentionDays: 14}},
-		{name: "nats with a URL", cfg: EventsConfig{Mode: EventsModeNATS, NATSURL: "nats://nats:4222", DeliveryMaxAttempts: 6, DeliveryRetentionDays: 14}},
-		{name: "nats without a URL", cfg: EventsConfig{Mode: EventsModeNATS, DeliveryMaxAttempts: 6, DeliveryRetentionDays: 14}, errContains: "EVENTS_NATS_URL is required"},
+		{name: "embedded with delivery settings", cfg: EventsConfig{Mode: EventsModeEmbedded, DeliveryMaxAttempts: 6, DeliveryWorkers: 8, DeliveryRetentionDays: 14}},
+		{name: "nats with a URL", cfg: EventsConfig{Mode: EventsModeNATS, NATSURL: "nats://nats:4222", DeliveryMaxAttempts: 6, DeliveryWorkers: 8, DeliveryRetentionDays: 14}},
+		{name: "nats without a URL", cfg: EventsConfig{Mode: EventsModeNATS, DeliveryMaxAttempts: 6, DeliveryWorkers: 8, DeliveryRetentionDays: 14}, errContains: "EVENTS_NATS_URL is required"},
 		{name: "unknown mode", cfg: EventsConfig{Mode: "kafka"}, errContains: "EVENTS_MODE must be"},
 	}
 	for _, tt := range tests {
@@ -63,7 +63,7 @@ func TestLoadEnvs_EventsConfig(t *testing.T) {
 	}
 	for _, key := range []string{
 		"EVENTS_MODE", "EVENTS_NATS_URL", "EVENTS_ALLOW_PRIVATE_DESTINATIONS",
-		"EVENTS_DELIVERY_MAX_ATTEMPTS", "EVENTS_DELIVERY_RETENTION_DAYS",
+		"EVENTS_DELIVERY_MAX_ATTEMPTS", "EVENTS_DELIVERY_WORKERS", "EVENTS_DELIVERY_RETENTION_DAYS",
 	} {
 		t.Setenv(key, "")
 	}
@@ -74,7 +74,7 @@ func TestLoadEnvs_EventsConfig(t *testing.T) {
 		loadEnvs()
 		got := config.Events
 		if got.Mode != EventsModeOff || got.AllowPrivateDestinations ||
-			got.DeliveryMaxAttempts != 6 || got.DeliveryRetentionDays != 14 {
+			got.DeliveryMaxAttempts != 6 || got.DeliveryWorkers != 8 || got.DeliveryRetentionDays != 14 {
 			t.Errorf("unexpected defaults: %+v", got)
 		}
 	})
@@ -83,11 +83,12 @@ func TestLoadEnvs_EventsConfig(t *testing.T) {
 		t.Setenv("EVENTS_NATS_URL", "nats://nats:4222")
 		t.Setenv("EVENTS_ALLOW_PRIVATE_DESTINATIONS", "true")
 		t.Setenv("EVENTS_DELIVERY_MAX_ATTEMPTS", "3")
+		t.Setenv("EVENTS_DELIVERY_WORKERS", "20")
 		t.Setenv("EVENTS_DELIVERY_RETENTION_DAYS", "7")
 		loadEnvs()
 		got := config.Events
 		if got.Mode != EventsModeNATS || !got.AllowPrivateDestinations ||
-			got.DeliveryMaxAttempts != 3 || got.DeliveryRetentionDays != 7 {
+			got.DeliveryMaxAttempts != 3 || got.DeliveryWorkers != 20 || got.DeliveryRetentionDays != 7 {
 			t.Errorf("unexpected config: %+v", got)
 		}
 	})
@@ -96,11 +97,27 @@ func TestLoadEnvs_EventsConfig(t *testing.T) {
 func TestValidateEventsConfigRejectsInvalidDeliverySettings(t *testing.T) {
 	for _, mode := range []string{EventsModeEmbedded, EventsModeNATS} {
 		for _, value := range []int{0, -1} {
-			cfg := EventsConfig{Mode: mode, NATSURL: "nats://localhost:4222", DeliveryMaxAttempts: value, DeliveryRetentionDays: value}
+			cfg := EventsConfig{Mode: mode, NATSURL: "nats://localhost:4222", DeliveryMaxAttempts: value, DeliveryWorkers: value, DeliveryRetentionDays: value}
 			errs := validateEventsConfig(cfg)
-			if len(errs) != 2 {
-				t.Fatalf("mode %s value %d: expected both delivery errors, got %v", mode, value, errs)
+			if len(errs) != 3 {
+				t.Fatalf("mode %s value %d: expected every delivery error, got %v", mode, value, errs)
 			}
+		}
+	}
+}
+
+func TestValidateEventsConfigBoundsDeliveryWorkers(t *testing.T) {
+	for workers, valid := range map[int]bool{
+		-1: false, 0: false, 1: true, 8: true,
+		MaxEventsDeliveryWorkers: true, MaxEventsDeliveryWorkers + 1: false,
+	} {
+		cfg := EventsConfig{Mode: EventsModeEmbedded, DeliveryMaxAttempts: 6, DeliveryWorkers: workers, DeliveryRetentionDays: 14}
+		errs := validateEventsConfig(cfg)
+		if valid && len(errs) != 0 {
+			t.Errorf("%d workers: expected no errors, got %v", workers, errs)
+		}
+		if !valid && (len(errs) != 1 || !strings.Contains(errs[0].Error(), "EVENTS_DELIVERY_WORKERS must be between 1 and 64")) {
+			t.Errorf("%d workers: expected one error naming the setting and its range, got %v", workers, errs)
 		}
 	}
 }

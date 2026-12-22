@@ -67,6 +67,9 @@ func (c *monitorAlertController) GetMonitorAlert(w http.ResponseWriter, r *http.
 			NotifyOnFailure: true,
 			DestinationIds:  []string{},
 			Thresholds:      []spec.MonitorScoreThreshold{},
+
+			ConsecutiveBreaches:     models.DefaultConsecutiveBreaches,
+			ReminderIntervalMinutes: 0,
 		})
 		return
 	}
@@ -84,6 +87,9 @@ func (c *monitorAlertController) PutMonitorAlert(w http.ResponseWriter, r *http.
 		NotifyOnFailure: req.NotifyOnFailure,
 		NotifyOnSuccess: req.NotifyOnSuccess,
 		Thresholds:      make([]models.ScoreThreshold, 0, len(req.Thresholds)),
+
+		ConsecutiveBreaches:     req.ConsecutiveBreaches,
+		ReminderIntervalMinutes: req.ReminderIntervalMinutes,
 	}
 	for _, t := range req.Thresholds {
 		settings.Thresholds = append(settings.Thresholds, models.ScoreThreshold{
@@ -138,5 +144,8 @@ func toMonitorAlertResponse(alert *models.MonitorAlert) spec.MonitorAlertRespons
 		Thresholds:      toSpecThresholds(alert.Thresholds),
 		Breached:        toSpecThresholds(alert.BreachedThresholds()),
 		UpdatedAt:       &updated,
+
+		ConsecutiveBreaches:     int32(alert.ConsecutiveBreaches),     // #nosec G115 -- validated between 1 and 100 on save
+		ReminderIntervalMinutes: int32(alert.ReminderIntervalMinutes), // #nosec G115 -- validated up to 7 days on save
 	}
 }

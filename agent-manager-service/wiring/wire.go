@@ -144,6 +144,7 @@ var serviceProviderSet = wire.NewSet(
 	services.NewEventSubscriptionService,
 	wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)),
 	wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)),
+	services.NewProjectIdentities,
 	services.NewEventDispatcherService,
 	services.NewMonitorAlertService,
 	services.NewMonitorAlertProcessor,
@@ -786,7 +787,10 @@ func ProvideShadowConnectors(cfg config.Config, logger *slog.Logger) services.Sh
 
 // ProvideDestinationDrivers registers the driver of each supported event
 // destination kind. Add a kind here once its driver exists.
-func ProvideDestinationDrivers(cfg config.Config) *eventdestinations.Registry {
+func ProvideDestinationDrivers(cfg config.Config, logger *slog.Logger) *eventdestinations.Registry {
+	if cfg.Events.AllowPrivateDestinations {
+		logger.Warn("EVENTS_ALLOW_PRIVATE_DESTINATIONS is on: destinations may use private addresses and connections without TLS; use it for local development only")
+	}
 	return eventdestinations.NewRegistry(
 		webhook.New(cfg.Events.AllowPrivateDestinations),
 		notify.New(cfg.Events.AllowPrivateDestinations),
@@ -804,7 +808,13 @@ func ProvideEventBus(cfg config.Config, logger *slog.Logger) (events.Bus, error)
 		}
 		return bus, nil
 	case config.EventsModeNATS:
-		bus, err := events.Connect(cfg.Events.NATSURL, cfg.Events.NATSToken, "agent-manager-service", logger)
+		bus, err := events.Connect(events.ConnectOptions{
+			URL:            cfg.Events.NATSURL,
+			Token:          cfg.Events.NATSToken,
+			Name:           "agent-manager-service",
+			CAFile:         cfg.Events.NATSCAFile,
+			AllowPlaintext: cfg.Events.NATSAllowPlaintext,
+		}, logger)
 		if err != nil {
 			return nil, err
 		}

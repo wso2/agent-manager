@@ -82,11 +82,13 @@ func smtpImplicitTLS(cfg *shoutrrrsmtp.Config) bool {
 		(cfg.Encryption == shoutrrrsmtp.EncAuto && cfg.Port == shoutrrrsmtp.ImplicitTLSPort)
 }
 
-func smtpTLSConfig(cfg *shoutrrrsmtp.Config) *tls.Config {
+// smtpTLSConfig verifies the server's certificate, whatever the URL says when
+// requireTLS is set.
+func smtpTLSConfig(cfg *shoutrrrsmtp.Config, requireTLS bool) *tls.Config {
 	return &tls.Config{
 		ServerName:         cfg.Host,
 		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: cfg.SkipTLSVerify, // #nosec G402 -- explicit existing destination option.
+		InsecureSkipVerify: cfg.SkipTLSVerify && !requireTLS, // #nosec G402 -- honoured for local development only.
 	}
 }
 
@@ -110,6 +112,12 @@ func deliverSMTP(ctx context.Context, config *shoutrrrsmtp.Config, body string, 
 	if err != nil {
 		return err
 	}
+	return sendSMTP(ctx, conn, &cfg, body, !allowPrivate)
+}
+
+// sendSMTP sends body over conn and closes it. With requireTLS nothing but the
+// greeting and STARTTLS goes over the connection before TLS is up.
+func sendSMTP(ctx context.Context, conn net.Conn, cfg *shoutrrrsmtp.Config, body string, requireTLS bool) error {
 	// Capture the raw connection: cancellation must not race reassignment to TLS.
 	rawConn := conn
 	defer func() { _ = rawConn.Close() }()
@@ -120,8 +128,8 @@ func deliverSMTP(ctx context.Context, config *shoutrrrsmtp.Config, body string, 
 			return errors.New("failed to set SMTP connection deadline")
 		}
 	}
-	if smtpImplicitTLS(&cfg) {
-		secured := tls.Client(conn, smtpTLSConfig(&cfg))
+	if smtpImplicitTLS(cfg) {
+		secured := tls.Client(conn, smtpTLSConfig(cfg, requireTLS))
 		if err := secured.HandshakeContext(ctx); err != nil {
 			return errors.New("SMTP TLS handshake failed")
 		}
@@ -145,24 +153,24 @@ func deliverSMTP(ctx context.Context, config *shoutrrrsmtp.Config, body string, 
 	if err := client.Hello(host); err != nil {
 		return errors.New("SMTP handshake failed")
 	}
-	if cfg.UseStartTLS && !smtpImplicitTLS(&cfg) {
+	if (cfg.UseStartTLS || requireTLS) && !smtpImplicitTLS(cfg) {
 		if supported, _ := client.Extension("STARTTLS"); supported {
-			if err := client.StartTLS(smtpTLSConfig(&cfg)); err != nil {
+			if err := client.StartTLS(smtpTLSConfig(cfg, requireTLS)); err != nil {
 				return errors.New("SMTP STARTTLS failed")
 			}
-		} else if cfg.RequireStartTLS {
-			return errors.New("SMTP server does not support required STARTTLS")
+		} else if cfg.RequireStartTLS || requireTLS {
+			return permanentError{"SMTP server does not support required STARTTLS"}
 		}
 	}
-	if err := smtpAuthenticate(client, &cfg); err != nil {
+	if err := smtpAuthenticate(client, cfg); err != nil {
 		return err
 	}
-	message, err := smtpMessage(&cfg, strings.Join(cfg.ToAddresses, ", "), body)
+	message, err := smtpMessage(cfg, strings.Join(cfg.ToAddresses, ", "), body)
 	if err != nil {
 		return err
 	}
 	if err := client.Mail(cfg.FromAddress); err != nil {
-		return errors.New("SMTP sender rejected")
+		return smtpRejection(err, "SMTP sender rejected")
 	}
 	// Submit DATA only after every recipient is accepted. A rejected recipient
 	// must not leave earlier recipients with an already-delivered copy.
@@ -173,12 +181,12 @@ func deliverSMTP(ctx context.Context, config *shoutrrrsmtp.Config, body string, 
 	}
 	w, err := client.Data()
 	if err != nil {
-		return errors.New("SMTP DATA rejected")
+		return smtpRejection(err, "SMTP DATA rejected")
 	}
 	_, writeErr := w.Write(message)
 	closeErr := w.Close()
-	if writeErr != nil || closeErr != nil {
-		return errors.New("SMTP message delivery failed")
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return smtpRejection(err, "SMTP message delivery failed")
 	}
 	// The successful DATA response is the acceptance boundary. QUIT is cleanup;
 	// retrying an accepted message because cleanup failed would duplicate it.
@@ -201,7 +209,7 @@ func smtpAuthenticate(client *smtp.Client, cfg *shoutrrrsmtp.Config) error {
 	case shoutrrrsmtp.AuthLogin:
 		auth = shoutrrrsmtp.LoginAuth(cfg.Username, cfg.Password, cfg.Host)
 	default:
-		return permanentSMTPError{"unsupported SMTP authentication type"}
+		return permanentError{"unsupported SMTP authentication type"}
 	}
 	// SMTP replies can echo credentials; never propagate server text.
 	if err := client.Auth(auth); err != nil {
@@ -268,12 +276,12 @@ func smtpRejection(err error, message string) error {
 		if reply.Code >= 400 && reply.Code < 500 {
 			return errors.New(message)
 		}
-		return permanentSMTPError{message}
+		return permanentError{message}
 	}
 	if isSMTPTransportError(err) {
 		return errors.New(message)
 	}
-	return permanentSMTPError{message}
+	return permanentError{message}
 }
 
 // isSMTPTransportError reports whether err came from the connection rather
@@ -285,8 +293,3 @@ func isSMTPTransportError(err error) bool {
 		errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, net.ErrClosed)
 }
-
-// permanentSMTPError reports a rejection without exposing server replies.
-type permanentSMTPError struct{ message string }
-
-func (e permanentSMTPError) Error() string { return e.message }

@@ -44,6 +44,12 @@ type MonitorAlertSettings struct {
 	NotifyOnFailure bool
 	NotifyOnSuccess bool
 	Thresholds      []models.ScoreThreshold
+	// ConsecutiveBreaches is how many scored runs in a row must breach a
+	// threshold before it alerts. Nil means one.
+	ConsecutiveBreaches *int32
+	// ReminderIntervalMinutes is how often a continuing breach alerts again.
+	// Nil or zero sends no reminders.
+	ReminderIntervalMinutes *int32
 }
 
 // MonitorAlertService manages one shared alert configuration per monitor.
@@ -57,6 +63,7 @@ type monitorAlertService struct {
 	repo        repositories.MonitorAlertRepository
 	monitorRepo repositories.MonitorRepository
 	eventRepo   repositories.EventRepository
+	projects    *ProjectIdentities
 }
 
 // NewMonitorAlertService creates a MonitorAlertService.
@@ -64,8 +71,9 @@ func NewMonitorAlertService(
 	repo repositories.MonitorAlertRepository,
 	monitorRepo repositories.MonitorRepository,
 	eventRepo repositories.EventRepository,
+	projects *ProjectIdentities,
 ) MonitorAlertService {
-	return &monitorAlertService{repo: repo, monitorRepo: monitorRepo, eventRepo: eventRepo}
+	return &monitorAlertService{repo: repo, monitorRepo: monitorRepo, eventRepo: eventRepo, projects: projects}
 }
 
 func (s *monitorAlertService) monitor(ref MonitorRef) (*models.Monitor, error) {
@@ -109,6 +117,19 @@ func (s *monitorAlertService) SaveAlert(
 	if err := validateThresholds(m, settings.Thresholds); err != nil {
 		return nil, err
 	}
+	consecutive, reminder := models.DefaultConsecutiveBreaches, 0
+	if settings.ConsecutiveBreaches != nil {
+		consecutive = int(*settings.ConsecutiveBreaches)
+	}
+	if settings.ReminderIntervalMinutes != nil {
+		reminder = int(*settings.ReminderIntervalMinutes)
+	}
+	if consecutive < 1 || consecutive > models.MaxConsecutiveBreaches {
+		return nil, fmt.Errorf("%w: consecutiveBreaches must be between 1 and %d", utils.ErrInvalidInput, models.MaxConsecutiveBreaches)
+	}
+	if reminder < 0 || reminder > models.MaxReminderIntervalMinutes {
+		return nil, fmt.Errorf("%w: reminderIntervalMinutes must be between 0 and %d", utils.ErrInvalidInput, models.MaxReminderIntervalMinutes)
+	}
 	if !settings.NotifyOnFailure && !settings.NotifyOnSuccess && len(settings.Thresholds) == 0 {
 		return nil, fmt.Errorf("%w: choose at least one alert condition", utils.ErrInvalidInput)
 	}
@@ -133,6 +154,9 @@ func (s *monitorAlertService) SaveAlert(
 			}
 			return nil, fmt.Errorf("failed to get alert destination: %w", err)
 		}
+		if err := dropReplaced(ctx, destination, ref.ProjectName, s.projects.Current); err != nil {
+			return nil, err
+		}
 		if destination.OUID != ref.OUID || !destination.UsableBy(models.EventScopeAgent, ref.ProjectName) {
 			return nil, fmt.Errorf("%w: destination is unavailable to this monitor", utils.ErrInvalidInput)
 		}
@@ -151,6 +175,9 @@ func (s *monitorAlertService) SaveAlert(
 		NotifyOnSuccess: settings.NotifyOnSuccess,
 		Thresholds:      thresholds,
 		Breached:        breached,
+
+		ConsecutiveBreaches:     consecutive,
+		ReminderIntervalMinutes: reminder,
 	}
 	if err := s.repo.SaveAlert(ctx, w); err != nil {
 		return nil, fmt.Errorf("failed to save monitor alert settings: %w", err)

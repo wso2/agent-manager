@@ -50,9 +50,9 @@ type MonitorAlertRepository interface {
 	KeepThresholdsFor(ctx context.Context, monitorID uuid.UUID, evaluators []string) error
 	// ListAlerts returns the shared alert configuration for a monitor.
 	ListAlerts(ctx context.Context, monitorID uuid.UUID) ([]models.MonitorAlert, error)
-	// UpdateAlertBreached records the thresholds a run breached, unless a
-	// newer run was already evaluated.
-	UpdateAlertBreached(ctx context.Context, alertID uuid.UUID, breached []string, evaluatedAt time.Time) error
+	// UpdateAlertBreached records the thresholds a run breached and the state
+	// of each breach, unless a newer run was already evaluated.
+	UpdateAlertBreached(ctx context.Context, alertID uuid.UUID, breached []string, state map[string]models.ThresholdBreach, evaluatedAt time.Time) error
 
 	// QueueAlerts records delivery jobs in the same transaction as threshold state.
 	QueueAlerts(ctx context.Context, alert *models.MonitorAlert, notifications []models.Notification, event events.Event) error
@@ -122,6 +122,7 @@ func (r *monitorAlertRepository) SaveAlert(ctx context.Context, w *models.Monito
 		initial.CreatedAt = time.Now().UTC().Truncate(time.Microsecond)
 		initial.UpdatedAt = initial.CreatedAt
 		initial.Breached = []string{}
+		initial.BreachState = map[string]models.ThresholdBreach{}
 		initial.LastEvaluatedAt = nil
 		if err := tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "monitor_id"}},
@@ -136,22 +137,14 @@ func (r *monitorAlertRepository) SaveAlert(ctx context.Context, w *models.Monito
 		}
 		// The service's snapshot may precede an evaluation. Preserve the
 		// latest committed breaches only for thresholds that still exist.
-		keys := make(map[string]bool, len(w.Thresholds))
-		for _, threshold := range w.Thresholds {
-			keys[threshold.Key()] = true
-		}
-		breached := []string{}
-		for _, key := range saved.Breached {
-			if keys[key] {
-				breached = append(breached, key)
-			}
-		}
+		saved.Thresholds = w.Thresholds
+		saved.KeepBreaches()
 		saved.NotifyOnFailure, saved.NotifyOnSuccess = w.NotifyOnFailure, w.NotifyOnSuccess
-		saved.Thresholds, saved.Breached = w.Thresholds, breached
+		saved.ConsecutiveBreaches, saved.ReminderIntervalMinutes = w.ConsecutiveBreaches, w.ReminderIntervalMinutes
 		saved.DestinationIDs = w.DestinationIDs
 		saved.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
 		return tx.Model(&models.MonitorAlert{}).Where("id = ?", saved.ID).
-			Select("notify_on_failure", "notify_on_success", "thresholds", "breached", "destination_ids", "updated_at").
+			Select("notify_on_failure", "notify_on_success", "thresholds", "consecutive_breaches", "reminder_interval_minutes", "breached", "breach_state", "destination_ids", "updated_at").
 			UpdateColumns(&saved).Error
 	})
 	if err == nil {
@@ -189,36 +182,33 @@ func (r *monitorAlertRepository) KeepThresholdsFor(ctx context.Context, monitorI
 			return err
 		}
 		thresholds := []models.ScoreThreshold{}
-		kept := map[string]bool{}
 		for _, t := range alert.Thresholds {
 			if keep[t.Evaluator] {
 				thresholds = append(thresholds, t)
-				kept[t.Key()] = true
 			}
 		}
 		if len(thresholds) == len(alert.Thresholds) {
 			return nil
 		}
-		breached := []string{}
-		for _, key := range alert.Breached {
-			if kept[key] {
-				breached = append(breached, key)
-			}
-		}
+		alert.Thresholds = thresholds
+		alert.KeepBreaches()
 		return tx.Model(&models.MonitorAlert{}).Where("id = ?", alert.ID).
-			Select("thresholds", "breached", "updated_at").
-			Updates(&models.MonitorAlert{Thresholds: thresholds, Breached: breached, UpdatedAt: time.Now().UTC().Truncate(time.Microsecond)}).Error
+			Select("thresholds", "breached", "breach_state", "updated_at").
+			Updates(&models.MonitorAlert{Thresholds: alert.Thresholds, Breached: alert.Breached, BreachState: alert.BreachState, UpdatedAt: time.Now().UTC().Truncate(time.Microsecond)}).Error
 	})
 }
 
 func (r *monitorAlertRepository) UpdateAlertBreached(
-	ctx context.Context, alertID uuid.UUID, breached []string, evaluatedAt time.Time,
+	ctx context.Context, alertID uuid.UUID, breached []string, state map[string]models.ThresholdBreach, evaluatedAt time.Time,
 ) error {
-	// Update from the struct so breached goes through its JSON serializer.
+	if state == nil {
+		state = map[string]models.ThresholdBreach{} // a nil map is not valid JSON for the column
+	}
+	// Update from the struct so breached and its state go through their JSON serializer.
 	return r.db.WithContext(ctx).Model(&models.MonitorAlert{}).
 		Where("id = ? AND (last_evaluated_at IS NULL OR last_evaluated_at < ?)", alertID, evaluatedAt).
-		Select("breached", "last_evaluated_at").
-		Updates(&models.MonitorAlert{Breached: breached, LastEvaluatedAt: &evaluatedAt}).Error
+		Select("breached", "breach_state", "last_evaluated_at").
+		Updates(&models.MonitorAlert{Breached: breached, BreachState: state, LastEvaluatedAt: &evaluatedAt}).Error
 }
 
 func (r *monitorAlertRepository) QueueAlerts(ctx context.Context, alert *models.MonitorAlert, notifications []models.Notification, original events.Event) error {

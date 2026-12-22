@@ -44,6 +44,12 @@ const (
 	destinationTestMessage    = "Test event from WSO2 Agent Manager. No action is needed."
 	// maxNamedSubscriptions bounds how many subscriptions an error names.
 	maxNamedSubscriptions = 5
+	// secretOverlap is how long a rotated secret stays in use beside the new
+	// one, for receivers to change over.
+	secretOverlap = 24 * time.Hour
+	// destinationTestFinishTimeout bounds recording the end of a test, which
+	// no longer has the request's deadline.
+	destinationTestFinishTimeout = 5 * time.Second
 )
 
 // Destination health, derived from its recent deliveries.
@@ -103,6 +109,14 @@ type DestinationTestResult struct {
 	Error      string
 }
 
+// RotatedSecret is a destination's new secret. It is shown once.
+type RotatedSecret struct {
+	Secret string
+	// PreviousExpiresAt is until when the replaced secret stays in use, nil if
+	// it stopped at once.
+	PreviousExpiresAt *time.Time
+}
+
 // DestinationResolver turns a stored destination into its driver and a
 // destination with the secret decrypted, ready to deliver to.
 type DestinationResolver interface {
@@ -133,9 +147,12 @@ type EventDestinationService interface {
 	// Delete removes a destination no subscription sends to; otherwise it
 	// fails with utils.ErrEventDestinationInUse.
 	Delete(ctx context.Context, ouID string, id uuid.UUID) error
-	// RotateSecret replaces the destination's generated secret and returns it.
-	RotateSecret(ctx context.Context, ouID string, id uuid.UUID) (string, error)
-	// Test sends a destination.test event straight to the destination.
+	// RotateSecret replaces the destination's generated secret and returns the
+	// new one. The old one stays in use for secretOverlap, or stops at once
+	// with immediate.
+	RotateSecret(ctx context.Context, ouID string, id uuid.UUID, immediate bool) (*RotatedSecret, error)
+	// Test sends a destination.test event straight to the destination. Past
+	// the limits on tests, it fails with utils.ErrEventDestinationTestLimit.
 	Test(ctx context.Context, ouID string, id uuid.UUID) (*DestinationTestResult, error)
 	// RedactedConfig masks the parts of a destination's settings that may
 	// carry a credential, for callers who may see it but not change it.
@@ -149,6 +166,7 @@ type EventDestinationService interface {
 type eventDestinationService struct {
 	repo          repositories.EventRepository
 	drivers       *eventdestinations.Registry
+	projects      *ProjectIdentities
 	encryptionKey []byte
 	logger        *slog.Logger
 	now           func() time.Time
@@ -156,9 +174,12 @@ type eventDestinationService struct {
 
 // NewEventDestinationService creates an EventDestinationService.
 func NewEventDestinationService(
-	repo repositories.EventRepository, drivers *eventdestinations.Registry, encryptionKey []byte, logger *slog.Logger,
+	repo repositories.EventRepository, drivers *eventdestinations.Registry, projects *ProjectIdentities,
+	encryptionKey []byte, logger *slog.Logger,
 ) EventDestinationService {
-	return &eventDestinationService{repo: repo, drivers: drivers, encryptionKey: encryptionKey, logger: logger, now: time.Now}
+	return &eventDestinationService{
+		repo: repo, drivers: drivers, projects: projects, encryptionKey: encryptionKey, logger: logger, now: time.Now,
+	}
 }
 
 func (s *eventDestinationService) Kinds() []DestinationKind {
@@ -201,6 +222,9 @@ func (s *eventDestinationService) Available(
 	}
 	out := make([]models.EventDestination, 0, len(list))
 	for i := range list {
+		if err := dropReplaced(ctx, &list[i], project, s.projects.Current); err != nil {
+			return nil, nil, err
+		}
 		if list[i].UsableBy(models.EventScopeProject, project) {
 			out = append(out, list[i])
 		}
@@ -250,6 +274,10 @@ func (s *eventDestinationService) Create(
 	if _, ok := driver.(eventdestinations.CredentialDriver); ok && credential == "" {
 		return nil, "", fmt.Errorf("%w: url is required", utils.ErrInvalidInput)
 	}
+	projectIDs, err := s.projects.Bind(ctx, ouID, in.Projects)
+	if err != nil {
+		return nil, "", err
+	}
 	secret, encrypted, err := s.newSecret(driver)
 	if err != nil {
 		return nil, "", err
@@ -269,6 +297,7 @@ func (s *eventDestinationService) Create(
 		SecretEncrypted: encrypted,
 		Availability:    in.Availability,
 		Projects:        in.Projects,
+		ProjectIDs:      projectIDs,
 		CreatedBy:       audit.BuildEvent(ctx, audit.ActionEventDestinationCreate).ActorID,
 	}
 	attempt, err := audit.Begin(ctx, audit.ActionEventDestinationCreate, s.auditOpts(ouID, d, driver)...)
@@ -317,6 +346,9 @@ func (s *eventDestinationService) Update(
 	}
 	d.Name, d.Description, d.Config = in.Name, in.Description, in.Config
 	d.Availability, d.Projects = in.Availability, in.Projects
+	if d.ProjectIDs, err = s.projects.Bind(ctx, ouID, in.Projects); err != nil {
+		return nil, err
+	}
 	attempt, err := audit.Begin(ctx, audit.ActionEventDestinationUpdate, s.auditOpts(ouID, d, driver)...)
 	if err != nil {
 		return nil, err
@@ -380,34 +412,44 @@ func (s *eventDestinationService) Delete(ctx context.Context, ouID string, id uu
 	return err
 }
 
-func (s *eventDestinationService) RotateSecret(ctx context.Context, ouID string, id uuid.UUID) (string, error) {
+func (s *eventDestinationService) RotateSecret(
+	ctx context.Context, ouID string, id uuid.UUID, immediate bool,
+) (*RotatedSecret, error) {
 	d, err := s.Get(ctx, ouID, id)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	driver, ok := s.drivers.Get(d.Kind)
 	if !ok {
-		return "", fmt.Errorf("%w: event destination kind %q is not supported", utils.ErrInvalidInput, d.Kind)
+		return nil, fmt.Errorf("%w: event destination kind %q is not supported", utils.ErrInvalidInput, d.Kind)
 	}
 	secret, encrypted, err := s.newSecret(driver)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if secret == "" {
-		return "", fmt.Errorf("%w: %s destinations have no generated secret", utils.ErrInvalidInput, d.Kind)
+		return nil, fmt.Errorf("%w: %s destinations have no generated secret", utils.ErrInvalidInput, d.Kind)
 	}
-	attempt, err := audit.Begin(ctx, audit.ActionEventDestinationRotateSecret, s.auditOpts(ouID, d, driver)...)
+	opts := append(s.auditOpts(ouID, d, driver), audit.Detail("immediate", immediate))
+	attempt, err := audit.Begin(ctx, audit.ActionEventDestinationRotateSecret, opts...)
 	if err != nil {
-		return "", err
+		return nil, err
+	}
+	// A secret still in its own overlap is dropped: receivers follow the
+	// latest rotation, and at most two secrets are ever in use.
+	d.PreviousSecretEncrypted, d.PreviousSecretExpiresAt = nil, nil
+	if !immediate {
+		expires := s.now().UTC().Add(secretOverlap).Truncate(time.Microsecond)
+		d.PreviousSecretEncrypted, d.PreviousSecretExpiresAt = d.SecretEncrypted, &expires
 	}
 	d.SecretEncrypted = encrypted
 	if err := s.repo.UpdateDestination(ctx, d, nil); err != nil {
 		err = fmt.Errorf("failed to rotate event destination secret: %w", err)
 		attempt.Complete(ctx, err)
-		return "", err
+		return nil, err
 	}
 	attempt.Complete(ctx, nil)
-	return secret, nil
+	return &RotatedSecret{Secret: secret, PreviousExpiresAt: d.PreviousSecretExpiresAt}, nil
 }
 
 func (s *eventDestinationService) Test(ctx context.Context, ouID string, id uuid.UUID) (*DestinationTestResult, error) {
@@ -426,6 +468,20 @@ func (s *eventDestinationService) Test(ctx context.Context, ouID string, id uuid
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode test event: %w", err)
 	}
+	testID, err := s.repo.ReserveDestinationTest(ctx, ouID, d.ID)
+	if err != nil {
+		if errors.Is(err, utils.ErrEventDestinationTestLimit) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("failed to start the destination test: %w", err)
+	}
+	defer func() {
+		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), destinationTestFinishTimeout)
+		defer cancel()
+		if err := s.repo.FinishDestinationTest(finishCtx, testID); err != nil {
+			s.logger.Error("Failed to record the end of a destination test", "destinationId", d.ID, "error", err)
+		}
+	}()
 	res := driver.Deliver(ctx, dest, eventdestinations.Message{ID: evt.ID, Type: evt.Type, Body: body})
 	out := &DestinationTestResult{Delivered: res.Err == nil, StatusCode: res.StatusCode}
 	if res.Err != nil {
@@ -470,6 +526,13 @@ func (s *eventDestinationService) Resolve(
 			return nil, eventdestinations.Destination{}, fmt.Errorf("failed to decrypt event destination secret: %w", err)
 		}
 		dest.Secret = string(secret)
+	}
+	if len(d.PreviousSecretEncrypted) > 0 && d.PreviousSecretExpiresAt != nil && s.now().Before(*d.PreviousSecretExpiresAt) {
+		previous, err := utils.DecryptBytes(d.PreviousSecretEncrypted, s.encryptionKey)
+		if err != nil {
+			return nil, eventdestinations.Destination{}, fmt.Errorf("failed to decrypt the previous event destination secret: %w", err)
+		}
+		dest.PreviousSecret = string(previous)
 	}
 	return driver, dest, nil
 }

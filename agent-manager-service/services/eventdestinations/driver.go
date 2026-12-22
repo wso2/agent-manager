@@ -45,6 +45,9 @@ type Destination struct {
 	// Secret is the destination's decrypted secret; empty for kinds without
 	// one.
 	Secret string
+	// PreviousSecret is the generated secret Secret replaced, while receivers
+	// may still use it; empty otherwise.
+	PreviousSecret string
 }
 
 // Result is the outcome of one delivery attempt.

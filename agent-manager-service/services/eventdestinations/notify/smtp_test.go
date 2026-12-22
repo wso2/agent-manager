@@ -79,8 +79,8 @@ func TestSMTPDialPinsPublicIPAndPreservesTLSHostname(t *testing.T) {
 		serverDone <- server.Handshake()
 	}()
 	cfg := &shoutrrrsmtp.Config{Host: "smtp.example.test", SkipTLSVerify: true}
-	require.Equal(t, "smtp.example.test", smtpTLSConfig(cfg).ServerName)
-	secured := tls.Client(conn, smtpTLSConfig(cfg))
+	require.Equal(t, "smtp.example.test", smtpTLSConfig(cfg, true).ServerName)
+	secured := tls.Client(conn, smtpTLSConfig(cfg, false))
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	require.NoError(t, secured.HandshakeContext(ctx))

@@ -41,6 +41,10 @@ export interface MonitorAlertRequest {
   /** Notify when a run completes. */
   notifyOnSuccess: boolean;
   thresholds: MonitorScoreThreshold[];
+  /** Scored runs in a row that must breach a threshold before it alerts. Defaults to 1. */
+  consecutiveBreaches?: number;
+  /** About how often a continuing breach alerts again. 0, the default, sends no reminders. */
+  reminderIntervalMinutes?: number;
 }
 
 export interface MonitorAlertResponse extends MonitorAlertRequest {

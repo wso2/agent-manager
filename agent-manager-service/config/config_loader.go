@@ -448,8 +448,11 @@ func loadEnvs() {
 		Mode:                     r.readOptionalString("EVENTS_MODE", ""),
 		NATSURL:                  r.readOptionalString("EVENTS_NATS_URL", ""),
 		NATSToken:                r.readOptionalString("EVENTS_NATS_TOKEN", ""),
+		NATSCAFile:               r.readOptionalString("EVENTS_NATS_CA_FILE", ""),
+		NATSAllowPlaintext:       r.readOptionalBool("EVENTS_NATS_ALLOW_PLAINTEXT", false),
 		AllowPrivateDestinations: r.readOptionalBool("EVENTS_ALLOW_PRIVATE_DESTINATIONS", false),
 		DeliveryMaxAttempts:      int(r.readOptionalInt64("EVENTS_DELIVERY_MAX_ATTEMPTS", 6)),
+		DeliveryWorkers:          int(r.readOptionalInt64("EVENTS_DELIVERY_WORKERS", DefaultEventsDeliveryWorkers)),
 		DeliveryRetentionDays:    int(r.readOptionalInt64("EVENTS_DELIVERY_RETENTION_DAYS", 14)),
 	}
 	if config.Events.Mode == "" {
@@ -1316,6 +1319,11 @@ func validateEventsConfig(cfg EventsConfig) []error {
 	}
 	if cfg.DeliveryMaxAttempts <= 0 {
 		errs = append(errs, fmt.Errorf("EVENTS_DELIVERY_MAX_ATTEMPTS must be positive, got %d", cfg.DeliveryMaxAttempts))
+	}
+	if cfg.DeliveryWorkers < 1 || cfg.DeliveryWorkers > MaxEventsDeliveryWorkers {
+		errs = append(errs, fmt.Errorf(
+			"EVENTS_DELIVERY_WORKERS must be between 1 and %d, got %d", MaxEventsDeliveryWorkers, cfg.DeliveryWorkers,
+		))
 	}
 	if cfg.DeliveryRetentionDays <= 0 {
 		errs = append(errs, fmt.Errorf("EVENTS_DELIVERY_RETENTION_DAYS must be positive, got %d", cfg.DeliveryRetentionDays))

@@ -35,6 +35,16 @@ In `events/catalog.go`, add a `Type` to `types` in the right scope section, next
 - `Category` groups types in the console picker — reuse an existing one if it fits.
 - `Description` is user-facing: one short sentence, past tense. If the event can still fail afterwards (async rollout) or isn't tied to an environment, say so (see `agent.deployed`, `agent.build_triggered`).
 
+Then define what the event's `data` carries, in `dataFields` (`events/data.go`), and add the type to the table under "Event data" in `docs/events.md`:
+
+```go
+"widget.created": {"id", "name", "version", "status", "owner.name"},
+```
+
+- Only these fields reach subscribers; anything else in the response is dropped. Pick identifiers, names, version, status and a short summary, not the resource's settings. Use `nil` for a type with no data.
+- Fields may be added later but not removed or renamed: subscribers depend on them.
+- Tests fail when a type has no entry, a field is not in the API response, or the docs table differs.
+
 ## Step 3a — route events (the common case)
 
 Map the route's **exact registrar pattern** to the type in `routeEvents`:
@@ -43,7 +53,7 @@ Map the route's **exact registrar pattern** to the type in `routeEvents`:
 "POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/widgets": {Type: "widget.created"},
 ```
 
-`middleware.WithEvents` then publishes it automatically after a 2xx response, with the actor, org, project, agent and the response body as `data`. Only a JSON **object** body of at most 256 KiB is copied (after redaction); arrays and larger bodies are dropped. Use `events.AddData` for any field subscribers must receive regardless.
+`middleware.WithEvents` then publishes it automatically after a 2xx response, with the actor, org, project, agent and the type's defined fields of the response body as `data`. Only a JSON **object** body of at most 256 KiB is copied (after redaction); arrays and larger bodies are dropped. Use `events.AddData` for any field subscribers must receive regardless.
 
 - **`OmitData: true`** if the response contains any credential (API key, token, client secret, webhook secret, invite link). The body must never leave the platform in an event. When in doubt, omit.
 - **Environment:** agent events tied to an environment must carry it. It is read from the path (`{envID}`), the response fields `environment` / `environmentName` / `targetEnvironment`, or set explicitly in the controller/service. When the response is not captured (`OmitData` routes, bodies over 256 KiB, non-object bodies) and neither the path nor `?environment=` carries it, you **must** call:
@@ -52,7 +62,7 @@ Map the route's **exact registrar pattern** to the type in `routeEvents`:
   ```
   Set `EnvironmentQuery: true` if the route takes `?environment=`.
   Add a test that the event reaches a subscription filtered to that environment.
-- Extra data when the body is omitted or lacks it: `events.AddData(ctx, "name", resp.KeyID)` (never secrets).
+- Extra data when the body is omitted or lacks it: `events.AddData(ctx, "name", resp.KeyID)` (never secrets). The field must be in `dataFields`.
 - Several routes may share a type (`agent.configuration_updated`).
 
 Then:
@@ -74,7 +84,7 @@ Add a `Type…` constant next to `TypeMonitorRunSucceeded` in `catalog.go`, list
 e := events.New("evt_"+uuid.NewString(), events.TypeWidgetSynced, events.ScopeAgent,
     orgID, projectName, agentName, at)
 e.Environment = envName
-e.Data = payload            // no secrets
+e.Data = events.SelectData(events.TypeWidgetSynced, payload) // no secrets
 if err := s.publisher.Publish(ctx, e); err != nil { /* log; decide retry */ }
 ```
 
@@ -94,6 +104,7 @@ Follow `services/monitor_run_events.go` for a worked example. If the outcome mus
 
 - [ ] Name `<resource>.<past_verb>`, correct scope (create/delete → parent scope)
 - [ ] `types` entry with category + user-facing description
+- [ ] `dataFields` entry and a row in the `docs/events.md` table
 - [ ] `routeEvents` entry with exact pattern, or `Publisher.Publish` for non-route events
 - [ ] `OmitData` for any response carrying credentials
 - [ ] Environment carried for environment-bound agent events

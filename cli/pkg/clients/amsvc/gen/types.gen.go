@@ -6174,6 +6174,10 @@ type ModelConfigRequest struct {
 
 // MonitorAlertRequest defines model for MonitorAlertRequest.
 type MonitorAlertRequest struct {
+	// ConsecutiveBreaches How many scored runs in a row must breach a threshold before it
+	// alerts. Omitting it saves 1, which alerts on the first breach.
+	ConsecutiveBreaches *int32 `json:"consecutiveBreaches,omitempty"`
+
 	// DestinationIds Organization destinations available to this monitor's project.
 	DestinationIds []openapi_types.UUID `json:"destinationIds"`
 
@@ -6181,24 +6185,35 @@ type MonitorAlertRequest struct {
 	NotifyOnFailure bool `json:"notifyOnFailure"`
 
 	// NotifyOnSuccess Notify when a run completes.
-	NotifyOnSuccess bool                    `json:"notifyOnSuccess"`
-	Thresholds      []MonitorScoreThreshold `json:"thresholds"`
+	NotifyOnSuccess bool `json:"notifyOnSuccess"`
+
+	// ReminderIntervalMinutes About how often to alert again while a threshold stays breached,
+	// checked as each run is scored. Omitting it saves 0, which sends no
+	// reminders.
+	ReminderIntervalMinutes *int32                  `json:"reminderIntervalMinutes,omitempty"`
+	Thresholds              []MonitorScoreThreshold `json:"thresholds"`
 }
 
 // MonitorAlertResponse defines model for MonitorAlertResponse.
 type MonitorAlertResponse struct {
-	// Breached The thresholds the latest evaluated run breached.
+	// Breached The thresholds the latest evaluated run breached, including any that have not alerted yet.
 	Breached *[]MonitorScoreThreshold `json:"breached,omitempty"`
+
+	// ConsecutiveBreaches How many scored runs in a row must breach a threshold before it alerts.
+	ConsecutiveBreaches int32 `json:"consecutiveBreaches"`
 
 	// DestinationIds Organization destinations available to this monitor's project.
 	DestinationIds []openapi_types.UUID `json:"destinationIds"`
 
 	// Enabled Whether shared monitor alerting is enabled.
-	Enabled         bool                    `json:"enabled"`
-	NotifyOnFailure bool                    `json:"notifyOnFailure"`
-	NotifyOnSuccess bool                    `json:"notifyOnSuccess"`
-	Thresholds      []MonitorScoreThreshold `json:"thresholds"`
-	UpdatedAt       *time.Time              `json:"updatedAt,omitempty"`
+	Enabled         bool `json:"enabled"`
+	NotifyOnFailure bool `json:"notifyOnFailure"`
+	NotifyOnSuccess bool `json:"notifyOnSuccess"`
+
+	// ReminderIntervalMinutes About how often a continuing breach alerts again. 0 sends no reminders.
+	ReminderIntervalMinutes int32                   `json:"reminderIntervalMinutes"`
+	Thresholds              []MonitorScoreThreshold `json:"thresholds"`
+	UpdatedAt               *time.Time              `json:"updatedAt,omitempty"`
 }
 
 // MonitorEvaluator defines model for MonitorEvaluator.
@@ -6356,7 +6371,9 @@ type MonitorRunScoresResponse struct {
 }
 
 // MonitorScoreThreshold Sends an alert when a score of the monitor's runs crosses a
-// value, and again when it crosses back.
+// value, and again when it crosses back. The alert's
+// consecutiveBreaches and reminderIntervalMinutes decide how many
+// breaches it takes and whether a continuing breach repeats.
 type MonitorScoreThreshold struct {
 	// Aggregation Which of the run's aggregated scores to compare.
 	Aggregation MonitorScoreThresholdAggregation `json:"aggregation"`

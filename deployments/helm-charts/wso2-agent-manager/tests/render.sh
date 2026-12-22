@@ -562,6 +562,19 @@ assert_cm "NATS events can be enabled explicitly" EVENTS_MODE "nats" \
 assert_cm "quick-start embedded events remain enabled" EVENTS_MODE "embedded" \
   --set agentManagerService.config.events.mode=embedded \
   --set agentManagerService.autoscaling.enabled=false
+assert_cm "event delivery uses eight workers by default" EVENTS_DELIVERY_WORKERS "8"
+assert_cm "event delivery workers are configurable" EVENTS_DELIVERY_WORKERS "20" \
+  --set agentManagerService.config.events.deliveryWorkers=20
+for workers in 0 65; do
+  if rendered="$(helm template test-release "$CHART_DIR" \
+    --set agentManagerService.config.events.deliveryWorkers=$workers 2>&1)" ||
+    ! grep -q 'deliveryWorkers' <<<"$rendered"; then
+    printf 'FAIL - deliveryWorkers=%s is not refused by the schema\n' "$workers"
+    FAILURES=$((FAILURES + 1))
+  else
+    printf 'ok   - deliveryWorkers=%s is refused\n' "$workers"
+  fi
+done
 
 # Default installs must not deploy the optional messaging infrastructure.
 if rendered="$(helm template test-release "$CHART_DIR" 2>&1)"; then
@@ -575,6 +588,35 @@ else
   printf 'FAIL - default chart render: %s\n' "$rendered"
   FAILURES=$((FAILURES + 1))
 fi
+
+# NATS connections use TLS: the bundled server gets a generated certificate or
+# a supplied one, and the service trusts the authority that issued it.
+assert_nats() { # description, "has" or "lacks", pattern, helm args...
+  local description="$1" want="$2" pattern="$3" rendered got=lacks
+  shift 3
+  if ! rendered="$(helm template test-release "$CHART_DIR" \
+    --set agentManagerService.config.events.mode=nats "$@" 2>&1)"; then
+    printf 'FAIL - %s: %s\n' "$description" "$rendered"
+    FAILURES=$((FAILURES + 1))
+    return
+  fi
+  if grep -qE -- "$pattern" <<<"$rendered"; then got=has; fi
+  if [[ "$got" == "$want" ]]; then
+    printf 'ok   - %s\n' "$description"
+  else
+    printf 'FAIL - %s: the render %s %s\n' "$description" "$got" "$pattern"
+    FAILURES=$((FAILURES + 1))
+  fi
+}
+EXTERNAL_NATS=(--set agentManagerService.config.events.natsUrl=nats://existing:4222)
+assert_nats "the bundled NATS serves TLS" has '"--tls", "--tlscert=/etc/nats/tls/tls.crt"'
+assert_nats "the bundled NATS gets a generated certificate" has '^  name: amp-nats-tls$'
+assert_nats "the service trusts the bundled NATS's authority" has 'EVENTS_NATS_CA_FILE: "/etc/amp-nats/ca.crt"'
+assert_nats "a supplied certificate is used" has 'secretName: my-nats-tls$' --set nats.tls.existingSecret=my-nats-tls
+assert_nats "a supplied certificate replaces the generated one" lacks 'amp-nats-tls' --set nats.tls.existingSecret=my-nats-tls
+assert_nats "an existing NATS is checked against the system's authorities" has 'EVENTS_NATS_CA_FILE: ""' "${EXTERNAL_NATS[@]}"
+assert_nats "an existing NATS can have its own authority" has 'secretName: infra-ca$' "${EXTERNAL_NATS[@]}" \
+  --set agentManagerService.config.events.natsCA.existingSecret=infra-ca
 
 # --- shadow runner image -----------------------------------------------------
 # The scan command names the runner's own version on the public registry: a

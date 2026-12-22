@@ -46,6 +46,8 @@ import type {
 import { DeliveryStatusChip, DestinationName, timeAgo } from "./eventsUi";
 
 const PAGE_SIZE = 25;
+/** The service counts and pages no further than this. */
+const MAX_LISTED = 10000;
 
 function where(d: EventDeliveryResponse): string {
   const parts = [d.projectName, d.agentName].filter(Boolean).join(" / ");
@@ -407,7 +409,7 @@ export function DeliveryLogTab({
         sx={{ px: 2, py: 1 }}
       >
         <Typography variant="caption" color="text.secondary">
-          {`${offset + 1}–${Math.min(offset + PAGE_SIZE, total)} of ${total}`}
+          {`${offset + 1}–${Math.min(offset + PAGE_SIZE, total)} of ${total}${total >= MAX_LISTED ? "+" : ""}`}
         </Typography>
         <Button
           size="small"

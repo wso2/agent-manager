@@ -41,7 +41,7 @@ import (
 //			SaveAlertFunc: func(ctx context.Context, alert *models.MonitorAlert) error {
 //				panic("mock out the SaveAlert method")
 //			},
-//			UpdateAlertBreachedFunc: func(ctx context.Context, alertID uuid.UUID, breached []string, evaluatedAt time.Time) error {
+//			UpdateAlertBreachedFunc: func(ctx context.Context, alertID uuid.UUID, breached []string, state map[string]models.ThresholdBreach, evaluatedAt time.Time) error {
 //				panic("mock out the UpdateAlertBreached method")
 //			},
 //			WithAlertFunc: func(ctx context.Context, id uuid.UUID, evaluate func(w *models.MonitorAlert, txRepo repositories.MonitorAlertRepository) error) error {
@@ -76,7 +76,7 @@ type MonitorAlertRepositoryMock struct {
 	SaveAlertFunc func(ctx context.Context, alert *models.MonitorAlert) error
 
 	// UpdateAlertBreachedFunc mocks the UpdateAlertBreached method.
-	UpdateAlertBreachedFunc func(ctx context.Context, alertID uuid.UUID, breached []string, evaluatedAt time.Time) error
+	UpdateAlertBreachedFunc func(ctx context.Context, alertID uuid.UUID, breached []string, state map[string]models.ThresholdBreach, evaluatedAt time.Time) error
 
 	// WithAlertFunc mocks the WithAlert method.
 	WithAlertFunc func(ctx context.Context, id uuid.UUID, evaluate func(w *models.MonitorAlert, txRepo repositories.MonitorAlertRepository) error) error
@@ -146,6 +146,8 @@ type MonitorAlertRepositoryMock struct {
 			AlertID uuid.UUID
 			// Breached is the breached argument value.
 			Breached []string
+			// State is the state argument value.
+			State map[string]models.ThresholdBreach
 			// EvaluatedAt is the evaluatedAt argument value.
 			EvaluatedAt time.Time
 		}
@@ -435,7 +437,7 @@ func (mock *MonitorAlertRepositoryMock) SaveAlertCalls() []struct {
 }
 
 // UpdateAlertBreached calls UpdateAlertBreachedFunc.
-func (mock *MonitorAlertRepositoryMock) UpdateAlertBreached(ctx context.Context, alertID uuid.UUID, breached []string, evaluatedAt time.Time) error {
+func (mock *MonitorAlertRepositoryMock) UpdateAlertBreached(ctx context.Context, alertID uuid.UUID, breached []string, state map[string]models.ThresholdBreach, evaluatedAt time.Time) error {
 	if mock.UpdateAlertBreachedFunc == nil {
 		panic("MonitorAlertRepositoryMock.UpdateAlertBreachedFunc: method is nil but MonitorAlertRepository.UpdateAlertBreached was just called")
 	}
@@ -443,17 +445,19 @@ func (mock *MonitorAlertRepositoryMock) UpdateAlertBreached(ctx context.Context,
 		Ctx         context.Context
 		AlertID     uuid.UUID
 		Breached    []string
+		State       map[string]models.ThresholdBreach
 		EvaluatedAt time.Time
 	}{
 		Ctx:         ctx,
 		AlertID:     alertID,
 		Breached:    breached,
+		State:       state,
 		EvaluatedAt: evaluatedAt,
 	}
 	mock.lockUpdateAlertBreached.Lock()
 	mock.calls.UpdateAlertBreached = append(mock.calls.UpdateAlertBreached, callInfo)
 	mock.lockUpdateAlertBreached.Unlock()
-	return mock.UpdateAlertBreachedFunc(ctx, alertID, breached, evaluatedAt)
+	return mock.UpdateAlertBreachedFunc(ctx, alertID, breached, state, evaluatedAt)
 }
 
 // UpdateAlertBreachedCalls gets all the calls that were made to UpdateAlertBreached.
@@ -464,12 +468,14 @@ func (mock *MonitorAlertRepositoryMock) UpdateAlertBreachedCalls() []struct {
 	Ctx         context.Context
 	AlertID     uuid.UUID
 	Breached    []string
+	State       map[string]models.ThresholdBreach
 	EvaluatedAt time.Time
 } {
 	var calls []struct {
 		Ctx         context.Context
 		AlertID     uuid.UUID
 		Breached    []string
+		State       map[string]models.ThresholdBreach
 		EvaluatedAt time.Time
 	}
 	mock.lockUpdateAlertBreached.RLock()
