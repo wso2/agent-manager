@@ -521,14 +521,7 @@ export type MCPProxySubscriptionPlansTabProps = {
   /** Saves the proxy with these plans, and the endpoints when their policies changed. */
   onSave: (subscriptionPlans: string[], endpoints?: MCPProxyEndpoint[]) => Promise<unknown>;
   isSaving: boolean;
-  /** Offers to attach the policies the plans need; ATTACH_POLICIES_ENABLED when left out. */
-  attachPolicies?: boolean;
 };
-
-// Will enable attaching once attaching subscription-validation v2 together with other policies
-// works (see #2742). Until then, the attach popup and the missing-policies warning are hidden,
-// and the user attaches the policies on the endpoints.
-export const ATTACH_POLICIES_ENABLED = false;
 
 type AttachPrompt = { plan: string; policies: MCPProxyPolicy[] } | null;
 
@@ -541,7 +534,6 @@ export function MCPProxySubscriptionPlansTab({
   orgName,
   onSave,
   isSaving,
-  attachPolicies = ATTACH_POLICIES_ENABLED,
 }: MCPProxySubscriptionPlansTabProps) {
   const { canWrite } = useResourceAccess("mcp_proxy");
   const canReadPlans = useFeatureAccess("subscription_plan_read");
@@ -633,7 +625,7 @@ export function MCPProxySubscriptionPlansTab({
       requiredPolicies(plansOf([option.id])),
       endpoints,
     );
-    if (attachPolicies && needed.length > 0) {
+    if (needed.length > 0) {
       setPrompt({ plan: option.displayName, policies: needed });
     }
   };
@@ -711,14 +703,14 @@ export function MCPProxySubscriptionPlansTab({
         />
       )}
 
-      {attachPolicies && data && !known && (
+      {data && !known && (
         <Alert severity="warning">
           Some selected plans couldn&apos;t be loaded, so the policies they need are unknown. Reload
           the plans before attaching policies.
         </Alert>
       )}
       {/* Hidden while the attach dialog is open; shown once it is skipped. */}
-      {attachPolicies && missing.length > 0 && prompt === null && (
+      {missing.length > 0 && prompt === null && (
         <Alert
           severity="warning"
           action={
