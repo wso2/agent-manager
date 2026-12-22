@@ -27,7 +27,11 @@ type MonitorAlertResponse struct {
 	NotifyOnFailure bool                    `json:"notifyOnFailure"`
 	NotifyOnSuccess bool                    `json:"notifyOnSuccess"`
 	Thresholds      []MonitorScoreThreshold `json:"thresholds"`
-	// The thresholds the latest evaluated run breached.
+	// How many scored runs in a row must breach a threshold before it alerts.
+	ConsecutiveBreaches int32 `json:"consecutiveBreaches"`
+	// About how often a continuing breach alerts again. 0 sends no reminders.
+	ReminderIntervalMinutes int32 `json:"reminderIntervalMinutes"`
+	// The thresholds the latest evaluated run breached, including any that have not alerted yet.
 	Breached  []MonitorScoreThreshold `json:"breached,omitempty"`
 	UpdatedAt *time.Time              `json:"updatedAt,omitempty"`
 }
@@ -36,13 +40,15 @@ type MonitorAlertResponse struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewMonitorAlertResponse(destinationIds []string, enabled bool, notifyOnFailure bool, notifyOnSuccess bool, thresholds []MonitorScoreThreshold) *MonitorAlertResponse {
+func NewMonitorAlertResponse(destinationIds []string, enabled bool, notifyOnFailure bool, notifyOnSuccess bool, thresholds []MonitorScoreThreshold, consecutiveBreaches int32, reminderIntervalMinutes int32) *MonitorAlertResponse {
 	this := MonitorAlertResponse{}
 	this.DestinationIds = destinationIds
 	this.Enabled = enabled
 	this.NotifyOnFailure = notifyOnFailure
 	this.NotifyOnSuccess = notifyOnSuccess
 	this.Thresholds = thresholds
+	this.ConsecutiveBreaches = consecutiveBreaches
+	this.ReminderIntervalMinutes = reminderIntervalMinutes
 	return &this
 }
 
@@ -174,6 +180,54 @@ func (o *MonitorAlertResponse) SetThresholds(v []MonitorScoreThreshold) {
 	o.Thresholds = v
 }
 
+// GetConsecutiveBreaches returns the ConsecutiveBreaches field value
+func (o *MonitorAlertResponse) GetConsecutiveBreaches() int32 {
+	if o == nil {
+		var ret int32
+		return ret
+	}
+
+	return o.ConsecutiveBreaches
+}
+
+// GetConsecutiveBreachesOk returns a tuple with the ConsecutiveBreaches field value
+// and a boolean to check if the value has been set.
+func (o *MonitorAlertResponse) GetConsecutiveBreachesOk() (*int32, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.ConsecutiveBreaches, true
+}
+
+// SetConsecutiveBreaches sets field value
+func (o *MonitorAlertResponse) SetConsecutiveBreaches(v int32) {
+	o.ConsecutiveBreaches = v
+}
+
+// GetReminderIntervalMinutes returns the ReminderIntervalMinutes field value
+func (o *MonitorAlertResponse) GetReminderIntervalMinutes() int32 {
+	if o == nil {
+		var ret int32
+		return ret
+	}
+
+	return o.ReminderIntervalMinutes
+}
+
+// GetReminderIntervalMinutesOk returns a tuple with the ReminderIntervalMinutes field value
+// and a boolean to check if the value has been set.
+func (o *MonitorAlertResponse) GetReminderIntervalMinutesOk() (*int32, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.ReminderIntervalMinutes, true
+}
+
+// SetReminderIntervalMinutes sets field value
+func (o *MonitorAlertResponse) SetReminderIntervalMinutes(v int32) {
+	o.ReminderIntervalMinutes = v
+}
+
 // GetBreached returns the Breached field value if set, zero value otherwise.
 func (o *MonitorAlertResponse) GetBreached() []MonitorScoreThreshold {
 	if o == nil || IsNil(o.Breached) {
@@ -253,6 +307,8 @@ func (o MonitorAlertResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["notifyOnFailure"] = o.NotifyOnFailure
 	toSerialize["notifyOnSuccess"] = o.NotifyOnSuccess
 	toSerialize["thresholds"] = o.Thresholds
+	toSerialize["consecutiveBreaches"] = o.ConsecutiveBreaches
+	toSerialize["reminderIntervalMinutes"] = o.ReminderIntervalMinutes
 	if !IsNil(o.Breached) {
 		toSerialize["breached"] = o.Breached
 	}

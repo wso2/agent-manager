@@ -136,10 +136,17 @@ Rollback leaves the additive table and column in place, preserving pending work 
 
 Score threshold alerts compare an evaluator's mean score (0 to 1) with the configured threshold. Evaluation jobs ensure the mean aggregation is published alongside any evaluator-specific aggregations. Runs with no usable scores leave the monitor's previous breach state unchanged.
 
+A breach alerts once and stays quiet until the score recovers, unless these settings say otherwise. They apply to every threshold of the monitor, and each threshold is tracked on its own:
+
+- `consecutiveBreaches` (1 to 100, default 1) is how many scored runs in a row must breach a threshold before it alerts. A breach that ends sooner sends nothing, not even a recovery.
+- `reminderIntervalMinutes` (0 to 10080, default 0 for off) alerts again while the breach continues, as `monitor.alert.score_still_breached`. Reminders are checked when a run is scored, so they are never more frequent than the monitor's runs. A run up to a tenth of the interval early still counts, because run times vary.
+
+`breached` in the API lists what the latest scored run breached, including thresholds still waiting for enough breaches in a row.
+
 Subscription event-type and environment edits are rechecked before every pending delivery attempt. Database failures before a send do not consume the destination's send-attempt budget or advance its backoff.
 
 Monitor alert settings are shared by everyone managing a monitor. Configure them in the monitor's Alerting panel, selecting one or more organization destinations available to that agent. Editing requires `amp:monitor:update`; reading requires `amp:monitor:read`. The API is `GET`, `PUT`, and `DELETE .../monitors/{monitorName}/alerting`. There is no personal watch or console inbox API.
 
-Each failure, completion, threshold breach, or recovery is sent to the selected destinations. Threshold state and delivery jobs commit together; bus retries reload those jobs after a crash. Before sending, the dispatcher rechecks that the alert still exists, still selects that destination, and the destination is still available to the agent. Delivery history remains under organization Events.
+Each failure, completion, threshold breach, reminder, or recovery is sent to the selected destinations. Threshold state and delivery jobs commit together; bus retries reload those jobs after a crash. Before sending, the dispatcher rechecks that the alert still exists, still selects that destination, and the destination is still available to the agent. Delivery history remains under organization Events.
 
-Migration 059 adds shared monitor alerts and durable alert payloads. No personal watch or console inbox tables are created. Select organization destinations explicitly when enabling monitor alerting.
+Migration 059 adds shared monitor alerts and durable alert payloads. No personal watch or console inbox tables are created. Select organization destinations explicitly when enabling monitor alerting. Migration 061 adds the two settings above and the state behind them; existing alerts keep alerting once on the first breach.

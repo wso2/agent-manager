@@ -129,7 +129,7 @@ func (n *monitorAlertProcessor) handleEvent(ctx context.Context, msg events.Mess
 				return err
 			}
 			if outcome.Evaluated {
-				return txRepo.UpdateAlertBreached(ctx, current.ID, outcome.Breached, run.Time)
+				return txRepo.UpdateAlertBreached(ctx, current.ID, outcome.Breached, outcome.State, run.Time)
 			}
 			return nil
 		})

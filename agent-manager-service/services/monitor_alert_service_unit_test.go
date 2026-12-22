@@ -209,3 +209,42 @@ func TestMonitorAlertService_DeleteSharedSettings(t *testing.T) {
 	require.NoError(t, svc.DeleteAlert(context.Background(), testMonitorRef))
 	assert.True(t, called)
 }
+
+func TestMonitorAlertService_SaveAlertBreachSettings(t *testing.T) {
+	number := func(n int32) *int32 { return &n }
+	tests := []struct {
+		name                          string
+		consecutive, reminder         *int32
+		wantConsecutive, wantReminder int
+		wantErr                       bool
+	}{
+		{name: "defaults when omitted", wantConsecutive: 1},
+		{name: "smallest", consecutive: number(1), reminder: number(0), wantConsecutive: 1},
+		{name: "largest", consecutive: number(100), reminder: number(10080), wantConsecutive: 100, wantReminder: 10080},
+		{name: "no breaches", consecutive: number(0), wantErr: true},
+		{name: "too many breaches", consecutive: number(101), wantErr: true},
+		{name: "negative reminder", reminder: number(-1), wantErr: true},
+		{name: "reminder over 7 days", reminder: number(10081), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &repomocks.MonitorAlertRepositoryMock{SaveAlertFunc: func(context.Context, *models.MonitorAlert) error { return nil }}
+			eventRepo := &repomocks.EventRepositoryMock{GetDestinationFunc: func(context.Context, string, uuid.UUID) (*models.EventDestination, error) {
+				return &models.EventDestination{OUID: "ou-1", Availability: models.DestinationAvailableAll}, nil
+			}}
+			svc := NewMonitorAlertService(repo, monitorRepoWith(testMonitor(), nil), eventRepo)
+			saved, err := svc.SaveAlert(context.Background(), testMonitorRef, MonitorAlertSettings{
+				NotifyOnFailure: true, DestinationIDs: []string{uuid.NewString()},
+				ConsecutiveBreaches: tt.consecutive, ReminderIntervalMinutes: tt.reminder,
+			})
+			if tt.wantErr {
+				assert.ErrorIs(t, err, utils.ErrInvalidInput)
+				assert.Empty(t, repo.SaveAlertCalls())
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantConsecutive, saved.ConsecutiveBreaches)
+			assert.Equal(t, tt.wantReminder, saved.ReminderIntervalMinutes)
+		})
+	}
+}

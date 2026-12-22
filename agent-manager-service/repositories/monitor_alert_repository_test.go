@@ -72,7 +72,7 @@ func TestMonitorAlertWithAlertRollsBackAllWrites(t *testing.T) {
 		}}, event); err != nil {
 			return err
 		}
-		if err := tx.UpdateAlertBreached(ctx, w.ID, []string{w.Thresholds[0].Key()}, time.Now()); err != nil {
+		if err := tx.UpdateAlertBreached(ctx, w.ID, []string{w.Thresholds[0].Key()}, nil, time.Now()); err != nil {
 			return err
 		}
 		return failure
@@ -102,7 +102,7 @@ func TestMonitorAlertWithAlertSerializesEvaluations(t *testing.T) {
 			case <-ctx.Done():
 				return ctx.Err()
 			}
-			return tx.UpdateAlertBreached(ctx, w.ID, []string{w.Thresholds[0].Key()}, time.Now())
+			return tx.UpdateAlertBreached(ctx, w.ID, []string{w.Thresholds[0].Key()}, nil, time.Now())
 		})
 	}()
 	select {
@@ -138,7 +138,7 @@ func TestMonitorAlertSaveAlertUsesCurrentBreaches(t *testing.T) {
 	repo, alert := monitorAlertFixture(t)
 	ctx := context.Background()
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	require.NoError(t, repo.UpdateAlertBreached(ctx, alert.ID, []string{alert.Thresholds[0].Key(), "removed-threshold"}, at))
+	require.NoError(t, repo.UpdateAlertBreached(ctx, alert.ID, []string{alert.Thresholds[0].Key(), "removed-threshold"}, nil, at))
 	// The caller read before the evaluation and sends an empty state. Only
 	// settings are accepted; evaluation state comes from the locked row.
 	alert.NotifyOnSuccess = true
@@ -248,7 +248,7 @@ func TestMonitorAlertMissingDestinationDoesNotBlockOtherDeliveries(t *testing.T)
 		if err := tx.QueueAlerts(ctx, current, []models.Notification{{Kind: models.NotificationScoreBreached, Title: "breached"}}, event); err != nil {
 			return err
 		}
-		return tx.UpdateAlertBreached(ctx, current.ID, []string{current.Thresholds[0].Key()}, event.Time)
+		return tx.UpdateAlertBreached(ctx, current.ID, []string{current.Thresholds[0].Key()}, nil, event.Time)
 	}))
 	deliveries, err := repo.AlertDeliveries(ctx, event.ID)
 	require.NoError(t, err)
@@ -268,7 +268,7 @@ func TestMonitorAlertKeepThresholdsForRemovedEvaluators(t *testing.T) {
 	alert.Thresholds = append(alert.Thresholds, latency)
 	require.NoError(t, repo.SaveAlert(ctx, alert))
 	quality := alert.Thresholds[0]
-	require.NoError(t, repo.UpdateAlertBreached(ctx, alert.ID, []string{quality.Key(), latency.Key()}, time.Now()))
+	require.NoError(t, repo.UpdateAlertBreached(ctx, alert.ID, []string{quality.Key(), latency.Key()}, nil, time.Now()))
 
 	require.NoError(t, repo.KeepThresholdsFor(ctx, alert.MonitorID, []string{"latency"}))
 	current, err := repo.GetAlert(ctx, alert.MonitorID)
@@ -283,4 +283,58 @@ func TestMonitorAlertKeepThresholdsForRemovedEvaluators(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, unchanged.UpdatedAt.Equal(current.UpdatedAt))
 	require.NoError(t, repo.KeepThresholdsFor(ctx, uuid.New(), nil))
+}
+
+// The state of a breach commits with it and survives a save, but goes with a
+// threshold the save or an evaluator change removes.
+func TestMonitorAlertKeepsBreachState(t *testing.T) {
+	repo, alert := monitorAlertFixture(t)
+	ctx := context.Background()
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	quality := alert.Thresholds[0]
+	latency := models.ScoreThreshold{Evaluator: "latency", Aggregation: "mean", Operator: "above", Value: 0.9}
+	alert.Thresholds = []models.ScoreThreshold{quality, latency}
+	alert.ConsecutiveBreaches, alert.ReminderIntervalMinutes = 3, 60
+	require.NoError(t, repo.SaveAlert(ctx, alert))
+	require.NoError(t, repo.UpdateAlertBreached(ctx, alert.ID, []string{quality.Key(), latency.Key()}, map[string]models.ThresholdBreach{
+		quality.Key(): {Runs: 2},
+		latency.Key(): {Runs: 5, AlertedAt: &at},
+	}, at))
+
+	alert.ConsecutiveBreaches, alert.ReminderIntervalMinutes = 4, 0
+	require.NoError(t, repo.SaveAlert(ctx, alert))
+	stored, err := repo.GetAlert(ctx, alert.MonitorID)
+	require.NoError(t, err)
+	assert.Equal(t, 4, stored.ConsecutiveBreaches)
+	assert.Equal(t, 0, stored.ReminderIntervalMinutes)
+	assert.Equal(t, models.ThresholdBreach{Runs: 2}, stored.BreachState[quality.Key()])
+	require.NotNil(t, stored.BreachState[latency.Key()].AlertedAt)
+	assert.True(t, at.Equal(*stored.BreachState[latency.Key()].AlertedAt))
+
+	require.NoError(t, repo.KeepThresholdsFor(ctx, alert.MonitorID, []string{"quality"}))
+	stored, err = repo.GetAlert(ctx, alert.MonitorID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{quality.Key()}, stored.Breached)
+	assert.Equal(t, map[string]models.ThresholdBreach{quality.Key(): {Runs: 2}}, stored.BreachState)
+
+	// An older run cannot replace the state.
+	require.NoError(t, repo.UpdateAlertBreached(ctx, alert.ID, []string{}, map[string]models.ThresholdBreach{}, at.Add(-time.Minute)))
+	stored, err = repo.GetAlert(ctx, alert.MonitorID)
+	require.NoError(t, err)
+	assert.Equal(t, 2, stored.BreachState[quality.Key()].Runs)
+}
+
+// Alerts saved before the settings existed alert on the first breach and send
+// no reminders.
+func TestMonitorAlertColumnDefaults(t *testing.T) {
+	repo, alert := monitorAlertFixture(t)
+	ctx := context.Background()
+	require.NoError(t, repo.DeleteAlert(ctx, alert.MonitorID))
+	require.NoError(t, db.GetDB().Exec(`INSERT INTO monitor_alerts (ou_id, monitor_id, destination_ids, notify_on_failure, notify_on_success)
+		VALUES (?, ?, '[]', true, false)`, alert.OUID, alert.MonitorID).Error)
+	stored, err := repo.GetAlert(ctx, alert.MonitorID)
+	require.NoError(t, err)
+	assert.Equal(t, models.DefaultConsecutiveBreaches, stored.ConsecutiveBreaches)
+	assert.Zero(t, stored.ReminderIntervalMinutes)
+	assert.Empty(t, stored.BreachState)
 }

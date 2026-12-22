@@ -25720,7 +25720,9 @@ components:
       type: object
       description: |
         Sends an alert when a score of the monitor's runs crosses a
-        value, and again when it crosses back.
+        value, and again when it crosses back. The alert's
+        consecutiveBreaches and reminderIntervalMinutes decide how many
+        breaches it takes and whether a continuing breach repeats.
       required: [evaluator, aggregation, operator, value]
       properties:
         evaluator:
@@ -25764,10 +25766,29 @@ components:
           maxItems: 20
           items:
             $ref: "#/components/schemas/MonitorScoreThreshold"
+        consecutiveBreaches:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+          default: 1
+          description: |
+            How many scored runs in a row must breach a threshold before it
+            alerts. Omitting it saves 1, which alerts on the first breach.
+        reminderIntervalMinutes:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 10080
+          default: 0
+          description: |
+            About how often to alert again while a threshold stays breached,
+            checked as each run is scored. Omitting it saves 0, which sends no
+            reminders.
 
     MonitorAlertResponse:
       type: object
-      required: [enabled, destinationIds, notifyOnFailure, notifyOnSuccess, thresholds]
+      required: [enabled, destinationIds, notifyOnFailure, notifyOnSuccess, thresholds, consecutiveBreaches, reminderIntervalMinutes]
       properties:
         destinationIds:
           type: array
@@ -25788,10 +25809,18 @@ components:
           maxItems: 1000
           items:
             $ref: "#/components/schemas/MonitorScoreThreshold"
+        consecutiveBreaches:
+          type: integer
+          format: int32
+          description: How many scored runs in a row must breach a threshold before it alerts.
+        reminderIntervalMinutes:
+          type: integer
+          format: int32
+          description: About how often a continuing breach alerts again. 0 sends no reminders.
         breached:
           type: array
           maxItems: 1000
-          description: The thresholds the latest evaluated run breached.
+          description: The thresholds the latest evaluated run breached, including any that have not alerted yet.
           items:
             $ref: "#/components/schemas/MonitorScoreThreshold"
         updatedAt:
