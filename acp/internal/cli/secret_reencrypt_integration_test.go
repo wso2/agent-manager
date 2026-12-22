@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -71,6 +72,40 @@ func testSecretReencryptCommand(t *testing.T, provider string) {
 	require.NoError(t, store.Write(context.Background(), gdb, uuid.NewString(), "test", uuid.New(), id, []byte("credential")))
 
 	var out bytes.Buffer
-	require.NoError(t, reencryptSecrets(&out))
+	require.NoError(t, secretCmd([]string{"reencrypt"}, &out))
 	assert.Equal(t, "reencrypted 1 local secrets\n", out.String())
+
+	// A secret no configured key opens fails the command, so an operator keeps the previous key.
+	require.NoError(t, gdb.Exec("UPDATE secrets SET key_id = 'lost' WHERE id = ?", id).Error)
+	out.Reset()
+	err = secretCmd([]string{"reencrypt"}, &out)
+	require.ErrorIs(t, err, repositories.ErrSecretUnreadable)
+	require.ErrorContains(t, err, "reencrypted 0 local secrets, but not all")
+	require.ErrorContains(t, err, id.String())
+	assert.Empty(t, out.String())
+}
+
+func TestSecretReencryptCommandReportsBadSettings(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	key := hex.EncodeToString(bytes.Repeat([]byte{1}, vault.KeySize))
+	for name, tc := range map[string]struct{ env, value, want string }{
+		"current key":  {"ENCRYPTION_KEY", "not-hex", "failed to decode ENCRYPTION_KEY:"},
+		"previous key": {"ENCRYPTION_KEY_PREVIOUS", "abcd", "ENCRYPTION_KEY_PREVIOUS must decode to exactly"},
+		"database":     {"DB_PATH", filepath.Join(file, "secrets.db"), "open database:"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("DB_DRIVER", "sqlite")
+			t.Setenv("DB_PATH", filepath.Join(t.TempDir(), "secrets.db"))
+			t.Setenv("SECRET_VAULT_PROVIDER", "local")
+			t.Setenv("ENCRYPTION_KEY", key)
+			t.Setenv("ENCRYPTION_KEY_PREVIOUS", "")
+			t.Setenv(tc.env, tc.value)
+			require.NoError(t, config.Load(""))
+
+			var out bytes.Buffer
+			require.ErrorContains(t, secretCmd([]string{"reencrypt"}, &out), tc.want)
+			assert.Empty(t, out.String())
+		})
+	}
 }

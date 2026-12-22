@@ -21,7 +21,9 @@ package repositories
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -142,4 +144,63 @@ func TestReencryptLocalReportsEveryUnreadableSecretAndReencryptsTheRest(t *testi
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, []byte("credential"), value)
+}
+
+func TestReencryptLocalSkipsASecretPromotedMeanwhile(t *testing.T) {
+	gdb, store, ids := reencryptFixture(t)
+	promoted := false
+	// The first query lists the ids: move one of them to an external vault right after it.
+	require.NoError(t, gdb.Callback().Query().After("gorm:query").Register("test:promote", func(db *gorm.DB) {
+		if !promoted {
+			promoted = true
+			require.NoError(t, db.Session(&gorm.Session{NewDB: true}).Exec("UPDATE secrets SET provider = 'openbao', ciphertext = 'external' WHERE id = ?", ids[1]).Error)
+		}
+	}))
+
+	result, err := store.ReencryptLocal(t.Context(), gdb)
+	require.NoError(t, err)
+	require.Equal(t, ReencryptResult{Reencrypted: 2, Skipped: 1}, result)
+	var row models.Secret
+	require.NoError(t, gdb.First(&row, "id = ?", ids[1]).Error)
+	require.Equal(t, "external", string(row.Ciphertext))
+}
+
+func TestReencryptLocalStopsAtADatabaseError(t *testing.T) {
+	for name, tc := range map[string]struct {
+		breakDB func(t *testing.T, gdb *gorm.DB)
+		want    string
+	}{
+		"list": {func(t *testing.T, gdb *gorm.DB) {
+			t.Helper()
+			require.NoError(t, gdb.Migrator().DropTable(&models.Secret{}))
+		}, "list local secrets: "},
+		"lock": {func(t *testing.T, gdb *gorm.DB) {
+			t.Helper()
+			require.NoError(t, gdb.Exec("CREATE TRIGGER fail BEFORE UPDATE OF version ON secrets BEGIN SELECT RAISE(ABORT, 'broken'); END").Error)
+		}, "lock secret "},
+		"read": {func(t *testing.T, gdb *gorm.DB) {
+			t.Helper()
+			queries := 0
+			require.NoError(t, gdb.Callback().Query().Before("gorm:query").Register("test:fail", func(db *gorm.DB) {
+				if queries++; queries > 1 { // the first query lists the ids
+					_ = db.AddError(errors.New("broken"))
+				}
+			}))
+		}, "read secret "},
+		"save": {func(t *testing.T, gdb *gorm.DB) {
+			t.Helper()
+			require.NoError(t, gdb.Exec("CREATE TRIGGER fail BEFORE UPDATE OF ciphertext ON secrets BEGIN SELECT RAISE(ABORT, 'broken'); END").Error)
+		}, "save secret "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gdb, store, _ := reencryptFixture(t)
+			tc.breakDB(t, gdb)
+
+			result, err := store.ReencryptLocal(t.Context(), gdb)
+			require.ErrorContains(t, err, tc.want)
+			// Every row would fail, so one mention means the run stopped at the first.
+			require.Equal(t, 1, strings.Count(err.Error(), tc.want))
+			require.Equal(t, ReencryptResult{}, result)
+		})
+	}
 }

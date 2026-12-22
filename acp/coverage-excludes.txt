@@ -5,8 +5,6 @@
 mocks?/
 /repomocks/
 ^wiring/
-^internal/cli/cli.go$
-^repositories/secret_reencrypt.go$
 ^tests/
 ^cmd/
 /schema/cmd/
