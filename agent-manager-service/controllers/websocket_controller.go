@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -47,6 +47,7 @@ type websocketController struct {
 	hub            eventhub.EventHub
 	gatewayService *services.PlatformGatewayService
 	ackHandler     *services.DeploymentAckHandler
+	applications   *services.AIApplicationService
 	upgrader       websocket.Upgrader
 
 	// Rate limiting: track connection attempts per gateway ID
@@ -72,6 +73,7 @@ func NewWebSocketController(
 	hub eventhub.EventHub,
 	gatewayService *services.PlatformGatewayService,
 	ackHandler *services.DeploymentAckHandler,
+	applications *services.AIApplicationService,
 	rateLimitCount int,
 ) WebSocketController {
 	ctrl := &websocketController{
@@ -79,6 +81,7 @@ func NewWebSocketController(
 		hub:            hub,
 		gatewayService: gatewayService,
 		ackHandler:     ackHandler,
+		applications:   applications,
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool {
 				// TODO: Implement proper origin checking in production
@@ -249,6 +252,14 @@ func (c *websocketController) Connect(w http.ResponseWriter, r *http.Request) {
 		activatedAt = time.Time{}
 	}
 
+	// Runs beside the read loop: pongs are only handled while reading, so waiting here for a slow
+	// OpenChoreo would time out the heartbeat of a healthy gateway. Closing the connection cancels it.
+	if c.applications != nil {
+		pushCtx, cancelPush := context.WithTimeout(ctx, applicationPushTimeout)
+		defer cancelPush()
+		go c.pushApplications(pushCtx, ouID, gatewayID)
+	}
+
 	// Start reading messages (blocks until connection closes)
 	// This keeps the handler goroutine alive to maintain the connection
 	c.readLoop(connection)
@@ -282,6 +293,26 @@ func (c *websocketController) Connect(w http.ResponseWriter, r *http.Request) {
 			"gatewayID", gatewayID, "gatewayName", gatewayName,
 			"ouID", ouID, "connectionID", connection.ConnectionID)
 	}
+}
+
+// applicationPushTimeout bounds sending the AI application key links to a gateway that connected.
+const applicationPushTimeout = time.Minute
+
+// pushApplications sends a connected gateway the key links of the org's AI applications. A failure
+// is only logged, because the connection is still good without them.
+func (c *websocketController) pushApplications(ctx context.Context, ouID, gatewayID string) {
+	log := logger.GetLogger(ctx)
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error("Panic while pushing AI application key links", "gatewayID", gatewayID, "ouID", ouID, "panic", r)
+		}
+	}()
+	err := c.applications.PushToGateway(ctx, ouID, gatewayID)
+	if err == nil || errors.Is(ctx.Err(), context.Canceled) {
+		return // Canceled means the connection closed; the gateway gets the links when it reconnects.
+	}
+	log.Error("Failed to push AI application key links; per-agent rate limits may be shared until the next reconnect",
+		"gatewayID", gatewayID, "ouID", ouID, "error", err)
 }
 
 // gatewayDisconnectWriteTimeout bounds the status write made after a gateway's connection closes.

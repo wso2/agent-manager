@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -838,6 +838,68 @@ func TestEnsureMCPMappingCredentials_RecordsTheKeyItMints(t *testing.T) {
 		require.ErrorIs(t, err, audit.ErrRecorderUnavailable)
 		assert.Empty(t, keyRepo.UpsertCalls(), "no key may be stored without its record")
 	})
+}
+
+// A failure after the AI application was created must not leave it behind, even when the request was
+// cancelled, and must not remove one that other configurations use.
+func TestEnsureMCPMappingCredentials_RemovesOnlyAnUnusedApplicationItCreated(t *testing.T) {
+	tests := []struct {
+		name                          string
+		created, usedByOthers, noEnv  bool
+		cancelRequest, wantAppRemoved bool
+	}{
+		{name: "created, binding fails", created: true, noEnv: true, wantAppRemoved: true},
+		{name: "created, secret creation fails", created: true, wantAppRemoved: true},
+		{name: "created, request cancelled", created: true, cancelRequest: true, wantAppRemoved: true},
+		{name: "created, then used by another configuration", created: true, usedByOthers: true},
+		{name: "already existed, binding fails", noEnv: true},
+		{name: "already existed, secret creation fails"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, keyRepo, config, mapping := mcpKeyAuditEnsureFixture(t)
+			keyRepo.ListByAgentEnvironmentFunc = func(ctx context.Context, _, _, _ string, _ uuid.UUID) ([]models.StoredAPIKey, error) {
+				if tc.usedByOthers {
+					return []models.StoredAPIKey{{UUID: uuid.New()}}, ctx.Err()
+				}
+				return []models.StoredAPIKey{}, ctx.Err()
+			}
+			removed := false
+			apps := &repomocks.AIApplicationRepositoryMock{
+				CreateFunc: func(context.Context, *gorm.DB, *models.AIApplication) (bool, error) { return tc.created, nil },
+				GetByAgentEnvFunc: func(ctx context.Context, _, _, _, _ string) (*models.AIApplication, error) {
+					return &models.AIApplication{UUID: uuid.New()}, ctx.Err()
+				},
+				DeleteByAgentEnvFunc: func(ctx context.Context, _ *gorm.DB, _, _, _, _ string) error {
+					removed = ctx.Err() == nil
+					return ctx.Err()
+				},
+			}
+			gateways := &repomocks.GatewayRepositoryMock{
+				GetByOrganizationIDFunc: func(context.Context, string) ([]*models.Gateway, error) { return []*models.Gateway{}, nil },
+			}
+			envs := map[string]uuid.UUID{"dev": mapping.EnvironmentUUID}
+			if tc.noEnv {
+				envs = nil
+			}
+			svc.aiApplicationService = NewAIApplicationService(apps, keyRepo, gateways, nil, environments(envs), discardLogger())
+			ctx, cancel := context.WithCancel(auditableCtx(t))
+			defer cancel()
+			svc.secretClient = &clientmocks.SecretManagementClientMock{
+				CreateSecretFunc: func(context.Context, secretmanagersvc.SecretLocation, map[string]string) (string, error) {
+					if tc.cancelRequest {
+						cancel()
+					}
+					return "", errors.New("secret store unavailable")
+				},
+			}
+
+			_, err := svc.ensureMCPMappingCredentials(ctx, config, mapping, "dev", config.OUID)
+
+			require.Error(t, err)
+			assert.Equal(t, tc.wantAppRemoved, removed)
+		})
+	}
 }
 
 // Deleting a config, or unbinding it from an environment, revokes every key stored for

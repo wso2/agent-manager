@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -229,7 +229,7 @@ type rollbackResource struct {
 // key binding that an earlier, now-rolled-back environment already changed.
 type pendingAppBinding struct {
 	ouID, projectName, agentID, envName string
-	appHandle, appName, apiKeyUUID      string
+	appHandle, appName                  string
 }
 
 // flushPendingAppBindings executes deferred EnsureAndBind calls once every
@@ -242,11 +242,9 @@ func (s *agentConfigurationService) flushPendingAppBindings(
 ) error {
 	for _, p := range pending {
 		_, created, err := s.aiApplicationService.EnsureAndBind(
-			ctx, p.ouID, p.projectName, p.agentID, p.envName, p.appHandle, p.appName, p.apiKeyUUID,
+			ctx, p.ouID, p.projectName, p.agentID, p.envName, p.appHandle, p.appName,
 		)
-		if err != nil {
-			return fmt.Errorf("failed to bind API key for environment %s: %w", p.envName, err)
-		}
+		// Checked before err: a failed bind can still have created the application.
 		if created {
 			*rollbackResources = append(*rollbackResources, rollbackResource{
 				createdNewApp:  true,
@@ -254,6 +252,9 @@ func (s *agentConfigurationService) flushPendingAppBindings(
 				appProjectName: p.projectName,
 				appEnvName:     p.envName,
 			})
+		}
+		if err != nil {
+			return fmt.Errorf("failed to bind API keys for environment %s: %w", p.envName, err)
 		}
 	}
 	return nil
@@ -1602,9 +1603,8 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 		agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, env.Name)
 		pendingAppBindings = append(pendingAppBindings, pendingAppBinding{
 			ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: env.Name,
-			appHandle:  agentAppHandle,
-			appName:    fmt.Sprintf("%s Application", config.AgentID),
-			apiKeyUUID: proxyAPIKey.KeyID,
+			appHandle: agentAppHandle,
+			appName:   fmt.Sprintf("%s Application", config.AgentID),
 		})
 
 		// Store proxy API key via the secret management client (provider manages the SecretReference)
@@ -1952,9 +1952,8 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 			agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, env.Name)
 			pendingAppBindings = append(pendingAppBindings, pendingAppBinding{
 				ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: env.Name,
-				appHandle:  agentAppHandle,
-				appName:    fmt.Sprintf("%s Application", config.AgentID),
-				apiKeyUUID: proxyAPIKey.KeyID,
+				appHandle: agentAppHandle,
+				appName:   fmt.Sprintf("%s Application", config.AgentID),
 			})
 			proxySecretLoc = secretmanagersvc.SecretLocation{
 				OrgName:         ouID,
@@ -2272,9 +2271,8 @@ func (s *agentConfigurationService) processEnvProviderChange(
 	agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, envName)
 	pendingBind = pendingAppBinding{
 		ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: envName,
-		appHandle:  agentAppHandle,
-		appName:    fmt.Sprintf("%s Application", config.AgentID),
-		apiKeyUUID: proxyAPIKey.KeyID,
+		appHandle: agentAppHandle,
+		appName:   fmt.Sprintf("%s Application", config.AgentID),
 	}
 
 	// Store proxy API key via the secret management client (provider manages the SecretReference)
@@ -2555,9 +2553,8 @@ func (s *agentConfigurationService) processNewEnv(
 	agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, envName)
 	pendingBind := pendingAppBinding{
 		ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: envName,
-		appHandle:  agentAppHandle,
-		appName:    fmt.Sprintf("%s Application", config.AgentID),
-		apiKeyUUID: proxyAPIKey.KeyID,
+		appHandle: agentAppHandle,
+		appName:   fmt.Sprintf("%s Application", config.AgentID),
 	}
 
 	// Store proxy API key via the secret management client (provider manages the SecretReference)
@@ -6438,15 +6435,28 @@ func (s *agentConfigurationService) ensureMCPMappingCredentials(ctx context.Cont
 	createdKeyName := proxyAPIKey.KeyID
 
 	agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, envName)
-	if _, _, err = s.aiApplicationService.EnsureAndBind(
+	_, createdApp, err := s.aiApplicationService.EnsureAndBind(
 		ctx, ouID, config.ProjectName, config.AgentID, envName,
 		agentAppHandle,
 		fmt.Sprintf("%s Application", config.AgentID),
-		proxyAPIKey.KeyID,
-	); err != nil {
-		if revokeErr := s.revokeMCPMappingAPIKey(ctx, ouID, config, envName, apiID, storageUUID, createdKeyName); revokeErr != nil {
-			s.logger.Warn("failed to revoke MCP API key after AI application failure", "environment", envName, "err", revokeErr)
+	)
+	// undo revokes the key and removes the application if this call created it (createdApp is valid even
+	// when err is set) and nothing else uses it. It must also finish when the request was cancelled.
+	undo := func(cause string) {
+		undoCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mcpActivationCleanupTimeout)
+		defer cancel()
+		if revokeErr := s.revokeMCPMappingAPIKey(undoCtx, ouID, config, envName, apiID, storageUUID, createdKeyName); revokeErr != nil {
+			s.logger.Warn("failed to revoke MCP API key after "+cause, "environment", envName, "err", revokeErr)
 		}
+		if !createdApp {
+			return
+		}
+		if delErr := s.aiApplicationService.DeleteIfUnused(undoCtx, ouID, config.ProjectName, config.AgentID, envName, mapping.EnvironmentUUID); delErr != nil {
+			s.logger.Warn("failed to delete AI application after "+cause, "environment", envName, "err", delErr)
+		}
+	}
+	if err != nil {
+		undo("AI application failure")
 		return "", fmt.Errorf("failed to ensure AI application for MCP environment %s: %w", envName, err)
 	}
 
@@ -6454,9 +6464,7 @@ func (s *agentConfigurationService) ensureMCPMappingCredentials(ctx context.Cont
 	newSecretRefName, err := s.secretClient.CreateSecret(ctx, secretLoc,
 		map[string]string{secretmanagersvc.SecretKeyAPIKey: proxyAPIKey.APIKey})
 	if err != nil {
-		if revokeErr := s.revokeMCPMappingAPIKey(ctx, ouID, config, envName, apiID, storageUUID, createdKeyName); revokeErr != nil {
-			s.logger.Warn("failed to revoke MCP API key after secret persistence failure", "environment", envName, "err", revokeErr)
-		}
+		undo("secret persistence failure")
 		return "", fmt.Errorf("failed to store MCP API key in KV for environment %s: %w", envName, err)
 	}
 
@@ -6464,9 +6472,7 @@ func (s *agentConfigurationService) ensureMCPMappingCredentials(ctx context.Cont
 		if delErr := s.secretClient.DeleteSecret(ctx, secretLoc, newSecretRefName); delErr != nil {
 			s.logger.Warn("failed to delete MCP API key secret after env var update failure", "environment", envName, "err", delErr)
 		}
-		if revokeErr := s.revokeMCPMappingAPIKey(ctx, ouID, config, envName, apiID, storageUUID, createdKeyName); revokeErr != nil {
-			s.logger.Warn("failed to revoke MCP API key after env var update failure", "environment", envName, "err", revokeErr)
-		}
+		undo("env var update failure")
 		return "", fmt.Errorf("failed to update MCP API key env reference for %s: %w", envName, err)
 	}
 	if secretRefName != "" && secretRefName != newSecretRefName {

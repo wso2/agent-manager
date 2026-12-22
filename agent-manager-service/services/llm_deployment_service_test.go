@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -510,6 +510,65 @@ func TestGenerateLLMProviderDeploymentYAML_WithGlobalTokenRateLimit(t *testing.T
 	// Verify raw rate limiting field is nil
 	if out.Spec.RateLimiting != nil {
 		t.Fatalf("expected spec.rateLimiting to be nil (transformed to policy)")
+	}
+}
+
+// TestGenerateLLMProviderDeploymentYAML_ConsumerRequestLimitIsPerApplication guards against every agent
+// sharing one request counter: advanced-ratelimit ignores consumerBased and counts per route unless the
+// quota says how to tell consumers apart.
+func TestGenerateLLMProviderDeploymentYAML_ConsumerRequestLimitIsPerApplication(t *testing.T) {
+	service := &LLMProviderDeploymentService{}
+	provider := &models.LLMProvider{
+		TemplateHandle: "openai",
+		Artifact:       &models.Artifact{Handle: "openai-provider"},
+		Configuration: models.LLMProviderConfig{
+			Name:     "OpenAI Provider",
+			Version:  "v1.0",
+			Context:  strPtr("/"),
+			Upstream: &models.UpstreamConfig{Main: &models.UpstreamEndpoint{URL: "https://api.openai.com"}},
+			RateLimiting: &models.LLMRateLimitingConfig{
+				ConsumerLevel: &models.RateLimitingScopeConfig{
+					Global: &models.RateLimitingLimitConfig{
+						Request: &models.RequestRateLimit{
+							Enabled: true,
+							Count:   3,
+							Reset:   models.RateLimitResetWindow{Duration: 1, Unit: "minute"},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	yamlStr, err := service.generateLLMProviderDeploymentYAML(provider, "test-org")
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	var out LLMProviderDeploymentYAML
+	if err := yaml.Unmarshal([]byte(yamlStr), &out); err != nil {
+		t.Fatalf("failed to unmarshal generated yaml: %v", err)
+	}
+	policy := findPolicy(out.Spec.Policies, advancedRateLimitPolicyName, rateLimitPolicyVersion)
+	if policy == nil {
+		t.Fatalf("expected %s policy to exist", advancedRateLimitPolicyName)
+	}
+
+	got, err := yaml.Marshal(policy.Paths[0].Params["quotas"])
+	if err != nil {
+		t.Fatalf("failed to marshal quotas: %v", err)
+	}
+	// Exact match: the installed policy schema rejects unknown keyExtraction fields.
+	want := `- keyExtraction:
+    - type: apiname
+    - key: x-wso2-application-id
+      type: metadata
+  limits:
+    - duration: 1m
+      limit: 3
+  name: consumer-request-limit
+`
+	if string(got) != want {
+		t.Fatalf("unexpected quotas:\n%s\nwant:\n%s", got, want)
 	}
 }
 
