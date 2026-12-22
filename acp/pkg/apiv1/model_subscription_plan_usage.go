@@ -17,9 +17,9 @@ import (
 // checks if the SubscriptionPlanUsage type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &SubscriptionPlanUsage{}
 
-// SubscriptionPlanUsage What offers or uses the plan. A plan in use (one with subscriptions) keeps its name, conditions and expiry. Offering a plan on an MCP proxy doesn't put it in use.
+// SubscriptionPlanUsage What offers or uses the plan. A plan in use (one with subscriptions, or one a developer portal listing offers, as a draft or published) keeps its name, conditions and expiry. Offering a plan on an MCP proxy alone doesn't put it in use.
 type SubscriptionPlanUsage struct {
-	// Whether the plan has subscriptions, so its name, conditions and expiry can't change.
+	// Whether the plan has subscriptions or a developer portal listing (a draft or a published one) offers it, so its name, conditions and expiry can't change.
 	InUse bool `json:"inUse"`
 	// The MCP proxies offering the plan.
 	McpProxies int32 `json:"mcpProxies"`

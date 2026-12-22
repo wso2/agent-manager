@@ -429,8 +429,8 @@ func (s *planService) Create(ctx context.Context, orgID, actor string, p *models
 	return created, nil
 }
 
-// update changes a plan. The name, conditions and expiry can change only while no subscription uses the plan;
-// the description and status can always change. A deprecated plan can't change (subscriptionplan.ErrDeprecated).
+// update changes a plan. The name, conditions and expiry can change only while no subscription uses the plan and
+// no developer portal listing (a draft or a published one) offers it; the description and status can always change. A deprecated plan can't change (subscriptionplan.ErrDeprecated).
 func (s *planService) Update(ctx context.Context, orgID, handle, actor string, u *models.SubscriptionPlanUpdate) (*models.SubscriptionPlan, error) {
 	if err := s.askModulesToLock(ctx, orgID, handle, u); err != nil {
 		return nil, err
@@ -458,13 +458,21 @@ func (s *planService) Update(ctx context.Context, orgID, handle, actor string, u
 			return err
 		}
 		if !u.FromSource && changesLockedValues(existing, u, conditions) {
-			// Only subscriptions lock a plan, so this doesn't ask the gateway for its offers.
+			// Subscriptions and listings lock a plan, counted under its lock: a draft that starts to offer the
+			// plan takes the same lock. An MCP proxy offering it doesn't, so the gateway isn't asked.
 			subs, err := s.countSubscriptions(ctx, tx, orgID, existing.UUID)
 			if err != nil {
 				return err
 			}
-			if (models.SubscriptionPlanUsage{Subscriptions: subs}).InUse() {
+			if subs > 0 {
 				return subscriptionplan.EditInUse(existing.Name)
+			}
+			listings, err := s.countListings(ctx, tx, orgID, existing.UUID)
+			if err != nil {
+				return err
+			}
+			if listings > 0 {
+				return subscriptionplan.EditListed(existing.Name)
 			}
 		}
 		if u.Name != nil {
@@ -838,12 +846,16 @@ func nullable(s string) *string {
 	return &s
 }
 
-// Usage counts what uses a plan: the subscriptions on it, with the AI Hub's counter, and the MCP proxies that
-// offer it, with the AI Gateway's counter (without the gateway, nothing offers plans). The offers are only shown,
-// so a count that fails is logged and shown as none.
+// Usage counts what uses a plan: the subscriptions on it and the developer portal listings that offer it, with the
+// AI Hub's counters, and the MCP proxies that offer it, with the AI Gateway's counter (without the gateway, nothing
+// offers plans). The offers are only shown, so a count that fails is logged and shown as none.
 func (s *planService) Usage(ctx context.Context, p *models.SubscriptionPlan) (models.SubscriptionPlanUsage, error) {
 	orgID, handle := p.OrgID, p.Handle
 	subs, err := s.countSubscriptions(ctx, nil, orgID, p.UUID)
+	if err != nil {
+		return models.SubscriptionPlanUsage{}, err
+	}
+	listings, err := s.countListings(ctx, nil, orgID, p.UUID)
 	if err != nil {
 		return models.SubscriptionPlanUsage{}, err
 	}
@@ -852,15 +864,15 @@ func (s *planService) Usage(ctx context.Context, p *models.SubscriptionPlan) (mo
 		count, _ = s.offers()
 	}
 	if count == nil {
-		return models.SubscriptionPlanUsage{Subscriptions: subs}, nil
+		return models.SubscriptionPlanUsage{Subscriptions: subs, Listings: listings}, nil
 	}
 	n, err := count(ctx, orgID, handle)
 	if err != nil {
 		s.log.Warn("could not count the MCP proxies offering a subscription plan", "orgId", orgID, "plan", handle,
 			"error", err)
-		return models.SubscriptionPlanUsage{Subscriptions: subs}, nil
+		return models.SubscriptionPlanUsage{Subscriptions: subs, Listings: listings}, nil
 	}
-	return models.SubscriptionPlanUsage{MCPProxies: n, Subscriptions: subs}, nil
+	return models.SubscriptionPlanUsage{MCPProxies: n, Subscriptions: subs, Listings: listings}, nil
 }
 
 // askModulesToLock asks the modules whether an update may change what the plan's subscribers get, while no module
@@ -894,6 +906,9 @@ func (s *planService) askModulesToLock(ctx context.Context, orgID, handle string
 	})
 	var refused *modkit.Error
 	if errors.As(err, &refused) && refused.Status == http.StatusConflict {
+		if refused.Message != "" {
+			return subscriptionplan.EditRefused(refused.Message)
+		}
 		return subscriptionplan.EditInUse(existing.Name)
 	}
 	return err
@@ -921,6 +936,24 @@ func (s *planService) countSubscriptions(ctx context.Context, tx *gorm.DB, orgID
 	n, err := count(ctx, tx, orgID, planID)
 	if err != nil {
 		return 0, fmt.Errorf("count subscriptions on plan %s: %w", planID, err)
+	}
+	return n, nil
+}
+
+// countListings counts the developer portal listings, drafts and published, that offer a plan, which keep it in use.
+// The AI Hub keeps the listings; while it is off none are counted here, and its hook guards updates instead
+// (askModulesToLock).
+func (s *planService) countListings(ctx context.Context, tx *gorm.DB, orgID, planID string) (int, error) {
+	var count subplanv1.PublicationCounter
+	if s.publications != nil {
+		count, _ = s.publications()
+	}
+	if count == nil {
+		return 0, nil
+	}
+	n, err := count(ctx, tx, orgID, planID)
+	if err != nil {
+		return 0, fmt.Errorf("count the developer portal listings offering plan %s: %w", planID, err)
 	}
 	return n, nil
 }

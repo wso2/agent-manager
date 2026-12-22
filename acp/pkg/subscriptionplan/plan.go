@@ -57,7 +57,8 @@ var (
 	ErrStaleEvent = errors.New("the change is older than the plan's last change at its source")
 )
 
-// InUseError refuses changing a plan's name, conditions or expiry while subscriptions use it.
+// InUseError refuses changing a plan's name, conditions or expiry while subscriptions use it or a developer portal
+// listing offers it.
 type InUseError struct{ msg string }
 
 func (e *InUseError) Error() string { return e.msg }
@@ -77,6 +78,15 @@ func DeleteUnverifiable(name string) error {
 func EditInUse(name string) error {
 	return &InUseError{msg: fmt.Sprintf("The plan %s has subscriptions. To change its name, conditions or expiry, create a new plan.", name)}
 }
+
+// EditListed is the InUseError for the plan named name that a developer portal listing, a draft or a published one,
+// offers.
+func EditListed(name string) error {
+	return &InUseError{msg: fmt.Sprintf("The plan %s is offered on a developer portal, in a draft or a published listing. To change its name, conditions or expiry, create a new plan.", name)}
+}
+
+// EditRefused is the InUseError with the reason a module gave for keeping a plan's name, conditions and expiry.
+func EditRefused(reason string) error { return &InUseError{msg: reason} }
 
 // CheckDescription refuses a description longer than MaxDescriptionChars.
 func CheckDescription(description string) error {

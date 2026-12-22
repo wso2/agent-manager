@@ -54,8 +54,9 @@ export interface SubscriptionPlanConditionLimits {
 }
 
 /**
- * What offers or uses a plan. A plan in use (one with subscriptions) keeps its name, conditions
- * and expiry; an offer alone doesn't lock it.
+ * What offers or uses a plan. A plan in use (one with subscriptions, or one a developer portal
+ * listing offers, as a draft or published) keeps its name, conditions and expiry; an MCP proxy
+ * offering it alone doesn't lock it.
  */
 export interface SubscriptionPlanUsage {
   inUse: boolean;

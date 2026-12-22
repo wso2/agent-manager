@@ -44,6 +44,7 @@ import (
 	"github.com/wso2/agent-manager/acp/modkit/contracts/mcpcatalogv1"
 	"github.com/wso2/agent-manager/acp/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/acp/modules/aihub/portalperm"
+	"github.com/wso2/agent-manager/acp/pkg/subscriptionplan"
 )
 
 // Name is the module's name: its routes are under /api/v2 (the webhook secrets at /api/v2/webhook-secrets, the
@@ -179,21 +180,28 @@ func (module) DeleteHooks(h modkit.Hooks) {
 	})
 }
 
-// planLockHook refuses, with 409, an update of a plan's name, conditions or expiry while subscriptions are on it.
+// planLockHook refuses, with 409, an update of a plan's name, conditions or expiry while subscriptions are on it or
+// a developer portal listing, a draft or a published one, offers it.
 func planLockHook(db func() *gorm.DB) modkit.HookFunc {
 	return func(ctx context.Context, req modkit.HookRequest) error {
 		if req.Action != modkit.ActionUpdate {
 			return nil
 		}
+		name, _ := req.Object["name"].(string)
 		n, err := (&subscriptionService{db: db}).countOnPlan(ctx, nil, req.OrgID, req.ID)
-		if err != nil || n == 0 {
+		if err != nil {
 			return err
 		}
-		name, _ := req.Object["name"].(string)
-		return &modkit.Error{
-			Status:  http.StatusConflict,
-			Message: "The plan " + name + " has subscriptions. To change its name, conditions or expiry, create a new plan.",
+		if n > 0 {
+			return &modkit.Error{Status: http.StatusConflict, Message: subscriptionplan.EditInUse(name).Error()}
 		}
+		if n, err = countListingsOnPlan(db())(ctx, nil, req.OrgID, req.ID); err != nil {
+			return err
+		}
+		if n > 0 {
+			return &modkit.Error{Status: http.StatusConflict, Message: subscriptionplan.EditListed(name).Error()}
+		}
+		return nil
 	}
 }
 

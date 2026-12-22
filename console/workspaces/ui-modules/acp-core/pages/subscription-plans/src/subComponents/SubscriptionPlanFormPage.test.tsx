@@ -447,7 +447,7 @@ describe("SubscriptionPlanFormPage: edit", () => {
     renderEdit();
     expect(
       screen.getByText(
-        "This plan has subscriptions. To change its name, conditions or expiry, create a new plan.",
+        "This plan has subscriptions or is offered on a developer portal (in a draft or a published listing). To change its name, conditions or expiry, create a new plan.",
       ),
     ).toBeInTheDocument();
     expect(nameInput()).toBeDisabled();

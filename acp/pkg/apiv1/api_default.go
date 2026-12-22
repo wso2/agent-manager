@@ -5777,7 +5777,7 @@ func (r ApiUpdateSubscriptionPlanRequest) Execute() (*SubscriptionPlanDocument, 
 /*
 UpdateSubscriptionPlan Update a subscription plan
 
-`metadata.name` must be the plan's handle, which can't change. Spec fields left out are kept, so a document read with GET can be sent back as it is; `spec.expiryTime: null` clears the expiry. A plan in use (one with subscriptions) keeps its name, conditions and expiry (409 SUBSCRIPTION_PLAN_IN_USE); its description and status can change. A deprecated plan can't change (409 SUBSCRIPTION_PLAN_DEPRECATED).
+`metadata.name` must be the plan's handle, which can't change. Spec fields left out are kept, so a document read with GET can be sent back as it is; `spec.expiryTime: null` clears the expiry. A plan in use (one with subscriptions, or one a developer portal listing offers, as a draft or published) keeps its name, conditions and expiry (409 SUBSCRIPTION_PLAN_IN_USE); its description and status can change. A deprecated plan can't change (409 SUBSCRIPTION_PLAN_DEPRECATED).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param subscriptionPlanId The plan's id (its handle).
