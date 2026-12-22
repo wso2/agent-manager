@@ -49,9 +49,10 @@ type ListingPlan struct {
 	Deprecated bool
 	// Expired: past its expiry time, so it can't be added to a listing (as an MCP proxy's plans).
 	Expired bool
-	// Limits are its request limits in the portal's shape; none means unlimited. The portal shows request
-	// limits only, as for Platform API's plans.
+	// Limits are its request-count windows in the portal's limit shape, for portals that predate conditions.
 	Limits []portalclient.PlanLimit
+	// Conditions are all of its conditions, sent to the portal as Platform API sends them; none means unlimited.
+	Conditions []subscriptionplan.Condition
 }
 
 // PlanLookup reads the organization's plans with the handles; a handle with no plan is absent.
@@ -80,6 +81,7 @@ func (c corePlans) listingPlans(ctx context.Context, orgID string, handles []str
 			Deprecated: p.DeprecatedAt != nil,
 			Expired:    planExpired(p, time.Now()),
 			Limits:     requestLimits(planConditions(p)),
+			Conditions: planConditions(p),
 		}
 	}
 	return out, nil
@@ -260,7 +262,8 @@ func (s *publishingService) publishPlans(
 }
 
 // syncPlans makes sure the portal has every plan as it is here, as Platform API's publish does: the plans it lacks
-// are created, copies whose name or limits differ are updated. A portal copy with pricing refuses the publish:
+// are created, copies whose name, limits or conditions differ are updated (conditions only where the portal lists
+// them; an older portal ignores them). A portal copy with pricing refuses the publish:
 // plans made here are free. It returns the handles it created, for undoPlans.
 func (s *publishingService) syncPlans(
 	ctx context.Context, orgID string, portal *Portal, target portalclient.Target, plans []ListingPlan,
@@ -282,7 +285,7 @@ func (s *publishingService) syncPlans(
 	}
 	var missing, changed []portalclient.Plan
 	for _, p := range plans {
-		want := portalclient.Plan{Handle: p.Handle, DisplayName: p.Name, Limits: p.Limits}
+		want := portalclient.Plan{Handle: p.Handle, DisplayName: p.Name, Limits: p.Limits, Conditions: p.Conditions}
 		portalCopy, ok := copies[p.Handle]
 		switch {
 		case !ok:
@@ -290,7 +293,8 @@ func (s *publishingService) syncPlans(
 		case portalCopy.Paid:
 			return nil, fmt.Errorf("%w: subscription plan %q is a paid plan on the API portal; plans from here are free",
 				ErrPortalRejected, p.Handle)
-		case strings.TrimSpace(portalCopy.DisplayName) != strings.TrimSpace(p.Name) || !sameLimits(p.Limits, portalCopy.Limits):
+		case strings.TrimSpace(portalCopy.DisplayName) != strings.TrimSpace(p.Name) || !sameLimits(p.Limits, portalCopy.Limits) ||
+			(portalCopy.ConditionsListed && !sameConditionSet(p.Conditions, portalCopy.Conditions)):
 			changed = append(changed, want)
 		}
 	}
@@ -348,6 +352,23 @@ func sameLimits(want, got []portalclient.PlanLimit) bool {
 		counts[k]--
 	}
 	return true
+}
+
+// sameConditionSet reports whether the portal's copy has the plan's conditions, in any order (the portal sorts
+// them). A list that can't be read as conditions differs, so the copy is updated.
+func sameConditionSet(want, got []subscriptionplan.Condition) bool {
+	a, err := subscriptionplan.NormalizeConditions(want)
+	if err != nil {
+		return false
+	}
+	b, err := subscriptionplan.NormalizeConditions(got)
+	if err != nil {
+		return false
+	}
+	byID := func(x, y subscriptionplan.Condition) int { return strings.Compare(x.ID, y.ID) }
+	slices.SortFunc(a, byID)
+	slices.SortFunc(b, byID)
+	return subscriptionplan.SameConditions(a, b)
 }
 
 // planRefs names a listing's plans as they are now; a plan that is gone keeps its handle with no name.

@@ -31,6 +31,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
+
+	"github.com/wso2/agent-manager/acp/pkg/subscriptionplan"
 )
 
 func TestFindPlansPagesUntilAllAreFound(t *testing.T) {
@@ -92,8 +94,8 @@ func TestCreatePlansSendsTheHandleAsIDAndReference(t *testing.T) {
 		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 		body, _ := io.ReadAll(r.Body)
 		assert.JSONEq(t, `[
-			{"id":"gold","refId":"gold","displayName":"Gold","limits":[{"limitType":"REQUEST_COUNT","limitCount":100,"timeUnit":"MINUTE","timeAmount":1}]},
-			{"id":"free","refId":"free","displayName":"Free"}
+			{"id":"gold","refId":"gold","displayName":"Gold","limits":[{"limitType":"REQUEST_COUNT","limitCount":100,"timeUnit":"MINUTE","timeAmount":1}],"conditions":[]},
+			{"id":"free","refId":"free","displayName":"Free","conditions":[]}
 		]`, string(body), "an unlimited plan is sent with no limits")
 		w.WriteHeader(http.StatusCreated)
 	})
@@ -120,12 +122,63 @@ func TestUpdatePlansAlwaysSendsLimits(t *testing.T) {
 		srv, c := newPortal(t, func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, http.MethodPut, r.Method)
 			body, _ := io.ReadAll(r.Body)
-			assert.JSONEq(t, `[{"id":"free","displayName":"Free","limits":[]}]`, string(body),
+			assert.JSONEq(t, `[{"id":"free","displayName":"Free","limits":[],"conditions":[]}]`, string(body),
 				"limits [] clears them; absent would keep the portal's")
 			w.WriteHeader(status)
 		})
 		require.NoError(t, c.UpdatePlans(context.Background(), target(srv), []Plan{{Handle: "free", DisplayName: "Free"}}))
 	}
+}
+
+// Every condition reaches the portal, not just the request limits (#3097), in the shape the portal's own plan
+// events carry.
+func TestPlansSendEveryCondition(t *testing.T) {
+	conditions := []subscriptionplan.Condition{
+		{ID: "requests", Type: "request-count", Params: json.RawMessage(`{"limits":[{"count":23,"timeAmount":1,"timeUnit":"MINUTE"}],"onExceed":"reject"}`)},
+		{ID: "tool-calls", Type: "tool-call-count", Params: json.RawMessage(`{"limits":[{"count":34,"timeAmount":1,"timeUnit":"MINUTE"}],"onExceed":"reject"}`)},
+		{ID: "tokens", Type: "token-count", Params: json.RawMessage(`{"limits":[{"count":543,"timeAmount":1,"timeUnit":"MINUTE"}],"onExceed":"reject","tokenType":"total"}`)},
+		{ID: "region", Type: "custom", Params: json.RawMessage(`{"key":"val"}`)},
+	}
+	want := `[{"id":"requests","type":"request-count","params":{"limits":[{"count":23,"timeAmount":1,"timeUnit":"MINUTE"}],"onExceed":"reject"}},` +
+		`{"id":"tool-calls","type":"tool-call-count","params":{"limits":[{"count":34,"timeAmount":1,"timeUnit":"MINUTE"}],"onExceed":"reject"}},` +
+		`{"id":"tokens","type":"token-count","params":{"limits":[{"count":543,"timeAmount":1,"timeUnit":"MINUTE"}],"onExceed":"reject","tokenType":"total"}},` +
+		`{"id":"region","type":"custom","params":{"key":"val"}}]`
+	for _, method := range []string{http.MethodPost, http.MethodPut} {
+		srv, c := newPortal(t, func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			var got []struct {
+				Conditions json.RawMessage `json:"conditions"`
+			}
+			require.NoError(t, json.Unmarshal(body, &got))
+			require.Len(t, got, 1)
+			assert.JSONEq(t, want, string(got[0].Conditions), method)
+			w.WriteHeader(map[string]int{http.MethodPost: http.StatusCreated, http.MethodPut: http.StatusOK}[r.Method])
+		})
+		plans := []Plan{{Handle: "test", DisplayName: "Test", Conditions: conditions}}
+		if method == http.MethodPost {
+			require.NoError(t, c.CreatePlans(context.Background(), target(srv), plans))
+		} else {
+			require.NoError(t, c.UpdatePlans(context.Background(), target(srv), plans))
+		}
+	}
+}
+
+// FindPlans reads the conditions a portal lists, and tells a portal that lists none apart from one that predates them.
+func TestFindPlansReadsConditions(t *testing.T) {
+	srv, c := newPortal(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"list":[` +
+			`{"id":"new","displayName":"New","conditions":[{"id":"tool-calls","type":"tool-call-count","params":{"limits":[{"count":5,"timeAmount":1,"timeUnit":"MINUTE"}]}}]},` +
+			`{"id":"empty","displayName":"Empty","conditions":[]},` +
+			`{"id":"old","displayName":"Old"}],"pagination":{"total":3}}`))
+	})
+	got, err := c.FindPlans(context.Background(), target(srv), []string{"new", "empty", "old"})
+	require.NoError(t, err)
+	require.Len(t, got["new"].Conditions, 1)
+	assert.Equal(t, "tool-call-count", got["new"].Conditions[0].Type)
+	assert.True(t, got["new"].ConditionsListed)
+	assert.True(t, got["empty"].ConditionsListed)
+	assert.Empty(t, got["empty"].Conditions)
+	assert.False(t, got["old"].ConditionsListed, "a portal that predates conditions lists none")
 }
 
 func TestNoPlansSendsNothing(t *testing.T) {

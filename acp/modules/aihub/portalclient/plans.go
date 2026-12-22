@@ -25,6 +25,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/wso2/agent-manager/acp/pkg/subscriptionplan"
 )
 
 const (
@@ -43,8 +45,13 @@ const (
 type Plan struct {
 	Handle      string
 	DisplayName string
-	// Limits are the plan's request limits; none means unlimited.
+	// Limits are the plan's request limits, for portals that predate conditions; none means no request limit.
 	Limits []PlanLimit
+	// Conditions are all of the plan's conditions (request-count, tool-call-count, token-count and custom), in
+	// the shape the portal sends in its own plan events. None means an unlimited plan.
+	Conditions []subscriptionplan.Condition
+	// ConditionsListed is set when the portal listed the plan's conditions; a portal that predates them doesn't.
+	ConditionsListed bool
 	// Paid is set on a plan the portal lists with pricing.
 	Paid bool
 }
@@ -62,10 +69,11 @@ const LimitTypeRequestCount = "REQUEST_COUNT"
 
 type planList struct {
 	List []struct {
-		ID          string           `json:"id"`
-		DisplayName string           `json:"displayName"`
-		Limits      []PlanLimit      `json:"limits"`
-		Pricing     *json.RawMessage `json:"pricing"`
+		ID          string                        `json:"id"`
+		DisplayName string                        `json:"displayName"`
+		Limits      []PlanLimit                   `json:"limits"`
+		Pricing     *json.RawMessage              `json:"pricing"`
+		Conditions  *[]subscriptionplan.Condition `json:"conditions"`
 	} `json:"list"`
 	Pagination struct {
 		Total int `json:"total"`
@@ -73,19 +81,32 @@ type planList struct {
 }
 
 // planCreate is one entry of the portal's bulk plan create (free plans only).
+// Conditions are always sent, as Platform API does; a portal that predates
+// them reads the request limits.
 type planCreate struct {
-	ID          string      `json:"id"`
-	RefID       string      `json:"refId"`
-	DisplayName string      `json:"displayName"`
-	Limits      []PlanLimit `json:"limits,omitempty"`
+	ID          string                       `json:"id"`
+	RefID       string                       `json:"refId"`
+	DisplayName string                       `json:"displayName"`
+	Limits      []PlanLimit                  `json:"limits,omitempty"`
+	Conditions  []subscriptionplan.Condition `json:"conditions"`
 }
 
-// planUpdate is one entry of the portal's bulk plan update. Limits are always
-// sent: the portal keeps a plan's limits when the field is absent.
+// planUpdate is one entry of the portal's bulk plan update. Limits and
+// conditions are always sent: the portal keeps a plan's limits when the field
+// is absent, and replaces all its conditions with the list sent.
 type planUpdate struct {
-	ID          string      `json:"id"`
-	DisplayName string      `json:"displayName"`
-	Limits      []PlanLimit `json:"limits"`
+	ID          string                       `json:"id"`
+	DisplayName string                       `json:"displayName"`
+	Limits      []PlanLimit                  `json:"limits"`
+	Conditions  []subscriptionplan.Condition `json:"conditions"`
+}
+
+// conditionList is the plan's conditions, never nil, so the portal always gets a list.
+func conditionList(p Plan) []subscriptionplan.Condition {
+	if p.Conditions == nil {
+		return []subscriptionplan.Condition{}
+	}
+	return p.Conditions
 }
 
 func plansURL(t Target) string {
@@ -109,10 +130,14 @@ func (c *client) FindPlans(ctx context.Context, t Target, handles []string) (map
 		}
 		for _, item := range list.List {
 			if wanted[item.ID] {
-				found[item.ID] = Plan{
+				plan := Plan{
 					Handle: item.ID, DisplayName: item.DisplayName, Limits: item.Limits,
 					Paid: item.Pricing != nil && string(*item.Pricing) != "null",
 				}
+				if item.Conditions != nil {
+					plan.Conditions, plan.ConditionsListed = *item.Conditions, true
+				}
+				found[item.ID] = plan
 			}
 		}
 		if len(found) == len(wanted) || len(list.List) == 0 || offset+len(list.List) >= list.Pagination.Total {
@@ -151,7 +176,7 @@ func (c *client) CreatePlans(ctx context.Context, t Target, plans []Plan) error 
 	}
 	payload := make([]planCreate, 0, len(plans))
 	for _, p := range plans {
-		entry := planCreate{ID: p.Handle, RefID: p.Handle, DisplayName: p.DisplayName}
+		entry := planCreate{ID: p.Handle, RefID: p.Handle, DisplayName: p.DisplayName, Conditions: conditionList(p)}
 		if len(p.Limits) > 0 {
 			entry.Limits = p.Limits
 		}
@@ -160,7 +185,7 @@ func (c *client) CreatePlans(ctx context.Context, t Target, plans []Plan) error 
 	return c.sendPlans(ctx, t, http.MethodPost, payload, false, http.StatusCreated)
 }
 
-// UpdatePlans updates plans' names and limits in one bulk request, all or
+// UpdatePlans updates plans' names, limits and conditions in one bulk request, all or
 // nothing. A plan the portal no longer has is created again (201).
 func (c *client) UpdatePlans(ctx context.Context, t Target, plans []Plan) error {
 	if len(plans) == 0 {
@@ -172,7 +197,9 @@ func (c *client) UpdatePlans(ctx context.Context, t Target, plans []Plan) error 
 		if limits == nil {
 			limits = []PlanLimit{}
 		}
-		payload = append(payload, planUpdate{ID: p.Handle, DisplayName: p.DisplayName, Limits: limits})
+		payload = append(payload, planUpdate{
+			ID: p.Handle, DisplayName: p.DisplayName, Limits: limits, Conditions: conditionList(p),
+		})
 	}
 	return c.sendPlans(ctx, t, http.MethodPut, payload, true, http.StatusOK, http.StatusCreated)
 }
