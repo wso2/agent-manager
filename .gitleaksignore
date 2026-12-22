@@ -18,3 +18,6 @@ f386b01f841945f8035185425f19ec633ae66014:agent-manager-service/services/shadowag
 f386b01f841945f8035185425f19ec633ae66014:agent-manager-service/services/shadowagents/framework_test.go:aws-access-token:224
 f386b01f841945f8035185425f19ec633ae66014:agent-manager-service/services/shadowagents/framework_test.go:generic-api-key:305
 f386b01f841945f8035185425f19ec633ae66014:agent-manager-service/services/shadowagents/connectors/anthropic/mock_test.go:generic-api-key:64
+# `x-wso2-application-id`, the name of the gateway metadata field that rate limits count by, not a credential.
+7eea54fbaf27f490fb94e89406504a9613218ef7:agent-manager-service/services/llm_deployment_service.go:generic-api-key:52
+7eea54fbaf27f490fb94e89406504a9613218ef7:agent-manager-service/services/llm_deployment_service_test.go:generic-api-key:563
