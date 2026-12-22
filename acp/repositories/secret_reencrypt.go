@@ -72,7 +72,7 @@ func (s *SecretStore) ReencryptLocal(ctx context.Context, tx *gorm.DB) (Reencryp
 			value, err := s.open(ctx, &row)
 			if err != nil {
 				valueErr = err
-				return nil
+				return valueErr
 			}
 			ref := vault.Ref{OrgID: row.OrgID, SecretID: row.ID, OwnerKind: row.OwnerKind}
 			var sealed vault.Sealed
@@ -91,7 +91,7 @@ func (s *SecretStore) ReencryptLocal(ctx context.Context, tx *gorm.DB) (Reencryp
 			}
 			if err != nil {
 				valueErr = fmt.Errorf("reseal secret %s: %w", id, err)
-				return nil
+				return valueErr
 			}
 			// Re-encryption changes only ciphertext metadata. Keep the logical
 			// version stable so queued promotions remain valid.
@@ -101,12 +101,11 @@ func (s *SecretStore) ReencryptLocal(ctx context.Context, tx *gorm.DB) (Reencryp
 			changed = true
 			return nil
 		})
-		if err != nil {
-			return result, errors.Join(append(failed, err)...)
-		}
 		switch {
 		case valueErr != nil:
 			failed = append(failed, valueErr)
+		case err != nil:
+			return result, errors.Join(append(failed, err)...)
 		case changed:
 			result.Reencrypted++
 		default:
