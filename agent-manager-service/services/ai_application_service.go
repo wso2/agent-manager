@@ -35,6 +35,7 @@ import (
 // same agent+env share the same application; each proxy API key is bound to it.
 type AIApplicationService struct {
 	appRepo        repositories.AIApplicationRepository
+	apiKeyRepo     repositories.APIKeyRepository
 	gatewayRepo    repositories.GatewayRepository
 	gatewayService *GatewayEventsService
 	logger         *slog.Logger
@@ -43,29 +44,28 @@ type AIApplicationService struct {
 // NewAIApplicationService creates a new AIApplicationService.
 func NewAIApplicationService(
 	appRepo repositories.AIApplicationRepository,
+	apiKeyRepo repositories.APIKeyRepository,
 	gatewayRepo repositories.GatewayRepository,
 	gatewayService *GatewayEventsService,
 	logger *slog.Logger,
 ) *AIApplicationService {
 	return &AIApplicationService{
 		appRepo:        appRepo,
+		apiKeyRepo:     apiKeyRepo,
 		gatewayRepo:    gatewayRepo,
 		gatewayService: gatewayService,
 		logger:         logger,
 	}
 }
 
-// EnsureAndBind upserts the AIApplication for the given agent+environment and binds
-// the provided proxy API key to it. Returns the application and a boolean indicating
-// whether the application was newly created (true) or already existed (false).
-//
-// When a new application is created the application.updated event is broadcast to all
-// gateways in the org. Broadcast failures are logged but do not fail the call — the
-// gateway will pick up the application via the bulk-sync endpoint on reconnect.
+// EnsureAndBind upserts the AIApplication for the given agent+environment and tells every
+// gateway which API keys belong to it. Call it after creating the keys. Returns the application
+// and a boolean indicating whether it was newly created (true) or already existed (false). The
+// boolean is valid even when an error is returned, so the caller can roll the application back.
 func (s *AIApplicationService) EnsureAndBind(
 	ctx context.Context,
 	ouID, projectName, agentID, envName string,
-	appHandle, appName, apiKeyUUID string,
+	appHandle, appName string,
 ) (*models.AIApplication, bool, error) {
 	app := &models.AIApplication{
 		Handle:          appHandle,
@@ -90,10 +90,15 @@ func (s *AIApplicationService) EnsureAndBind(
 		app = existing
 	}
 
-	s.broadcastToAllGateways(ctx, ouID, app, apiKeyUUID)
+	// The gateway replaces its whole key list on each event, so send every key the application owns.
+	keys, err := s.apiKeyRepo.ListByApplicationUUID(app.UUID.String())
+	if err != nil {
+		return nil, created, fmt.Errorf("failed to list API keys of AI application: %w", err)
+	}
+	s.broadcastToAllGateways(ctx, ouID, app, keys)
 
 	s.logger.Info(
-		"Ensured AI application and bound API key",
+		"Ensured AI application and sent its API keys to gateways",
 		"applicationUUID", app.UUID,
 		"applicationHandle", appHandle,
 		"agentID", agentID,
@@ -185,7 +190,7 @@ func (s *AIApplicationService) broadcastDeletionToAllGateways(ctx context.Contex
 
 // broadcastToAllGateways sends an application.updated event to every gateway in the org.
 // Errors are logged but not returned so a broadcast failure never blocks the main flow.
-func (s *AIApplicationService) broadcastToAllGateways(ctx context.Context, ouID string, app *models.AIApplication, apiKeyUUID string) {
+func (s *AIApplicationService) broadcastToAllGateways(ctx context.Context, ouID string, app *models.AIApplication, keys []models.StoredAPIKey) {
 	gateways, err := s.gatewayRepo.GetByOrganizationID(ctx, ouID)
 	if err != nil {
 		s.logger.Warn("Failed to list gateways for application broadcast; gateway will sync on reconnect",
@@ -193,20 +198,49 @@ func (s *AIApplicationService) broadcastToAllGateways(ctx context.Context, ouID 
 		return
 	}
 
-	event := &models.ApplicationUpdatedEvent{
-		ApplicationID:   app.Handle,
-		ApplicationUUID: app.UUID.String(),
-		ApplicationName: app.Name,
-		ApplicationType: "ai-agent",
-		Mappings: []models.ApplicationAPIKeyMapping{
-			{APIKeyUUID: apiKeyUUID},
-		},
-	}
+	event := applicationUpdatedEvent(app, keys)
 
 	for _, gw := range gateways {
 		if err := s.gatewayService.BroadcastApplicationUpdatedEvent(gw.UUID.String(), event); err != nil {
 			s.logger.Warn("Failed to broadcast application.updated to gateway; will sync on reconnect",
 				"gatewayID", gw.UUID, "applicationUUID", app.UUID, "error", err)
 		}
+	}
+}
+
+// PushToGateway sends one gateway the key links of every AI application in the org. Gateways do not
+// fetch these when they reconnect, so without a push they miss links made while they were away.
+func (s *AIApplicationService) PushToGateway(ctx context.Context, ouID, gatewayID string) error {
+	apps, err := s.appRepo.ListByOrg(ctx, ouID)
+	if err != nil {
+		return fmt.Errorf("failed to list AI applications: %w", err)
+	}
+	for i := range apps {
+		keys, err := s.apiKeyRepo.ListByApplicationUUID(apps[i].UUID.String())
+		if err != nil {
+			return fmt.Errorf("failed to list API keys of AI application %s: %w", apps[i].UUID, err)
+		}
+		if len(keys) == 0 {
+			continue
+		}
+		if err := s.gatewayService.BroadcastApplicationUpdatedEvent(gatewayID, applicationUpdatedEvent(&apps[i], keys)); err != nil {
+			return fmt.Errorf("failed to push AI application %s: %w", apps[i].UUID, err)
+		}
+	}
+	return nil
+}
+
+// applicationUpdatedEvent builds the event that makes a gateway link exactly these keys to the application.
+func applicationUpdatedEvent(app *models.AIApplication, keys []models.StoredAPIKey) *models.ApplicationUpdatedEvent {
+	mappings := make([]models.ApplicationAPIKeyMapping, 0, len(keys))
+	for _, k := range keys {
+		mappings = append(mappings, models.ApplicationAPIKeyMapping{APIKeyUUID: k.UUID.String()})
+	}
+	return &models.ApplicationUpdatedEvent{
+		ApplicationID:   app.Handle,
+		ApplicationUUID: app.UUID.String(),
+		ApplicationName: app.Name,
+		ApplicationType: "ai-agent",
+		Mappings:        mappings,
 	}
 }

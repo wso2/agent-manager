@@ -47,9 +47,12 @@ const (
 	advancedRateLimitPolicyName   = "advanced-ratelimit"
 	costBasedRateLimitPolicyName  = "llm-cost-based-ratelimit"
 	llmCostPolicyName             = "llm-cost"
-	apiKeyAuthPolicyName          = "api-key-auth"
-	rateLimitPolicyVersion        = "v1"
-	apiKeyAuthPolicyVersion       = "v1"
+
+	// gatewayApplicationIDMetadataKey is where the gateway puts the ID of the application linked to the request's API key.
+	gatewayApplicationIDMetadataKey = "x-wso2-application-id"
+	apiKeyAuthPolicyName            = "api-key-auth"
+	rateLimitPolicyVersion          = "v1"
+	apiKeyAuthPolicyVersion         = "v1"
 )
 
 // LLMProviderDeploymentService handles LLM deployment business logic
@@ -910,6 +913,11 @@ func renderLLMProvider(provider *models.LLMProvider) (string, error) {
 								"quotas": []map[string]interface{}{
 									{
 										"name": "consumer-request-limit",
+										// advanced-ratelimit ignores consumerBased and counts per route by default.
+										"keyExtraction": []map[string]interface{}{
+											{"type": "apiname"},
+											{"type": "metadata", "key": gatewayApplicationIDMetadataKey},
+										},
 										"limits": []map[string]interface{}{
 											{
 												"limit":    requestLimit.Count,

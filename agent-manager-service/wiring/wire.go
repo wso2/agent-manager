@@ -536,10 +536,11 @@ func ProvideWebSocketController(
 	hub eventhub.EventHub,
 	gatewayService *services.PlatformGatewayService,
 	ackHandler *services.DeploymentAckHandler,
+	applications *services.AIApplicationService,
 	cfg config.Config,
 ) controllers.WebSocketController {
 	rateLimitCount := cfg.WebSocket.RateLimitPerMin
-	return controllers.NewWebSocketController(manager, hub, gatewayService, ackHandler, rateLimitCount)
+	return controllers.NewWebSocketController(manager, hub, gatewayService, ackHandler, applications, rateLimitCount)
 }
 
 // ProvideDeploymentAckHandler creates a new deployment ack handler that runs the reconcile kinds' after-live hooks.

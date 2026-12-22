@@ -62,7 +62,7 @@ func newAIAppServiceForCleanup() *AIApplicationService {
 		},
 		DeleteByAgentFunc: func(_ context.Context, _, _, _ string) error { return nil },
 	}
-	return NewAIApplicationService(appRepo, &repomocks.GatewayRepositoryMock{}, nil, discardLogger())
+	return NewAIApplicationService(appRepo, &repomocks.APIKeyRepositoryMock{}, &repomocks.GatewayRepositoryMock{}, nil, discardLogger())
 }
 
 // shrinkCleanupRetryDelay drops the backoff for the duration of a test so a case that

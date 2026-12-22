@@ -229,7 +229,7 @@ type rollbackResource struct {
 // key binding that an earlier, now-rolled-back environment already changed.
 type pendingAppBinding struct {
 	ouID, projectName, agentID, envName string
-	appHandle, appName, apiKeyUUID      string
+	appHandle, appName                  string
 }
 
 // flushPendingAppBindings executes deferred EnsureAndBind calls once every
@@ -242,11 +242,9 @@ func (s *agentConfigurationService) flushPendingAppBindings(
 ) error {
 	for _, p := range pending {
 		_, created, err := s.aiApplicationService.EnsureAndBind(
-			ctx, p.ouID, p.projectName, p.agentID, p.envName, p.appHandle, p.appName, p.apiKeyUUID,
+			ctx, p.ouID, p.projectName, p.agentID, p.envName, p.appHandle, p.appName,
 		)
-		if err != nil {
-			return fmt.Errorf("failed to bind API key for environment %s: %w", p.envName, err)
-		}
+		// Checked before err: a failed bind can still have created the application.
 		if created {
 			*rollbackResources = append(*rollbackResources, rollbackResource{
 				createdNewApp:  true,
@@ -254,6 +252,9 @@ func (s *agentConfigurationService) flushPendingAppBindings(
 				appProjectName: p.projectName,
 				appEnvName:     p.envName,
 			})
+		}
+		if err != nil {
+			return fmt.Errorf("failed to bind API keys for environment %s: %w", p.envName, err)
 		}
 	}
 	return nil
@@ -306,6 +307,9 @@ func agentAppIdentifier(projectName, agentID, envName string) string {
 // from the config name and a hash of all scoping segments (project, agent, config, env).
 // Format: "<configPrefix>-<16-hex-chars>" where configPrefix is the first 10 chars
 // of the sanitized config name.
+//
+// APIKeyRepo.ListByApplicationUUID recomputes this hash in SQL to find an agent's keys by
+// name; change both together.
 func scopedProxyIdentifier(projectName, agentName, configName, envName string) string {
 	return hashSuffixedName(configName, fmt.Sprintf("%s/%s/%s/%s", projectName, agentName, configName, envName))
 }
@@ -1602,9 +1606,8 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 		agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, env.Name)
 		pendingAppBindings = append(pendingAppBindings, pendingAppBinding{
 			ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: env.Name,
-			appHandle:  agentAppHandle,
-			appName:    fmt.Sprintf("%s Application", config.AgentID),
-			apiKeyUUID: proxyAPIKey.KeyID,
+			appHandle: agentAppHandle,
+			appName:   fmt.Sprintf("%s Application", config.AgentID),
 		})
 
 		// Store proxy API key via the secret management client (provider manages the SecretReference)
@@ -1952,9 +1955,8 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 			agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, env.Name)
 			pendingAppBindings = append(pendingAppBindings, pendingAppBinding{
 				ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: env.Name,
-				appHandle:  agentAppHandle,
-				appName:    fmt.Sprintf("%s Application", config.AgentID),
-				apiKeyUUID: proxyAPIKey.KeyID,
+				appHandle: agentAppHandle,
+				appName:   fmt.Sprintf("%s Application", config.AgentID),
 			})
 			proxySecretLoc = secretmanagersvc.SecretLocation{
 				OrgName:         ouID,
@@ -2272,9 +2274,8 @@ func (s *agentConfigurationService) processEnvProviderChange(
 	agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, envName)
 	pendingBind = pendingAppBinding{
 		ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: envName,
-		appHandle:  agentAppHandle,
-		appName:    fmt.Sprintf("%s Application", config.AgentID),
-		apiKeyUUID: proxyAPIKey.KeyID,
+		appHandle: agentAppHandle,
+		appName:   fmt.Sprintf("%s Application", config.AgentID),
 	}
 
 	// Store proxy API key via the secret management client (provider manages the SecretReference)
@@ -2555,9 +2556,8 @@ func (s *agentConfigurationService) processNewEnv(
 	agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, envName)
 	pendingBind := pendingAppBinding{
 		ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: envName,
-		appHandle:  agentAppHandle,
-		appName:    fmt.Sprintf("%s Application", config.AgentID),
-		apiKeyUUID: proxyAPIKey.KeyID,
+		appHandle: agentAppHandle,
+		appName:   fmt.Sprintf("%s Application", config.AgentID),
 	}
 
 	// Store proxy API key via the secret management client (provider manages the SecretReference)
@@ -6442,7 +6442,6 @@ func (s *agentConfigurationService) ensureMCPMappingCredentials(ctx context.Cont
 		ctx, ouID, config.ProjectName, config.AgentID, envName,
 		agentAppHandle,
 		fmt.Sprintf("%s Application", config.AgentID),
-		proxyAPIKey.KeyID,
 	); err != nil {
 		if revokeErr := s.revokeMCPMappingAPIKey(ctx, ouID, config, envName, apiID, storageUUID, createdKeyName); revokeErr != nil {
 			s.logger.Warn("failed to revoke MCP API key after AI application failure", "environment", envName, "err", revokeErr)

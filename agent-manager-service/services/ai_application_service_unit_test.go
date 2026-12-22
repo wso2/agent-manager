@@ -1,0 +1,133 @@
+// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+//
+// WSO2 LLC. licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package services
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/eventhub"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
+)
+
+func mappedKeyUUIDs(t *testing.T, evt eventhub.Event) []string {
+	t.Helper()
+	var dto struct {
+		Payload models.ApplicationUpdatedEvent `json:"payload"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(evt.EventData), &dto))
+	uuids := make([]string, 0, len(dto.Payload.Mappings))
+	for _, m := range dto.Payload.Mappings {
+		uuids = append(uuids, m.APIKeyUUID)
+	}
+	return uuids
+}
+
+// appKeysOf backs the API key repository mock with a fixed application→keys map.
+func appKeysOf(byApp map[uuid.UUID][]string) *repomocks.APIKeyRepositoryMock {
+	return &repomocks.APIKeyRepositoryMock{
+		ListByApplicationUUIDFunc: func(applicationUUID string) ([]models.StoredAPIKey, error) {
+			keys := []models.StoredAPIKey{}
+			for _, k := range byApp[uuid.MustParse(applicationUUID)] {
+				keys = append(keys, models.StoredAPIKey{UUID: uuid.MustParse(k)})
+			}
+			return keys, nil
+		},
+	}
+}
+
+func TestAIApplicationService_EnsureAndBind(t *testing.T) {
+	const ou, project, agent, env = "ou-1", "proj", "agent-a", "default"
+	appUUID := uuid.New()
+	gateways := &repomocks.GatewayRepositoryMock{
+		GetByOrganizationIDFunc: func(_ context.Context, _ string) ([]*models.Gateway, error) {
+			return []*models.Gateway{{UUID: uuid.New()}}, nil
+		},
+	}
+	existingApp := &repomocks.AIApplicationRepositoryMock{
+		CreateFunc: func(_ context.Context, _ *gorm.DB, _ *models.AIApplication) (bool, error) { return false, nil },
+		GetByAgentEnvFunc: func(_ context.Context, _, _, _, _ string) (*models.AIApplication, error) {
+			return &models.AIApplication{UUID: appUUID, Handle: "h", Name: "n"}, nil
+		},
+	}
+
+	t.Run("sends the UUID of every key the application owns", func(t *testing.T) {
+		// The gateway replaces its whole list on each event, so omitting a key unlinks it.
+		proxyKey, providerKey := uuid.NewString(), uuid.NewString()
+		hub := &stubEventHub{}
+		svc := NewAIApplicationService(existingApp, appKeysOf(map[uuid.UUID][]string{appUUID: {proxyKey, providerKey}}),
+			gateways, NewGatewayEventsService(hub), discardLogger())
+
+		_, created, err := svc.EnsureAndBind(context.Background(), ou, project, agent, env, "h", "n")
+
+		require.NoError(t, err)
+		assert.False(t, created)
+		require.Len(t, hub.published, 1)
+		assert.ElementsMatch(t, []string{proxyKey, providerKey}, mappedKeyUUIDs(t, hub.published[0]))
+	})
+
+	t.Run("reports a newly created application when listing its keys fails", func(t *testing.T) {
+		// The caller rolls back applications it created; losing the flag here would orphan the row.
+		listErr := errors.New("list failed")
+		newApp := &repomocks.AIApplicationRepositoryMock{
+			CreateFunc: func(_ context.Context, _ *gorm.DB, app *models.AIApplication) (bool, error) {
+				app.UUID = appUUID
+				return true, nil
+			},
+		}
+		keys := &repomocks.APIKeyRepositoryMock{
+			ListByApplicationUUIDFunc: func(_ string) ([]models.StoredAPIKey, error) { return nil, listErr },
+		}
+		hub := &stubEventHub{}
+		svc := NewAIApplicationService(newApp, keys, gateways, NewGatewayEventsService(hub), discardLogger())
+
+		_, created, err := svc.EnsureAndBind(context.Background(), ou, project, agent, env, "h", "n")
+
+		require.ErrorIs(t, err, listErr)
+		assert.True(t, created)
+		assert.Empty(t, hub.published)
+	})
+}
+
+// Gateways do not fetch these links when they reconnect, so any they missed only reach them if pushed.
+func TestAIApplicationService_PushToGateway(t *testing.T) {
+	linkedApp, unlinkedApp := uuid.New(), uuid.New()
+	proxyKey, providerKey := uuid.NewString(), uuid.NewString()
+	apps := &repomocks.AIApplicationRepositoryMock{
+		ListByOrgFunc: func(_ context.Context, _ string) ([]models.AIApplication, error) {
+			return []models.AIApplication{{UUID: linkedApp}, {UUID: unlinkedApp}}, nil
+		},
+	}
+	keys := appKeysOf(map[uuid.UUID][]string{linkedApp: {proxyKey, providerKey}})
+	hub := &stubEventHub{}
+	svc := NewAIApplicationService(apps, keys, &repomocks.GatewayRepositoryMock{}, NewGatewayEventsService(hub), discardLogger())
+
+	require.NoError(t, svc.PushToGateway(context.Background(), "ou-1", "gw-1"))
+
+	require.Len(t, hub.published, 1, "an application without keys has nothing to link")
+	assert.Equal(t, "gw-1", hub.published[0].GatewayID)
+	assert.Equal(t, linkedApp.String(), hub.published[0].EntityID)
+	assert.ElementsMatch(t, []string{proxyKey, providerKey}, mappedKeyUUIDs(t, hub.published[0]))
+}

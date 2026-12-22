@@ -47,6 +47,7 @@ type websocketController struct {
 	hub            eventhub.EventHub
 	gatewayService *services.PlatformGatewayService
 	ackHandler     *services.DeploymentAckHandler
+	applications   *services.AIApplicationService
 	upgrader       websocket.Upgrader
 
 	// Rate limiting: track connection attempts per gateway ID
@@ -72,6 +73,7 @@ func NewWebSocketController(
 	hub eventhub.EventHub,
 	gatewayService *services.PlatformGatewayService,
 	ackHandler *services.DeploymentAckHandler,
+	applications *services.AIApplicationService,
 	rateLimitCount int,
 ) WebSocketController {
 	ctrl := &websocketController{
@@ -79,6 +81,7 @@ func NewWebSocketController(
 		hub:            hub,
 		gatewayService: gatewayService,
 		ackHandler:     ackHandler,
+		applications:   applications,
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool {
 				// TODO: Implement proper origin checking in production
@@ -247,6 +250,14 @@ func (c *websocketController) Connect(w http.ResponseWriter, r *http.Request) {
 			"gatewayID", gatewayID, "gatewayName", gatewayName,
 			"ouID", ouID, "error", err)
 		activatedAt = time.Time{}
+	}
+
+	if c.applications != nil {
+		if err := c.applications.PushToGateway(ctx, ouID, gatewayID); err != nil {
+			log.Error("Failed to push AI application key links; per-agent rate limits may be shared until the next reconnect",
+				"gatewayID", gatewayID, "gatewayName", gatewayName,
+				"ouID", ouID, "error", err)
+		}
 	}
 
 	// Start reading messages (blocks until connection closes)

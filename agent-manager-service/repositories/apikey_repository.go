@@ -59,8 +59,8 @@ type APIKeyRepository interface {
 	ListPermanentByArtifactKinds(ouID string, kinds []string) ([]models.StoredAPIKey, error)
 	// GetByArtifactAndName returns gorm.ErrRecordNotFound when no row matches.
 	GetByArtifactAndName(artifactUUID, name string) (*models.StoredAPIKey, error)
-	// ListByApplicationUUID returns all API keys whose artifact_uuid matches the given AI application UUID.
-	// Used by the gateway bulk-sync path to populate per-application key bindings.
+	// ListByApplicationUUID returns the generated API keys of the given AI application's agent and environment.
+	// Used to tell gateways which keys belong to which application.
 	ListByApplicationUUID(applicationUUID string) ([]models.StoredAPIKey, error)
 	// ListActiveByArtifactTx returns the artifact's keys a gateway would still accept at now.
 	ListActiveByArtifactTx(ctx context.Context, tx *gorm.DB, artifactUUID uuid.UUID, now time.Time) ([]models.StoredAPIKey, error)
@@ -192,10 +192,27 @@ func (r *APIKeyRepo) GetByArtifactAndName(artifactUUID, name string) (*models.St
 	return &key, nil
 }
 
-// ListByApplicationUUID returns all API keys whose artifact_uuid matches the given AI application UUID.
+// ListByApplicationUUID returns the generated API keys of the given AI application's agent and environment.
+//
+// The link is not stored. Generated key names contain the first 8 bytes of
+// sha256("project/agent/config/environment") in hex (see scopedProxyIdentifier in services), so it is
+// recomputed here for each of the agent's configurations:
+//
+//	LLM:  <prefix>-<hash>-<providerHash>-key (agent to proxy), ...-proxy (proxy to provider)
+//	MCP:  <prefix>-<hash>-key
 func (r *APIKeyRepo) ListByApplicationUUID(applicationUUID string) ([]models.StoredAPIKey, error) {
 	var keys []models.StoredAPIKey
-	err := r.db.Where("artifact_uuid = ?", applicationUUID).Find(&keys).Error
+	err := r.db.Raw(`
+		SELECT k.*
+		FROM ai_applications app
+		JOIN agent_configurations c
+			ON c.ou_id = app.ou_id AND c.project_name = app.project_name AND c.agent_id = app.agent_id
+		JOIN api_keys k ON k.ou_id = app.ou_id
+		WHERE app.uuid = ?
+			AND k.name ~ ('(^|-)' || encode(substring(sha256(convert_to(
+				app.project_name || '/' || app.agent_id || '/' || c.name || '/' || app.environment_name,
+				'UTF8')) FOR 8), 'hex') || '(-[0-9a-f]{8}-(key|proxy)|-key)$')`,
+		applicationUUID).Scan(&keys).Error
 	return keys, err
 }
 
