@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,10 +16,28 @@
  * under the License.
  */
 
-import { defineConfig } from 'vite'
+import { defineConfig, esmExternalRequirePlugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import { workspaceSourceAliases } from '../../workspace-aliases.mjs'
+
+// Provided by the consuming app, so they stay out of the bundle.
+const externals = [
+  'react',
+  'react/jsx-runtime',
+  'react/compiler-runtime',
+  'react-dom',
+  'react-router-dom',
+  '@mui/material',
+  '@mui/icons-material',
+  '@emotion/react',
+  '@emotion/styled',
+  '@wso2/oxygen-ui',
+  '@wso2/oxygen-ui-icons-react',
+  '@wso2/oxygen-ui-charts-react',
+  '@tanstack/react-query',
+  '@thunderid/react',
+]
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -29,6 +47,11 @@ export default defineConfig({
         plugins: [['babel-plugin-react-compiler']],
       },
     }),
+    // Bundled CommonJS packages (swagger-ui-react's dependencies) call require('react'),
+    // which Vite 8 leaves in the output and browsers cannot run. This plugin externalizes
+    // the list and turns those calls into imports. Do not also list these modules in
+    // rollupOptions.external: the plugin skips any module that is in both.
+    esmExternalRequirePlugin({ external: externals }),
   ],
   // NOTE: TypeScript declarations are produced by a separate rollup-plugin-dts pass
   // (see rollup.dts.config.mjs, wired into the `build` script). The JS bundle inlines
@@ -57,24 +80,6 @@ export default defineConfig({
       entry: path.resolve(__dirname, 'src/index.ts'),
       formats: ['es'],
       fileName: 'index',
-    },
-    rollupOptions: {
-      external: [
-        'react',
-        'react/jsx-runtime',
-        'react/compiler-runtime',
-        'react-dom',
-        'react-router-dom',
-        '@mui/material',
-        '@mui/icons-material',
-        '@emotion/react',
-        '@emotion/styled',
-        '@wso2/oxygen-ui',
-        '@wso2/oxygen-ui-icons-react',
-        '@wso2/oxygen-ui-charts-react',
-        '@tanstack/react-query',
-        '@thunderid/react',
-      ],
     },
   },
 })
