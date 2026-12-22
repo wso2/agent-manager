@@ -48,7 +48,8 @@ export function useObservabilityModule(): PluginActivationState {
 
 /**
  * Whether a plane serves the organization, with the module active: the trace pages and the setup
- * drawer's trace steps show only then. A setup that fails to load leaves them to show their error.
+ * drawer's trace steps show only then. They stay while the shared plane isn't connected, and say
+ * so. A setup that fails to load leaves them to show their error.
  */
 export function useObservabilityPlaneServes(): PluginActivationState {
   const on = useObservabilityModule();
@@ -123,6 +124,12 @@ export const observabilityPlanePlugin: PluginManifest = {
   id: "observability-plane",
   name: "Observability plane",
   apiVersion: PLUGIN_API_VERSION,
+  // While the module is off, the shell keeps the menu item locked and links to the setup guide.
+  requires: {
+    type: "config-module",
+    module: "AI Observability",
+    docsPath: "/guides/set-up-traces-and-evaluation/",
+  },
   contributions: [
     {
       // Every user sees which plane the organization uses; only an admin changes it.
@@ -130,7 +137,6 @@ export const observabilityPlanePlugin: PluginManifest = {
       id: "page",
       level: "org",
       path: orgNav.observabilityPlane.path + "/*",
-      useActivation: useObservabilityModule,
       load: () =>
         import("./index").then((m) => ({ default: m.ObservabilityPlane as ComponentType })),
     },
@@ -143,7 +149,6 @@ export const observabilityPlanePlugin: PluginManifest = {
       label: "Observability plane",
       icon: ServerCog,
       route: orgNav.observabilityPlane,
-      useActivation: useObservabilityModule,
     },
   ],
 };

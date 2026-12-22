@@ -16,10 +16,20 @@
  * under the License.
  */
 
-import { render, screen } from "@testing-library/react";
+import { render, renderHook, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
-import type { PluginRouteContribution } from "@agent-management-platform/types";
+import { describe, expect, it, vi } from "vitest";
+import type {
+  PluginAgentTabContribution,
+  PluginRouteContribution,
+} from "@agent-management-platform/types";
+
+vi.mock("@agent-management-platform/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@agent-management-platform/api-client")>()),
+  useRouteAgent: vi.fn(),
+}));
+
+import { useRouteAgent } from "@agent-management-platform/api-client";
 import { logsPlugin } from "./plugin";
 
 describe("logsPlugin", () => {
@@ -51,5 +61,37 @@ describe("logsPlugin", () => {
     );
     expect(await screen.findByText("Logs is on its way. Check back in a later release."))
       .toBeInTheDocument();
+  });
+
+  it("loads the agent-level Runtime logs page", async () => {
+    const route = byId["page"] as PluginRouteContribution;
+    const { default: Page } = await route.load();
+    expect(Page).toBeTypeOf("function");
+  });
+
+  describe("Runtime logs tab activation", () => {
+    const useActivation = (byId["nav"] as PluginAgentTabContribution).useActivation!;
+    const activationFor = (agent: unknown, isLoading = false) => {
+      vi.mocked(useRouteAgent).mockReturnValue({ data: agent, isLoading } as ReturnType<
+        typeof useRouteAgent
+      >);
+      return renderHook(() => useActivation()).result.current;
+    };
+
+    it("is pending while the agent loads", () => {
+      expect(activationFor(undefined, true)).toBeUndefined();
+    });
+
+    it("is off when the agent cannot be read", () => {
+      expect(activationFor(undefined)).toBe(false);
+    });
+
+    it("is off for an external agent, which has no runtime", () => {
+      expect(activationFor({ provisioning: { type: "external" } })).toBe(false);
+    });
+
+    it("is on for a platform-run agent", () => {
+      expect(activationFor({ provisioning: { type: "internal" } })).toBe(true);
+    });
   });
 });

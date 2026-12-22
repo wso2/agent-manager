@@ -143,11 +143,11 @@ def test_teardown_is_best_effort():
 
 
 @responses.activate
-def test_observability_setup_returns_otlp_endpoint_and_query_url():
+def test_observability_setup_returns_otlp_endpoint_and_controller_url():
     _mock_token()
     responses.add(
         responses.GET, f"{BASE}/api/v2/observability/setup",
-        json={"otlpEndpoint": "http://localhost:4318", "queryUrl": "http://localhost:9098"},
+        json={"otlpEndpoint": "http://localhost:4318", "controllerUrl": "http://localhost:9098"},
         status=200,
     )
     assert _client().observability_setup() == ("http://localhost:4318", "http://localhost:9098")

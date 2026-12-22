@@ -351,20 +351,26 @@ export interface AgentSetup {
   /** The OTLP/HTTP base URL, without /v1/traces. */
   otlpEndpoint?: string;
   /** observability-controller's base URL. */
-  queryUrl?: string;
+  controllerUrl?: string;
   /** Where AI gateways send their spans, http(s)://host:port; absent when unset. */
   gatewayOtlpEndpoint?: string;
+  /** For the shared plane only: whether its observability-controller is connected to ACP now. */
+  connected?: boolean;
 }
+
+/** Whether a plane keeps the organization's traces: not with none, nor a shared one offline. */
+export const planeServes = (setup: AgentSetup) =>
+  setup.plane !== "none" && !(setup.plane === "shared" && setup.connected === false);
 
 /** A connected plane's name and addresses, as an admin connects it. */
 export interface ConnectObservabilityPlaneRequest {
   name: string;
   /** The collector's OTLP/HTTP base URL, as agents reach it. */
   otlpEndpoint: string;
-  /** The collector's OTLP/gRPC address, http(s)://host:port, as AI gateways reach it; "" for none. */
+  /** The collector's OTLP/gRPC address, http(s)://host:port, as AI gateways reach it. */
   gatewayOtlpEndpoint: string;
   /** observability-controller's base URL, as browsers reach it. */
-  queryUrl: string;
+  controllerUrl: string;
 }
 
 /** What a connected plane said in its last health report. */
@@ -392,7 +398,7 @@ export interface ObservabilityPlane {
   otlpEndpoint: string;
   /** "" when the plane takes no gateway spans. */
   gatewayOtlpEndpoint: string;
-  queryUrl: string;
+  controllerUrl: string;
   /** Whether the caller's organization connected it; else it joined it. */
   owner: boolean;
   /** Whether it serves the caller's organization now: false until it first opens its channel. */

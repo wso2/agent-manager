@@ -61,6 +61,8 @@ export interface AppConfig {
    * from this release (git tag amp/vX.Y.Z).
    */
   acpVersion?: string;
+  /** The product's release name (choreo-ai-gateway): releases are tagged `<acpDist>/v<version>`. */
+  acpDist?: string;
   /**
    * Legacy installation settings read by the Environments page's generated
    * data-plane commands (shared-component gatewayScripts). No longer set by the
@@ -137,13 +139,6 @@ export interface AppConfig {
     privacyPolicyUrl?: string;
     termsOfUseUrl?: string;
     supportUrl?: string;
-  };
-  /** Documentation deep-link paths for ACP instrumentation, appended to docsUrl. */
-  instrumentationDocLinks?: {
-    /** Path to the manual instrumentation contract section. */
-    manualInstrumentation?: string;
-    /** Path to the ACP instrumentation version mapping section. */
-    versionMapping?: string;
   };
   /** Feature flags, read through @agent-management-platform/feature-management. */
   featureFlags?: Partial<FeatureFlags>;

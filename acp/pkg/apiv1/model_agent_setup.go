@@ -24,9 +24,11 @@ type AgentSetup struct {
 	// The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol. Absent with no plane.
 	OtlpEndpoint *string `json:"otlpEndpoint,omitempty"`
 	// observability-controller's URL, where traces are read with the sign-in token. Absent with no plane.
-	QueryUrl *string `json:"queryUrl,omitempty"`
+	ControllerUrl *string `json:"controllerUrl,omitempty"`
 	// The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319: `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send their spans there with their gateway key as `Authorization: Bearer`. Absent with no plane, and for the shared plane when the module's `gateway_otlp_endpoint` setting is unset.
 	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
+	// Whether the shared plane's observability-controller is connected to ACP now. Set only when `plane` is `shared`. False when it has not connected within the last minute or so: usually no plane runs, and traces sent to it may not be kept.
+	Connected *bool `json:"connected,omitempty"`
 }
 
 // NewAgentSetup instantiates a new AgentSetup object
@@ -103,36 +105,36 @@ func (o *AgentSetup) SetOtlpEndpoint(v string) {
 	o.OtlpEndpoint = &v
 }
 
-// GetQueryUrl returns the QueryUrl field value if set, zero value otherwise.
-func (o *AgentSetup) GetQueryUrl() string {
-	if o == nil || IsNil(o.QueryUrl) {
+// GetControllerUrl returns the ControllerUrl field value if set, zero value otherwise.
+func (o *AgentSetup) GetControllerUrl() string {
+	if o == nil || IsNil(o.ControllerUrl) {
 		var ret string
 		return ret
 	}
-	return *o.QueryUrl
+	return *o.ControllerUrl
 }
 
-// GetQueryUrlOk returns a tuple with the QueryUrl field value if set, nil otherwise
+// GetControllerUrlOk returns a tuple with the ControllerUrl field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *AgentSetup) GetQueryUrlOk() (*string, bool) {
-	if o == nil || IsNil(o.QueryUrl) {
+func (o *AgentSetup) GetControllerUrlOk() (*string, bool) {
+	if o == nil || IsNil(o.ControllerUrl) {
 		return nil, false
 	}
-	return o.QueryUrl, true
+	return o.ControllerUrl, true
 }
 
-// HasQueryUrl returns a boolean if a field has been set.
-func (o *AgentSetup) HasQueryUrl() bool {
-	if o != nil && !IsNil(o.QueryUrl) {
+// HasControllerUrl returns a boolean if a field has been set.
+func (o *AgentSetup) HasControllerUrl() bool {
+	if o != nil && !IsNil(o.ControllerUrl) {
 		return true
 	}
 
 	return false
 }
 
-// SetQueryUrl gets a reference to the given string and assigns it to the QueryUrl field.
-func (o *AgentSetup) SetQueryUrl(v string) {
-	o.QueryUrl = &v
+// SetControllerUrl gets a reference to the given string and assigns it to the ControllerUrl field.
+func (o *AgentSetup) SetControllerUrl(v string) {
+	o.ControllerUrl = &v
 }
 
 // GetGatewayOtlpEndpoint returns the GatewayOtlpEndpoint field value if set, zero value otherwise.
@@ -167,6 +169,38 @@ func (o *AgentSetup) SetGatewayOtlpEndpoint(v string) {
 	o.GatewayOtlpEndpoint = &v
 }
 
+// GetConnected returns the Connected field value if set, zero value otherwise.
+func (o *AgentSetup) GetConnected() bool {
+	if o == nil || IsNil(o.Connected) {
+		var ret bool
+		return ret
+	}
+	return *o.Connected
+}
+
+// GetConnectedOk returns a tuple with the Connected field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AgentSetup) GetConnectedOk() (*bool, bool) {
+	if o == nil || IsNil(o.Connected) {
+		return nil, false
+	}
+	return o.Connected, true
+}
+
+// HasConnected returns a boolean if a field has been set.
+func (o *AgentSetup) HasConnected() bool {
+	if o != nil && !IsNil(o.Connected) {
+		return true
+	}
+
+	return false
+}
+
+// SetConnected gets a reference to the given bool and assigns it to the Connected field.
+func (o *AgentSetup) SetConnected(v bool) {
+	o.Connected = &v
+}
+
 func (o AgentSetup) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -181,11 +215,14 @@ func (o AgentSetup) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.OtlpEndpoint) {
 		toSerialize["otlpEndpoint"] = o.OtlpEndpoint
 	}
-	if !IsNil(o.QueryUrl) {
-		toSerialize["queryUrl"] = o.QueryUrl
+	if !IsNil(o.ControllerUrl) {
+		toSerialize["controllerUrl"] = o.ControllerUrl
 	}
 	if !IsNil(o.GatewayOtlpEndpoint) {
 		toSerialize["gatewayOtlpEndpoint"] = o.GatewayOtlpEndpoint
+	}
+	if !IsNil(o.Connected) {
+		toSerialize["connected"] = o.Connected
 	}
 	return toSerialize, nil
 }

@@ -16,8 +16,8 @@
 # under the License.
 
 # stamp-chart-versions.sh — sets the product chart's version to a release
-# version. The gateway chart it depends on is a release of its own, pinned in
-# Chart.yaml; stamp-gateway-version.sh pins its images. The observability data plane's chart is stamped too
+# version. The gateway it depends on is a release of its own, pinned by
+# stamp-gateway-version.sh. The observability data plane's chart is stamped too
 # where the tree has it.
 #
 # Usage: stamp-chart-versions.sh <version>   (run from the repo root)

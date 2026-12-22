@@ -13919,8 +13919,8 @@ paths:
         agent key as `Authorization: Bearer`, the URL of observability-controller, where traces are
         read with a sign-in token, and, when known, the OTLP/gRPC address AI gateways send their
         spans to with their gateway key. The shared plane's come from the module's
-        `otlp_endpoint`, `controller_url` and `gateway_otlp_endpoint` settings. Any signed-in user of
-        the organization may read it.
+        `otlp_endpoint`, `controller_url` and `gateway_otlp_endpoint` settings, and `connected`
+        says whether that plane is connected now. Any signed-in user of the organization may read it.
       operationId: getAgentSetup
       responses:
         "501":
@@ -19101,10 +19101,6 @@ components:
           type: string
         environment:
           type: string
-        enableAutoInstrumentation:
-          type: boolean
-        instrumentationVersion:
-          type: string
         enableApiKeySecurity:
           type: boolean
         enableOAuthSecurity:
@@ -20182,20 +20178,6 @@ components:
       type: object
       description: Deploy settings of the agent in the default environment.
       properties:
-        enableAutoInstrumentation:
-          type: boolean
-          description: Enable auto instrumentation for observability in this environment. Omit to keep the current value.
-        instrumentationVersion:
-          type: string
-          nullable: true
-          description: |
-            ACP instrumentation version to pin for this agent. Selects the
-            pre-built init-container image
-            (`amp-python-instrumentation-provider:<version>-python<X.Y>`) and the
-            `traceloop-sdk` it bundles. Applies only to Python buildpack agents
-            with auto-instrumentation enabled. Omit (or send null) to keep the
-            currently-pinned version. Must be one of the versions supported by
-            the deployment; unknown or python-incompatible values are rejected.
         enableApiKeySecurity:
           type: boolean
           description: Enable API key security for the agent endpoint in this environment. Omit to keep the current value.
@@ -23903,7 +23885,7 @@ components:
             The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to
             `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol. Absent with no plane.
           example: http://localhost:4318
-        queryUrl:
+        controllerUrl:
           type: string
           format: uri
           description: observability-controller's URL, where traces are read with the sign-in token. Absent with no plane.
@@ -23918,6 +23900,13 @@ components:
             plane, and for the shared plane when the module's `gateway_otlp_endpoint` setting is
             unset.
           example: http://otel-collector:4319
+        connected:
+          type: boolean
+          readOnly: true
+          description: |
+            Whether the shared plane's observability-controller is connected to ACP now. Set
+            only when `plane` is `shared`. False when it has not connected within the last
+            minute or so: usually no plane runs, and traces sent to it may not be kept.
     ObservabilityPlaneDocument:
       type: object
       description: >-
@@ -23943,7 +23932,7 @@ components:
     ObservabilityPlaneSpec:
       type: object
       additionalProperties: false
-      required: [name, otlpEndpoint, gatewayOtlpEndpoint, queryUrl]
+      required: [name, otlpEndpoint, gatewayOtlpEndpoint, controllerUrl]
       properties:
         name:
           type: string
@@ -23961,7 +23950,7 @@ components:
           maxLength: 2048
           description: The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
           example: https://gateway-otel.acme.example.com:4319
-        queryUrl:
+        controllerUrl:
           type: string
           format: uri
           maxLength: 2048

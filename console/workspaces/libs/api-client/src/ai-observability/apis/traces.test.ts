@@ -44,7 +44,7 @@ vi.mock("@agent-management-platform/auth", () => ({ fetchWithBackendToken }));
 
 const reader: TraceReader = async () => ({
   // A trailing slash, as an operator may set it.
-  queryUrl: `${CONTROLLER_URL}/`,
+  controllerUrl: `${CONTROLLER_URL}/`,
   projectId: "p-1",
   agentId: "a-1",
   token: "user-token",

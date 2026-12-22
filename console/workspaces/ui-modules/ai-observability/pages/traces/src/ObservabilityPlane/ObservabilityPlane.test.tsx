@@ -27,7 +27,7 @@ const state = vi.hoisted(() => {
   w.__RUNTIME_CONFIG__ ??= {};
   return {
     scopes: new Set<string>(),
-    setup: undefined as Record<string, string> | undefined,
+    setup: undefined as Record<string, unknown> | undefined,
     plane: null as unknown,
     credential: "",
     calls: [] as unknown[][],
@@ -82,6 +82,7 @@ vi.mock("@agent-management-platform/api-client", async (importOriginal) => {
 
 import { FeatureManagementProvider } from "@agent-management-platform/feature-management";
 import { ConfirmationDialogProvider } from "@agent-management-platform/shared-component";
+import { SnackBarProvider } from "@agent-management-platform/views";
 import { ObservabilityPlane } from "./ObservabilityPlane";
 import { JOIN_NOTE, PLANE_MANAGE_SCOPE } from "./planeForm";
 
@@ -91,11 +92,13 @@ const ADMIN = new Set([PLANE_MANAGE_SCOPE]);
 const page = (path = "/org/acme/observability-plane", sharing = false) => (
   <FeatureManagementProvider featureFlags={{ enableObservabilityPlaneSharing: sharing }}>
     <MemoryRouter initialEntries={[path]}>
-      <ConfirmationDialogProvider>
-        <Routes>
-          <Route path="/org/:orgId/observability-plane/*" element={<ObservabilityPlane />} />
-        </Routes>
-      </ConfirmationDialogProvider>
+      <SnackBarProvider>
+        <ConfirmationDialogProvider>
+          <Routes>
+            <Route path="/org/:orgId/observability-plane/*" element={<ObservabilityPlane />} />
+          </Routes>
+        </ConfirmationDialogProvider>
+      </SnackBarProvider>
     </MemoryRouter>
   </FeatureManagementProvider>
 );
@@ -106,7 +109,7 @@ const plane = (over: Partial<Plane> = {}): Plane => ({
   name: "Acme EU plane",
   otlpEndpoint: "https://otel.acme.example.com",
   gatewayOtlpEndpoint: "",
-  queryUrl: "https://traces.acme.example.com",
+  controllerUrl: "https://traces.acme.example.com",
   owner: true,
   serving: true,
   connectedBy: "admin",
@@ -173,12 +176,87 @@ describe("ObservabilityPlane", () => {
     state.setup = {
       plane: "shared",
       otlpEndpoint: "http://localhost:4318",
-      queryUrl: "http://localhost:9098",
+      controllerUrl: "http://localhost:9098",
     };
     render(page());
     expect(screen.getByText("Your organization uses the shared plane")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Connect your own" })).not.toBeInTheDocument();
     expect(screen.queryByText("Join a plane another organization runs")).not.toBeInTheDocument();
+  });
+
+  it("says when the shared plane isn't connected, and still offers Connect your own", () => {
+    state.scopes = ADMIN;
+    state.setup = {
+      plane: "shared",
+      otlpEndpoint: "http://localhost:4318",
+      controllerUrl: "http://localhost:9098",
+      connected: false,
+    };
+    render(page());
+    expect(screen.getByText("The shared plane isn't connected")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The shared plane's observability-controller hasn't connected to ACP, so traces sent to " +
+          "it may not be kept. Connect your own to keep them on your machines and your ClickHouse.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Your organization uses the shared plane")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect your own" })).toBeInTheDocument();
+  });
+
+  it("says the shared plane keeps the traces while it is connected", () => {
+    state.setup = { plane: "shared", otlpEndpoint: "http://localhost:4318", connected: true };
+    render(page());
+    expect(screen.getByText("Your organization uses the shared plane")).toBeInTheDocument();
+    expect(screen.queryByText("The shared plane isn't connected")).not.toBeInTheDocument();
+  });
+
+  it("requires the gateways' address, and suggests one from the agents' without filling it in", () => {
+    state.scopes = ADMIN;
+    state.setup = { plane: "none" };
+    render(page("/org/acme/observability-plane/connect"));
+    const agents = screen.getByLabelText("Agents send spans to");
+    const gateways = screen.getByLabelText("AI gateways send spans to");
+    expect(gateways).toHaveAttribute("placeholder", "e.g. https://gateway-otel.example.com:4319");
+    fireEvent.change(agents, { target: { value: "http://localhost:4318" } });
+    expect(gateways).toHaveAttribute("placeholder", "e.g. http://localhost:4319");
+    expect(gateways).toHaveValue("");
+
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Acme EU plane" } });
+    fireEvent.change(screen.getByLabelText("The console reads traces from"), {
+      target: { value: "https://traces.acme.example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create credential" }));
+    expect(state.calls).toEqual([]);
+    expect(screen.getAllByText("Enter the address.")).toHaveLength(1);
+  });
+
+  it("shows no download command on a dev build, which has no release", () => {
+    state.scopes = ADMIN;
+    state.setup = { plane: "none" };
+    render(page("/org/acme/observability-plane/connect"));
+    expect(screen.getByRole("heading", { name: "Download" })).toBeInTheDocument();
+    expect(screen.queryByText(/curl -fsSL/)).not.toBeInTheDocument();
+  });
+
+  it("downloads a release's bundle from its release tag", () => {
+    const config = (window as unknown as { __RUNTIME_CONFIG__: Record<string, unknown> })
+      .__RUNTIME_CONFIG__;
+    config.acpVersion = "2.0.0-alpha";
+    config.acpDist = "choreo-ai-gateway";
+    try {
+      state.scopes = ADMIN;
+      state.setup = { plane: "none" };
+      render(page("/org/acme/observability-plane/connect"));
+      expect(
+        screen.getByText(
+          /choreo-ai-gateway\/v2\.0\.0-alpha\/choreo-ai-gateway-2\.0\.0-alpha\.tar\.gz/,
+        ),
+      ).toBeInTheDocument();
+    } finally {
+      delete config.acpVersion;
+      delete config.acpDist;
+    }
   });
 
   it("keeps the connect steps from a user without the permission", () => {
@@ -201,6 +279,9 @@ describe("ObservabilityPlane", () => {
     fireEvent.change(screen.getByLabelText("Agents send spans to"), {
       target: { value: "https://otel.acme.example.com/" },
     });
+    fireEvent.change(screen.getByLabelText("AI gateways send spans to"), {
+      target: { value: "https://otel.acme.example.com:4319" },
+    });
     fireEvent.change(screen.getByLabelText("The console reads traces from"), {
       target: { value: "https://traces.acme.example.com" },
     });
@@ -211,14 +292,31 @@ describe("ObservabilityPlane", () => {
         {
           name: "Acme EU plane",
           otlpEndpoint: "https://otel.acme.example.com",
-          gatewayOtlpEndpoint: "",
-          queryUrl: "https://traces.acme.example.com",
+          gatewayOtlpEndpoint: "https://otel.acme.example.com:4319",
+          controllerUrl: "https://traces.acme.example.com",
         },
       ],
     ]);
     expect(screen.getAllByText(state.credential)).toHaveLength(1);
     expect(screen.getByText("cp .env.example .env")).toBeInTheDocument();
+    expect(
+      screen.getByText("OBSERVABILITY_CONTROLLER_CREDENTIAL=<the credential above>"),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/echo "OBSERVABILITY_CONTROLLER_CREDENTIAL/)).not.toBeInTheDocument();
+
+    // The ClickHouse URL fills its line, and is not sent to ACP.
+    expect(screen.getByText(/url: <your ClickHouse's https URL>/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Your ClickHouse's URL (optional)"), {
+      target: { value: "https://clickhouse.acme.example.com:8443" },
+    });
+    expect(screen.getByText(/url: https:\/\/clickhouse\.acme\.example\.com:8443/)).toBeVisible();
+    expect(state.calls).toHaveLength(1);
+
+    // What only some setups need stays folded away until asked for.
+    expect(screen.queryByText(/key_manager_issuer/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced setup" }));
+    expect(screen.getByText(/key_manager_issuer/)).toBeInTheDocument();
+    expect(screen.getByText(/OBSERVABILITY_CORE_CA_DIR/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Create credential" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Waiting for your plane")).toBeInTheDocument();
 
@@ -239,7 +337,7 @@ describe("ObservabilityPlane", () => {
     state.setup = {
       plane: "shared",
       otlpEndpoint: "http://localhost:4318",
-      queryUrl: "http://localhost:9098",
+      controllerUrl: "http://localhost:9098",
     };
     const code = crypto.randomUUID();
     render(sharingPage());
@@ -260,9 +358,11 @@ describe("ObservabilityPlane", () => {
     state.plane = plane();
     state.credential = crypto.randomUUID();
     render(sharingPage());
-    expect(screen.getByText("Acme EU plane")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Acme EU plane" })).toBeInTheDocument();
     expect(screen.getByText("Connected")).toBeInTheDocument();
+    expect(screen.getByText(/^Connected by admin, /)).toBeInTheDocument();
     expect(screen.getByText("https://otel.acme.example.com")).toBeInTheDocument();
+    expect(screen.getByText("Disconnect this plane")).toBeInTheDocument();
 
     expect(await confirmVia("Add an organization", "Make a join code")).toContain(
       "good for one hour",
@@ -279,6 +379,64 @@ describe("ObservabilityPlane", () => {
     ).toEqual(["joinCode", "remove org-beta", "newCredential", "disconnect"]);
   });
 
+  it("copies an address from its card, and offers no copy for one that isn't set", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    state.scopes = ADMIN;
+    state.setup = { plane: "own" };
+    state.plane = plane();
+    render(page());
+    fireEvent.click(screen.getByRole("button", { name: "Copy address: Agents send spans to" }));
+    expect(writeText).toHaveBeenCalledWith("https://otel.acme.example.com");
+    expect(await screen.findByText("Address copied to clipboard")).toBeInTheDocument();
+
+    const gateways = screen.getByText("AI gateways send spans to").closest("div");
+    expect(gateways).toHaveTextContent("Not set");
+    expect(
+      screen.queryByRole("button", { name: "Copy address: AI gateways send spans to" }),
+    ).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows a plane that isn't connected, and that it has sent no report", () => {
+    state.scopes = ADMIN;
+    state.setup = { plane: "own" };
+    state.plane = plane({ connected: false, lastSeenAt: undefined });
+    render(page());
+    expect(screen.getByText("Not connected")).toBeInTheDocument();
+    expect(screen.getByText(/Its channel to ACP is closed/)).toBeInTheDocument();
+    expect(screen.getByText("Last seen").closest("div")).toHaveTextContent("Never");
+    expect(screen.getByText("Last report").closest("div")).toHaveTextContent("None yet");
+    expect(screen.queryByText("Trace store")).not.toBeInTheDocument();
+  });
+
+  it("shows what the plane's last report said of its trace store", () => {
+    state.scopes = ADMIN;
+    state.setup = { plane: "own" };
+    const reportedAt = new Date().toISOString();
+    state.plane = plane({
+      report: { store: "clickhouse", storeReachable: true, newestSpan: reportedAt, reportedAt },
+    });
+    const { rerender } = render(page());
+    const store = () => screen.getByText("Trace store").closest("div");
+    expect(store()).toHaveTextContent("clickhouse");
+    expect(store()).toHaveTextContent("Reachable");
+    expect(screen.getByText("Newest span")).toBeInTheDocument();
+    expect(screen.getByText("Last report")).toBeInTheDocument();
+
+    state.plane = plane({
+      report: { store: "clickhouse", storeReachable: false, error: "timeout", reportedAt },
+    });
+    rerender(page());
+    expect(store()).toHaveTextContent("Timed out");
+    expect(screen.getByText("Newest span").closest("div")).toHaveTextContent("None yet");
+
+    // A report that doesn't say whether the store answered.
+    state.plane = plane({ report: { store: "clickhouse", reportedAt } });
+    rerender(page());
+    expect(store()).toHaveTextContent("Unknown");
+  });
+
   it("gives a member Leave, confirmed, and none of the owner's actions", async () => {
     state.scopes = ADMIN;
     state.setup = { plane: "own" };
@@ -289,34 +447,43 @@ describe("ObservabilityPlane", () => {
       connectedBy: undefined,
     });
     render(page());
-    expect(screen.queryByText("Connected by")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Connected by/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Unknown/)).not.toBeInTheDocument();
+    expect(screen.getByText("Joined")).toBeInTheDocument();
+    expect(screen.getByText("Leave this plane")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add an organization" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New credential" })).not.toBeInTheDocument();
     expect(await confirmVia("Leave", "Leave")).toContain("goes back to the shared plane");
     expect(state.calls).toEqual([["disconnect", undefined]]);
   });
 
-  it("shows a user without the permission which plane the organization uses, with no actions", () => {
+  it("shows a user without the permission which plane the organization uses, with only copy buttons", () => {
     state.setup = {
       plane: "own",
       otlpEndpoint: "https://otel.acme.example.com",
-      queryUrl: "https://traces.acme.example.com",
+      controllerUrl: "https://traces.acme.example.com",
     };
     render(page());
     expect(screen.getByText("Your organization uses its own plane")).toBeInTheDocument();
     expect(screen.getByText("https://traces.acme.example.com")).toBeInTheDocument();
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    // Only the addresses' copy buttons.
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Copy address: Agents send spans to",
+      "Copy address: The console reads traces from",
+    ]);
   });
 
   it("shows why a connect failed and keeps what the admin typed", () => {
     state.scopes = ADMIN;
     state.setup = { plane: "none" };
-    state.fail = "queryUrl must be https unless its host is this machine";
+    state.fail = "controllerUrl must be https unless its host is this machine";
     render(page("/org/acme/observability-plane/connect"));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Acme EU plane" } });
     fireEvent.change(screen.getByLabelText("Agents send spans to"), {
       target: { value: "https://otel.acme.example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("AI gateways send spans to"), {
+      target: { value: "https://otel.acme.example.com:4319" },
     });
     fireEvent.change(screen.getByLabelText("The console reads traces from"), {
       target: { value: "http://traces.acme.example.com" },

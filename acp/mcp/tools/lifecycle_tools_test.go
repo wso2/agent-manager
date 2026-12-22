@@ -433,8 +433,8 @@ func TestGetAgentReturnsNoSecret(t *testing.T) {
 		CreatedBy: &models.AgentCreatedBy{ID: "sub-123", Display: "alice"},
 		Identity:  &models.AgentIdentity{Source: "trusted-idp", Issuer: "https://idp.example.com"},
 		Configurations: &models.Configurations{
-			EnableAutoInstrumentation: &on,
-			Env:                       []models.EnvVars{{Key: "OPENAI_API_KEY", Value: "sk-must-never-be-returned", IsSensitive: true}},
+			EnableApiKeySecurity: &on,
+			Env:                  []models.EnvVars{{Key: "OPENAI_API_KEY", Value: "sk-must-never-be-returned", IsSensitive: true}},
 		},
 	}
 	text, isErr := callToolWithMock(t, mock, "get_agent", map[string]any{"project_name": testProjectName, "agent_name": testAgentName})
@@ -443,7 +443,7 @@ func TestGetAgentReturnsNoSecret(t *testing.T) {
 	}
 	for _, want := range []string{
 		`"status":"Running"`, `"type":"internal"`, `"url":"https://github.com/acme/agent.git"`, `"branch":"main"`,
-		`"language":"python"`, `"team":"support"`, `"created_by":"alice"`, `"identity_source":"trusted-idp"`, `"auto_instrumentation":true`,
+		`"language":"python"`, `"team":"support"`, `"created_by":"alice"`, `"identity_source":"trusted-idp"`, `"api_key_security":true`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("result lacks %s: %s", want, text)

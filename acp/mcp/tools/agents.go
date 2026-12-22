@@ -134,9 +134,8 @@ type agentTypeOutput struct {
 // agentConfigurationOutput is what an agent's runtime configuration switches on, without its environment
 // variables, which may hold secrets.
 type agentConfigurationOutput struct {
-	AutoInstrumentation *bool `json:"auto_instrumentation,omitempty"`
-	APIKeySecurity      *bool `json:"api_key_security,omitempty"`
-	OAuthSecurity       *bool `json:"oauth_security,omitempty"`
+	APIKeySecurity *bool `json:"api_key_security,omitempty"`
+	OAuthSecurity  *bool `json:"oauth_security,omitempty"`
 }
 
 type agentOutput struct {
@@ -288,9 +287,8 @@ func toAgentOutput(a *models.AgentResponse) agentOutput {
 	}
 	if c := a.Configurations; c != nil {
 		out.Configuration = &agentConfigurationOutput{
-			AutoInstrumentation: c.EnableAutoInstrumentation,
-			APIKeySecurity:      c.EnableApiKeySecurity,
-			OAuthSecurity:       c.EnableOAuthSecurity,
+			APIKeySecurity: c.EnableApiKeySecurity,
+			OAuthSecurity:  c.EnableOAuthSecurity,
 		}
 	}
 	return out

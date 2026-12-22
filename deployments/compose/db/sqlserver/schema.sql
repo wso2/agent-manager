@@ -1878,7 +1878,7 @@ CREATE TABLE mod_observability_planes (
     owner_org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     otlp_endpoint NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
     gateway_otlp_endpoint NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    query_url NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    controller_url NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
     credential_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     subject NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
     connected_by NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
@@ -1897,7 +1897,7 @@ CREATE TABLE mod_observability_planes (
     CONSTRAINT ck_mod_observability_planes_1 CHECK (LEN(CONCAT(CAST(name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 128),
     CONSTRAINT ck_mod_observability_planes_2 CHECK (LEN(CONCAT(CAST(otlp_endpoint AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2048),
     CONSTRAINT ck_mod_observability_planes_3 CHECK (LEN(CONCAT(CAST(gateway_otlp_endpoint AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2048),
-    CONSTRAINT ck_mod_observability_planes_4 CHECK (LEN(CONCAT(CAST(query_url AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2048),
+    CONSTRAINT ck_mod_observability_planes_4 CHECK (LEN(CONCAT(CAST(controller_url AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2048),
     CONSTRAINT ck_mod_observability_planes_5 CHECK (LEN(CONCAT(CAST(subject AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
     CONSTRAINT ck_mod_observability_planes_6 CHECK (connected_by IS NULL OR LEN(CONCAT(CAST(connected_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
     CONSTRAINT ck_mod_observability_planes_7 CHECK (join_code_hash IS NULL OR LEN(CONCAT(CAST(join_code_hash AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
@@ -2062,7 +2062,7 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'004_mcp_proxy_external_auth', N'7907e27855aa49eed01ac31e7b6f1ae01a678144fbef13be8853c73b6e4a6459', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'005_gateway_budget_imports', N'fb8b9f3fa7747267e0733aa6d2767790300cb69dce0371449c77e9db4202fe28', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'73d16c8d65a46f7c7a881da56ce47e0857b9fd2c01bfec82dbe6aece955e186b', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'082481063afc81006af64d682dbd74dc03c009040cf562201bc9b4ac69106595', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'91f219b2f5ebfe70a222dc89a2ddf7a323119c218d3d28ce49408df83d149fb7', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'shadow-ai-discovery', N'001_init', N'c22913db457c768e2f9c83a448f60f70a07e3c11941adab4ce5ace870d501a86', SYSUTCDATETIME());
 
 COMMIT TRANSACTION;

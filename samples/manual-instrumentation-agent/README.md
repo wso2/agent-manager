@@ -78,7 +78,7 @@ whether it's required, is [the contract](https://choreolabs.com/agent-platform/d
 
 ## Prerequisites
 
-- Python 3.10 to 3.13.
+- Python 3.11 to 3.13.
 - An OpenAI API key. The LLM and embedding spans make real OpenAI calls.
 - ACP running. From the repository root, `COMPOSE_PROFILES=observability make up`
   starts it with the observability data plane (see

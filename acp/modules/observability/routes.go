@@ -32,6 +32,7 @@ import (
 
 	"github.com/wso2/agent-manager/acp/modkit"
 	"github.com/wso2/agent-manager/acp/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/acp/pkg/dbx"
 	"github.com/wso2/agent-manager/acp/pkg/httpx"
 )
 
@@ -137,8 +138,10 @@ const (
 type AgentSetup struct {
 	Plane               string `json:"plane"`
 	OTLPEndpoint        string `json:"otlpEndpoint,omitempty"`
-	QueryURL            string `json:"queryUrl,omitempty"`
+	ControllerURL       string `json:"controllerUrl,omitempty"`
 	GatewayOTLPEndpoint string `json:"gatewayOtlpEndpoint,omitempty"`
+	// Connected says whether the shared plane is connected to acp; set for the shared plane only.
+	Connected *bool `json:"connected,omitempty"`
 }
 
 // agentSetup is the shared plane from config: its addresses when otlp_endpoint
@@ -166,7 +169,7 @@ func agentSetup(config func(string) string) (AgentSetup, error) {
 		return AgentSetup{}, fmt.Errorf("observability: set both %s and %s for a shared plane, or neither for none",
 			envName("otlp_endpoint"), envName("controller_url"))
 	}
-	return AgentSetup{Plane: setupShared, OTLPEndpoint: otlp, QueryURL: controller, GatewayOTLPEndpoint: gateway}, nil
+	return AgentSetup{Plane: setupShared, OTLPEndpoint: otlp, ControllerURL: controller, GatewayOTLPEndpoint: gateway}, nil
 }
 
 // observabilityControlRoutes mounts the module's routes for signed-in users.
@@ -208,13 +211,19 @@ func (s setupRoute) of(ctx context.Context, org string) (AgentSetup, error) {
 	case id == "":
 		return AgentSetup{Plane: setupNone}, nil
 	case id == obsproto.SharedPlane:
-		return s.shared, nil
+		setup := s.shared
+		connected, err := seenConnected(ctx, s.db(), obsproto.SharedPlane, dbx.Now())
+		if err != nil {
+			return AgentSetup{}, fmt.Errorf("reading the shared plane's connection: %w", err)
+		}
+		setup.Connected = &connected
+		return setup, nil
 	}
 	var row plane
 	if err := s.db().WithContext(ctx).Where("id = ?", id).Take(&row).Error; err != nil {
 		return AgentSetup{}, fmt.Errorf("reading the organization's plane: %w", err)
 	}
-	return AgentSetup{Plane: setupOwn, OTLPEndpoint: row.OTLPEndpoint, QueryURL: row.QueryURL, GatewayOTLPEndpoint: row.GatewayOTLPEndpoint}, nil
+	return AgentSetup{Plane: setupOwn, OTLPEndpoint: row.OTLPEndpoint, ControllerURL: row.ControllerURL, GatewayOTLPEndpoint: row.GatewayOTLPEndpoint}, nil
 }
 
 // writeJSON writes v with status.

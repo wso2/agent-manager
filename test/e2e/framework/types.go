@@ -983,9 +983,8 @@ type BuildDetailsResponse struct {
 // ---------------------------------------------------------------------------
 
 type DeployAgentRequest struct {
-	ImageID                   string                `json:"imageId"`
-	Env                       []EnvironmentVariable `json:"env,omitempty"`
-	EnableAutoInstrumentation *bool                 `json:"enableAutoInstrumentation,omitempty"`
+	ImageID string                `json:"imageId"`
+	Env     []EnvironmentVariable `json:"env,omitempty"`
 }
 
 type DeployAgentResponse struct {
@@ -1060,11 +1059,10 @@ type CreateDeploymentPipelineRequest struct {
 
 // PromoteAgentRequest is the body for promoting an agent from one environment to another.
 type PromoteAgentRequest struct {
-	SourceEnvironment         string                `json:"sourceEnvironment"`
-	TargetEnvironment         string                `json:"targetEnvironment"`
-	UseConfigFromSourceEnv    *bool                 `json:"useConfigFromSourceEnv,omitempty"`
-	Env                       []EnvironmentVariable `json:"env,omitempty"`
-	EnableAutoInstrumentation *bool                 `json:"enableAutoInstrumentation,omitempty"`
+	SourceEnvironment      string                `json:"sourceEnvironment"`
+	TargetEnvironment      string                `json:"targetEnvironment"`
+	UseConfigFromSourceEnv *bool                 `json:"useConfigFromSourceEnv,omitempty"`
+	Env                    []EnvironmentVariable `json:"env,omitempty"`
 }
 
 // PromoteAgentResponse is the 202 body returned by the promote endpoint.

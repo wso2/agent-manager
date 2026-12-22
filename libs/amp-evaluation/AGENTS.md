@@ -1,6 +1,6 @@
 # amp-evaluation — agent guide
 
-Trace-based evaluation framework for AI agents. Reads OTel traces and scores them with rule-based or LLM-as-judge evaluators, in one of two runner modes. Packaged with **hatchling**; Python ≥ 3.10; models use **Pydantic v2**.
+Trace-based evaluation framework for AI agents. Reads OTel traces and scores them with rule-based or LLM-as-judge evaluators, in one of two runner modes. Packaged with **hatchling**; Python ≥ 3.11; models use **Pydantic v2**.
 
 ## Two runner modes
 

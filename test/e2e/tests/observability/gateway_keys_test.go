@@ -33,7 +33,7 @@ import (
 )
 
 var _ = Describe("Gateway keys", Label("observability"), Ordered, func() {
-	var gateway, queryURL string
+	var gateway, controllerURL string
 	var kept, cancelled obs.GatewayKey
 
 	BeforeAll(func() {
@@ -42,7 +42,7 @@ var _ = Describe("Gateway keys", Label("observability"), Ordered, func() {
 		if setup.Plane == "none" {
 			Skip("no observability plane serves the organization")
 		}
-		queryURL = setup.QueryURL
+		controllerURL = setup.ControllerURL
 		gateway = "e2e-test-obsgw-" + uuid.NewString()[:8]
 		framework.CallObj(Default, Client, http.MethodPost, framework.AIGW("/gateways"), framework.Obj{
 			"apiVersion": "acp.choreolabs.com/v1", "kind": "Gateway",
@@ -66,7 +66,7 @@ var _ = Describe("Gateway keys", Label("observability"), Ordered, func() {
 		for _, k := range framework.Items(list, "list") {
 			Expect(k).NotTo(HaveKey("key"))
 		}
-		Expect(obs.KeyIDs(Default, queryURL)).To(ContainElements(obs.KeyID(Default, kept.Key), obs.KeyID(Default, cancelled.Key)))
+		Expect(obs.KeyIDs(Default, controllerURL)).To(ContainElements(obs.KeyID(Default, kept.Key), obs.KeyID(Default, cancelled.Key)))
 	})
 
 	It("cancels one, which leaves the list and the keys URL, and keeps the other", func() {
@@ -77,7 +77,7 @@ var _ = Describe("Gateway keys", Label("observability"), Ordered, func() {
 
 		keptKid, cancelledKid := obs.KeyID(Default, kept.Key), obs.KeyID(Default, cancelled.Key)
 		Eventually(func(g Gomega) {
-			kids := obs.KeyIDs(g, queryURL)
+			kids := obs.KeyIDs(g, controllerURL)
 			g.Expect(kids).NotTo(ContainElement(cancelledKid))
 			g.Expect(kids).To(ContainElement(keptKid))
 		}).WithTimeout(60 * time.Second).WithPolling(2 * time.Second).Should(Succeed())

@@ -63,6 +63,7 @@ import { useFeatureAccess } from "@agent-management-platform/feature-management"
 import { parseTraceFilters, withTraceFilters } from "./traceFilters";
 import { type TraceTime, sameTraceTime, withTraceTime } from "./traceTime";
 import { type TraceColumn, parseTraceColumns, withTraceColumns } from "./traceColumns";
+import { SharedPlaneOfflineAlert } from "./subComponents/SharedPlaneOfflineAlert";
 import {
   Alert,
   Button,
@@ -453,6 +454,7 @@ export const TracesComponent: React.FC = () => {
         disableIcon
         actions={<EnvironmentSelector />}
       >
+        <SharedPlaneOfflineAlert />
         <TraceFilterBar
           filters={filters}
           time={time}

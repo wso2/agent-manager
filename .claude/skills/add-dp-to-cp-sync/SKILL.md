@@ -93,7 +93,7 @@ A miss here is silent: the platform never hears of the artifact, or of its delet
 ### Docs
 
 - `docs/platform/ai-gateway.md` → "Artifacts created on a gateway": add the kind to **Kinds**, and change every rule it changes.
-- `docs/user-guide.md` → "Create artifacts on the gateway": a sample management API call for the kind, and where it then shows in ACP.
+- `docs/platform/ai-gateway.md` → "Create artifacts on the gateway": a sample management API call for the kind, and where it then shows in ACP.
 
 ### Tests (the `add-tests` skill says where each runs)
 
@@ -106,4 +106,4 @@ A miss here is silent: the platform never hears of the artifact, or of its delet
 - **Guards:** 403 on edit of a locked field, deploy and scope changes; 409 on delete while deployed, and success after the gateway removes it, with no delete event to the gateway.
 - **Detach** (managed kinds): the guard learns of a detach lazily, and the next push reports `detached in ACP; no longer imported`.
 - **Console:** tests for the locked fields and the disabled Delete.
-- **Live:** create the kind on a local stack's gateway with the user-guide sample, and check that it shows as managed in the console and that deleting it on the gateway reaches ACP.
+- **Live:** create the kind on a local stack's gateway with that sample, and check that it shows as managed in the console and that deleting it on the gateway reaches ACP.

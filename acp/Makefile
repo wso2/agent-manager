@@ -37,7 +37,7 @@ gen-instrumentation-contract: ## Regenerate the instrumentation-matrix JSON sche
 	@echo "Regenerated traceloop/v1 contract schemas."
 
 .PHONY: gen-evaluators
-gen-evaluators: ## Generate the observability module's built-in evaluator list from libs/amp-evaluation. Set PYTHON for a 3.10+ interpreter.
+gen-evaluators: ## Generate the observability module's built-in evaluator list from libs/amp-evaluation. Set PYTHON for a 3.11+ interpreter.
 	@bash scripts/generate-builtin-evaluators.sh
 
 .PHONY: codegen

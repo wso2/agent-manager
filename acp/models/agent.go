@@ -60,14 +60,12 @@ type AgentCreatedBy struct {
 
 // Configurations contains runtime configurations for an agent
 type Configurations struct {
-	EnableAutoInstrumentation *bool        `json:"enableAutoInstrumentation,omitempty"`
-	InstrumentationVersion    *string      `json:"instrumentationVersion,omitempty"`
-	Env                       []EnvVars    `json:"env,omitempty"`
-	EnableApiKeySecurity      *bool        `json:"enableApiKeySecurity,omitempty"`
-	CorsConfig                *CorsConfig  `json:"corsConfig,omitempty"`
-	EnableOAuthSecurity       *bool        `json:"enableOAuthSecurity,omitempty"`
-	OAuthConfig               *OAuthConfig `json:"oauthConfig,omitempty"`
-	ResilienceTimeoutSeconds  *int32       `json:"resilienceTimeoutSeconds,omitempty"`
+	Env                      []EnvVars    `json:"env,omitempty"`
+	EnableApiKeySecurity     *bool        `json:"enableApiKeySecurity,omitempty"`
+	CorsConfig               *CorsConfig  `json:"corsConfig,omitempty"`
+	EnableOAuthSecurity      *bool        `json:"enableOAuthSecurity,omitempty"`
+	OAuthConfig              *OAuthConfig `json:"oauthConfig,omitempty"`
+	ResilienceTimeoutSeconds *int32       `json:"resilienceTimeoutSeconds,omitempty"`
 }
 
 type CorsConfig struct {

@@ -3377,14 +3377,12 @@ type AgentConfigStatus struct {
 // AgentConfigurationResponse defines model for AgentConfigurationResponse.
 type AgentConfigurationResponse struct {
 	// AgentCardCorsConfig CORS for the public Agent Card route (/.well-known/agent-card.json) of an A2A agent. The card route sits outside the agent-wide policy chain, so it has its own CORS. Methods are always GET and OPTIONS. Applies only to A2A agents.
-	AgentCardCorsConfig       *AgentCardCORSConfig `json:"agentCardCorsConfig,omitempty"`
-	AgentName                 string               `json:"agentName"`
-	CorsConfig                *CORSConfig          `json:"corsConfig,omitempty"`
-	EnableApiKeySecurity      *bool                `json:"enableApiKeySecurity,omitempty"`
-	EnableAutoInstrumentation *bool                `json:"enableAutoInstrumentation,omitempty"`
-	EnableOAuthSecurity       *bool                `json:"enableOAuthSecurity,omitempty"`
-	Environment               string               `json:"environment"`
-	InstrumentationVersion    *string              `json:"instrumentationVersion,omitempty"`
+	AgentCardCorsConfig  *AgentCardCORSConfig `json:"agentCardCorsConfig,omitempty"`
+	AgentName            string               `json:"agentName"`
+	CorsConfig           *CORSConfig          `json:"corsConfig,omitempty"`
+	EnableApiKeySecurity *bool                `json:"enableApiKeySecurity,omitempty"`
+	EnableOAuthSecurity  *bool                `json:"enableOAuthSecurity,omitempty"`
+	Environment          string               `json:"environment"`
 
 	// OauthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
 	OauthConfig              *OAuthConfig `json:"oauthConfig,omitempty"`
@@ -3988,6 +3986,14 @@ type AgentRevokeSecretResponse struct {
 
 // AgentSetup defines model for AgentSetup.
 type AgentSetup struct {
+	// Connected Whether the shared plane's observability-controller is connected to ACP now. Set
+	// only when `plane` is `shared`. False when it has not connected within the last
+	// minute or so: usually no plane runs, and traces sent to it may not be kept.
+	Connected *bool `json:"connected,omitempty"`
+
+	// ControllerUrl observability-controller's URL, where traces are read with the sign-in token. Absent with no plane.
+	ControllerUrl *string `json:"controllerUrl,omitempty"`
+
 	// GatewayOtlpEndpoint The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
 	// `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
 	// their spans there with their gateway key as `Authorization: Bearer`. Absent with no
@@ -4003,9 +4009,6 @@ type AgentSetup struct {
 	// `shared` for the install's, `none` for neither. With `none` the addresses are
 	// absent and traces can't be sent or read.
 	Plane AgentSetupPlane `json:"plane"`
-
-	// QueryUrl observability-controller's URL, where traces are read with the sign-in token. Absent with no plane.
-	QueryUrl *string `json:"queryUrl,omitempty"`
 }
 
 // AgentSetupPlane The plane that serves the organization: `own` for one it connected or joined,
@@ -7836,15 +7839,15 @@ type ObservabilityPlaneReportError string
 
 // ObservabilityPlaneSpec defines model for ObservabilityPlaneSpec.
 type ObservabilityPlaneSpec struct {
+	// ControllerUrl The plane's observability-controller URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
+	ControllerUrl string `json:"controllerUrl"`
+
 	// GatewayOtlpEndpoint The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
 	GatewayOtlpEndpoint string `json:"gatewayOtlpEndpoint"`
 	Name                string `json:"name"`
 
 	// OtlpEndpoint The plane's OTLP/HTTP base URL as agents reach it, without `/v1/traces`; no login, query or fragment.
 	OtlpEndpoint string `json:"otlpEndpoint"`
-
-	// QueryUrl The plane's observability-controller URL as browsers reach it, its base URL without /api/v1; https unless its host is this machine.
-	QueryUrl string `json:"queryUrl"`
 }
 
 // ObservabilityPlaneStatus Server-populated and ignored on input.
@@ -9160,20 +9163,8 @@ type UpdateAgentDeploySettingsRequest struct {
 	// EnableApiKeySecurity Enable API key security for the agent endpoint in this environment. Omit to keep the current value.
 	EnableApiKeySecurity *bool `json:"enableApiKeySecurity,omitempty"`
 
-	// EnableAutoInstrumentation Enable auto instrumentation for observability in this environment. Omit to keep the current value.
-	EnableAutoInstrumentation *bool `json:"enableAutoInstrumentation,omitempty"`
-
 	// EnableOAuthSecurity Enable OAuth security for the agent endpoint in this environment. Mutually exclusive with enableApiKeySecurity. Omit to keep the current value.
 	EnableOAuthSecurity *bool `json:"enableOAuthSecurity,omitempty"`
-
-	// InstrumentationVersion ACP instrumentation version to pin for this agent. Selects the
-	// pre-built init-container image
-	// (`amp-python-instrumentation-provider:<version>-python<X.Y>`) and the
-	// `traceloop-sdk` it bundles. Applies only to Python buildpack agents
-	// with auto-instrumentation enabled. Omit (or send null) to keep the
-	// currently-pinned version. Must be one of the versions supported by
-	// the deployment; unknown or python-incompatible values are rejected.
-	InstrumentationVersion nullable.Nullable[string] `json:"instrumentationVersion,omitempty"`
 
 	// OauthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
 	OauthConfig *OAuthConfig `json:"oauthConfig,omitempty"`

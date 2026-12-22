@@ -312,7 +312,9 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 		}
 		By("Removing the guardrail")
 		unguarded := configuration.GetAgentModelConfig(Default, Client, framework.E2ESharedProjectName, agentName, modelConfigID)
-		unguarded.Spec.Configuration = map[string]any{}
+		// An empty configuration is left out of the request (omitempty), and a
+		// request without one keeps the stored policies, so name none.
+		unguarded.Spec.Configuration = map[string]any{"policies": []any{}}
 		configuration.UpdateAgentModelConfig(Default, Client, framework.E2ESharedProjectName, agentName, modelConfigID, unguarded)
 
 		By("Rotating the upstream key on the provider")

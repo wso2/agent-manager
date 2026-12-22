@@ -31,6 +31,7 @@ import {
 } from "@wso2/oxygen-ui";
 import {
   AlertTriangle,
+  Clock,
   KeyRound,
   LogOut,
   ServerCog,
@@ -60,13 +61,15 @@ import {
 } from "@agent-management-platform/types";
 import {
   PageLayout,
+  PageMetaItem,
   returnToState,
   StateNotice,
   TextInput,
 } from "@agent-management-platform/views";
 import { JOIN_NOTE, MOVE_NOTE, useCanManagePlane } from "../planeForm";
 import { NewPlaneCredential } from "./NewPlaneCredential";
-import { addressRows, PlaneDetails, type PlaneDetailRow } from "./PlaneDetails";
+import { addressItems, PlaneDetails, type PlaneDetailItem } from "./PlaneDetails";
+import { SHARED_PLANE_OFFLINE } from "../../subComponents/SharedPlaneOfflineAlert";
 
 const TITLE = "Observability plane";
 const DESCRIPTION = "Where your organization's traces are kept, and where the console reads them.";
@@ -108,49 +111,71 @@ const Text = ({ children }: { children: ReactNode }) => (
   </Typography>
 );
 
-/** The plane's health line from its last report. */
-function health(plane: ObservabilityPlane): string {
+/** The plane's last contact and what its last report said of its trace store. */
+function healthItems(plane: ObservabilityPlane): PlaneDetailItem[] {
+  const seen = {
+    label: "Last seen",
+    value: formatRelativeTime(plane.lastSeenAt, { fallback: "Never" }),
+  };
   const r = plane.report;
-  if (!r) return "No report yet";
-  const reach =
-    r.storeReachable === false ? `can't be reached${r.error ? ` (${r.error})` : ""}` : "reachable";
-  const newest = r.newestSpan ? `, newest span ${formatRelativeTime(r.newestSpan)}` : "";
-  return `${r.store} ${reach}${newest}, reported ${formatRelativeTime(r.reportedAt)}`;
-}
-
-function planeRows(plane: ObservabilityPlane): PlaneDetailRow[] {
+  if (!r) return [seen, { label: "Last report", value: "None yet" }];
+  let reach: PlaneDetailItem["chip"] = { label: "Unknown", color: "default" };
+  if (r.storeReachable === true) reach = { label: "Reachable", color: "success" };
+  if (r.storeReachable === false)
+    reach = { label: r.error === "timeout" ? "Timed out" : "Can't be reached", color: "error" };
   return [
-    ...addressRows(plane),
-    { label: "Last seen", value: formatRelativeTime(plane.lastSeenAt, { fallback: "Never" }) },
-    { label: "Health", value: health(plane) },
-    plane.connectedBy
-      ? {
-          label: "Connected by",
-          value: `${plane.connectedBy}, ${formatRelativeTime(plane.connectedAt)}`,
-        }
-      : { label: "Connected", value: formatRelativeTime(plane.connectedAt) },
+    seen,
+    { label: "Trace store", value: r.store, chip: reach },
+    { label: "Newest span", value: formatRelativeTime(r.newestSpan, { fallback: "None yet" }) },
+    { label: "Last report", value: formatRelativeTime(r.reportedAt) },
   ];
 }
 
-/** The status chip and line of a plane. */
-function PlaneStatus({ plane }: { plane: ObservabilityPlane }) {
+/** The plane's name, its state as chips, who connected it and what its channel is doing. */
+function PlaneSummary({ plane }: { plane: ObservabilityPlane }) {
   let line = "Its channel to ACP is open.";
   if (!plane.serving)
     line = "It hasn't connected yet. Start it with the credential shown when it was connected.";
   else if (!plane.connected)
     line =
       "Its channel to ACP is closed. Check that observability-controller runs with the current credential.";
+  const since = formatRelativeTime(plane.connectedAt);
   return (
-    <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
-      <Chip
-        size="small"
-        label={plane.connected ? "Connected" : "Not connected"}
-        color={plane.connected ? "success" : "warning"}
-      />
-      <Text>{line}</Text>
+    <Stack spacing={1}>
+      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+        <Typography variant="h5" component="h2" sx={{ mr: 0.5 }}>
+          {plane.name}
+        </Typography>
+        <Chip
+          size="small"
+          variant="outlined"
+          label={plane.connected ? "Connected" : "Not connected"}
+          color={plane.connected ? "success" : "warning"}
+        />
+        <Chip size="small" variant="outlined" label={plane.owner ? "Owner" : "Joined"} />
+      </Stack>
+      <PageMetaItem icon={<Clock size={12} />} label="Connected">
+        {plane.connectedBy ? `Connected by ${plane.connectedBy}, ${since}` : `Connected ${since}`}
+      </PageMetaItem>
+      <Text>
+        {plane.owner
+          ? "Your organization connected this plane."
+          : "Your organization joined this plane, which another organization runs."}{" "}
+        {line}
+      </Text>
     </Stack>
   );
 }
+
+/** A titled group of a plane's details. */
+const DetailGroup = ({ title, children }: { title: string; children: ReactNode }) => (
+  <Stack spacing={1.5}>
+    <Typography variant="h6" component="h3">
+      {title}
+    </Typography>
+    {children}
+  </Stack>
+);
 
 /** The organizations on the owner's plane, and a join code to add one. */
 function PlaneOrganizations({ plane }: { plane: ObservabilityPlane }) {
@@ -300,16 +325,13 @@ function ConnectedPlane({ plane }: { plane: ObservabilityPlane }) {
 
   return (
     <Stack spacing={3}>
-      <Section title={plane.name}>
-        <Text>
-          {plane.owner
-            ? "Your organization connected this plane."
-            : "Your organization joined this plane, which another organization runs."}
-        </Text>
-        <PlaneStatus plane={plane} />
-        <PlaneDetails rows={planeRows(plane)} />
-        <Alert severity="info">{MOVE_NOTE}</Alert>
-      </Section>
+      <PlaneSummary plane={plane} />
+      <DetailGroup title="Addresses">
+        <PlaneDetails items={addressItems(plane)} />
+      </DetailGroup>
+      <DetailGroup title="Health">
+        <PlaneDetails items={healthItems(plane)} columns={4} />
+      </DetailGroup>
       {plane.owner && sharing && <PlaneOrganizations plane={plane} />}
       {plane.owner && (
         <Section
@@ -333,17 +355,32 @@ function ConnectedPlane({ plane }: { plane: ObservabilityPlane }) {
         </Section>
       )}
       {error && <Alert severity="error">{error}</Alert>}
-      <Box>
-        <Button
-          variant="outlined"
-          color="error"
-          startIcon={plane.owner ? <Unplug size={16} /> : <LogOut size={16} />}
-          onClick={askLeave}
-          disabled={busy}
+      <Card variant="outlined" sx={{ p: 2, borderColor: "error.main" }}>
+        <Stack
+          direction={{ xs: "column", sm: "row" }}
+          spacing={2}
+          alignItems={{ sm: "center" }}
+          justifyContent="space-between"
         >
-          {plane.owner ? "Disconnect" : "Leave"}
-        </Button>
-      </Box>
+          <Stack spacing={0.5}>
+            <Typography variant="subtitle2">
+              {plane.owner ? "Disconnect this plane" : "Leave this plane"}
+            </Typography>
+            <Text>{MOVE_NOTE}</Text>
+          </Stack>
+          <Button
+            variant="outlined"
+            color="error"
+            size="small"
+            startIcon={plane.owner ? <Unplug size={14} /> : <LogOut size={14} />}
+            onClick={askLeave}
+            disabled={busy}
+            sx={{ alignSelf: { xs: "flex-start", sm: "center" }, flexShrink: 0 }}
+          >
+            {plane.owner ? "Disconnect" : "Leave"}
+          </Button>
+        </Stack>
+      </Card>
     </Stack>
   );
 }
@@ -450,26 +487,36 @@ export function PlaneOverview() {
     body = <ConnectedPlane plane={plane.data} />;
   } else if (setup.data.plane === "own") {
     body = (
-      <Section title="Your organization uses its own plane">
-        <Text>{`Your organization keeps its traces on a plane of its own. ${ADMIN_ONLY}`}</Text>
-        <PlaneDetails rows={addressRows(setup.data)} />
-      </Section>
+      <Stack spacing={2}>
+        <Stack spacing={0.5}>
+          <Typography variant="h5" component="h2">
+            Your organization uses its own plane
+          </Typography>
+          <Text>{`Your organization keeps its traces on a plane of its own. ${ADMIN_ONLY}`}</Text>
+        </Stack>
+        <PlaneDetails items={addressItems(setup.data)} />
+      </Stack>
     );
   } else {
     const shared = setup.data.plane === "shared";
+    const offline = shared && setup.data.connected === false;
+    let title = "No observability plane serves your organization";
+    let text = `Traces are off until your organization connects a plane of its own${sharing ? ", or joins one" : ""}.`;
+    if (offline) {
+      title = "The shared plane isn't connected";
+      text = SHARED_PLANE_OFFLINE;
+    } else if (shared) {
+      title = "Your organization uses the shared plane";
+      text = "ACP's shared observability plane keeps your organization's traces.";
+    }
     body = (
       <Stack spacing={3}>
         <StateNotice
-          icon={ServerCog}
-          title={
-            shared
-              ? "Your organization uses the shared plane"
-              : "No observability plane serves your organization"
-          }
+          icon={offline ? AlertTriangle : ServerCog}
+          tone={offline ? "warning" : "info"}
+          title={title}
           description={
-            (shared
-              ? "ACP's shared observability plane keeps your organization's traces."
-              : `Traces are off until your organization connects a plane of its own${sharing ? ", or joins one" : ""}.`) +
+            text +
             (canManage
               ? " Connect your own to keep them on your machines and your ClickHouse."
               : ` ${ADMIN_ONLY}`)

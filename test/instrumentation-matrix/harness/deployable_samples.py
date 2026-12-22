@@ -35,7 +35,7 @@ class DeployableSample:
     # dataclass frozen-friendly.
     env: tuple[tuple[str, str], ...] = ()
     # Shared by dependency compatibility checks and heavy cell selection.
-    min_python: str = "3.10"
+    min_python: str = "3.11"
 
     def supports_python(self, version: str) -> bool:
         """Whether an interpreter meets the sample's minimum Python version."""

@@ -67,7 +67,7 @@ var planeAuditActions = []modkit.AuditAction{
 	{
 		Name: auditPlaneConnect, Class: "credential", Description: "Connect an observability plane",
 		Details: map[string]string{
-			"planeName": "name", "otlpEndpoint": "url", "gatewayOtlpEndpoint": "url", "queryUrl": "url", "credentialId": "identifier",
+			"planeName": "name", "otlpEndpoint": "url", "gatewayOtlpEndpoint": "url", "controllerUrl": "url", "credentialId": "identifier",
 		},
 	},
 	{
@@ -137,7 +137,7 @@ func planeRoutes(rt modkit.Runtime, p planes) {
 
 // planeAddresses are a plane's addresses, as agents, gateways and browsers reach it.
 type planeAddresses struct {
-	OTLPEndpoint, GatewayOTLPEndpoint, QueryURL string
+	OTLPEndpoint, GatewayOTLPEndpoint, ControllerURL string
 }
 
 // PlaneReport is a plane's newest report of its trace store's health.
@@ -172,7 +172,7 @@ type PlaneSpec struct {
 	Name                string `json:"name"`
 	OTLPEndpoint        string `json:"otlpEndpoint"`
 	GatewayOTLPEndpoint string `json:"gatewayOtlpEndpoint"`
-	QueryURL            string `json:"queryUrl"`
+	ControllerURL       string `json:"controllerUrl"`
 }
 
 // PlaneStatus is the plane as the caller's organization sees it now. Serving says whether it serves that organization;
@@ -241,7 +241,7 @@ func (p planes) document(ctx context.Context, row plane, org string, owner bool)
 		APIVersion: apiVersion, Kind: kindPlane,
 		Metadata: &DocumentMetadata{Name: row.ID, UID: row.ID, CreationTimestamp: &connected},
 		Spec: PlaneSpec{
-			Name: row.Name, OTLPEndpoint: row.OTLPEndpoint, GatewayOTLPEndpoint: row.GatewayOTLPEndpoint, QueryURL: row.QueryURL,
+			Name: row.Name, OTLPEndpoint: row.OTLPEndpoint, GatewayOTLPEndpoint: row.GatewayOTLPEndpoint, ControllerURL: row.ControllerURL,
 		},
 		Status: v,
 	}
@@ -342,7 +342,7 @@ func (p planes) connect(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8*maxAddress))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&doc); err != nil {
-		writeError(w, http.StatusBadRequest, "spec holds name, otlpEndpoint, gatewayOtlpEndpoint and queryUrl, and nothing else")
+		writeError(w, http.StatusBadRequest, "spec holds name, otlpEndpoint, gatewayOtlpEndpoint and controllerUrl, and nothing else")
 		return
 	}
 	if err := checkEnvelope(doc.APIVersion, doc.Kind, kindPlane); err != nil {
@@ -355,7 +355,7 @@ func (p planes) connect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	addrs, err := checkPlaneAddresses(planeAddresses{OTLPEndpoint: body.OTLPEndpoint, GatewayOTLPEndpoint: body.GatewayOTLPEndpoint, QueryURL: body.QueryURL})
+	addrs, err := checkPlaneAddresses(planeAddresses{OTLPEndpoint: body.OTLPEndpoint, GatewayOTLPEndpoint: body.GatewayOTLPEndpoint, ControllerURL: body.ControllerURL})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -370,7 +370,7 @@ func (p planes) connect(w http.ResponseWriter, r *http.Request) {
 	modkit.AuditDetail(ctx, "planeName", name)
 	modkit.AuditDetail(ctx, "otlpEndpoint", addrs.OTLPEndpoint)
 	modkit.AuditDetail(ctx, "gatewayOtlpEndpoint", addrs.GatewayOTLPEndpoint)
-	modkit.AuditDetail(ctx, "queryUrl", addrs.QueryURL)
+	modkit.AuditDetail(ctx, "controllerUrl", addrs.ControllerURL)
 	var owned int64
 	if err := p.db().WithContext(ctx).Model(&plane{}).Where("owner_org_id = ?", org).Count(&owned).Error; err != nil {
 		p.fail(w, r, "reading the organization's plane", err)
@@ -397,7 +397,7 @@ func (p planes) connect(w http.ResponseWriter, r *http.Request) {
 	modkit.AuditDetail(ctx, "credentialId", cred.ID)
 	row := plane{
 		ID: id, Name: name, OwnerOrgID: org, OTLPEndpoint: addrs.OTLPEndpoint, GatewayOTLPEndpoint: addrs.GatewayOTLPEndpoint,
-		QueryURL: addrs.QueryURL, CredentialID: cred.ID, Subject: subject, ConnectedBy: principal(ctx), ConnectedAt: dbx.Now(),
+		ControllerURL: addrs.ControllerURL, CredentialID: cred.ID, Subject: subject, ConnectedBy: principal(ctx), ConnectedAt: dbx.Now(),
 	}
 	inserted, err := dbx.InsertIfAbsent(p.db().WithContext(ctx), &row)
 	if err != nil || !inserted {
@@ -747,11 +747,11 @@ func checkPlaneAddresses(a planeAddresses) (planeAddresses, error) {
 	if err = addressError("spec.gatewayOtlpEndpoint", a.GatewayOTLPEndpoint, gateway, err); err != nil {
 		return planeAddresses{}, err
 	}
-	controller, err := checkBaseURL("controller_url", a.QueryURL)
-	if err = addressError("spec.queryUrl", a.QueryURL, controller, err); err != nil {
+	controller, err := checkBaseURL("controller_url", a.ControllerURL)
+	if err = addressError("spec.controllerUrl", a.ControllerURL, controller, err); err != nil {
 		return planeAddresses{}, err
 	}
-	return planeAddresses{OTLPEndpoint: otlp, GatewayOTLPEndpoint: gateway, QueryURL: controller}, nil
+	return planeAddresses{OTLPEndpoint: otlp, GatewayOTLPEndpoint: gateway, ControllerURL: controller}, nil
 }
 
 // addressError is why field's address raw, checked as v with err, is refused, or nil.

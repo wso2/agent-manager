@@ -21,6 +21,7 @@ package tests
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -41,7 +42,7 @@ const planeRoute = "/api/v2/observability/plane"
 func planeBody(o obsOrg) map[string]any {
 	return map[string]any{"apiVersion": obsAPIVersion, "kind": "ObservabilityPlane", "spec": map[string]string{
 		"name": "plane of " + o.handle, "otlpEndpoint": "https://otel." + o.handle + ".example.com",
-		"gatewayOtlpEndpoint": "https://gateway-otel." + o.handle + ".example.com:4319", "queryUrl": "https://traces." + o.handle + ".example.com",
+		"gatewayOtlpEndpoint": "https://gateway-otel." + o.handle + ".example.com:4319", "controllerUrl": "https://traces." + o.handle + ".example.com",
 	}}
 }
 
@@ -59,14 +60,18 @@ func (w obsWorld) runPlane(t *testing.T, credential, dir string, signer *control
 	return orgs
 }
 
-// setupOf is what GET /observability/setup tells o.
+// setupOf is what GET /observability/setup tells o, each value as text.
 func (w obsWorld) setupOf(t *testing.T, o obsOrg) map[string]string {
 	t.Helper()
 	code, body := w.call(t, o.limited, http.MethodGet, "/api/v2/observability/setup", nil)
 	require.Equal(t, http.StatusOK, code, string(body))
-	var setup map[string]string
+	var setup map[string]any
 	require.NoError(t, json.Unmarshal(body, &setup))
-	return setup
+	text := make(map[string]string, len(setup))
+	for k, v := range setup {
+		text[k] = fmt.Sprint(v)
+	}
+	return text
 }
 
 // TestObservabilityWithNoSharedPlane: with otlp_endpoint and controller_url unset the module is on and healthy with no
@@ -121,7 +126,7 @@ func TestObservabilityWithNoSharedPlane(t *testing.T) {
 	eventually(t, "the plane serving its organization", func() bool { return w.setupOf(t, w.a)["plane"] == "own" })
 	assert.Equal(t, map[string]string{
 		"plane": "own", "otlpEndpoint": "https://otel." + w.a.handle + ".example.com",
-		"gatewayOtlpEndpoint": "https://gateway-otel." + w.a.handle + ".example.com:4319", "queryUrl": "https://traces." + w.a.handle + ".example.com",
+		"gatewayOtlpEndpoint": "https://gateway-otel." + w.a.handle + ".example.com:4319", "controllerUrl": "https://traces." + w.a.handle + ".example.com",
 	}, w.setupOf(t, w.a))
 	assert.Equal(t, map[string]string{"plane": "none"}, w.setupOf(t, w.b), "another organization still has none")
 	eventually(t, "the plane told of its organization", func() bool { return orgs.Serves(w.a.id) })

@@ -53,7 +53,7 @@ var _ = Describe("Own observability plane", Label("observability", "plane"), Ord
 				"name":                "E2E plane",
 				"otlpEndpoint":        "https://otel.e2e.example.com",
 				"gatewayOtlpEndpoint": "https://gateway-otel.e2e.example.com:4319",
-				"queryUrl":            "https://traces.e2e.example.com",
+				"controllerUrl":       "https://traces.e2e.example.com",
 			},
 		}, http.StatusCreated)
 		credential = framework.Str(made, "credential")
@@ -65,7 +65,7 @@ var _ = Describe("Own observability plane", Label("observability", "plane"), Ord
 		raw := framework.Call(Default, Client, http.MethodGet, plane, nil, http.StatusOK)
 		Expect(string(raw)).NotTo(ContainSubstring(credential))
 		got := framework.CallObj(Default, Client, http.MethodGet, plane, nil, http.StatusOK)
-		Expect(framework.Str(got, "spec", "queryUrl")).To(Equal("https://traces.e2e.example.com"))
+		Expect(framework.Str(got, "spec", "controllerUrl")).To(Equal("https://traces.e2e.example.com"))
 		Expect(got["status"]).To(HaveKeyWithValue("connected", false))
 		Expect(framework.Str(framework.CallObj(Default, Client, http.MethodGet, "/api/v2/observability/setup", nil, http.StatusOK), "plane")).To(Equal(before))
 	})

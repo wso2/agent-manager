@@ -581,7 +581,7 @@ if [ -s "$DIR/user.jwt" ]; then check login ok ok; else check login ok "no token
 check setup 200 "$(api "$API/api/v2/observability/setup")"
 check setup-plane shared "$(jq -r '.plane' "$BODY")"
 check setup-otlp-endpoint "$OTLP" "$(jq -r '.otlpEndpoint' "$BODY")"
-check setup-controller-url "$CONTROLLER" "$(jq -r '.queryUrl' "$BODY")"
+check setup-controller-url "$CONTROLLER" "$(jq -r '.controllerUrl' "$BODY")"
 check setup-gateway-otlp-endpoint "$GATEWAY_OTLP" "$(jq -r '.gatewayOtlpEndpoint' "$BODY")"
 check project-create 202 "$(api -X POST "$API/api/v2/projects" \
   -d "{\"apiVersion\":\"acp.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"

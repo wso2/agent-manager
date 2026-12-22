@@ -19,17 +19,15 @@ var _ MappedNullable = &AgentConfigurationResponse{}
 
 // AgentConfigurationResponse struct for AgentConfigurationResponse
 type AgentConfigurationResponse struct {
-	ProjectName               string               `json:"projectName"`
-	AgentName                 string               `json:"agentName"`
-	Environment               string               `json:"environment"`
-	EnableAutoInstrumentation *bool                `json:"enableAutoInstrumentation,omitempty"`
-	InstrumentationVersion    *string              `json:"instrumentationVersion,omitempty"`
-	EnableApiKeySecurity      *bool                `json:"enableApiKeySecurity,omitempty"`
-	EnableOAuthSecurity       *bool                `json:"enableOAuthSecurity,omitempty"`
-	CorsConfig                *CORSConfig          `json:"corsConfig,omitempty"`
-	AgentCardCorsConfig       *AgentCardCORSConfig `json:"agentCardCorsConfig,omitempty"`
-	OauthConfig               *OAuthConfig         `json:"oauthConfig,omitempty"`
-	ResilienceTimeoutSeconds  *int32               `json:"resilienceTimeoutSeconds,omitempty"`
+	ProjectName              string               `json:"projectName"`
+	AgentName                string               `json:"agentName"`
+	Environment              string               `json:"environment"`
+	EnableApiKeySecurity     *bool                `json:"enableApiKeySecurity,omitempty"`
+	EnableOAuthSecurity      *bool                `json:"enableOAuthSecurity,omitempty"`
+	CorsConfig               *CORSConfig          `json:"corsConfig,omitempty"`
+	AgentCardCorsConfig      *AgentCardCORSConfig `json:"agentCardCorsConfig,omitempty"`
+	OauthConfig              *OAuthConfig         `json:"oauthConfig,omitempty"`
+	ResilienceTimeoutSeconds *int32               `json:"resilienceTimeoutSeconds,omitempty"`
 }
 
 // NewAgentConfigurationResponse instantiates a new AgentConfigurationResponse object
@@ -122,70 +120,6 @@ func (o *AgentConfigurationResponse) GetEnvironmentOk() (*string, bool) {
 // SetEnvironment sets field value
 func (o *AgentConfigurationResponse) SetEnvironment(v string) {
 	o.Environment = v
-}
-
-// GetEnableAutoInstrumentation returns the EnableAutoInstrumentation field value if set, zero value otherwise.
-func (o *AgentConfigurationResponse) GetEnableAutoInstrumentation() bool {
-	if o == nil || IsNil(o.EnableAutoInstrumentation) {
-		var ret bool
-		return ret
-	}
-	return *o.EnableAutoInstrumentation
-}
-
-// GetEnableAutoInstrumentationOk returns a tuple with the EnableAutoInstrumentation field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *AgentConfigurationResponse) GetEnableAutoInstrumentationOk() (*bool, bool) {
-	if o == nil || IsNil(o.EnableAutoInstrumentation) {
-		return nil, false
-	}
-	return o.EnableAutoInstrumentation, true
-}
-
-// HasEnableAutoInstrumentation returns a boolean if a field has been set.
-func (o *AgentConfigurationResponse) HasEnableAutoInstrumentation() bool {
-	if o != nil && !IsNil(o.EnableAutoInstrumentation) {
-		return true
-	}
-
-	return false
-}
-
-// SetEnableAutoInstrumentation gets a reference to the given bool and assigns it to the EnableAutoInstrumentation field.
-func (o *AgentConfigurationResponse) SetEnableAutoInstrumentation(v bool) {
-	o.EnableAutoInstrumentation = &v
-}
-
-// GetInstrumentationVersion returns the InstrumentationVersion field value if set, zero value otherwise.
-func (o *AgentConfigurationResponse) GetInstrumentationVersion() string {
-	if o == nil || IsNil(o.InstrumentationVersion) {
-		var ret string
-		return ret
-	}
-	return *o.InstrumentationVersion
-}
-
-// GetInstrumentationVersionOk returns a tuple with the InstrumentationVersion field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *AgentConfigurationResponse) GetInstrumentationVersionOk() (*string, bool) {
-	if o == nil || IsNil(o.InstrumentationVersion) {
-		return nil, false
-	}
-	return o.InstrumentationVersion, true
-}
-
-// HasInstrumentationVersion returns a boolean if a field has been set.
-func (o *AgentConfigurationResponse) HasInstrumentationVersion() bool {
-	if o != nil && !IsNil(o.InstrumentationVersion) {
-		return true
-	}
-
-	return false
-}
-
-// SetInstrumentationVersion gets a reference to the given string and assigns it to the InstrumentationVersion field.
-func (o *AgentConfigurationResponse) SetInstrumentationVersion(v string) {
-	o.InstrumentationVersion = &v
 }
 
 // GetEnableApiKeySecurity returns the EnableApiKeySecurity field value if set, zero value otherwise.
@@ -393,12 +327,6 @@ func (o AgentConfigurationResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["projectName"] = o.ProjectName
 	toSerialize["agentName"] = o.AgentName
 	toSerialize["environment"] = o.Environment
-	if !IsNil(o.EnableAutoInstrumentation) {
-		toSerialize["enableAutoInstrumentation"] = o.EnableAutoInstrumentation
-	}
-	if !IsNil(o.InstrumentationVersion) {
-		toSerialize["instrumentationVersion"] = o.InstrumentationVersion
-	}
 	if !IsNil(o.EnableApiKeySecurity) {
 		toSerialize["enableApiKeySecurity"] = o.EnableApiKeySecurity
 	}

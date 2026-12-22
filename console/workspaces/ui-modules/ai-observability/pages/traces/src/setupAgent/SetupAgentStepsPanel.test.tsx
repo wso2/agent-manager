@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
   setupFails: false,
   setupLoading: false,
   plane: "shared" as "own" | "shared" | "none",
+  connected: undefined as boolean | undefined,
   otlpEndpoint: "http://localhost:14318",
   refetchSetup: vi.fn(),
 }));
@@ -45,7 +46,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
       return { data: undefined, error: null, isLoading: true, refetch: state.refetchSetup };
     }
     return {
-      data: { plane: state.plane, otlpEndpoint: state.otlpEndpoint },
+      data: { plane: state.plane, otlpEndpoint: state.otlpEndpoint, connected: state.connected },
       error: null,
       refetch: state.refetchSetup,
     };
@@ -76,6 +77,7 @@ afterEach(() => {
   state.setupFails = false;
   state.setupLoading = false;
   state.plane = "shared";
+  state.connected = undefined;
   state.otlpEndpoint = "http://localhost:14318";
   state.refetchSetup.mockClear();
   localStorage.clear();
@@ -199,5 +201,20 @@ describe("tracesPlugin's setup steps", () => {
     rerender();
     expect(result.current).toBe(false);
     expect(state.setupEnabled[state.setupEnabled.length - 1]).toBe(false);
+  });
+
+  it("stay while the shared plane isn't connected, with a warning", () => {
+    state.modules = [{ name: "observability" }];
+    state.connected = false;
+    const { result } = renderHook(() => useObservabilityPlaneServes());
+    expect(result.current).toBe(true);
+
+    const warning = /The shared plane's observability-controller hasn't connected to ACP/;
+    const { rerender } = render(panel());
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    expect(screen.getByText("Set environment variables")).toBeInTheDocument();
+    state.connected = true;
+    rerender(panel());
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
   });
 });

@@ -129,7 +129,7 @@ The `ai-gateway` module adds these tools with `rt.MCPTool` while it is active. `
 | `list_deployments` | Where an agent is reached and its gateway deployment status |
 | `list_agent_llm_configs`, `get_agent_llm_config`, `update_agent_llm_config`, `detach_llm_provider_from_agent` | An agent's LLM configs: list, read, change and detach. Detaching revokes the keys of an external agent |
 | `list_agent_mcp_configs`, `get_agent_mcp_config`, `update_agent_mcp_config`, `detach_mcp_proxy_from_agent` | The same for an agent's MCP configs |
-| `get_agent_configurations`, `set_agent_deploy_settings` | An agent's gateway settings in the default environment (auto-instrumentation, API key or OAuth security), and change them |
+| `get_agent_configurations`, `set_agent_deploy_settings` | An agent's gateway settings in the default environment (API key or OAuth security), and change them |
 | `get_agent_card`, `refresh_agent_card` | An agent's A2A card, and fetch it again from its source |
 | `list_a2a_proxies`, `get_a2a_proxy` | A2A proxies |
 | `list_gateways`, `get_gateway`, `get_gateway_health`, `get_gateway_status` | The organization's gateways, one gateway's health, and status across all of them. Never a gateway token |

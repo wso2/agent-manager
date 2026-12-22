@@ -101,9 +101,9 @@ func newTraceServers(t *testing.T) *traceServers {
 	return s
 }
 
-// setupBody is the observability module's setup, with queryURL.
-func setupBody(queryURL string) string {
-	return fmt.Sprintf(`{"plane":"shared","otlpEndpoint":"http://localhost:4318","queryUrl":%q}`, queryURL)
+// setupBody is the observability module's setup, with controllerURL.
+func setupBody(controllerURL string) string {
+	return fmt.Sprintf(`{"plane":"shared","otlpEndpoint":"http://localhost:4318","controllerUrl":%q}`, controllerURL)
 }
 
 // documentBody is a project's or an agent's document; an empty uid leaves the ID out.

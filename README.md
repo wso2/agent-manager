@@ -55,6 +55,7 @@ make up
 
 This builds the images and starts the stack; the console and the API are at http://localhost:9000, or the port set as `ACP_API_PORT` in `deployments/compose/.env`. Sign in as `admin` with the password `admin`, or set your own as `acp.admin_password` in `deployments/compose/config.yaml` before the first start. `make up-core` starts the `acp-core` distribution instead, without the AI Gateway. For development, `make dev-up` runs the API from source with hot reload and the console with Vite. Run `make help` for the rest.
 
+- [Quick start](deployments/quick-start/README.md): start a release and send a first model call through the gateway
 - [User guide](docs/user-guide.md): install a release and register agents
 - [Developer guide](docs/developer-guide.md): run from source, change the code and run the tests
 

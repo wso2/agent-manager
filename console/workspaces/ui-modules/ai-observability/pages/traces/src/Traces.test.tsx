@@ -45,6 +45,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
     isSuccess: true,
   })),
   isObserverConfigured: vi.fn(() => true),
+  useAgentSetup: vi.fn(() => ({ data: undefined })),
   useTrack: vi.fn(() => ({ track: vi.fn() })),
   ConsoleAction: { TraceOpened: "trace_opened", DownloadArtifact: "download_artifact" },
   useTrace: vi.fn(() => ({ data: undefined, isLoading: true, isTruncated: false })),
@@ -60,6 +61,7 @@ vi.mock("@agent-management-platform/shared-component", () => ({
 }));
 
 import {
+  useAgentSetup,
   useExportTraces,
   useListMonitors,
   useTrace,
@@ -265,6 +267,26 @@ describe("trace list load errors", () => {
     rerenderPage();
     expect(screen.queryByText("Couldn't load the traces")).not.toBeInTheDocument();
     expect(screen.getByText("t-ok")).toBeInTheDocument();
+  });
+});
+
+describe("shared plane that isn't connected", () => {
+  const setup = (data?: { plane: string; connected?: boolean }) =>
+    vi.mocked(useAgentSetup).mockImplementation(
+      () => ({ data }) as unknown as ReturnType<typeof useAgentSetup>,
+    );
+  afterEach(() => setup());
+
+  it("keeps the page and warns that its traces may not be kept", () => {
+    setup({ plane: "shared", connected: false });
+    const { rerenderPage } = renderPage();
+    const warning = /The shared plane's observability-controller hasn't connected to ACP/;
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    expect(screen.getByText("t-ok")).toBeInTheDocument();
+
+    setup({ plane: "shared", connected: true });
+    rerenderPage();
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
   });
 });
 

@@ -2,15 +2,13 @@ schemaVersion: 1
 
 providers:
   traceloop:
-    versions: ["0.61.0", "0.62.1", "0.62.3", "0.62.4", "0.63.0"]
+    # Only Traceloop versions whose amp-instrumentation release sends the
+    # agent key as a bearer token, which the observability collector requires.
+    versions: ["0.64.1"]
     # Maps traceloop_version → the amp-instrumentation release that pins it.
     # The heavy tier installs `amp-instrumentation==<instr>` from this map.
     instrumentationVersions:
-      "0.61.0": "0.3.0"
-      "0.62.1": "0.4.0"
-      "0.62.3": "0.4.1"
-      "0.62.4": "0.4.2"
-      "0.63.0": "0.5.0"
+      "0.64.1": "0.6.0"
     contractSchema: "v1"
 
   manual:
@@ -133,12 +131,12 @@ frameworks:
 python:
   # Every Python amp-instrumentation supports. Locally, filter to one
   # cell with --cell-id so you don't need every Python installed; CI fans
-  # out across all four.
-  versions: ["3.10", "3.11", "3.12", "3.13"]
+  # out across all three.
+  versions: ["3.11", "3.12", "3.13"]
 
 defaultCell:
   provider: traceloop
-  providerVersion: "0.63.0"
+  providerVersion: "0.64.1"
   framework: langchain
   frameworkVersion: "0.3.27"
   python: "3.11"

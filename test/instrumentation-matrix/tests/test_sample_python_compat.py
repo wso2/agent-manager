@@ -16,8 +16,8 @@ def compat():
     return module
 
 
-def test_resolves_supported_pairs_and_skips_python310(compat, monkeypatch, capsys):
-    """Both deployable samples skip Python 3.10, while all supported pairs resolve."""
+def test_resolves_every_matrix_python(compat, monkeypatch, capsys):
+    """Both deployable samples resolve on every Python in the matrix."""
     calls = []
 
     def resolve(args, **kwargs):
@@ -33,9 +33,7 @@ def test_resolves_supported_pairs_and_skips_python310(compat, monkeypatch, capsy
         ("crewai-agent", version) for version in ("3.11", "3.12", "3.13")
     }
     assert len(calls) == 6
-    out = capsys.readouterr().out
-    assert "Skipping samples/crewai-agent on Python 3.10" in out
-    assert "Skipping samples/customer-support-agent on Python 3.10" in out
+    assert "Skipping" not in capsys.readouterr().out
 
 
 def test_supported_runtime_resolution_failure_is_reported(compat, monkeypatch, capsys):

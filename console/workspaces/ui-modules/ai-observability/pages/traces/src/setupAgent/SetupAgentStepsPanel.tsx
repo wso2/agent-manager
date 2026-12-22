@@ -22,6 +22,7 @@ import { AlertTriangle } from "@wso2/oxygen-ui-icons-react";
 import { StateNotice, TextInput } from "@agent-management-platform/views";
 import { SetupStep, type SetupAgentStepsPanelProps } from "@agent-management-platform/shared-component";
 import { useAgentSetup } from "@agent-management-platform/api-client";
+import { SharedPlaneOfflineAlert } from "../subComponents/SharedPlaneOfflineAlert";
 
 type Language = "python" | "other";
 
@@ -65,6 +66,7 @@ export const SetupAgentStepsPanel = ({ apiKey, firstStep }: SetupAgentStepsPanel
           </TextInput>
         </Box>
       </Stack>
+      <SharedPlaneOfflineAlert />
       {python && (
         <SetupStep
           stepNumber={firstStep}

@@ -38,7 +38,7 @@ async function projectSource(
   queryClient: QueryClient,
   getToken: () => Promise<string>,
   scope: { organization: string; project: string },
-): Promise<{ projectId?: string; queryUrl?: string }> {
+): Promise<{ projectId?: string; controllerUrl?: string }> {
   const projectParams = { orgName: scope.organization, projName: scope.project };
   const [project, setup] = await Promise.all([
     queryClient.fetchQuery({
@@ -52,21 +52,21 @@ async function projectSource(
       ...CACHED,
     }),
   ]);
-  return { projectId: project.metadata.uid, queryUrl: setup.queryUrl };
+  return { projectId: project.metadata.uid, controllerUrl: setup.controllerUrl };
 }
 
 /** What the reader gives, once every part of it is known. */
 async function access(
-  { projectId, queryUrl }: { projectId?: string; queryUrl?: string },
+  { projectId, controllerUrl }: { projectId?: string; controllerUrl?: string },
   agentId: string | undefined,
   getToken: () => Promise<string>,
 ) {
-  if (!projectId || !agentId || !queryUrl) {
+  if (!projectId || !agentId || !controllerUrl) {
     throw new Error(
       "The project or the agent has no ID, or the observability module gave no observability-controller URL",
     );
   }
-  return { queryUrl, projectId, agentId, token: await getToken() };
+  return { controllerUrl, projectId, agentId, token: await getToken() };
 }
 
 /** Readers of agents' traces, with the signed-in user's token. */

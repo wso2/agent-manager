@@ -21,7 +21,7 @@ kubectl -n acp port-forward svc/acp 8080:8080 9243:9243
 
 Port 9243 is the internal server that gateways connect to. The console's gateway setup instructions use it.
 
-From a checkout, fetch the gateway dependency (the published `gateway` chart, which ships inside this one) first:
+From a checkout, fetch the gateway dependency (the published `ai-gateway` chart, which ships inside this one) first:
 
 ```bash
 helm dependency update deployments/helm/acp
@@ -35,7 +35,7 @@ helm install acp deployments/helm/acp -n acp --create-namespace --set image.repo
 | Job `acp-init` (a pre-install and pre-upgrade hook) | Writes ACP's Secrets and the bundled gateway's registration token if they are missing. It runs `acp init` for the token and the generated client secrets, and creates the Secrets with kubectl. A Secret that already exists is kept. |
 | Deployment `acp`, Service `acp`, PVC `acp-data` | ACP: the API and the console on port 8080 and the internal server on 9243 (TLS, with a certificate it generates or `internalTls`'s). On its first start it migrates the database and generates its encryption key and signing keys on the volume. |
 | ConfigMap `acp-config` | `config.yaml`, ACP's settings, rendered from the values below. A change restarts the pod. |
-| The `aigw` dependency | The `gateway` chart api-platform publishes (`oci://ghcr.io/wso2/api-platform/helm-charts`), at the version `Chart.yaml` pins, with its images at the tag `deployments/gateway-version` pins, as it is: its controller connects to `acp:9243` with the registration token, and its runtime serves agents' traffic. Its settings are `aigw.gateway.*` (see "The gateway's settings"). ACP registers it as the default gateway on startup. |
+| The `aigw` dependency | The `ai-gateway` chart api-platform publishes (`oci://ghcr.io/wso2/api-platform/helm-charts`), at the release `deployments/gateway-version` pins, as it is: its controller connects to `acp:9243` with the registration token, and its runtime serves agents' traffic. Its settings are `aigw.gateway.*` (see "The gateway's settings"). ACP registers it as the default gateway on startup. |
 | Job `acp-gateway-secrets` (a pre-install and pre-upgrade hook) | Writes the gateway's encryption key and listener certificate if they are missing, and checks that the registration token's Secret is there, with a value under `controlPlane.token.key` (the init Job writes it in mode `full`, under the key `token`; in mode `gateway` you do). It runs openssl in the gateway's controller image, pulled the way the gateway pulls it: with `aigw.wso2.subscription.imagePullSecret` from the WSO2 registry, and with `aigw.imagePullSecrets`. |
 
 Secrets:
@@ -106,7 +106,7 @@ Operators sign in with file sign-in (`auth.mode: file`): ACP keeps the accounts 
 
 ## The gateway's settings
 
-The gateway is the published chart, unmodified, so its settings are its own, under `aigw.gateway.*`; the values the published chart documents all work. A setting added in a later chart release needs the version in `Chart.yaml` raised and `make helm-deps` run: `deployments/gateway-version` moves only the image tags. `values.yaml` sets what ACP needs: the controller's connection to ACP, its Secrets, the key set ACP signs tokens with (`config.policy_configurations.jwtauth_v1.keymanagers`), cost tracking and budgets on, and the controller's `Recreate` update strategy (one SQLite volume).
+The gateway is the published chart, unmodified, so its settings are its own, under `aigw.gateway.*`; the values the published chart documents all work, including ones added in a later release once `deployments/gateway-version` moves. `values.yaml` sets what ACP needs: the controller's connection to ACP, its Secrets, the key set ACP signs tokens with (`config.policy_configurations.jwtauth_v1.keymanagers`), cost tracking and budgets on, and the controller's `Recreate` update strategy (one SQLite volume).
 
 Three things to know:
 
