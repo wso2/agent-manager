@@ -67,7 +67,7 @@ import (
 //			RefuseTemplateFunc: func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error {
 //				panic("mock out the RefuseTemplate method")
 //			},
-//			RefusedBudgetGatewaysFunc: func(ctx context.Context, ouID string, names []string) (map[string][]uuid.UUID, error) {
+//			RefusedBudgetGatewaysFunc: func(ctx context.Context, ouID string, names []string, since time.Time) (map[string][]uuid.UUID, error) {
 //				panic("mock out the RefusedBudgetGateways method")
 //			},
 //			RemoveBudgetCopyFunc: func(ctx context.Context, tx *gorm.DB, ouID string, budgetID uuid.UUID, gatewayID uuid.UUID, revision int64, at time.Time) (bool, error) {
@@ -132,7 +132,7 @@ type GatewayImportRepositoryMock struct {
 	RefuseTemplateFunc func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error
 
 	// RefusedBudgetGatewaysFunc mocks the RefusedBudgetGateways method.
-	RefusedBudgetGatewaysFunc func(ctx context.Context, ouID string, names []string) (map[string][]uuid.UUID, error)
+	RefusedBudgetGatewaysFunc func(ctx context.Context, ouID string, names []string, since time.Time) (map[string][]uuid.UUID, error)
 
 	// RemoveBudgetCopyFunc mocks the RemoveBudgetCopy method.
 	RemoveBudgetCopyFunc func(ctx context.Context, tx *gorm.DB, ouID string, budgetID uuid.UUID, gatewayID uuid.UUID, revision int64, at time.Time) (bool, error)
@@ -336,6 +336,8 @@ type GatewayImportRepositoryMock struct {
 			OuID string
 			// Names is the names argument value.
 			Names []string
+			// Since is the since argument value.
+			Since time.Time
 		}
 		// RemoveBudgetCopy holds details about calls to the RemoveBudgetCopy method.
 		RemoveBudgetCopy []struct {
@@ -1114,7 +1116,7 @@ func (mock *GatewayImportRepositoryMock) RefuseTemplateCalls() []struct {
 }
 
 // RefusedBudgetGateways calls RefusedBudgetGatewaysFunc.
-func (mock *GatewayImportRepositoryMock) RefusedBudgetGateways(ctx context.Context, ouID string, names []string) (map[string][]uuid.UUID, error) {
+func (mock *GatewayImportRepositoryMock) RefusedBudgetGateways(ctx context.Context, ouID string, names []string, since time.Time) (map[string][]uuid.UUID, error) {
 	if mock.RefusedBudgetGatewaysFunc == nil {
 		panic("GatewayImportRepositoryMock.RefusedBudgetGatewaysFunc: method is nil but GatewayImportRepository.RefusedBudgetGateways was just called")
 	}
@@ -1122,15 +1124,17 @@ func (mock *GatewayImportRepositoryMock) RefusedBudgetGateways(ctx context.Conte
 		Ctx   context.Context
 		OuID  string
 		Names []string
+		Since time.Time
 	}{
 		Ctx:   ctx,
 		OuID:  ouID,
 		Names: names,
+		Since: since,
 	}
 	mock.lockRefusedBudgetGateways.Lock()
 	mock.calls.RefusedBudgetGateways = append(mock.calls.RefusedBudgetGateways, callInfo)
 	mock.lockRefusedBudgetGateways.Unlock()
-	return mock.RefusedBudgetGatewaysFunc(ctx, ouID, names)
+	return mock.RefusedBudgetGatewaysFunc(ctx, ouID, names, since)
 }
 
 // RefusedBudgetGatewaysCalls gets all the calls that were made to RefusedBudgetGateways.
@@ -1141,11 +1145,13 @@ func (mock *GatewayImportRepositoryMock) RefusedBudgetGatewaysCalls() []struct {
 	Ctx   context.Context
 	OuID  string
 	Names []string
+	Since time.Time
 } {
 	var calls []struct {
 		Ctx   context.Context
 		OuID  string
 		Names []string
+		Since time.Time
 	}
 	mock.lockRefusedBudgetGateways.RLock()
 	calls = mock.calls.RefusedBudgetGateways

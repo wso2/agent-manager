@@ -882,13 +882,14 @@ func changedImportedField(b *gwmodels.Budget, req budgetRequest) (string, error)
 	return "", nil
 }
 
-// sameAmount compares two amounts by value, so 500 and 500.00 are the same.
+// sameAmount compares two amounts by value, so 500 and 500.00 are the same. Only amounts of the
+// budget amount format are parsed; any other is compared as text.
 func sameAmount(a, b string) bool {
-	x, okX := new(big.Rat).SetString(a)
-	y, okY := new(big.Rat).SetString(b)
-	if !okX || !okY {
+	if !budgetAmountPattern.MatchString(a) || !budgetAmountPattern.MatchString(b) {
 		return a == b
 	}
+	x, _ := new(big.Rat).SetString(a)
+	y, _ := new(big.Rat).SetString(b)
 	return x.Cmp(y) == 0
 }
 
@@ -1026,8 +1027,13 @@ func (s *budgetService) deleteImported(ctx context.Context, ouID string, b *gwmo
 	held, err := s.holdingGateways(ctx, nil, ouID, b.ID)
 	if err == nil && len(held) == 0 {
 		err = s.budgetRepo.Transaction(ctx, func(tx *gorm.DB) error {
-			if _, err := s.budgetRepo.GetForUpdate(ctx, tx, ouID, b.Name); err != nil {
+			locked, err := s.budgetRepo.GetForUpdate(ctx, tx, ouID, b.Name)
+			if err != nil {
 				return err
+			}
+			// A budget made under the name since the first check is another budget.
+			if locked.ID != b.ID {
+				return gwerr.ErrBudgetNotFound
 			}
 			if held, err = s.holdingGateways(ctx, tx, ouID, b.ID); err != nil || len(held) > 0 {
 				return err

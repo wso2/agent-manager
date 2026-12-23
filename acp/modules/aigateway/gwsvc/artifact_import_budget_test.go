@@ -530,7 +530,7 @@ func TestBudgetImportConsoleNameRefused(t *testing.T) {
 
 	assert.Equal(t, fmt.Sprintf(msgBudgetConsoleName, "team-a"), msg)
 	assert.True(t, strings.HasPrefix(msg, `a budget named "team-a" was created in ACP`), msg)
-	refused, err := f.imports.RefusedBudgetGateways(ctx, f.ouID, []string{"team-a"})
+	refused, err := f.imports.RefusedBudgetGateways(ctx, f.ouID, []string{"team-a"}, time.Now())
 	require.NoError(t, err)
 	assert.Equal(t, []uuid.UUID{f.gateway.UUID}, refused["team-a"], "the refusal is recorded")
 	assert.Equal(t, before, f.budget(t, "team-a"), "the console budget is untouched")
@@ -539,9 +539,12 @@ func TestBudgetImportConsoleNameRefused(t *testing.T) {
 	undeploy := it
 	undeploy.Status = ImportStatusUndeployed
 	assert.Empty(t, requireBudgetImported(t, f.run(undeploy), undeploy))
-	refused, err = f.imports.RefusedBudgetGateways(ctx, f.ouID, []string{"team-a"})
+	refused, err = f.imports.RefusedBudgetGateways(ctx, f.ouID, []string{"team-a"}, time.Now().Add(time.Second))
 	require.NoError(t, err)
-	assert.Empty(t, refused, "deleting the gateway's budget drops its refusal")
+	assert.Empty(t, refused, "deleting the gateway's budget clears its refusal")
+	refused, err = f.imports.RefusedBudgetGateways(ctx, f.ouID, []string{"team-a"}, time.Now().Add(-time.Minute))
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{f.gateway.UUID}, refused["team-a"], "it still holds for reports sent before")
 }
 
 func TestBudgetImportKeyTakenRefused(t *testing.T) {

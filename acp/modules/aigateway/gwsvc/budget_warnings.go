@@ -399,6 +399,12 @@ func (s *BudgetWarningService) recordForOrg(ctx context.Context, ouID string, ms
 }
 
 // usageCandidate is a valid usage row with the gateway that reported it and its budget.
+// refusalGrace is how long a refusal still drops a gateway's reports once it deleted the refused budget: reports it
+// sent before may wait in any replica's buffer for a flush interval or more.
+func (s *BudgetWarningService) refusalGrace() time.Duration {
+	return max(time.Minute, 4*s.flush)
+}
+
 type usageCandidate struct {
 	row     gwmodels.BudgetUsage
 	gateway string
@@ -412,7 +418,8 @@ type usageRowKey struct {
 }
 
 // countedUsages keeps the rows from gateways that count for their budget: an imported
-// budget's live copies, and any gateway not refused for a console budget's name. The rest
+// budget's live copies, and any gateway not refused for a console budget's name (a cleared
+// refusal counts for refusalGrace). The rest
 // are dropped, and what remains is merged per usage, keeping the highest total, so gateways
 // sharing a counter give one row. False when a lookup failed and the batch is to be held.
 func (s *BudgetWarningService) countedUsages(ctx context.Context, ouID string, cands []usageCandidate,
@@ -442,7 +449,7 @@ func (s *BudgetWarningService) countedUsages(ctx context.Context, ouID string, c
 		}
 	}
 	if len(names) > 0 {
-		if refused, err = s.imports.RefusedBudgetGateways(ctx, ouID, names); err != nil {
+		if refused, err = s.imports.RefusedBudgetGateways(ctx, ouID, names, s.now().Add(-s.refusalGrace())); err != nil {
 			log.Error("Failed to load the gateways refused for budgets for their usage", "error", err)
 			return nil, false
 		}

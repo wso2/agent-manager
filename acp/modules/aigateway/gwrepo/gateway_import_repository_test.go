@@ -413,20 +413,41 @@ func TestRefusedBudgetGateways(t *testing.T) {
 	require.NoError(t, repo.RefuseBudget(ctx, nil, ouID, gw2.UUID, "team-a"))
 	require.NoError(t, repo.RefuseBudget(ctx, nil, ouID, gw1.UUID, "team-b"))
 
-	got, err := repo.RefusedBudgetGateways(ctx, ouID, []string{"team-a", "team-b", "team-c"})
+	now := time.Now()
+	got, err := repo.RefusedBudgetGateways(ctx, ouID, []string{"team-a", "team-b", "team-c"}, now)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []uuid.UUID{gw1.UUID, gw2.UUID}, got["team-a"])
 	assert.Equal(t, []uuid.UUID{gw1.UUID}, got["team-b"])
 	assert.NotContains(t, got, "team-c")
 
+	// A cleared refusal holds for a cutoff before the clear, not one after it.
 	require.NoError(t, repo.ClearRefusedBudget(ctx, nil, ouID, gw1.UUID, "team-a"))
-	got, err = repo.RefusedBudgetGateways(ctx, ouID, []string{"team-a"})
+	got, err = repo.RefusedBudgetGateways(ctx, ouID, []string{"team-a"}, now.Add(-time.Minute))
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uuid.UUID{gw1.UUID, gw2.UUID}, got["team-a"])
+	later := time.Now().Add(time.Second)
+	got, err = repo.RefusedBudgetGateways(ctx, ouID, []string{"team-a"}, later)
 	require.NoError(t, err)
 	assert.Equal(t, []uuid.UUID{gw2.UUID}, got["team-a"])
 
+	// Refused again, it holds for any cutoff.
+	require.NoError(t, repo.RefuseBudget(ctx, nil, ouID, gw1.UUID, "team-a"))
+	got, err = repo.RefusedBudgetGateways(ctx, ouID, []string{"team-a"}, later)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uuid.UUID{gw1.UUID, gw2.UUID}, got["team-a"])
+
+	// A refusal cleared long ago is deleted with the gateway's next clear.
+	require.NoError(t, repo.ClearRefusedBudget(ctx, nil, ouID, gw1.UUID, "team-b"))
+	require.NoError(t, gdb.Model(&gwmodels.RefusedBudget{}).Where("gateway_id = ? AND name = ?", gw1.UUID, "team-b").
+		Update("cleared_at", time.Now().UTC().Add(-25*time.Hour)).Error)
+	require.NoError(t, repo.ClearRefusedBudget(ctx, nil, ouID, gw1.UUID, "team-a"))
+	var kept int64
+	require.NoError(t, gdb.Model(&gwmodels.RefusedBudget{}).Where("gateway_id = ?", gw1.UUID).Count(&kept).Error)
+	assert.Equal(t, int64(1), kept)
+
 	// A refusal goes with its gateway.
 	require.NoError(t, NewGatewayRepo(gdb).Delete(gw2.UUID.String(), ouID))
-	got, err = repo.RefusedBudgetGateways(ctx, ouID, []string{"team-a"})
+	got, err = repo.RefusedBudgetGateways(ctx, ouID, []string{"team-a"}, now)
 	require.NoError(t, err)
-	assert.Empty(t, got)
+	assert.Equal(t, []uuid.UUID{gw1.UUID}, got["team-a"])
 }

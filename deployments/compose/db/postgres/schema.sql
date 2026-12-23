@@ -1238,6 +1238,7 @@ CREATE TABLE mod_ai_gateway_import_refused_budgets (
     gateway_id UUID NOT NULL,
     name VARCHAR(255) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
+    cleared_at TIMESTAMPTZ,
     CONSTRAINT pk_mod_ai_gateway_import_refused_budgets PRIMARY KEY (org_id, gateway_id, name),
     CONSTRAINT fk_mod_ai_gateway_import_refused_budgets_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
 );
@@ -1654,7 +1655,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '85358c0825dd45f0c1c1f1f340017873774a233b47bfcc5ff0e9c9fa8f9cc72f', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '66dd22a0732fb6421573221573743440114c2034f454b6f062c0a9c27071514f', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '004_mcp_proxy_external_auth', '0df8dd48affae318aeca91ba3a8080bcdc6519a0fbe8604c6368aea4933106bc', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '005_gateway_budget_imports', '54a3b532a40d5d621b8a83fb44ce223b89f73ba0c9f9039d45764c39b08a87b8', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '005_gateway_budget_imports', '931b826f986737c6740c2a293d6b49225ea915b7d8b04b873debd91552cc6952', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '5032c9e013a957d274f93d73deac71ca94470dde123dc38b3e2de7eb29a8a775', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('shadow-ai-discovery', '001_init', '7a41beb0738edc9075ff5aca1888e52e42638c981655f811ffc86dd06b91603c', CURRENT_TIMESTAMP);

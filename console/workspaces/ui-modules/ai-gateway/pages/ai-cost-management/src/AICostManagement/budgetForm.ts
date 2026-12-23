@@ -285,6 +285,35 @@ function exemptionRowsFrom(entries: BudgetExemption[]): ExemptionRow[] {
   return rows;
 }
 
+/** The fields ACP edits on a budget a gateway made; the gateway owns the rest. */
+const GATEWAY_BUDGET_EDITABLE: readonly string[] = [
+  "displayName",
+  "description",
+  "thresholds",
+  "channels",
+];
+
+/** A gateway budget's form as loaded, with the fields ACP edits taken from f. */
+export function withEditableFields(
+  loaded: BudgetFormState,
+  f: BudgetFormState,
+): BudgetFormState {
+  return {
+    ...loaded,
+    displayName: f.displayName,
+    description: f.description,
+    thresholds: f.thresholds,
+    channels: f.channels,
+  };
+}
+
+/** The errors of the fields ACP edits on a gateway budget. */
+export function editableFieldErrors(errors: BudgetFormErrors): BudgetFormErrors {
+  return Object.fromEntries(
+    Object.entries(errors).filter(([k]) => GATEWAY_BUDGET_EDITABLE.includes(k)),
+  );
+}
+
 /** The form's state for an existing budget. */
 export function formFromBudget(budget: Budget): BudgetFormState {
   const { spec } = budget;

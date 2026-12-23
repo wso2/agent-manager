@@ -17,13 +17,15 @@ tables:
       - {columns: [org_id, budget_id], references: mod_ai_gateway_budgets, ref_columns: [org_id, id], on_delete: cascade}
       - {columns: [org_id, gateway_id], references: mod_ai_gateway_gateways, ref_columns: [org_id, id]}
     indexes: [[org_id, gateway_id]]
-  # A gateway whose budget of this name a console budget of the same name refused.
+  # A gateway whose budget of this name a console budget of the same name refused. cleared_at is when the gateway
+  # deleted that budget: the refusal still drops the reports it sent before, for a short while.
   - name: mod_ai_gateway_import_refused_budgets
     columns:
       - {name: org_id, type: id}
       - {name: gateway_id, type: id}
       - {name: name, type: text, size: 255}
       - {name: created_at, type: time}
+      - {name: cleared_at, type: time, nullable: true}
     primary_key: [org_id, gateway_id, name]
     foreign_keys:
       - {columns: [org_id, gateway_id], references: mod_ai_gateway_gateways, ref_columns: [org_id, id], on_delete: cascade}

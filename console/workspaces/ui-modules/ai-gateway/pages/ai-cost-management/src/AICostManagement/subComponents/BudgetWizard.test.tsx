@@ -626,7 +626,7 @@ describe("BudgetWizard (edit)", () => {
 
 describe("BudgetWizard (imported from a gateway)", () => {
   const imported: Budget = {
-    apiVersion: "ai-control-plane.choreolabs.com/v1",
+    apiVersion: "acp.choreolabs.com/v1",
     kind: "Budget",
     metadata: { name: "team-a", labels: ["finance"] },
     spec: {
@@ -713,6 +713,7 @@ describe("BudgetWizard (imported from a gateway)", () => {
     hoisted.existing = { ...hoisted.existing, data: changed };
     view.rerender(wizard());
     expect(screen.getByLabelText("Description (optional)")).toHaveValue("Mine");
+    expect(screen.getByLabelText("Amount")).toHaveValue("400.00");
 
     fireEvent.click(await screen.findByRole("button", { name: /Save changes/ }));
 
@@ -724,13 +725,18 @@ describe("BudgetWizard (imported from a gateway)", () => {
     expect(body.metadata.labels).toEqual(["ops"]);
   });
 
-  it("loads the budget again and asks to save again when the gateway's fields changed on the server", async () => {
+  // Saves the description and has it refused, as a gateway changed the budget; returns what
+  // finishes the reload.
+  const refusedSave = async () => {
+    let finish: (result: { isError: boolean }) => void = () => {};
+    hoisted.existing.refetch = vi.fn(
+      () => new Promise<{ isError: boolean }>((resolve) => (finish = resolve)),
+    );
     hoisted.existing.data = imported;
     renderWizard({ budgetName: "team-a" });
     type("Description (optional)", "Mine");
     fireEvent.click(await screen.findByRole("button", { name: /Save changes/ }));
     await waitFor(() => expect(hoisted.update).toHaveBeenCalledTimes(1));
-
     act(() =>
       hoisted.update.mock.calls[0][1].onError({
         status: 403,
@@ -741,13 +747,52 @@ describe("BudgetWizard (imported from a gateway)", () => {
         },
       }),
     );
-
     expect(hoisted.existing.refetch).toHaveBeenCalledTimes(1);
+    return (result: { isError: boolean }) => act(async () => finish(result));
+  };
+
+  it("reads the budget again, then asks to save again, when a gateway changed it", async () => {
+    const finish = await refusedSave();
     expect(
-      screen.getByText(/changed on its gateway since you opened it/),
+      screen.queryByText(/changed on its gateway since you opened it/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save changes/ })).toBeDisabled();
+
+    await finish({ isError: false });
+
+    expect(
+      screen.getByText(/It has been reloaded; save again/),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save changes/ })).toBeEnabled();
     expect(screen.getByLabelText("Amount")).not.toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText("Description (optional)")).toHaveValue("Mine");
+  });
+
+  it("says so when reading the budget again fails", async () => {
+    const finish = await refusedSave();
+
+    await finish({ isError: true });
+
+    expect(screen.getByText(/Reload the page, then save again/)).toBeInTheDocument();
+    expect(screen.queryByText(/It has been reloaded/)).not.toBeInTheDocument();
+  });
+
+  it("saves a gateway budget whose split adds an All row past the filter limit", async () => {
+    hoisted.existing.data = {
+      ...imported,
+      spec: {
+        ...imported.spec,
+        limit: { ...imported.spec.limit, splitBy: { type: "agent" } },
+        filters: Array.from({ length: 20 }, (_, i) => ({ type: "project" as const, id: `p${i}` })),
+      },
+    };
+    renderWizard({ budgetName: "team-a" });
+    type("Description (optional)", "Mine");
+
+    fireEvent.click(await screen.findByRole("button", { name: /Save changes/ }));
+
+    await waitFor(() => expect(hoisted.update).toHaveBeenCalledTimes(1));
+    expect(hoisted.update.mock.calls[0][0].body.spec.filters).toHaveLength(20);
   });
 });
 

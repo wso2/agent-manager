@@ -548,6 +548,31 @@ func TestCreateFromGatewayKeyTaken(t *testing.T) {
 	assert.Equal(t, ok.ID, got.ID)
 }
 
+// countedOwners counts the owner lookups it answers.
+type countedOwners struct{ calls *int }
+
+func (o countedOwners) GetOrg(ctx context.Context, orgID string) (modkit.Org, error) {
+	*o.calls++
+	return modkit.Org{ID: orgID, Handle: orgID}, nil
+}
+
+// A locked read holds its transaction's connection, so it must not take another one for the owner lookup.
+func TestBudgetGetForUpdateLooksUpNoOwner(t *testing.T) {
+	gdb := db.GetDB()
+	ctx := context.Background()
+	ou := dbtest.Org(t, gdb)
+	calls := 0
+	repo := NewBudgetRepository(gdb, countedOwners{&calls})
+	createBudget(t, gdb, ou, "team-a")
+
+	err := gdb.Transaction(func(tx *gorm.DB) error {
+		_, err := repo.GetForUpdate(ctx, tx, ou, "team-a")
+		return err
+	})
+	require.NoError(t, err)
+	assert.Zero(t, calls)
+}
+
 func TestBudgetGetForUpdateAndUpdateInTx(t *testing.T) {
 	gdb := db.GetDB()
 	ctx := context.Background()

@@ -760,7 +760,7 @@ Its finalize hooks do what the dropped keys did, in the core's delete transactio
 - **`import_claims`:** one row per core row the module applied for a pushed handle (PK org_id, kind, handle; kind `llm_provider_template` | `llm_provider` | `mcp_server` | `model_endpoint` | `model`), with the core row's `core_id`. `detached` keeps later pushes of the handle answering "detached". Index (org_id, kind, core_id).
 - **`import_refused_templates`:** a template a gateway pushed that a user's template of the same handle refused (PK org_id, gateway_id, template_handle). FK (org_id, gateway_id) → `gateways`, cascade.
 - **`imported_budgets`:** one row per gateway's copy of a budget a gateway made (PK budget_id, gateway_id), with the gateway's `dpid`, the `revision` it last pushed and `removed_at`, set when the gateway removed it (a copy not removed is a holder of the budget). FK (org_id, budget_id) → `budgets`, cascade; FK (org_id, gateway_id) → `gateways`, no cascade (SQL Server allows one path), so deleting a gateway deletes its copies in code. Index (org_id, gateway_id).
-- **`import_refused_budgets`:** a budget name a gateway pushed that a console budget of the same name refused (PK org_id, gateway_id, name). FK (org_id, gateway_id) → `gateways`, cascade.
+- **`import_refused_budgets`:** a budget name a gateway pushed that a console budget of the same name refused (PK org_id, gateway_id, name). `cleared_at` is when the gateway deleted that budget: the usage writer still drops the gateway's reports for the name for a minute or four flush intervals after it, whichever is longer, and a row cleared over a day before goes with the gateway's next budget push. FK (org_id, gateway_id) → `gateways`, cascade.
 
 Organizations are not deleted in ACP.
 

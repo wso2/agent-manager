@@ -94,6 +94,8 @@ import {
   formFor,
   filtersFor,
   formFromBudget,
+  editableFieldErrors,
+  withEditableFields,
   handleFor,
   MAX_HANDLE_LENGTH,
   ANY,
@@ -1081,14 +1083,15 @@ export function BudgetWizard({
   // A refetch (the window gaining focus, spend moving, another person's change) replaces the
   // form only while nothing in it has been changed here.
   useEffect(() => {
-    if (
-      existing.data &&
-      !hasDrafts &&
-      JSON.stringify(form) === JSON.stringify(initial)
-    ) {
-      const loaded = formFromBudget(existing.data);
+    if (!existing.data) return;
+    const loaded = formFromBudget(existing.data);
+    if (!hasDrafts && JSON.stringify(form) === JSON.stringify(initial)) {
       setForm(loaded);
       setInitial(loaded);
+    } else if (existing.data.status?.managed) {
+      // Each read shows a gateway budget's other fields, the gateway's; the edits made here stay.
+      setForm((f) => withEditableFields(loaded, f));
+      setInitial((i) => withEditableFields(loaded, i));
     }
     // Fresh data only: typing must not run this again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1128,14 +1131,17 @@ export function BudgetWizard({
   }, [failedChecks, step]);
   // A failed save's message sits next to the field the server named, until the next change.
   const [serverErrors, setServerErrors] = useState<BudgetFormErrors>({});
+  // A gateway budget read again after a refused Save: no Save until it is back.
+  const [reloading, setReloading] = useState(false);
   // Another budget with this name is a notice under the field, not a reason to stop.
   const duplicateName = duplicateNameWarning(
     form.displayName,
     budgets.data?.budgets ?? [],
     budgetName,
   );
+  // A gateway budget is checked only on the fields edited here: the rest are sent as read.
   const errorsFor = (f: BudgetFormState): BudgetFormErrors =>
-    validateBudgetForm(f);
+    managed ? editableFieldErrors(validateBudgetForm(f)) : validateBudgetForm(f);
   const allErrors = errorsFor(form);
   const errors: BudgetFormErrors = {
     ...Object.fromEntries(
@@ -1393,11 +1399,16 @@ export function BudgetWizard({
     // A gateway changed the budget since it was read: read it again, so the next
     // Save sends the gateway's fields as they are now.
     if (managed && isGatewayFieldRefusal(err)) {
-      void existing.refetch();
-      setServerErrors({
-        form: "This budget changed on its gateway since you opened it. It has been reloaded; save again.",
+      setReloading(true);
+      void existing.refetch().then((result) => {
+        setReloading(false);
+        setServerErrors({
+          form: result.isError
+            ? "This budget changed on its gateway since you opened it, and reading it again failed. Reload the page, then save again."
+            : "This budget changed on its gateway since you opened it. It has been reloaded; save again.",
+        });
+        setFailedChecks((n) => n + 1);
       });
-      setFailedChecks((n) => n + 1);
       return;
     }
     const { field, message } = serverFieldError(
@@ -1458,7 +1469,7 @@ export function BudgetWizard({
   const title = editing
     ? `Edit ${initial.displayName || budgetName}`
     : "Create budget";
-  const saving = create.isPending || update.isPending;
+  const saving = create.isPending || update.isPending || reloading;
   // The page, as the console's other wizards: a back link, the step in the description.
   const shell = (body: ReactNode, actions?: ReactNode) => (
     <FitPageHeader>

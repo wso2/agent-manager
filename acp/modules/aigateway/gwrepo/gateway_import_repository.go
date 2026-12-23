@@ -63,11 +63,15 @@ type GatewayImportRepository interface {
 	RemoveBudgetCopy(ctx context.Context, tx *gorm.DB, ouID string, budgetID, gatewayID uuid.UUID, revision int64, at time.Time) (bool, error)
 	// BudgetCopies returns the copies of the budgets, by budget, in one query; a nil tx is the repository's own connection. A holder is a copy not removed.
 	BudgetCopies(ctx context.Context, tx *gorm.DB, ouID string, budgetIDs []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error)
-	// RefuseBudget records that the gateway's budget of the name was refused; recording it again changes nothing.
+	// RefuseBudget records that the gateway's budget of the name was refused; recording it again changes nothing, and
+	// puts a cleared refusal back in force.
 	RefuseBudget(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error
+	// ClearRefusedBudget records that the gateway deleted its refused budget of the name, unless that is recorded
+	// already. The refusal is kept: reports the gateway sent before may still wait to be written.
 	ClearRefusedBudget(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error
-	// RefusedBudgetGateways returns, for each of the names that has any, the gateways whose budget of it was refused.
-	RefusedBudgetGateways(ctx context.Context, ouID string, names []string) (map[string][]uuid.UUID, error)
+	// RefusedBudgetGateways returns, for each of the names that has any, the gateways whose budget of it was refused
+	// and not cleared before since.
+	RefusedBudgetGateways(ctx context.Context, ouID string, names []string, since time.Time) (map[string][]uuid.UUID, error)
 }
 
 // NotImportedArtifactSQL is the SQL condition that the artifact in col is not marked as imported, so the Agent
@@ -338,6 +342,11 @@ func (r *GatewayImportRepo) RefuseBudget(ctx context.Context, tx *gorm.DB, ouID 
 		return fmt.Errorf("failed to read the budget refusals: %w", err)
 	}
 	if n > 0 {
+		err = conn.Model(&gwmodels.RefusedBudget{}).
+			Where("org_id = ? AND gateway_id = ? AND name = ?", ouID, gatewayID, name).Update("cleared_at", nil).Error
+		if err != nil {
+			return fmt.Errorf("failed to record the budget refusal: %w", err)
+		}
 		return nil
 	}
 	err = conn.Create(&gwmodels.RefusedBudget{OrgID: ouID, GatewayID: gatewayID, Name: name, CreatedAt: time.Now().UTC()}).Error
@@ -347,20 +356,36 @@ func (r *GatewayImportRepo) RefuseBudget(ctx context.Context, tx *gorm.DB, ouID 
 	return nil
 }
 
+// clearedRefusalKept is how long a cleared refusal is kept: far longer than any report waits to be written.
+const clearedRefusalKept = 24 * time.Hour
+
 func (r *GatewayImportRepo) ClearRefusedBudget(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, name string) error {
-	err := r.on(ctx, tx).Where("org_id = ? AND gateway_id = ? AND name = ?", ouID, gatewayID, name).
+	conn := r.on(ctx, tx)
+	now := time.Now().UTC()
+	err := conn.Where("org_id = ? AND gateway_id = ? AND cleared_at < ?", ouID, gatewayID, now.Add(-clearedRefusalKept)).
 		Delete(&gwmodels.RefusedBudget{}).Error
+	if err != nil {
+		return fmt.Errorf("failed to delete the old budget refusals: %w", err)
+	}
+	err = conn.Model(&gwmodels.RefusedBudget{}).
+		Where("org_id = ? AND gateway_id = ? AND name = ? AND cleared_at IS NULL", ouID, gatewayID, name).
+		Update("cleared_at", now).Error
 	if err != nil {
 		return fmt.Errorf("failed to clear the budget refusal: %w", err)
 	}
 	return nil
 }
 
-func (r *GatewayImportRepo) RefusedBudgetGateways(ctx context.Context, ouID string, names []string) (map[string][]uuid.UUID, error) {
+func (r *GatewayImportRepo) RefusedBudgetGateways(
+	ctx context.Context, ouID string, names []string, since time.Time,
+) (map[string][]uuid.UUID, error) {
 	out := map[string][]uuid.UUID{}
 	for _, chunk := range dbx.Chunks(names) {
 		var rows []gwmodels.RefusedBudget
-		if err := r.db.WithContext(ctx).Where("org_id = ? AND name IN ?", ouID, chunk).Find(&rows).Error; err != nil {
+		err := r.db.WithContext(ctx).
+			Where("org_id = ? AND name IN ? AND (cleared_at IS NULL OR cleared_at > ?)", ouID, chunk, since.UTC()).
+			Find(&rows).Error
+		if err != nil {
 			return nil, fmt.Errorf("failed to read the budget refusals: %w", err)
 		}
 		for _, row := range rows {

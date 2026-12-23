@@ -96,3 +96,51 @@ func TestUsageFlushMixedEntries(t *testing.T) {
 	assert.Equal(t, map[string]string{shared: "45", own: "5", consoleUsage: "11"}, got)
 	assert.Empty(t, svc.pending, "nothing is held: no lookup or write failed")
 }
+
+// Reports a gateway sent before deleting its refused budget may still wait in a replica's buffer: they stay dropped,
+// and its reports count once the grace is over.
+func TestUsageOfDeletedRefusedBudgetStaysDropped(t *testing.T) {
+	ctx := context.Background()
+	f := newBudgetImportFixture(t)
+	console := &gwmodels.Budget{OrgID: f.ouID, Configuration: gwmodels.BudgetConfig{
+		DisplayName: "Team A", Status: budgetStatusActive,
+		Limit:   gwmodels.BudgetLimit{Amount: "1000", Period: "month", Action: budgetActionAllow},
+		Filters: []gwmodels.BudgetFilter{}, Exemptions: []gwmodels.BudgetExemption{},
+	}}
+	require.NoError(t, f.budgets.CreateForControlPlane(ctx, console, "team-a"))
+	it := budgetImportItem(t, "team-a", budgetImportTime(), nil)
+	requireBudgetFailed(t, f.run(it), it)
+
+	gdb := db.GetDB()
+	usage := gwrepo.NewBudgetUsageRepository(gdb)
+	svc := NewBudgetWarningService(f.budgets, usage, gwrepo.NewGatewayRepo(gdb), f.imports, nil, nil, gwconfig.Settings{})
+	svc.started.Store(true)
+	period := budgetPeriodStart("month", time.Now()).Format(time.DateOnly)
+	usageID := uuid.NewString()
+	report := func(spent string) {
+		svc.HandleUsage(ctx, f.gateway.UUID.String(), usagePayload(t, GatewayUsageEntry{
+			Budget: "team-a", PeriodStart: period, UsageUUID: usageID, Source: "redis",
+			Usage: map[string]string{}, Spent: spent,
+		}))
+	}
+	written := func() []gwmodels.BudgetUsage {
+		rows, err := usage.ForBudget(ctx, f.ouID, console.ID)
+		require.NoError(t, err)
+		return rows
+	}
+
+	report("900")
+	undeploy := it
+	undeploy.Status = ImportStatusUndeployed
+	assert.Empty(t, requireBudgetImported(t, f.run(undeploy), undeploy))
+	svc.writePending(ctx)
+	assert.Empty(t, written(), "the report sent before the delete is dropped")
+
+	require.NoError(t, gdb.Model(&gwmodels.RefusedBudget{}).Where("gateway_id = ?", f.gateway.UUID).
+		Update("cleared_at", time.Now().UTC().Add(-2*svc.refusalGrace())).Error)
+	report("25")
+	svc.writePending(ctx)
+	rows := written()
+	require.Len(t, rows, 1)
+	assert.Equal(t, "25", rows[0].Spent)
+}

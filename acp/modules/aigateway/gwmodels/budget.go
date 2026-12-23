@@ -38,12 +38,14 @@ type ImportedBudgetCopy struct {
 // TableName returns the table name for the ImportedBudgetCopy model
 func (ImportedBudgetCopy) TableName() string { return "mod_ai_gateway_imported_budgets" }
 
-// RefusedBudget records a gateway whose budget of a name was refused because a console budget holds it.
+// RefusedBudget records a gateway whose budget of a name was refused because a console budget holds it. ClearedAt is
+// when the gateway deleted that budget, or nil.
 type RefusedBudget struct {
-	OrgID     string    `gorm:"column:org_id;primaryKey"`
-	GatewayID uuid.UUID `gorm:"column:gateway_id;primaryKey"`
-	Name      string    `gorm:"column:name;primaryKey"`
-	CreatedAt time.Time `gorm:"column:created_at"`
+	OrgID     string     `gorm:"column:org_id;primaryKey"`
+	GatewayID uuid.UUID  `gorm:"column:gateway_id;primaryKey"`
+	Name      string     `gorm:"column:name;primaryKey"`
+	CreatedAt time.Time  `gorm:"column:created_at"`
+	ClearedAt *time.Time `gorm:"column:cleared_at"`
 }
 
 // TableName returns the table name for the RefusedBudget model

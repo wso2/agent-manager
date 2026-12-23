@@ -52,7 +52,7 @@ type BudgetRepository interface {
 	// both unwrap to gwerr.ErrBudgetAlreadyExists.
 	CreateFromGateway(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error
 	// GetForUpdate returns the organization's budget named name, locked for the rest of tx, or
-	// gwerr.ErrBudgetNotFound.
+	// gwerr.ErrBudgetNotFound. Its OrgName is left empty.
 	GetForUpdate(ctx context.Context, tx *gorm.DB, ouID, name string) (*gwmodels.Budget, error)
 	// UpdateInTx replaces a budget's configuration and touches its updated_at, as Update does, in tx.
 	UpdateInTx(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error
@@ -182,11 +182,9 @@ func (r *budgetRepository) GetForUpdate(ctx context.Context, tx *gorm.DB, ouID, 
 	if err != nil {
 		return nil, fmt.Errorf("failed to get budget %q: %w", name, err)
 	}
-	one := []gwmodels.Budget{row.budget()}
-	if err := r.withOwners(ctx, ouID, one); err != nil {
-		return nil, err
-	}
-	return &one[0], nil
+	// No owner lookup: it would wait for a second pool connection while this one holds the lock.
+	b := row.budget()
+	return &b, nil
 }
 
 func (r *budgetRepository) UpdateInTx(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error {

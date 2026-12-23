@@ -136,7 +136,7 @@ func TestBudgetImportInvalidPushForConsoleNameRecordsRefusal(t *testing.T) {
 
 	assert.True(t, strings.HasPrefix(msg, "spec.filters[0].type: "), msg)
 	assert.Equal(t, before, f.budget(t, "team-a"), "the console budget is untouched")
-	refused, err := f.imports.RefusedBudgetGateways(ctx, f.ouID, []string{"team-a"})
+	refused, err := f.imports.RefusedBudgetGateways(ctx, f.ouID, []string{"team-a"}, time.Now())
 	require.NoError(t, err)
 	assert.Equal(t, []uuid.UUID{f.gateway.UUID}, refused["team-a"], "the gateway's reports stop counting toward it")
 }

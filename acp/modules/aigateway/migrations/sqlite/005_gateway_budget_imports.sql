@@ -20,6 +20,7 @@ CREATE TABLE mod_ai_gateway_import_refused_budgets (
     gateway_id TEXT NOT NULL,
     name TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL,
+    cleared_at TIMESTAMP,
     CONSTRAINT pk_mod_ai_gateway_import_refused_budgets PRIMARY KEY (org_id, gateway_id, name),
     CONSTRAINT fk_mod_ai_gateway_import_refused_budgets_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
 );

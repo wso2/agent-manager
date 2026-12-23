@@ -163,7 +163,7 @@ func newWarningsEnv(t *testing.T) *warningsEnv {
 		BudgetCopiesFunc: func(context.Context, *gorm.DB, string, []uuid.UUID) (map[uuid.UUID][]gwmodels.ImportedBudgetCopy, error) {
 			return env.copies, nil
 		},
-		RefusedBudgetGatewaysFunc: func(context.Context, string, []string) (map[string][]uuid.UUID, error) {
+		RefusedBudgetGatewaysFunc: func(context.Context, string, []string, time.Time) (map[string][]uuid.UUID, error) {
 			return env.refused, nil
 		},
 	}

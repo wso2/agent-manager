@@ -137,13 +137,13 @@ A budget made on a gateway shows up in ACP. A gateway connected to ACP sends eac
 The budget appears under **Cost > Budgets** with the gateway badge, and its page says "On gateways: gw-1, gw-2". It counts spend and sends warnings like any other budget. It is never sent to other gateways: to cover another gateway, create the budget on it too.
 
 - **Same name, one budget.** Budgets with the same name on several gateways are one budget in ACP, as long as they count the same traffic: the same budget key, period, split and filters. A copy that differs fails that gateway's push, naming the field that differs. The gateway logs it.
-- **The latest change wins.** For status, amount, action, block point, exemptions and labels, the latest change on any gateway is the one kept. ACP keeps one copy and does not show differences between gateways.
+- **The newest held copy wins.** For status, amount, action, block point, exemptions and labels, ACP keeps the newest change among the gateways that still hold the budget. When the gateway with the newest change deletes its copy, the budget keeps that change until a gateway still holding it pushes a change, or the one with the newest remaining copy reconnects. ACP keeps one copy and does not show differences between gateways.
 - **What you can change in the console.** Only the display name, description and warnings (percentages and channels). A change to the status, amount, action, block point, exemptions or labels is refused with 403, naming the field. The key, period, split and filters can't change on any budget (400). A later push from a gateway never overwrites the display name, description and warnings.
 - **Deleted on a gateway.** That gateway's copy is marked removed. While any gateway still holds the budget, deleting it in ACP is refused (409), naming the gateways. Once none holds it, the budget stays, locked, marked "Removed from its gateways", with its spend history. You can then delete it.
 - **Refused push.** When a gateway's push of a budget it held is refused (its copy counts other traffic, or ACP can't hold it), that gateway's copy is marked removed and stops counting. Its next accepted push brings the copy back.
 - **Spend** counts only from gateways that hold the budget. With a shared Redis the gateways report one total. Without it their totals add up.
 - **What ACP can't hold.** A push fails, naming the field, for a name with a dot or over 63 characters, an `environment` filter, split or exemption, or a budget key that another budget already uses. Filter values are not checked against ACP's LLM providers, projects or agents.
-- **Same name as a console budget.** The push fails with `a budget named "x" was created in ACP; rename the gateway's budget to import it`, and that gateway's reports for the name no longer count toward the console budget. Rename the gateway's budget.
+- **Same name as a console budget.** The push fails with `a budget named "x" was created in ACP; rename the gateway's budget to import it`, and that gateway's reports for the name no longer count toward the console budget. Rename the gateway's budget. Once the gateway deletes its budget, its reports count again after about a minute, so that reports it sent before are left out.
 
 A budget deleted on a gateway while that gateway is disconnected never reaches ACP. Its copy stays held until you remove that gateway in ACP. The same goes for a gateway's budget refused because a console budget has its name: if the gateway deletes it while disconnected, the console budget doesn't count that gateway's spend, even once the gateway applies it, until you remove that gateway in ACP.
 
@@ -161,6 +161,6 @@ A budget deleted on a gateway while that gateway is disconnected never reaches A
 |---|---|
 | A budget never refuses | Is it **Active**? Is enforcement **Block**? Do its filters match the traffic (an agent filter needs the agent's project)? Is the gateway running with budgets on? |
 | Refused sooner than expected | Another budget applies as well: the refusal's `budgets` list says which. Or **Block at** is under 100%. |
-| No warning mail | The budget is made in the control plane, has warnings, and its channel exists and is available to the whole organization. Allow a few seconds. |
+| No warning mail | The budget has warnings, and its channel exists and is available to the whole organization. Allow a few seconds. |
 | "Referenced … not found" when saving | A provider, project, agent or channel in the budget does not exist in this organization. |
 | A new key or budget does not take effect at once | The gateway receives changes in the background. Wait a few seconds and try again. |

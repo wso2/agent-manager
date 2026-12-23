@@ -389,6 +389,33 @@ func TestImportedBudgetDeleteRechecksUnderTheLock(t *testing.T) {
 	assert.Equal(t, 0, f.count(t))
 }
 
+// A budget of the same name made after the delete's first check is a different budget: the delete leaves it.
+func TestImportedBudgetDeleteLeavesAReplacement(t *testing.T) {
+	f := newImportedGuardFixture(t)
+	ctx := context.Background()
+	b := f.importBudget(t, "team-a", nil)
+	removedAt := time.Now().UTC().Add(-30 * time.Minute)
+	removed, err := f.imports.RemoveBudgetCopy(ctx, nil, f.ouID, b.ID, f.gateway.UUID, removedAt.UnixMicro(), removedAt)
+	require.NoError(t, err)
+	require.True(t, removed)
+	again := budgetImportItem(t, "team-a", removedAt.Add(time.Minute), nil)
+	imports := &pushAfterCopiesCheck{GatewayImportRepository: f.imports, push: func() {
+		require.NoError(t, f.budgets.Delete(ctx, f.ouID, "team-a"))
+		requireBudgetImported(t, f.run(again), again)
+	}}
+	svc := NewBudgetService(f.budgets, imports, gwrepo.NewGatewayRepo(db.GetDB()), &gwrepomocks.ArtifactRepositoryMock{},
+		nil, &gwtest.Core{GetOrgFunc: func(_ context.Context, id string) (modkit.Org, error) {
+			return modkit.Org{ID: id, Handle: "acme"}, nil
+		}}, f.sender, gwrepo.NewBudgetUsageRepository(db.GetDB()), nil, NewPermissions())
+
+	err = svc.Delete(ctx, f.ouID, "team-a")
+
+	requireBudgetCode(t, err, gwerr.ErrCodeBudgetNotFound, "")
+	got, err := f.budgets.Get(ctx, f.ouID, "team-a")
+	require.NoError(t, err, "the new budget stays")
+	assert.NotEqual(t, b.ID, got.ID)
+}
+
 func TestCSVUpdateOfImportedBudgetRefused(t *testing.T) {
 	f := newImportedGuardFixture(t)
 	f.importBudget(t, "team-a", nil)
