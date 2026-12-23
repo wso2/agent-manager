@@ -76,7 +76,7 @@ type Flavor struct {
 
 var (
 	// OpenBao is a standalone OpenBao server.
-	OpenBao = Flavor{Provider: "openbao", Product: "OpenBao", EnvPrefix: "OPENBAO", PolicyFile: "vault/openbao/policy.hcl", Namespaces: false}
+	OpenBao = Flavor{Provider: "openbao", Product: "OpenBao", EnvPrefix: "OPENBAO", PolicyFile: "vault/openbao/policy.hcl", Namespaces: true}
 	// HashiCorpVault is a HashiCorp Vault server, self-managed or HCP Vault Dedicated.
 	HashiCorpVault = Flavor{Provider: "hcvault", Product: "HashiCorp Vault", EnvPrefix: "HCVAULT", PolicyFile: "vault/hashicorp/policy.hcl", Namespaces: true}
 )

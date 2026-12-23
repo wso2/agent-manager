@@ -52,6 +52,7 @@ func TestKeysFollowTheFlavor(t *testing.T) {
 	assert.Equal(t, []string{
 		"OPENBAO_ADDR", "OPENBAO_AUTH_METHOD", "OPENBAO_TOKEN", "OPENBAO_APPROLE_MOUNT",
 		"OPENBAO_APPROLE_ROLE_ID", "OPENBAO_APPROLE_SECRET_ID_FILE", "OPENBAO_KV_MOUNT", "OPENBAO_ALLOW_INSECURE_HTTP",
+		"OPENBAO_NAMESPACE",
 	}, OpenBao.Keys())
 	assert.Equal(t, []string{
 		"HCVAULT_ADDR", "HCVAULT_AUTH_METHOD", "HCVAULT_TOKEN", "HCVAULT_APPROLE_MOUNT",
@@ -92,14 +93,17 @@ func TestNamespaceIsSentWithEveryRequest(t *testing.T) {
 	t.Cleanup(server.Close)
 	secretFile := filepath.Join(t.TempDir(), "secret-id")
 	writeSecretID(t, secretFile, "s1")
-	auth, err := AppRole(HashiCorpVault, AppRoleConfig{RoleID: "role", SecretIDFile: secretFile})
-	require.NoError(t, err)
-	v, err := New(HashiCorpVault, server.URL, auth, "", Namespace("/admin/team.prod/"))
-	require.NoError(t, err)
-	require.NoError(t, v.Check(t.Context()))
-	assert.Equal(t, map[string]string{"/v1/auth/approle/login": "admin/team.prod", "/v1/secret/data/acp/healthz": "admin/team.prod"}, namespaces)
+	forEachFlavor(t, func(t *testing.T, flavor Flavor) {
+		auth, err := AppRole(flavor, AppRoleConfig{RoleID: "role", SecretIDFile: secretFile})
+		require.NoError(t, err)
+		v, err := New(flavor, server.URL, auth, "", Namespace("/admin/team.prod/"))
+		require.NoError(t, err)
+		require.NoError(t, v.Check(t.Context()))
+		assert.Equal(t, map[string]string{"/v1/auth/approle/login": "admin/team.prod", "/v1/secret/data/acp/healthz": "admin/team.prod"}, namespaces)
+		namespaces = map[string]string{}
+	})
 
-	v, err = New(HashiCorpVault, server.URL, staticToken("t1"), "")
+	v, err := New(HashiCorpVault, server.URL, staticToken("t1"), "")
 	require.NoError(t, err)
 	namespaces = map[string]string{}
 	require.NoError(t, v.Check(t.Context()))
@@ -139,7 +143,7 @@ func TestFromConfig(t *testing.T) {
 	})
 }
 
-func TestFromConfigReadsTheNamespaceOnlyWhereTheFlavorHasOne(t *testing.T) {
+func TestFromConfigReadsNamespaces(t *testing.T) {
 	for _, flavor := range []Flavor{OpenBao, HashiCorpVault} {
 		for _, k := range flavor.Keys() {
 			t.Setenv(k, "")
@@ -153,7 +157,7 @@ func TestFromConfigReadsTheNamespaceOnlyWhereTheFlavorHasOne(t *testing.T) {
 	assert.Equal(t, "admin", v.namespace)
 	v, err = FromConfig(OpenBao)
 	require.NoError(t, err)
-	assert.Empty(t, v.namespace, "OPENBAO_NAMESPACE is not a setting")
+	assert.Equal(t, "admin", v.namespace)
 }
 
 var registerTestProvider sync.Once

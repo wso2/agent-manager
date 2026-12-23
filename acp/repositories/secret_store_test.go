@@ -19,6 +19,7 @@
 package repositories
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -33,6 +34,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/acp/config"
 	"github.com/wso2/agent-manager/acp/db"
 	"github.com/wso2/agent-manager/acp/models"
 	"github.com/wso2/agent-manager/acp/pkg/aesgcm"
@@ -80,6 +82,51 @@ func TestSecretStoreSealsValuesIntoTheRow(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, found)
 	require.NoError(t, store.Delete(ctx, gdb, id), "deleting a missing secret is a no-op")
+}
+
+func TestReencryptLocalResealsRowsWithTheCurrentKey(t *testing.T) {
+	ctx := context.Background()
+	gdb, err := db.Open(config.DatabaseConfig{Driver: config.DBDriverSQLite, SQLitePath: t.TempDir() + "/secrets.db"}, config.DBServer{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		sqlDB, closeErr := gdb.DB()
+		if closeErr == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	// Keep this database limited to the rows created by this test.
+	require.NoError(t, gdb.AutoMigrate(&models.Secret{}))
+	org, owner, id := uuid.NewString(), NewID(), NewID()
+	oldKey := bytes.Repeat([]byte{1}, vault.KeySize)
+	newKey := bytes.Repeat([]byte{2}, vault.KeySize)
+	oldVault, err := vault.NewLocal(oldKey)
+	require.NoError(t, err)
+	oldStore := NewSecretStore(vault.Of(oldVault))
+	t.Cleanup(func() { _ = oldStore.Delete(ctx, gdb, id) })
+	require.NoError(t, oldStore.Write(ctx, gdb, org, "test_owner", owner, id, []byte("credential")))
+	row := func() models.Secret {
+		var value models.Secret
+		require.NoError(t, gdb.Where("id = ?", id).Take(&value).Error)
+		return value
+	}
+	oldRow := row()
+
+	vaults, err := vault.Open(vault.ProviderLocal, vault.Config{EncryptionKey: newKey, PreviousKeys: [][]byte{oldKey}, LegacyLocalWrites: true})
+	require.NoError(t, err)
+	store := NewSecretStore(vaults)
+	result, err := store.ReencryptLocal(ctx, gdb)
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Reencrypted)
+	assert.NotEqual(t, oldRow.KeyID, row().KeyID)
+
+	value, found, err := store.Read(ctx, gdb, id)
+	require.NoError(t, err)
+	assert.True(t, found)
+	assert.Equal(t, "credential", string(value))
+	withoutOld, err := vault.NewLocal(newKey)
+	require.NoError(t, err)
+	_, _, err = NewSecretStore(vault.Of(withoutOld)).Read(ctx, gdb, id)
+	assert.NoError(t, err)
 }
 
 // A ciphertext copied into another row must not open there.

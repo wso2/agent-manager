@@ -361,7 +361,17 @@ Stored secrets are sealed with the encryption key, generated on the first start.
 
 3. Restart ACP: `docker compose restart acp`, or `docker compose up -d acp` if you changed its environment, which a restart doesn't pick up.
 
-New secrets are sealed with the new key, and each existing one is resealed the next time it is updated. Keep the old keys in `encryption.key_previous`: a secret sealed with a key that is no longer listed can't be read.
+ACP seals new secrets with the new key. Keep all previous keys configured until every ACP instance uses the new key for writes and you have re-encrypted the existing local secrets.
+
+4. [Back up ACP](#back-up) and keep the keys needed to restore that backup separately. With ACP running, run the migration once against the shared database.
+
+   ```bash
+   docker compose exec acp acp secret reencrypt
+   ```
+
+   The command commits each local secret separately. It continues past a secret that no configured key can open, then fails and lists every such secret; a database error stops it. If it fails, keep the previous keys configured, add the missing key or save the listed credentials again, and rerun the command. It also re-encrypts secrets still in the database after a move to OpenBao or HashiCorp Vault; values in those vaults are unchanged.
+
+5. After the command succeeds, verify the affected credentials through the gateway. Remove the previous keys from the setting or file identified in step 1 and restart all ACP instances as in step 3. Verify the credentials again with only the new key configured.
 
 ## Back up
 

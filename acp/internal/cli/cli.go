@@ -42,7 +42,9 @@ import (
 	dbmigrations "github.com/wso2/agent-manager/acp/db_migrations"
 	"github.com/wso2/agent-manager/acp/internal/modhost"
 	"github.com/wso2/agent-manager/acp/modkit"
+	"github.com/wso2/agent-manager/acp/repositories"
 	"github.com/wso2/agent-manager/acp/services"
+	"github.com/wso2/agent-manager/acp/vault"
 	"github.com/wso2/agent-manager/acp/wiring"
 )
 
@@ -64,6 +66,7 @@ const usage = `Usage: %[1]s [--config config.yaml] <command>
   %[1]s module health [<name>]                       report ok, degraded or inactive, with connected workloads
   %[1]s secret list                                  list the generated secrets (names only)
   %[1]s secret show <name>                           print a generated secret, such as admin-password
+  %[1]s secret reencrypt                             reseal local database secrets with ENCRYPTION_KEY
   %[1]s health [--url URL] [--timeout 5s]          exit 0 when the running server's /healthz answers 200
   %[1]s version
 
@@ -501,6 +504,9 @@ func dash(s string) string {
 // secretCmd lists the generated secrets in the secrets directory, or prints
 // one of them.
 func secretCmd(args []string, w io.Writer) error {
+	if len(args) == 1 && args[0] == "reencrypt" {
+		return reencryptSecrets(w)
+	}
 	dir := config.SecretsDir()
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -532,4 +538,36 @@ func secretCmd(args []string, w io.Writer) error {
 		return err
 	}
 	return errUsage
+}
+
+// reencryptSecrets reseals the secrets kept in the database with the current
+// key. It opens only the local vault, whichever provider seals new values:
+// rows from before a move to an external vault stay local until rewritten.
+func reencryptSecrets(w io.Writer) error {
+	cfg := config.GetConfig()
+	key, err := wiring.ProvideEncryptionKey(*cfg)
+	if err != nil {
+		return err
+	}
+	keys, err := wiring.ProvideSecretRefKeys(*cfg, key)
+	if err != nil {
+		return err
+	}
+	local, err := vault.NewLocal(keys[0], keys[1:]...)
+	if err != nil {
+		return err
+	}
+	conn, err := db.Open(cfg.Database, cfg.DBServer)
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	if sqlDB, err := conn.DB(); err == nil {
+		defer func() { _ = sqlDB.Close() }()
+	}
+	result, err := repositories.NewSecretStore(vault.Of(local)).ReencryptLocal(context.Background(), conn)
+	if err != nil {
+		return fmt.Errorf("reencrypted %d local secrets, but not all: %w", result.Reencrypted, err)
+	}
+	_, err = fmt.Fprintf(w, "reencrypted %d local secrets\n", result.Reencrypted)
+	return err
 }
