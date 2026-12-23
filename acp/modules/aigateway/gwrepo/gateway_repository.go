@@ -288,6 +288,11 @@ func (r *GatewayRepo) Delete(gatewayID, ouID string) error {
 			Delete(&gwmodels.DeploymentStatusRecord{}).Error; err != nil {
 			return err
 		}
+		// SQL Server allows one cascade path per table, so the budget copies are deleted here.
+		if err := tx.Where("gateway_id = ? AND org_id = ?", gatewayID, ouID).
+			Delete(&gwmodels.ImportedBudgetCopy{}).Error; err != nil {
+			return err
+		}
 		// A deployment can be another's base; clear those links before deleting.
 		if err := tx.Model(&gwmodels.Deployment{}).Where("gateway_id = ? AND org_id = ?", gatewayID, ouID).
 			Update("base_deployment_id", nil).Error; err != nil {

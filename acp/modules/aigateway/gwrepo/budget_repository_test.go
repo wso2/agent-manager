@@ -515,3 +515,85 @@ func TestBudgetRepository_ImportUpdatesLockBudgetsInKeyOrder(t *testing.T) {
 	require.NoError(t, holder.Rollback().Error)
 	require.NoError(t, <-done)
 }
+
+func TestCreateFromGatewayKeyTaken(t *testing.T) {
+	gdb := db.GetDB()
+	ctx := context.Background()
+	ou := dbtest.Org(t, gdb)
+	repo := newBudgetRepo(gdb)
+
+	first := gwmodels.Budget{OrgID: ou, Key: "eng.k", Configuration: budgetConfig("Eng", "10")}
+	require.NoError(t, repo.CreateForControlPlane(ctx, &first, "eng"))
+
+	create := func(b *gwmodels.Budget) error {
+		return gdb.Transaction(func(tx *gorm.DB) error { return repo.CreateFromGateway(ctx, tx, b) })
+	}
+	clash := gwmodels.Budget{OrgID: ou, Name: "ops", Key: "eng.k", Configuration: budgetConfig("Ops", "10")}
+	err := create(&clash)
+	var keyTaken *BudgetKeyTakenError
+	require.ErrorAs(t, err, &keyTaken)
+	assert.Equal(t, "eng.k", keyTaken.Key)
+
+	sameName := gwmodels.Budget{OrgID: ou, Name: "eng", Key: "other.k", Configuration: budgetConfig("Eng", "10")}
+	err = create(&sameName)
+	require.ErrorAs(t, err, new(*BudgetNameTakenError))
+	assert.ErrorIs(t, err, gwerr.ErrBudgetAlreadyExists)
+
+	ok := gwmodels.Budget{OrgID: ou, Name: "team-a", Key: "team-a.k", Configuration: budgetConfig("Team A", "10")}
+	require.NoError(t, create(&ok))
+	got, err := repo.Get(ctx, ou, "team-a")
+	require.NoError(t, err)
+	assert.Equal(t, gwmodels.BudgetOriginGateway, got.Origin)
+	assert.Equal(t, "team-a.k", got.Key)
+	assert.Equal(t, ok.ID, got.ID)
+}
+
+// countedOwners counts the owner lookups it answers.
+type countedOwners struct{ calls *int }
+
+func (o countedOwners) GetOrg(ctx context.Context, orgID string) (modkit.Org, error) {
+	*o.calls++
+	return modkit.Org{ID: orgID, Handle: orgID}, nil
+}
+
+// A locked read holds its transaction's connection, so it must not take another one for the owner lookup.
+func TestBudgetGetForUpdateLooksUpNoOwner(t *testing.T) {
+	gdb := db.GetDB()
+	ctx := context.Background()
+	ou := dbtest.Org(t, gdb)
+	calls := 0
+	repo := NewBudgetRepository(gdb, countedOwners{&calls})
+	createBudget(t, gdb, ou, "team-a")
+
+	err := gdb.Transaction(func(tx *gorm.DB) error {
+		_, err := repo.GetForUpdate(ctx, tx, ou, "team-a")
+		return err
+	})
+	require.NoError(t, err)
+	assert.Zero(t, calls)
+}
+
+func TestBudgetGetForUpdateAndUpdateInTx(t *testing.T) {
+	gdb := db.GetDB()
+	ctx := context.Background()
+	ou := dbtest.Org(t, gdb)
+	repo := newBudgetRepo(gdb)
+	createBudget(t, gdb, ou, "team-a")
+
+	err := gdb.Transaction(func(tx *gorm.DB) error {
+		b, err := repo.GetForUpdate(ctx, tx, ou, "team-a")
+		require.NoError(t, err)
+		b.Configuration.Limit.Amount = "250"
+		return repo.UpdateInTx(ctx, tx, b)
+	})
+	require.NoError(t, err)
+	got, err := repo.Get(ctx, ou, "team-a")
+	require.NoError(t, err)
+	assert.Equal(t, "250", got.Configuration.Limit.Amount)
+
+	err = gdb.Transaction(func(tx *gorm.DB) error {
+		_, err := repo.GetForUpdate(ctx, tx, ou, "missing")
+		return err
+	})
+	assert.ErrorIs(t, err, gwerr.ErrBudgetNotFound)
+}

@@ -22,6 +22,35 @@ import (
 	"github.com/google/uuid"
 )
 
+// ImportedBudgetCopy is one gateway's copy of a budget the gateways made: the revision it last
+// pushed, and when it removed the budget (nil while it still has it).
+type ImportedBudgetCopy struct {
+	BudgetID  uuid.UUID  `gorm:"column:budget_id;primaryKey"`
+	GatewayID uuid.UUID  `gorm:"column:gateway_id;primaryKey"`
+	OrgID     string     `gorm:"column:org_id"`
+	DPID      string     `gorm:"column:dpid"`
+	Revision  int64      `gorm:"column:revision"`
+	RemovedAt *time.Time `gorm:"column:removed_at"`
+	CreatedAt time.Time  `gorm:"column:created_at"`
+	UpdatedAt time.Time  `gorm:"column:updated_at"`
+}
+
+// TableName returns the table name for the ImportedBudgetCopy model
+func (ImportedBudgetCopy) TableName() string { return "mod_ai_gateway_imported_budgets" }
+
+// RefusedBudget records a gateway whose budget of a name was refused because a console budget holds it. ClearedAt is
+// when the gateway deleted that budget, or nil.
+type RefusedBudget struct {
+	OrgID     string     `gorm:"column:org_id;primaryKey"`
+	GatewayID uuid.UUID  `gorm:"column:gateway_id;primaryKey"`
+	Name      string     `gorm:"column:name;primaryKey"`
+	CreatedAt time.Time  `gorm:"column:created_at"`
+	ClearedAt *time.Time `gorm:"column:cleared_at"`
+}
+
+// TableName returns the table name for the RefusedBudget model
+func (RefusedBudget) TableName() string { return "mod_ai_gateway_import_refused_budgets" }
+
 // BudgetOrigin says who created a budget.
 type BudgetOrigin string
 
@@ -148,6 +177,7 @@ type GatewayBudgetSpec struct {
 type BudgetKindMetadata struct {
 	Name        string            `json:"name" yaml:"name"`
 	Annotations map[string]string `json:"annotations,omitempty" yaml:"annotations,omitempty"`
+	Labels      []string          `json:"labels,omitempty" yaml:"labels,omitempty"`
 }
 
 // BudgetGatewayPayload is a budget as a gateway gets it, in budget.created and

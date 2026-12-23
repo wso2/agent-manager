@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { BudgetPeriod } from "@agent-management-platform/types";
+import type { Budget, BudgetPeriod } from "@agent-management-platform/types";
 
 export const PERIOD_LABELS: Record<BudgetPeriod, string> = {
   day: "Daily",
@@ -42,4 +42,11 @@ export function inSentence(label: string): string {
     .split(" ")
     .map((w) => (/^[A-Z]{2,}s?$/.test(w) ? w : w.toLowerCase()))
     .join(" ");
+}
+
+/** The gateways that still hold an imported budget, by name; empty for any other budget. */
+export function liveGateways(budget: Budget): string[] {
+  return (budget.status?.gateways ?? [])
+    .filter((g) => !g.removed)
+    .map((g) => g.name);
 }

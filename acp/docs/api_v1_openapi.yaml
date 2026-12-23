@@ -15385,6 +15385,12 @@ paths:
         (spec.status). metadata.name must be the path's budget. The period, limit.splitBy and
         filters are fixed after creation and must be sent unchanged
         (VALIDATION_ERROR otherwise): create a new budget instead.
+
+        On a budget imported from gateways only spec.displayName, spec.description and
+        spec.warnings can change. The other fields the gateways own (spec.status, the limit's
+        amount, action and blockAt, spec.exemptions and metadata.labels) are refused with 403
+        (ARTIFACT_READ_ONLY) naming the field. The key, period, limit.splitBy and filters stay
+        fixed as on any budget (400).
       operationId: updateBudget
       tags:
         - Budgets
@@ -15426,7 +15432,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: Forbidden
+          description: Forbidden; or the budget was imported from gateways and a field they own was changed (code ARTIFACT_READ_ONLY)
           content:
             application/json:
               schema:
@@ -15474,6 +15480,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
           description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A gateway still holds the budget it made; remove it there first (code ARTIFACT_DEPLOYED)
           content:
             application/json:
               schema:
@@ -24744,6 +24756,25 @@ components:
         updatedAt:
           type: string
           format: date-time
+        managed:
+          allOf:
+            - $ref: "#/components/schemas/ManagedStatus"
+          description: |
+            Present only on a budget imported from gateways: which fields can still be edited
+            here and the gateways it comes from.
+        gateways:
+          type: array
+          description: |
+            The gateways that pushed this budget, by name. Present only on a budget imported from
+            gateways; removed is true once that gateway deleted it or its push was refused.
+          items:
+            type: object
+            required: [name, removed]
+            properties:
+              name:
+                type: string
+              removed:
+                type: boolean
     BudgetExemption:
       type: object
       required: [type]

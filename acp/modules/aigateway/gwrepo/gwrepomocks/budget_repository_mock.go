@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/wso2/agent-manager/acp/modules/aigateway/gwmodels"
+	"gorm.io/gorm"
 )
 
 // BudgetRepositoryMock is a mock implementation of gwrepo.BudgetRepository.
@@ -19,14 +20,23 @@ import (
 //			CreateForControlPlaneFunc: func(ctx context.Context, budget *gwmodels.Budget, name string) error {
 //				panic("mock out the CreateForControlPlane method")
 //			},
+//			CreateFromGatewayFunc: func(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error {
+//				panic("mock out the CreateFromGateway method")
+//			},
 //			CreateManyForControlPlaneFunc: func(ctx context.Context, budgets []*gwmodels.Budget, names []string, updates []*gwmodels.Budget) error {
 //				panic("mock out the CreateManyForControlPlane method")
 //			},
 //			DeleteFunc: func(ctx context.Context, ouID string, name string) error {
 //				panic("mock out the Delete method")
 //			},
+//			DeleteInTxFunc: func(ctx context.Context, tx *gorm.DB, ouID string, name string) error {
+//				panic("mock out the DeleteInTx method")
+//			},
 //			GetFunc: func(ctx context.Context, ouID string, name string) (*gwmodels.Budget, error) {
 //				panic("mock out the Get method")
+//			},
+//			GetForUpdateFunc: func(ctx context.Context, tx *gorm.DB, ouID string, name string) (*gwmodels.Budget, error) {
+//				panic("mock out the GetForUpdate method")
 //			},
 //			ListFunc: func(ctx context.Context, ouID string) ([]gwmodels.Budget, error) {
 //				panic("mock out the List method")
@@ -34,8 +44,17 @@ import (
 //			TakenNamesFunc: func(ctx context.Context, ouID string, names []string) ([]string, error) {
 //				panic("mock out the TakenNames method")
 //			},
+//			TransactionFunc: func(ctx context.Context, fn func(tx *gorm.DB) error) error {
+//				panic("mock out the Transaction method")
+//			},
 //			UpdateFunc: func(ctx context.Context, budget *gwmodels.Budget) error {
 //				panic("mock out the Update method")
+//			},
+//			UpdateInTxFunc: func(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error {
+//				panic("mock out the UpdateInTx method")
+//			},
+//			UpdateLocalFieldsFunc: func(ctx context.Context, ouID string, budget *gwmodels.Budget) error {
+//				panic("mock out the UpdateLocalFields method")
 //			},
 //		}
 //
@@ -47,14 +66,23 @@ type BudgetRepositoryMock struct {
 	// CreateForControlPlaneFunc mocks the CreateForControlPlane method.
 	CreateForControlPlaneFunc func(ctx context.Context, budget *gwmodels.Budget, name string) error
 
+	// CreateFromGatewayFunc mocks the CreateFromGateway method.
+	CreateFromGatewayFunc func(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error
+
 	// CreateManyForControlPlaneFunc mocks the CreateManyForControlPlane method.
 	CreateManyForControlPlaneFunc func(ctx context.Context, budgets []*gwmodels.Budget, names []string, updates []*gwmodels.Budget) error
 
 	// DeleteFunc mocks the Delete method.
 	DeleteFunc func(ctx context.Context, ouID string, name string) error
 
+	// DeleteInTxFunc mocks the DeleteInTx method.
+	DeleteInTxFunc func(ctx context.Context, tx *gorm.DB, ouID string, name string) error
+
 	// GetFunc mocks the Get method.
 	GetFunc func(ctx context.Context, ouID string, name string) (*gwmodels.Budget, error)
+
+	// GetForUpdateFunc mocks the GetForUpdate method.
+	GetForUpdateFunc func(ctx context.Context, tx *gorm.DB, ouID string, name string) (*gwmodels.Budget, error)
 
 	// ListFunc mocks the List method.
 	ListFunc func(ctx context.Context, ouID string) ([]gwmodels.Budget, error)
@@ -62,8 +90,17 @@ type BudgetRepositoryMock struct {
 	// TakenNamesFunc mocks the TakenNames method.
 	TakenNamesFunc func(ctx context.Context, ouID string, names []string) ([]string, error)
 
+	// TransactionFunc mocks the Transaction method.
+	TransactionFunc func(ctx context.Context, fn func(tx *gorm.DB) error) error
+
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(ctx context.Context, budget *gwmodels.Budget) error
+
+	// UpdateInTxFunc mocks the UpdateInTx method.
+	UpdateInTxFunc func(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error
+
+	// UpdateLocalFieldsFunc mocks the UpdateLocalFields method.
+	UpdateLocalFieldsFunc func(ctx context.Context, ouID string, budget *gwmodels.Budget) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -75,6 +112,15 @@ type BudgetRepositoryMock struct {
 			Budget *gwmodels.Budget
 			// Name is the name argument value.
 			Name string
+		}
+		// CreateFromGateway holds details about calls to the CreateFromGateway method.
+		CreateFromGateway []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// Budget is the budget argument value.
+			Budget *gwmodels.Budget
 		}
 		// CreateManyForControlPlane holds details about calls to the CreateManyForControlPlane method.
 		CreateManyForControlPlane []struct {
@@ -96,10 +142,32 @@ type BudgetRepositoryMock struct {
 			// Name is the name argument value.
 			Name string
 		}
+		// DeleteInTx holds details about calls to the DeleteInTx method.
+		DeleteInTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OuID is the ouID argument value.
+			OuID string
+			// Name is the name argument value.
+			Name string
+		}
 		// Get holds details about calls to the Get method.
 		Get []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// Name is the name argument value.
+			Name string
+		}
+		// GetForUpdate holds details about calls to the GetForUpdate method.
+		GetForUpdate []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
 			// OuID is the ouID argument value.
 			OuID string
 			// Name is the name argument value.
@@ -121,6 +189,13 @@ type BudgetRepositoryMock struct {
 			// Names is the names argument value.
 			Names []string
 		}
+		// Transaction holds details about calls to the Transaction method.
+		Transaction []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Fn is the fn argument value.
+			Fn func(tx *gorm.DB) error
+		}
 		// Update holds details about calls to the Update method.
 		Update []struct {
 			// Ctx is the ctx argument value.
@@ -128,14 +203,38 @@ type BudgetRepositoryMock struct {
 			// Budget is the budget argument value.
 			Budget *gwmodels.Budget
 		}
+		// UpdateInTx holds details about calls to the UpdateInTx method.
+		UpdateInTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// Budget is the budget argument value.
+			Budget *gwmodels.Budget
+		}
+		// UpdateLocalFields holds details about calls to the UpdateLocalFields method.
+		UpdateLocalFields []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// Budget is the budget argument value.
+			Budget *gwmodels.Budget
+		}
 	}
 	lockCreateForControlPlane     sync.RWMutex
+	lockCreateFromGateway         sync.RWMutex
 	lockCreateManyForControlPlane sync.RWMutex
 	lockDelete                    sync.RWMutex
+	lockDeleteInTx                sync.RWMutex
 	lockGet                       sync.RWMutex
+	lockGetForUpdate              sync.RWMutex
 	lockList                      sync.RWMutex
 	lockTakenNames                sync.RWMutex
+	lockTransaction               sync.RWMutex
 	lockUpdate                    sync.RWMutex
+	lockUpdateInTx                sync.RWMutex
+	lockUpdateLocalFields         sync.RWMutex
 }
 
 // CreateForControlPlane calls CreateForControlPlaneFunc.
@@ -175,6 +274,46 @@ func (mock *BudgetRepositoryMock) CreateForControlPlaneCalls() []struct {
 	mock.lockCreateForControlPlane.RLock()
 	calls = mock.calls.CreateForControlPlane
 	mock.lockCreateForControlPlane.RUnlock()
+	return calls
+}
+
+// CreateFromGateway calls CreateFromGatewayFunc.
+func (mock *BudgetRepositoryMock) CreateFromGateway(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error {
+	if mock.CreateFromGatewayFunc == nil {
+		panic("BudgetRepositoryMock.CreateFromGatewayFunc: method is nil but BudgetRepository.CreateFromGateway was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		Budget *gwmodels.Budget
+	}{
+		Ctx:    ctx,
+		Tx:     tx,
+		Budget: budget,
+	}
+	mock.lockCreateFromGateway.Lock()
+	mock.calls.CreateFromGateway = append(mock.calls.CreateFromGateway, callInfo)
+	mock.lockCreateFromGateway.Unlock()
+	return mock.CreateFromGatewayFunc(ctx, tx, budget)
+}
+
+// CreateFromGatewayCalls gets all the calls that were made to CreateFromGateway.
+// Check the length with:
+//
+//	len(mockedBudgetRepository.CreateFromGatewayCalls())
+func (mock *BudgetRepositoryMock) CreateFromGatewayCalls() []struct {
+	Ctx    context.Context
+	Tx     *gorm.DB
+	Budget *gwmodels.Budget
+} {
+	var calls []struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		Budget *gwmodels.Budget
+	}
+	mock.lockCreateFromGateway.RLock()
+	calls = mock.calls.CreateFromGateway
+	mock.lockCreateFromGateway.RUnlock()
 	return calls
 }
 
@@ -262,6 +401,50 @@ func (mock *BudgetRepositoryMock) DeleteCalls() []struct {
 	return calls
 }
 
+// DeleteInTx calls DeleteInTxFunc.
+func (mock *BudgetRepositoryMock) DeleteInTx(ctx context.Context, tx *gorm.DB, ouID string, name string) error {
+	if mock.DeleteInTxFunc == nil {
+		panic("BudgetRepositoryMock.DeleteInTxFunc: method is nil but BudgetRepository.DeleteInTx was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		Tx   *gorm.DB
+		OuID string
+		Name string
+	}{
+		Ctx:  ctx,
+		Tx:   tx,
+		OuID: ouID,
+		Name: name,
+	}
+	mock.lockDeleteInTx.Lock()
+	mock.calls.DeleteInTx = append(mock.calls.DeleteInTx, callInfo)
+	mock.lockDeleteInTx.Unlock()
+	return mock.DeleteInTxFunc(ctx, tx, ouID, name)
+}
+
+// DeleteInTxCalls gets all the calls that were made to DeleteInTx.
+// Check the length with:
+//
+//	len(mockedBudgetRepository.DeleteInTxCalls())
+func (mock *BudgetRepositoryMock) DeleteInTxCalls() []struct {
+	Ctx  context.Context
+	Tx   *gorm.DB
+	OuID string
+	Name string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		Tx   *gorm.DB
+		OuID string
+		Name string
+	}
+	mock.lockDeleteInTx.RLock()
+	calls = mock.calls.DeleteInTx
+	mock.lockDeleteInTx.RUnlock()
+	return calls
+}
+
 // Get calls GetFunc.
 func (mock *BudgetRepositoryMock) Get(ctx context.Context, ouID string, name string) (*gwmodels.Budget, error) {
 	if mock.GetFunc == nil {
@@ -299,6 +482,50 @@ func (mock *BudgetRepositoryMock) GetCalls() []struct {
 	mock.lockGet.RLock()
 	calls = mock.calls.Get
 	mock.lockGet.RUnlock()
+	return calls
+}
+
+// GetForUpdate calls GetForUpdateFunc.
+func (mock *BudgetRepositoryMock) GetForUpdate(ctx context.Context, tx *gorm.DB, ouID string, name string) (*gwmodels.Budget, error) {
+	if mock.GetForUpdateFunc == nil {
+		panic("BudgetRepositoryMock.GetForUpdateFunc: method is nil but BudgetRepository.GetForUpdate was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		Tx   *gorm.DB
+		OuID string
+		Name string
+	}{
+		Ctx:  ctx,
+		Tx:   tx,
+		OuID: ouID,
+		Name: name,
+	}
+	mock.lockGetForUpdate.Lock()
+	mock.calls.GetForUpdate = append(mock.calls.GetForUpdate, callInfo)
+	mock.lockGetForUpdate.Unlock()
+	return mock.GetForUpdateFunc(ctx, tx, ouID, name)
+}
+
+// GetForUpdateCalls gets all the calls that were made to GetForUpdate.
+// Check the length with:
+//
+//	len(mockedBudgetRepository.GetForUpdateCalls())
+func (mock *BudgetRepositoryMock) GetForUpdateCalls() []struct {
+	Ctx  context.Context
+	Tx   *gorm.DB
+	OuID string
+	Name string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		Tx   *gorm.DB
+		OuID string
+		Name string
+	}
+	mock.lockGetForUpdate.RLock()
+	calls = mock.calls.GetForUpdate
+	mock.lockGetForUpdate.RUnlock()
 	return calls
 }
 
@@ -378,6 +605,42 @@ func (mock *BudgetRepositoryMock) TakenNamesCalls() []struct {
 	return calls
 }
 
+// Transaction calls TransactionFunc.
+func (mock *BudgetRepositoryMock) Transaction(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	if mock.TransactionFunc == nil {
+		panic("BudgetRepositoryMock.TransactionFunc: method is nil but BudgetRepository.Transaction was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		Fn  func(tx *gorm.DB) error
+	}{
+		Ctx: ctx,
+		Fn:  fn,
+	}
+	mock.lockTransaction.Lock()
+	mock.calls.Transaction = append(mock.calls.Transaction, callInfo)
+	mock.lockTransaction.Unlock()
+	return mock.TransactionFunc(ctx, fn)
+}
+
+// TransactionCalls gets all the calls that were made to Transaction.
+// Check the length with:
+//
+//	len(mockedBudgetRepository.TransactionCalls())
+func (mock *BudgetRepositoryMock) TransactionCalls() []struct {
+	Ctx context.Context
+	Fn  func(tx *gorm.DB) error
+} {
+	var calls []struct {
+		Ctx context.Context
+		Fn  func(tx *gorm.DB) error
+	}
+	mock.lockTransaction.RLock()
+	calls = mock.calls.Transaction
+	mock.lockTransaction.RUnlock()
+	return calls
+}
+
 // Update calls UpdateFunc.
 func (mock *BudgetRepositoryMock) Update(ctx context.Context, budget *gwmodels.Budget) error {
 	if mock.UpdateFunc == nil {
@@ -411,5 +674,85 @@ func (mock *BudgetRepositoryMock) UpdateCalls() []struct {
 	mock.lockUpdate.RLock()
 	calls = mock.calls.Update
 	mock.lockUpdate.RUnlock()
+	return calls
+}
+
+// UpdateInTx calls UpdateInTxFunc.
+func (mock *BudgetRepositoryMock) UpdateInTx(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error {
+	if mock.UpdateInTxFunc == nil {
+		panic("BudgetRepositoryMock.UpdateInTxFunc: method is nil but BudgetRepository.UpdateInTx was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		Budget *gwmodels.Budget
+	}{
+		Ctx:    ctx,
+		Tx:     tx,
+		Budget: budget,
+	}
+	mock.lockUpdateInTx.Lock()
+	mock.calls.UpdateInTx = append(mock.calls.UpdateInTx, callInfo)
+	mock.lockUpdateInTx.Unlock()
+	return mock.UpdateInTxFunc(ctx, tx, budget)
+}
+
+// UpdateInTxCalls gets all the calls that were made to UpdateInTx.
+// Check the length with:
+//
+//	len(mockedBudgetRepository.UpdateInTxCalls())
+func (mock *BudgetRepositoryMock) UpdateInTxCalls() []struct {
+	Ctx    context.Context
+	Tx     *gorm.DB
+	Budget *gwmodels.Budget
+} {
+	var calls []struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		Budget *gwmodels.Budget
+	}
+	mock.lockUpdateInTx.RLock()
+	calls = mock.calls.UpdateInTx
+	mock.lockUpdateInTx.RUnlock()
+	return calls
+}
+
+// UpdateLocalFields calls UpdateLocalFieldsFunc.
+func (mock *BudgetRepositoryMock) UpdateLocalFields(ctx context.Context, ouID string, budget *gwmodels.Budget) error {
+	if mock.UpdateLocalFieldsFunc == nil {
+		panic("BudgetRepositoryMock.UpdateLocalFieldsFunc: method is nil but BudgetRepository.UpdateLocalFields was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		OuID   string
+		Budget *gwmodels.Budget
+	}{
+		Ctx:    ctx,
+		OuID:   ouID,
+		Budget: budget,
+	}
+	mock.lockUpdateLocalFields.Lock()
+	mock.calls.UpdateLocalFields = append(mock.calls.UpdateLocalFields, callInfo)
+	mock.lockUpdateLocalFields.Unlock()
+	return mock.UpdateLocalFieldsFunc(ctx, ouID, budget)
+}
+
+// UpdateLocalFieldsCalls gets all the calls that were made to UpdateLocalFields.
+// Check the length with:
+//
+//	len(mockedBudgetRepository.UpdateLocalFieldsCalls())
+func (mock *BudgetRepositoryMock) UpdateLocalFieldsCalls() []struct {
+	Ctx    context.Context
+	OuID   string
+	Budget *gwmodels.Budget
+} {
+	var calls []struct {
+		Ctx    context.Context
+		OuID   string
+		Budget *gwmodels.Budget
+	}
+	mock.lockUpdateLocalFields.RLock()
+	calls = mock.calls.UpdateLocalFields
+	mock.lockUpdateLocalFields.RUnlock()
 	return calls
 }

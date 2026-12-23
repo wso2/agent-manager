@@ -124,6 +124,33 @@ beforeEach(() => {
 });
 
 describe("BudgetsTab", () => {
+  it("shows the managed badge for an imported budget", () => {
+    hoisted.state = {
+      data: list([
+        budget("from-gw", {}, {
+          createdAt: "2026-11-01T00:00:00Z",
+          updatedAt: "2026-11-01T00:00:00Z",
+          managed: {
+            manager: "ai-gateway",
+            managerDisplayName: "AI Gateway",
+            managerActive: true,
+            sourceLabel: "gw-1, gw-2",
+            editableFields: ["spec.displayName"],
+          },
+          gateways: [{ name: "gw-1", removed: false }],
+        }),
+        budget("console-made"),
+      ]),
+      isLoading: false,
+      error: undefined,
+    };
+    renderTab();
+    const imported = screen.getByText("Budget from-gw").closest("tr") as HTMLElement;
+    expect(within(imported).getByText("Gateway import")).toBeInTheDocument();
+    const own = screen.getByText("Budget console-made").closest("tr") as HTMLElement;
+    expect(within(own).queryByText("Gateway import")).not.toBeInTheDocument();
+  });
+
   it("shows a named spinner while the list loads", () => {
     hoisted.state = { data: undefined, isLoading: true, error: undefined };
     renderTab();

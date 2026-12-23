@@ -68,7 +68,14 @@ Its write routes call `rt.Core().EnsureOrg` before the handler, so an organizati
 
 An artifact created directly on an AI Gateway, through its management API, can be imported into ACP, so it shows in the console. The gateway pushes what it created to `POST /api/internal/v1/artifacts/import-gateway-artifacts`, an internal route authenticated with the gateway's `api-key` header. The body is multipart: the file field `artifacts` is a zip holding `artifacts.json`, an array of items. The gateway pushes its artifacts when it connects (one batch), again on each deploy, and when an artifact is undeployed. A missing or invalid key returns 401, an unreadable form or archive 400 (a field of the wrong type in any item makes the archive unreadable, as it means the gateway and ACP disagree on the format) and an oversized body 413; anything else returns 200 with a result per item, keyed by `dpid`, so one bad item does not fail the push.
 
-- **Kinds:** LLM provider templates, LLM providers, LLM proxies, MCP servers (the gateway's `Mcp`), model endpoints and Models. Any other kind fails its item with `kind "<kind>" is not supported by ACP`, for now. A provider's upstream is the flat `spec.upstream` (a `url` or a `ref` to `upstreamDefinitions`, plus its auth), not a main and sandbox pair.
+- **Kinds:** LLM provider templates, LLM providers, LLM proxies, MCP servers (the gateway's `Mcp`), model endpoints, Models and Budgets. Any other kind fails its item with `kind "<kind>" is not supported by ACP`, for now. A provider's upstream is the flat `spec.upstream` (a `url` or a `ref` to `upstreamDefinitions`, plus its auth), not a main and sandbox pair.
+- **Budgets:** a gateway's `Budget` is stored as one budget row of the organization, with origin `gateway_api`, and shows under Cost > Budgets with the gateway badge. A budget is not a core row and not an artifact, so it is never deployed, and ACP never sends it to a gateway.
+  - Budgets of the same name on several gateways are one budget, provided they count the same traffic (same budget key, period, split and filters). A copy that differs fails that gateway's item with the field that differs. For status, amount, action, block point, exemptions and labels, the newest change among the gateways that still hold the budget wins, and one copy is kept. When the gateway with the newest change deletes its copy, the budget keeps that change until a holder pushes a change or the holder of the newest remaining copy reconnects.
+  - Only the display name, description and warnings (percentages and channels) are editable in ACP. A change to the status, amount, action, block point, exemptions or labels is refused with 403 `ARTIFACT_READ_ONLY`, naming the field; the key, period, split and filters can't change on any budget (400). A later push never overwrites the display name, description and warnings.
+  - A removal marks that gateway's copy removed. While any gateway holds the budget, deleting it is refused with 409 naming the gateways. Once none holds it, the budget stays, locked, with its spend history, and can be deleted. A removal made while the gateway is disconnected never arrives, so the copy stays held until the gateway is removed in ACP. A removal of a budget refused for a console budget's name clears the refusal, which still drops that gateway's reports for the name for a minute or four usage flushes, whichever is longer: reports it sent before may still wait in a replica's buffer. The same goes for a budget refused for a console budget's name: deleted while its gateway is disconnected, its refusal stays, so the console budget doesn't count that gateway's spend, even once the gateway applies it, until the gateway is removed in ACP.
+  - A refused push of a budget the gateway held (its copy counts other traffic, or it can't be stored) marks that gateway's copy removed, so it stops counting; its next accepted push holds the budget again.
+  - Spend counts only from the gateways that hold the budget.
+  - A budget with the name of a console budget fails with `a budget named "<name>" was created in ACP; rename the gateway's budget to import it`, and that gateway's reports for the name no longer count toward the console budget. A name with a dot or over 63 characters, an `environment` filter, split or exemption, or a budget key another budget already uses also fails the item with the field.
 - **Managed rows:** an imported template, provider, organization MCP server, model endpoint or Model is a core row managed by the module (`ai-gateway`). Only its description is editable in ACP, and deleting it is refused with 409 `MANAGED_BY_MODULE` until it is detached (`POST .../detach` on the template, provider, MCP server, model endpoint or Model). It stays managed whatever happens on the gateway: removing it there or deleting the gateway changes nothing.
 - **MCP servers:** where the item goes depends on its project, given by the annotation `gateway.api-platform.wso2.com/project-id` or else the label `project-id`, by name or ID.
   - Without one, the item is an organization server: a core MCP server managed by `ai-gateway`, plus an imported organization MCP proxy that fronts it. A push that creates or updates the server asks it for its tools, prompts and resources through `mcp.probe/v1`, as the console does when you register a server, sending the pushed credential unless the gateway resolves it (such as `{{ env "NAME" }}`). One push spends at most 30 seconds probing. A server that is not publicly reachable, or whose probe fails or doesn't fit in that time, keeps the lists it has (none for a new one), and so does each list whose request fails; a list the server answers empty is cleared. The next newer push tries again. A second gateway in another environment that pushes the same handle adds an environment binding to that proxy. If a proxy created in ACP already holds the handle, the item fails with `an MCP proxy named "<handle>" was created in ACP; rename the gateway's MCP server to import it`; if one holds the same name and version, with `an MCP proxy named "<name>" version "<version>" already exists in ACP`.
@@ -99,7 +106,7 @@ Accepted gaps: a template removed on a gateway is never pushed, so its row stays
 
 ### Create artifacts on the gateway
 
-You can also create LLM provider templates, LLM providers, LLM proxies and MCP servers directly on the gateway, through its management API. The gateway sends each one to ACP, which shows it as managed by the gateway: only its description is editable. An MCP server created for a project can't be edited at all, as ACP refuses any change to a project's MCP proxy with 409 `PROJECT_OWNED`. The rules are in [Artifacts created on a gateway](#artifacts-created-on-a-gateway).
+You can also create LLM provider templates, LLM providers, LLM proxies, MCP servers and budgets directly on the gateway, through its management API. The gateway sends each one to ACP, which shows it as managed by the gateway: only its description is editable. A budget is the exception: you can change its display name, description and warnings. An MCP server created for a project can't be edited at all, as ACP refuses any change to a project's MCP proxy with 409 `PROJECT_OWNED`. The rules are in [Artifacts created on a gateway](#artifacts-created-on-a-gateway).
 
 The management API isn't published outside the stack, and the controller's image has no `curl`, so these commands run `curl` in a throwaway container that shares the gateway controller's network. `gw` hands the admin password to that container as an environment variable, which keeps it off the command line. Run them from the bundle's folder:
 
@@ -227,6 +234,22 @@ EOT
 ```
 
 The samples have no `api-key-auth` policy on the MCP servers, so anyone who can reach the gateway can call them. ACP refuses an item whose handle, or name and version, an MCP proxy created in ACP already holds.
+
+**A budget.** This one blocks requests through the gateway once they cost $100 in a day. It shows under **Cost > Budgets** with the gateway badge within a few seconds, and its page says which gateways hold it. You can change only its display name, description and warnings there. A budget with the same name on another gateway is the same budget, as long as it counts the same traffic (same budget key, period, split and filters; the key defaults to the name). The rules are in [Budgets made on a gateway](../ai-cost-management.md#budgets-made-on-a-gateway). The gateway must have deployment sync on.
+
+```bash
+gw -X POST $GWM/budgets --data-binary @- <<'EOT'
+apiVersion: gateway.choreolabs.com/v1
+kind: Budget
+metadata:
+  name: openai-daily
+spec:
+  limit:
+    amount: "100.00"
+    period: day
+    action: block
+EOT
+```
 
 **If the gateway controller or ACP refuses an item,** the gateway still reports it as deployed and serves it, and the console shows nothing. The reason is in the gateway controller's log, in a `DP->CP artifact push attempt failed` line's `error` field: `docker compose logs gateway-controller | grep 'DP->CP artifact push'` shows it. When that reason is only `import failed`, ACP logged the cause, for one item or for the whole push: `docker compose logs acp | grep -E 'Failed to import a gateway artifact|Failed to read the gateway'` shows it.
 

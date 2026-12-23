@@ -338,13 +338,14 @@ func ProvideLLMProviderService(
 func ProvideArtifactImportService(
 	db *gorm.DB, managed modkit.ManagedResources, deployments gwrepo.DeploymentRepository,
 	imports gwrepo.GatewayImportRepository, templateConfigs gwrepo.LLMProviderTemplateConfigRepository,
-	providers gwrepo.LLMProviderRepository, proxies gwrepo.LLMProxyRepository, gateways *gwsvc.PlatformGatewayService,
-	mcp *gwsvc.MCPProxyService, core modkit.CoreAPI, secrets modkit.Secrets, logger *slog.Logger,
-	providerService *gwsvc.LLMProviderService, proxyService *gwsvc.LLMProxyService,
+	providers gwrepo.LLMProviderRepository, proxies gwrepo.LLMProxyRepository, budgets gwrepo.BudgetRepository,
+	gateways *gwsvc.PlatformGatewayService, mcp *gwsvc.MCPProxyService, core modkit.CoreAPI, secrets modkit.Secrets,
+	logger *slog.Logger, providerService *gwsvc.LLMProviderService, proxyService *gwsvc.LLMProxyService,
 	proxyDeployments *gwsvc.LLMProxyDeploymentService, agents gwsvc.AgentConfigurationService, probe *gwsvc.MCPProbe,
 ) *gwsvc.ArtifactImportService {
 	return gwsvc.NewArtifactImportService(
-		db, managed, deployments, imports, templateConfigs, providers, proxies, gateways, mcp, core, secrets, logger,
+		db, managed, deployments, imports, templateConfigs, providers, proxies, budgets, gateways, mcp, core, secrets,
+		logger,
 	).WithProxySync(providerService, proxyService, proxyDeployments).WithBindingRepair(agents).
 		WithMCPProbe(probe)
 }

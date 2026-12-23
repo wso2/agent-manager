@@ -1,0 +1,31 @@
+module: ai-gateway
+# A budget a gateway made is one budget here; each gateway that has it keeps its own copy's revision.
+# SQL Server allows one cascade path per table, so the gateway's copies are deleted by the gateway repository.
+tables:
+  - name: mod_ai_gateway_imported_budgets
+    columns:
+      - {name: budget_id, type: id}
+      - {name: org_id, type: id}
+      - {name: gateway_id, type: id}
+      - {name: dpid, type: text, size: 40}
+      - {name: revision, type: bigint}
+      - {name: removed_at, type: time, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [budget_id, gateway_id]
+    foreign_keys:
+      - {columns: [org_id, budget_id], references: mod_ai_gateway_budgets, ref_columns: [org_id, id], on_delete: cascade}
+      - {columns: [org_id, gateway_id], references: mod_ai_gateway_gateways, ref_columns: [org_id, id]}
+    indexes: [[org_id, gateway_id]]
+  # A gateway whose budget of this name a console budget of the same name refused. cleared_at is when the gateway
+  # deleted that budget: the refusal still drops the reports it sent before, for a short while.
+  - name: mod_ai_gateway_import_refused_budgets
+    columns:
+      - {name: org_id, type: id}
+      - {name: gateway_id, type: id}
+      - {name: name, type: text, size: 255}
+      - {name: created_at, type: time}
+      - {name: cleared_at, type: time, nullable: true}
+    primary_key: [org_id, gateway_id, name]
+    foreign_keys:
+      - {columns: [org_id, gateway_id], references: mod_ai_gateway_gateways, ref_columns: [org_id, id], on_delete: cascade}

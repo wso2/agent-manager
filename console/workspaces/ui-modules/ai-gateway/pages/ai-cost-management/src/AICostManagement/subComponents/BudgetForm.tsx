@@ -86,6 +86,7 @@ import {
   LABEL_PATTERN,
   MAX_LABELS,
   budgetFromForm,
+  isGatewayFieldRefusal,
   EMPTY_FORM,
   exemptionKinds,
   expressionPlaceholder,
@@ -93,6 +94,8 @@ import {
   formFor,
   filtersFor,
   formFromBudget,
+  editableFieldErrors,
+  withEditableFields,
   handleFor,
   MAX_HANDLE_LENGTH,
   ANY,
@@ -376,11 +379,13 @@ function ChoiceField<T extends string>({
   value,
   options,
   onChange,
+  disabled,
 }: {
   label: string;
   value: T;
   options: { value: T; label: string; description?: string }[];
   onChange: (v: T) => void;
+  disabled?: boolean;
 }) {
   return (
     <Form.ElementWrapper label={label} name={label}>
@@ -403,6 +408,7 @@ function ChoiceField<T extends string>({
             key={o.value}
             value={o.value}
             control={<Radio size="small" />}
+            disabled={disabled}
             sx={{
               alignItems: o.description ? "flex-start" : "center",
               m: 0,
@@ -841,12 +847,14 @@ export function Labels({
   error,
   draft: { text: draft, error: draftError },
   onDraft,
+  disabled,
 }: {
   value: string[];
   onChange: (v: string[]) => void;
   error?: string;
   draft: ChipDraft;
   onDraft: (d: ChipDraft) => void;
+  disabled?: boolean;
 }) {
   // Each label is checked as it is added; the reason shows under the box.
   const accept = (entries: string[]) => {
@@ -876,6 +884,7 @@ export function Labels({
         freeSolo
         size="small"
         autoHighlight
+        disabled={disabled}
         // Any word is allowed: while typing, the typed word is offered as "Add finance".
         options={[] as string[]}
         filterOptions={() => (draft && !value.includes(draft) ? [draft] : [])}
@@ -1023,7 +1032,8 @@ export function BudgetWizard({
   const navigate = useNavigate();
   const editing = !!budgetName;
   const existing = useGetBudget({ orgName, budgetName });
-  // A budget created on a gateway: only its name, description and warnings change here.
+  // A budget created on a gateway: only its display name, description and warnings change here.
+  const managed = editing && !!existing.data?.status?.managed;
   const budgets = useListAllBudgets({ orgName });
   const providers = useListAllLLMProviders({ orgName });
   const projects = useListAllProjects({ orgName });
@@ -1073,14 +1083,15 @@ export function BudgetWizard({
   // A refetch (the window gaining focus, spend moving, another person's change) replaces the
   // form only while nothing in it has been changed here.
   useEffect(() => {
-    if (
-      existing.data &&
-      !hasDrafts &&
-      JSON.stringify(form) === JSON.stringify(initial)
-    ) {
-      const loaded = formFromBudget(existing.data);
+    if (!existing.data) return;
+    const loaded = formFromBudget(existing.data);
+    if (!hasDrafts && JSON.stringify(form) === JSON.stringify(initial)) {
       setForm(loaded);
       setInitial(loaded);
+    } else if (existing.data.status?.managed) {
+      // Each read shows a gateway budget's other fields, the gateway's; the edits made here stay.
+      setForm((f) => withEditableFields(loaded, f));
+      setInitial((i) => withEditableFields(loaded, i));
     }
     // Fresh data only: typing must not run this again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1120,14 +1131,17 @@ export function BudgetWizard({
   }, [failedChecks, step]);
   // A failed save's message sits next to the field the server named, until the next change.
   const [serverErrors, setServerErrors] = useState<BudgetFormErrors>({});
+  // A gateway budget read again after a refused Save: no Save until it is back.
+  const [reloading, setReloading] = useState(false);
   // Another budget with this name is a notice under the field, not a reason to stop.
   const duplicateName = duplicateNameWarning(
     form.displayName,
     budgets.data?.budgets ?? [],
     budgetName,
   );
+  // A gateway budget is checked only on the fields edited here: the rest are sent as read.
   const errorsFor = (f: BudgetFormState): BudgetFormErrors =>
-    validateBudgetForm(f);
+    managed ? editableFieldErrors(validateBudgetForm(f)) : validateBudgetForm(f);
   const allErrors = errorsFor(form);
   const errors: BudgetFormErrors = {
     ...Object.fromEntries(
@@ -1382,6 +1396,21 @@ export function BudgetWizard({
 
   const onSaveError = (err: unknown, sent: BudgetFormState, name: string) => {
     savingRef.current = false;
+    // A gateway changed the budget since it was read: read it again, so the next
+    // Save sends the gateway's fields as they are now.
+    if (managed && isGatewayFieldRefusal(err)) {
+      setReloading(true);
+      void existing.refetch().then((result) => {
+        setReloading(false);
+        setServerErrors({
+          form: result.isError
+            ? "This budget changed on its gateway since you opened it, and reading it again failed. Reload the page, then save again."
+            : "This budget changed on its gateway since you opened it. It has been reloaded; save again.",
+        });
+        setFailedChecks((n) => n + 1);
+      });
+      return;
+    }
     const { field, message } = serverFieldError(
       err,
       existing.data
@@ -1440,7 +1469,7 @@ export function BudgetWizard({
   const title = editing
     ? `Edit ${initial.displayName || budgetName}`
     : "Create budget";
-  const saving = create.isPending || update.isPending;
+  const saving = create.isPending || update.isPending || reloading;
   // The page, as the console's other wizards: a back link, the step in the description.
   const shell = (body: ReactNode, actions?: ReactNode) => (
     <FitPageHeader>
@@ -1691,6 +1720,7 @@ export function BudgetWizard({
           error={errors.labels}
           draft={labelsDraft}
           onDraft={setLabelsDraft}
+          disabled={managed}
         />
       </Stack>
     </Section>
@@ -1768,6 +1798,7 @@ export function BudgetWizard({
                 fullWidth
                 value={e.type}
                 aria-label={`Exemption ${i + 1} type`}
+                disabled={managed}
                 sx={TOOLBAR_FIELD_SX}
                 onChange={(ev) =>
                   updateExemption(
@@ -1801,6 +1832,7 @@ export function BudgetWizard({
                   draftKey={`e${exemptionIds[i]}`}
                   separate
                   label={`Exemption ${i + 1} expressions`}
+                  disabled={managed}
                   onDraft={setDraftText}
                 />
               ) : (
@@ -1828,11 +1860,13 @@ export function BudgetWizard({
                           : projectList
                   }
                   error={errors[`exemptions.${i}`]}
+                  disabled={managed}
                 />
               )}
             </Box>
             <IconButton
               aria-label={`Remove exemption ${i + 1}`}
+              disabled={managed}
               onClick={() => {
                 if (savingRef.current) return;
                 rowIds.current.e.splice(i, 1);
@@ -1850,7 +1884,7 @@ export function BudgetWizard({
         <Box>
           <AddChip
             label="Add exemption"
-            disabled={!addableExemptionKinds.length}
+            disabled={managed || !addableExemptionKinds.length}
             onClick={(ev) => setExemptionMenu(ev.currentTarget)}
           />
           <Menu
@@ -1953,6 +1987,7 @@ export function BudgetWizard({
               size="small"
               fullWidth
               value={form.amount}
+              disabled={managed}
               onChange={(e) => set("amount", e.target.value)}
               placeholder="e.g. 1000"
               error={!!errors.amount}
@@ -1998,6 +2033,7 @@ export function BudgetWizard({
         <ChoiceField
           label="Enforcement"
           value={form.action}
+          disabled={managed}
           onChange={(v) => set("action", v)}
           options={[
             {
@@ -2018,6 +2054,7 @@ export function BudgetWizard({
             size="small"
             fullWidth
             value={form.blockAt}
+            disabled={managed}
             onChange={(e) => set("blockAt", e.target.value)}
             placeholder="e.g. 100"
             error={!!errors.blockAt}
@@ -2091,6 +2128,12 @@ export function BudgetWizard({
   // Edit shows every section on one page; create walks through them one step at a time.
   return shell(
     <Stack spacing={editing ? 5 : 3}>
+      {managed && (
+        <Alert severity="info">
+          Managed by the gateway. Only the display name, description and
+          warnings can be changed here; change the rest on the gateway.
+        </Alert>
+      )}
       {editing
         ? pages.map((page, i) => <Box key={i}>{page}</Box>)
         : pages[step]}

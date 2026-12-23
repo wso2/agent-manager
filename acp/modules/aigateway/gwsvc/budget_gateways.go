@@ -71,6 +71,9 @@ func gatewayPayload(b *gwmodels.Budget) gwmodels.BudgetGatewayPayload {
 // SendBudget sends a created or updated budget to the gateways it covers. A failure is
 // logged: the gateway gets the budget when it next connects (GET /budgets).
 func (g *BudgetGateways) SendBudget(ctx context.Context, b *gwmodels.Budget, created bool) {
+	if b.Origin == gwmodels.BudgetOriginGateway {
+		return // gateway-made budgets are never sent to gateways
+	}
 	payload := gatewayPayload(b)
 	if created {
 		g.send(ctx, b, BudgetEventCreated, func(gatewayID string) error {
@@ -85,6 +88,9 @@ func (g *BudgetGateways) SendBudget(ctx context.Context, b *gwmodels.Budget, cre
 
 // SendBudgetDeleted tells the gateways a budget covered that it was deleted.
 func (g *BudgetGateways) SendBudgetDeleted(ctx context.Context, b *gwmodels.Budget) {
+	if b.Origin == gwmodels.BudgetOriginGateway {
+		return // gateway-made budgets are never sent to gateways
+	}
 	payload := gwmodels.BudgetDeletedPayload{BudgetID: b.ID.String()}
 	g.send(ctx, b, BudgetEventDeleted, func(gatewayID string) error {
 		return g.events.BroadcastBudgetDeletedEvent(gatewayID, &payload)
@@ -148,6 +154,9 @@ func (g *BudgetGateways) ForGateway(ctx context.Context, ouID string, gateway *g
 		return nil, err
 	}
 	for i := range budgets {
+		if budgets[i].Origin == gwmodels.BudgetOriginGateway {
+			continue // gateway-made budgets never go to gateways
+		}
 		out = append(out, gatewayPayload(&budgets[i]))
 	}
 	return out, nil

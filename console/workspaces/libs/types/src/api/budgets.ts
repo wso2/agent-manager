@@ -16,7 +16,12 @@
  * under the License.
  */
 
-import type { ListQuery, OrgPathParams, PaginationMeta } from "./common";
+import type {
+  ListQuery,
+  ManagedStatus,
+  OrgPathParams,
+  PaginationMeta,
+} from "./common";
 
 // Budgets and AI costs (acp/modules/aigateway/api/openapi.yaml).
 
@@ -100,8 +105,18 @@ export interface BudgetCurrentPeriod {
   unpricedRequests: number;
 }
 
+/** A gateway an imported budget came from; removed once the gateway no longer has it. */
+export interface BudgetGateway {
+  name: string;
+  removed: boolean;
+}
+
 export interface BudgetServerStatus {
   currentPeriod?: BudgetCurrentPeriod;
+  /** Set on a budget imported from AI Gateways; most of it is changed there only. */
+  managed?: ManagedStatus;
+  /** Imported budgets only: the gateways that have it, sorted by name. */
+  gateways?: BudgetGateway[];
   createdBy?: string;
   createdAt: string;
   updatedAt: string;

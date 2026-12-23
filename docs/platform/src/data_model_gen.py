@@ -396,8 +396,8 @@ card("tmpl", "gateway", 975, BY, PW, "Template settings", "llm_provider_template
      "The gateway settings of a core template (token extraction). Built-ins' ship in code.",
      [("template_handle", "the core template"), ("configuration", "JSON")])
 card("imports", "gateway", 1255, BY, TW, "Gateway import",
-     "imported_artifacts, import_claims, import_refused_templates",
-     "What the module imported from gateways: marks on artifacts, claims on the core rows it applied, refused twin templates.",
+     "imported_artifacts, import_claims, import_refused_templates, imported_budgets, import_refused_budgets",
+     "What the module imported from gateways: marks on artifacts, claims on the core rows it applied, refused twin templates, each gateway's copy of a budget, refused budget names.",
      [("core_kind, core_id", "the core row mirrored"), ("source_label", "gateway name"),
       ("detached", "claim kept after detach")], chips=["gwmod"])
 card("scopes", "gateway", 1500, BY, TW, "MCP scope", "mcp_proxy_scopes, mcp_proxy_scope_tools",

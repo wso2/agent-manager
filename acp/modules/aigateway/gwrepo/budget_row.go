@@ -57,6 +57,9 @@ var budgetConfigColumns = []string{
 	"thresholds", "channels", "labels", "updated_at",
 }
 
+// budgetLocalColumns are the columns ACP owns on a budget the gateways made.
+var budgetLocalColumns = []string{"display_name", "description", "thresholds", "channels", "updated_at"}
+
 // nonNil is s, or an empty list when it is nil: a column that is not null holds [].
 func nonNil[T any](s []T) []T {
 	if s == nil {

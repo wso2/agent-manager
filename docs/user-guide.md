@@ -162,7 +162,7 @@ Over the API, attach them with `POST /api/v2/agents/{agent}/model-configs?projec
 
 To see what those calls cost and cap it, see [AI cost management: budgets](ai-cost-management.md).
 
-You can also create providers, proxies and MCP servers on the gateway itself, and ACP imports them; see [Create artifacts on the gateway](platform/ai-gateway.md#create-artifacts-on-the-gateway).
+You can also create providers, proxies, MCP servers and budgets on the gateway itself, and ACP imports them; see [Create artifacts on the gateway](platform/ai-gateway.md#create-artifacts-on-the-gateway).
 
 ### Turn the gateway off
 

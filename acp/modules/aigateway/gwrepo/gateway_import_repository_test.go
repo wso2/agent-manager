@@ -20,6 +20,7 @@ package gwrepo
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -249,4 +250,204 @@ func TestMarksOfReadsTheMarkedArtifactsInOneQuery(t *testing.T) {
 	assert.Equal(t, "gw-a", got[marked].SourceLabel)
 	assert.Equal(t, coreID, *got[marked].CoreID)
 	assert.Equal(t, 1, statements.Count(), "one query for all the artifacts")
+}
+
+func TestBudgetCopyPutAndList(t *testing.T) {
+	gdb := db.GetDB()
+	repo := NewGatewayImportRepo(gdb)
+	ctx := context.Background()
+	ouID := testOrg(t)
+	budgetID := createBudget(t, gdb, ouID, "team-a")
+	gw1 := gwtest.Gateway(t, gdb, ouID, gwmodels.GatewayRoleIngress)
+	gw2 := gwtest.Gateway(t, gdb, ouID, gwmodels.GatewayRoleIngress)
+
+	require.NoError(t, repo.PutBudgetCopy(ctx, nil, gwmodels.ImportedBudgetCopy{
+		OrgID: ouID, BudgetID: budgetID, GatewayID: gw1.UUID, DPID: "dp-1", Revision: 5,
+	}))
+	require.NoError(t, repo.PutBudgetCopy(ctx, nil, gwmodels.ImportedBudgetCopy{
+		OrgID: ouID, BudgetID: budgetID, GatewayID: gw2.UUID, DPID: "dp-2", Revision: 7,
+	}))
+
+	copies, err := repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{budgetID, uuid.New()})
+	require.NoError(t, err)
+	require.Len(t, copies, 1)
+	byGateway := map[uuid.UUID]gwmodels.ImportedBudgetCopy{}
+	for _, c := range copies[budgetID] {
+		byGateway[c.GatewayID] = c
+	}
+	require.Len(t, byGateway, 2)
+	assert.Equal(t, int64(5), byGateway[gw1.UUID].Revision)
+	assert.Equal(t, "dp-2", byGateway[gw2.UUID].DPID)
+	assert.Nil(t, byGateway[gw1.UUID].RemovedAt)
+
+	// A later put updates the copy in place and brings back a removed one.
+	removed, err := repo.RemoveBudgetCopy(ctx, nil, ouID, budgetID, gw1.UUID, 5, time.Now().UTC())
+	require.NoError(t, err)
+	require.True(t, removed)
+	require.NoError(t, repo.PutBudgetCopy(ctx, nil, gwmodels.ImportedBudgetCopy{
+		OrgID: ouID, BudgetID: budgetID, GatewayID: gw1.UUID, DPID: "dp-1", Revision: 9,
+	}))
+	copies, err = repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{budgetID})
+	require.NoError(t, err)
+	require.Len(t, copies[budgetID], 2)
+	for _, c := range copies[budgetID] {
+		assert.Nil(t, c.RemovedAt)
+		if c.GatewayID == gw1.UUID {
+			assert.Equal(t, int64(9), c.Revision)
+		}
+	}
+}
+
+func TestBudgetCopyRemoveKeepsBudget(t *testing.T) {
+	gdb := db.GetDB()
+	repo := NewGatewayImportRepo(gdb)
+	ctx := context.Background()
+	ouID := testOrg(t)
+	budgetID := createBudget(t, gdb, ouID, "team-a")
+	gw := gwtest.Gateway(t, gdb, ouID, gwmodels.GatewayRoleIngress)
+	require.NoError(t, repo.PutBudgetCopy(ctx, nil, gwmodels.ImportedBudgetCopy{
+		OrgID: ouID, BudgetID: budgetID, GatewayID: gw.UUID, DPID: "dp", Revision: 1,
+	}))
+
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	removed, err := repo.RemoveBudgetCopy(ctx, nil, ouID, budgetID, gw.UUID, 3, at)
+	require.NoError(t, err)
+	assert.True(t, removed)
+	copies, err := repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{budgetID})
+	require.NoError(t, err)
+	require.Len(t, copies[budgetID], 1)
+	require.NotNil(t, copies[budgetID][0].RemovedAt)
+	assert.WithinDuration(t, at, *copies[budgetID][0].RemovedAt, time.Second)
+	assert.Equal(t, int64(3), copies[budgetID][0].Revision)
+
+	_, err = newBudgetRepo(gdb).Get(ctx, ouID, "team-a")
+	assert.NoError(t, err, "the budget stays")
+
+	// Removed again, the copy takes the revision and keeps its first time.
+	removed, err = repo.RemoveBudgetCopy(ctx, nil, ouID, budgetID, gw.UUID, 4, at.Add(time.Hour))
+	require.NoError(t, err)
+	assert.True(t, removed)
+	copies, err = repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{budgetID})
+	require.NoError(t, err)
+	require.NotNil(t, copies[budgetID][0].RemovedAt)
+	assert.WithinDuration(t, at, *copies[budgetID][0].RemovedAt, time.Second)
+	assert.Equal(t, int64(4), copies[budgetID][0].Revision)
+
+	// Another org's removal reaches nothing.
+	removed, err = repo.RemoveBudgetCopy(ctx, nil, uuid.NewString(), budgetID, gw.UUID, 5, at)
+	require.NoError(t, err)
+	assert.False(t, removed)
+
+	// A gateway with no copy has nothing to remove.
+	removed, err = repo.RemoveBudgetCopy(ctx, nil, ouID, budgetID, uuid.New(), 5, at)
+	require.NoError(t, err)
+	assert.False(t, removed)
+}
+
+func TestBudgetCopyPutRemoved(t *testing.T) {
+	gdb := db.GetDB()
+	repo := NewGatewayImportRepo(gdb)
+	ctx := context.Background()
+	ouID := testOrg(t)
+	budgetID := createBudget(t, gdb, ouID, "team-a")
+	gw := gwtest.Gateway(t, gdb, ouID, gwmodels.GatewayRoleIngress)
+	at := time.Now().UTC().Truncate(time.Microsecond)
+
+	require.NoError(t, repo.PutBudgetCopy(ctx, nil, gwmodels.ImportedBudgetCopy{
+		OrgID: ouID, BudgetID: budgetID, GatewayID: gw.UUID, DPID: "dp", Revision: 6, RemovedAt: &at,
+	}))
+
+	copies, err := repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{budgetID})
+	require.NoError(t, err)
+	require.Len(t, copies[budgetID], 1)
+	c := copies[budgetID][0]
+	require.NotNil(t, c.RemovedAt, "a copy put with a removal time is recorded removed")
+	assert.WithinDuration(t, at, *c.RemovedAt, time.Second)
+	assert.Equal(t, int64(6), c.Revision)
+
+	require.NoError(t, repo.PutBudgetCopy(ctx, nil, gwmodels.ImportedBudgetCopy{
+		OrgID: ouID, BudgetID: budgetID, GatewayID: gw.UUID, DPID: "dp", Revision: 7,
+	}))
+	copies, err = repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{budgetID})
+	require.NoError(t, err)
+	assert.Nil(t, copies[budgetID][0].RemovedAt, "a put without one is live")
+}
+
+func TestBudgetCopiesGoWithTheirGatewayAndBudget(t *testing.T) {
+	gdb := db.GetDB()
+	repo := NewGatewayImportRepo(gdb)
+	ctx := context.Background()
+	ouID := testOrg(t)
+	kept, doomed := createBudget(t, gdb, ouID, "kept"), createBudget(t, gdb, ouID, "doomed")
+	gw := gwtest.Gateway(t, gdb, ouID, gwmodels.GatewayRoleIngress)
+	for _, id := range []uuid.UUID{kept, doomed} {
+		require.NoError(t, repo.PutBudgetCopy(ctx, nil, gwmodels.ImportedBudgetCopy{
+			OrgID: ouID, BudgetID: id, GatewayID: gw.UUID, DPID: "dp", Revision: 1,
+		}))
+	}
+
+	require.NoError(t, newBudgetRepo(gdb).Delete(ctx, ouID, "doomed"))
+	copies, err := repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{kept, doomed})
+	require.NoError(t, err)
+	assert.Len(t, copies[kept], 1)
+	assert.Empty(t, copies[doomed], "a copy goes with its budget")
+
+	require.NoError(t, NewGatewayRepo(gdb).Delete(gw.UUID.String(), ouID))
+	copies, err = repo.BudgetCopies(ctx, nil, ouID, []uuid.UUID{kept})
+	require.NoError(t, err)
+	assert.Empty(t, copies[kept], "a copy goes with its gateway")
+	_, err = newBudgetRepo(gdb).Get(ctx, ouID, "kept")
+	assert.NoError(t, err, "the budget stays")
+}
+
+func TestRefusedBudgetGateways(t *testing.T) {
+	gdb := db.GetDB()
+	repo := NewGatewayImportRepo(gdb)
+	ctx := context.Background()
+	ouID := testOrg(t)
+	gw1 := gwtest.Gateway(t, gdb, ouID, gwmodels.GatewayRoleIngress)
+	gw2 := gwtest.Gateway(t, gdb, ouID, gwmodels.GatewayRoleIngress)
+
+	require.NoError(t, repo.RefuseBudget(ctx, nil, ouID, gw1.UUID, "team-a"))
+	require.NoError(t, repo.RefuseBudget(ctx, nil, ouID, gw1.UUID, "team-a"), "refusing twice is fine")
+	require.NoError(t, repo.RefuseBudget(ctx, nil, ouID, gw2.UUID, "team-a"))
+	require.NoError(t, repo.RefuseBudget(ctx, nil, ouID, gw1.UUID, "team-b"))
+
+	now := time.Now()
+	got, err := repo.RefusedBudgetGateways(ctx, ouID, []string{"team-a", "team-b", "team-c"}, now)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uuid.UUID{gw1.UUID, gw2.UUID}, got["team-a"])
+	assert.Equal(t, []uuid.UUID{gw1.UUID}, got["team-b"])
+	assert.NotContains(t, got, "team-c")
+
+	// A cleared refusal holds for a cutoff before the clear, not one after it.
+	require.NoError(t, repo.ClearRefusedBudget(ctx, nil, ouID, gw1.UUID, "team-a"))
+	got, err = repo.RefusedBudgetGateways(ctx, ouID, []string{"team-a"}, now.Add(-time.Minute))
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uuid.UUID{gw1.UUID, gw2.UUID}, got["team-a"])
+	later := time.Now().Add(time.Second)
+	got, err = repo.RefusedBudgetGateways(ctx, ouID, []string{"team-a"}, later)
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{gw2.UUID}, got["team-a"])
+
+	// Refused again, it holds for any cutoff.
+	require.NoError(t, repo.RefuseBudget(ctx, nil, ouID, gw1.UUID, "team-a"))
+	got, err = repo.RefusedBudgetGateways(ctx, ouID, []string{"team-a"}, later)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uuid.UUID{gw1.UUID, gw2.UUID}, got["team-a"])
+
+	// A refusal cleared long ago is deleted with the gateway's next clear.
+	require.NoError(t, repo.ClearRefusedBudget(ctx, nil, ouID, gw1.UUID, "team-b"))
+	require.NoError(t, gdb.Model(&gwmodels.RefusedBudget{}).Where("gateway_id = ? AND name = ?", gw1.UUID, "team-b").
+		Update("cleared_at", time.Now().UTC().Add(-25*time.Hour)).Error)
+	require.NoError(t, repo.ClearRefusedBudget(ctx, nil, ouID, gw1.UUID, "team-a"))
+	var kept int64
+	require.NoError(t, gdb.Model(&gwmodels.RefusedBudget{}).Where("gateway_id = ?", gw1.UUID).Count(&kept).Error)
+	assert.Equal(t, int64(1), kept)
+
+	// A refusal goes with its gateway.
+	require.NoError(t, NewGatewayRepo(gdb).Delete(gw2.UUID.String(), ouID))
+	got, err = repo.RefusedBudgetGateways(ctx, ouID, []string{"team-a"}, now)
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{gw1.UUID}, got["team-a"])
 }

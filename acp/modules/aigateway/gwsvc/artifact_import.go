@@ -50,9 +50,10 @@ const (
 )
 
 // importKindOrder imports templates first, then providers, LLM proxies and MCP, so what an item refers to is
-// imported before it.
+// imported before it. Budgets refer to nothing ACP checks, so they go last.
 var importKindOrder = map[string]int{
 	kindLLMProviderTemplate: 0, kindLLMProvider: 1, kindModelEndpoint: 2, kindModel: 3, kindLLMProxy: 2, kindMCPProxy: 3,
+	kindBudget: 4,
 }
 
 // snapshotCoreKinds are the core kinds the pre-read lists, without the version suffix.
@@ -88,6 +89,7 @@ func newItemError(format string, a ...any) error { return &itemError{msg: fmt.Sp
 type importInput struct {
 	OUID          string
 	Gateway       *gwmodels.Gateway
+	DPID          string
 	EnvironmentID uuid.UUID
 	Handle        string
 	Config        json.RawMessage
@@ -139,6 +141,7 @@ type ArtifactImportService struct {
 	templateConfigs gwrepo.LLMProviderTemplateConfigRepository
 	providers       gwrepo.LLMProviderRepository
 	llmProxies      gwrepo.LLMProxyRepository
+	budgets         gwrepo.BudgetRepository
 	gateways        *PlatformGatewayService
 	mcp             *MCPProxyService
 	core            modkit.CoreAPI
@@ -164,6 +167,7 @@ func NewArtifactImportService(
 	templateConfigs gwrepo.LLMProviderTemplateConfigRepository,
 	providers gwrepo.LLMProviderRepository,
 	llmProxies gwrepo.LLMProxyRepository,
+	budgets gwrepo.BudgetRepository,
 	gateways *PlatformGatewayService,
 	mcp *MCPProxyService,
 	core modkit.CoreAPI,
@@ -172,8 +176,8 @@ func NewArtifactImportService(
 ) *ArtifactImportService {
 	s := &ArtifactImportService{
 		db: db, managed: managed, deployments: deployments, imports: imports, templateConfigs: templateConfigs,
-		providers: providers, llmProxies: llmProxies, gateways: gateways, mcp: mcp, core: core, secrets: secrets,
-		logger: logger, importers: map[string]kindImporter{},
+		providers: providers, llmProxies: llmProxies, budgets: budgets, gateways: gateways, mcp: mcp, core: core,
+		secrets: secrets, logger: logger, importers: map[string]kindImporter{},
 	}
 	s.register(&templateImporter{svc: s})
 	s.register(&providerImporter{svc: s})
@@ -181,6 +185,7 @@ func NewArtifactImportService(
 	s.register(newModelImporter(s))
 	s.register(&llmProxyImporter{svc: s})
 	s.register(&mcpImporter{svc: s})
+	s.register(&budgetImporter{svc: s})
 	return s
 }
 
@@ -283,9 +288,9 @@ func (s *ArtifactImportService) Import(
 	for _, p := range pushed {
 		imp := s.importers[p.kind]
 		in := importInput{
-			OUID: ouID, Gateway: gw, EnvironmentID: envID, Handle: p.handle, Config: p.Configuration, Status: p.status,
-			Revision: importRevision(p.ImportArtifactRequest, p.kind, time.Now()), SourceLabel: importSourceLabel(gw.Name),
-			UpdatedAt: p.UpdatedAt, Snapshot: snapshot, ProbeUntil: probeUntil,
+			OUID: ouID, Gateway: gw, DPID: p.DPID, EnvironmentID: envID, Handle: p.handle, Config: p.Configuration,
+			Status: p.status, Revision: importRevision(p.ImportArtifactRequest, p.kind, time.Now()),
+			SourceLabel: importSourceLabel(gw.Name), UpdatedAt: p.UpdatedAt, Snapshot: snapshot, ProbeUntil: probeUntil,
 		}
 		key := [2]string{p.kind, p.handle}
 		if !p.removal && !written[key] {

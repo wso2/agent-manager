@@ -47,15 +47,32 @@ type BudgetRepository interface {
 	// budgets' configurations, as Update does. When a name is held by another budget
 	// nothing is saved and the error is a *BudgetNameTakenError naming it.
 	CreateManyForControlPlane(ctx context.Context, budgets []*gwmodels.Budget, names []string, updates []*gwmodels.Budget) error
+	// CreateFromGateway creates, in tx, the budget a gateway made, under its Name and Key as given, with origin
+	// gateway_api. A name another budget holds is a *BudgetNameTakenError and a key it holds a *BudgetKeyTakenError;
+	// both unwrap to gwerr.ErrBudgetAlreadyExists.
+	CreateFromGateway(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error
+	// GetForUpdate returns the organization's budget named name, locked for the rest of tx, or
+	// gwerr.ErrBudgetNotFound. Its OrgName is left empty.
+	GetForUpdate(ctx context.Context, tx *gorm.DB, ouID, name string) (*gwmodels.Budget, error)
+	// UpdateInTx replaces a budget's configuration and touches its updated_at, as Update does, in tx.
+	UpdateInTx(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error
 	// TakenNames returns which of names another budget of the organization holds.
 	TakenNames(ctx context.Context, ouID string, names []string) ([]string, error)
 	// Get returns the organization's budget named name, or gwerr.ErrBudgetNotFound.
 	Get(ctx context.Context, ouID, name string) (*gwmodels.Budget, error)
 	// Update replaces a budget's configuration and touches its updated_at.
 	Update(ctx context.Context, budget *gwmodels.Budget) error
+	// UpdateLocalFields replaces only the display name, description and warnings of the budget and touches its
+	// updated_at; the gateways' fields are not written. The budget's configuration is then read back as stored,
+	// with any gateway push since the caller's read. It returns gwerr.ErrBudgetNotFound when no budget has the ID.
+	UpdateLocalFields(ctx context.Context, ouID string, budget *gwmodels.Budget) error
 	// Delete deletes the organization's budget named name, or returns
 	// gwerr.ErrBudgetNotFound.
 	Delete(ctx context.Context, ouID, name string) error
+	// DeleteInTx deletes the organization's budget named name in tx, as Delete does.
+	DeleteInTx(ctx context.Context, tx *gorm.DB, ouID, name string) error
+	// Transaction runs fn in one transaction, for the *InTx and GetForUpdate calls that must commit together.
+	Transaction(ctx context.Context, fn func(tx *gorm.DB) error) error
 	// List returns the organization's budgets, ordered by name.
 	List(ctx context.Context, ouID string) ([]gwmodels.Budget, error)
 }
@@ -137,6 +154,48 @@ func (r *budgetRepository) CreateManyForControlPlane(ctx context.Context, budget
 
 // createControlPlaneBudget creates a control-plane budget in tx.
 func createControlPlaneBudget(tx *gorm.DB, budget *gwmodels.Budget, name string) error {
+	return createBudgetRow(tx, budget, name, gwmodels.BudgetOriginControlPlane)
+}
+
+func (r *budgetRepository) CreateFromGateway(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error {
+	if budget.OrgID == "" {
+		return errNoOrganization
+	}
+	return createBudgetRow(tx.WithContext(ctx), budget, budget.Name, gwmodels.BudgetOriginGateway)
+}
+
+func (r *budgetRepository) GetForUpdate(ctx context.Context, tx *gorm.DB, ouID, name string) (*gwmodels.Budget, error) {
+	if ouID == "" {
+		return nil, errNoOrganization
+	}
+	tx = tx.WithContext(ctx)
+	// Lock by updating first: SQL Server rejects FOR UPDATE.
+	err := dbx.LockRow(tx, budgetRow{}.TableName(), "updated_at", "org_id = ? AND name = ?", ouID, name)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, gwerr.ErrBudgetNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to lock budget %q: %w", name, err)
+	}
+	var row budgetRow
+	err = tx.Where("org_id = ? AND name = ?", ouID, name).Take(&row).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to get budget %q: %w", name, err)
+	}
+	// No owner lookup: it would wait for a second pool connection while this one holds the lock.
+	b := row.budget()
+	return &b, nil
+}
+
+func (r *budgetRepository) UpdateInTx(ctx context.Context, tx *gorm.DB, budget *gwmodels.Budget) error {
+	if budget.OrgID == "" {
+		return errNoOrganization
+	}
+	return updateBudget(tx.WithContext(ctx), budget)
+}
+
+// createBudgetRow inserts a budget of the origin in tx.
+func createBudgetRow(tx *gorm.DB, budget *gwmodels.Budget, name string, origin gwmodels.BudgetOrigin) error {
 	if budget.ID == uuid.Nil {
 		budget.ID = uuid.Must(uuid.NewV7())
 	}
@@ -145,7 +204,7 @@ func createControlPlaneBudget(tx *gorm.DB, budget *gwmodels.Budget, name string)
 	}
 	now := dbx.Now()
 	budget.Name = name // the stored kind is named after it
-	budget.Origin = gwmodels.BudgetOriginControlPlane
+	budget.Origin = origin
 	budget.CreatedAt, budget.UpdatedAt = now, now
 	row := newBudgetRow(budget)
 	inserted, err := dbx.InsertIfAbsent(tx, &row)
@@ -191,14 +250,14 @@ func (r *budgetRepository) TakenNames(ctx context.Context, ouID string, names []
 // name order: what refuses deleting a provider they use. An organization
 // has at most a few thousand budgets, so they are checked in code rather than with
 // database-specific JSON queries.
-func BudgetsUsing(tx *gorm.DB, ouID string, uses func(gwmodels.BudgetConfig) bool) ([]string, error) {
+func BudgetsUsing(tx *gorm.DB, ouID string, uses func(gwmodels.Budget) bool) ([]string, error) {
 	var rows []budgetRow
 	if err := tx.Where("org_id = ?", ouID).Order("name").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("failed to read budgets: %w", err)
 	}
 	names := []string{}
 	for _, b := range budgetsFromRows(rows) {
-		if uses(b.Configuration) {
+		if uses(b) {
 			names = append(names, b.Name)
 		}
 	}
@@ -209,8 +268,8 @@ func BudgetsUsing(tx *gorm.DB, ouID string, uses func(gwmodels.BudgetConfig) boo
 // the channel, sorted: budgets name their channels by handle, so a channel they name is
 // not deleted.
 func ChannelBudgets(db *gorm.DB, ouID, handle string) ([]string, error) {
-	return BudgetsUsing(db, ouID, func(c gwmodels.BudgetConfig) bool {
-		return c.Warnings != nil && slices.Contains(c.Warnings.Channels, handle)
+	return BudgetsUsing(db, ouID, func(b gwmodels.Budget) bool {
+		return b.Configuration.Warnings != nil && slices.Contains(b.Configuration.Warnings.Channels, handle)
 	})
 }
 
@@ -262,6 +321,29 @@ func (r *budgetRepository) Update(ctx context.Context, budget *gwmodels.Budget) 
 // following commit order, and the new one is later than the stored one whatever the instances'
 // clocks say.
 func updateBudget(tx *gorm.DB, budget *gwmodels.Budget) error {
+	return updateBudgetColumns(tx, budget, budgetConfigColumns)
+}
+
+func (r *budgetRepository) UpdateLocalFields(ctx context.Context, ouID string, budget *gwmodels.Budget) error {
+	if ouID == "" {
+		return errNoOrganization
+	}
+	budget.OrgID = ouID
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := updateBudgetColumns(tx, budget, budgetLocalColumns); err != nil {
+			return err
+		}
+		var row budgetRow
+		if err := tx.Where("id = ? AND org_id = ?", budget.ID, ouID).Take(&row).Error; err != nil {
+			return fmt.Errorf("failed to read budget %q: %w", budget.Name, err)
+		}
+		budget.Configuration = row.budget().Configuration
+		return nil
+	})
+}
+
+// updateBudgetColumns writes the given columns of the budget, with the revision rule of updateBudget.
+func updateBudgetColumns(tx *gorm.DB, budget *gwmodels.Budget, columns []string) error {
 	locked, err := dbx.LockRows(tx, budgetRow{}.TableName(), "updated_at", "id = ? AND org_id = ?", budget.ID, budget.OrgID)
 	if err != nil {
 		return fmt.Errorf("failed to lock budget %q: %w", budget.Name, err)
@@ -281,7 +363,7 @@ func updateBudget(tx *gorm.DB, budget *gwmodels.Budget) error {
 	row.UpdatedAt = now
 	// UpdateColumns writes the revision as given; Updates would replace it with the time of the write.
 	res := tx.Model(&budgetRow{}).Where("id = ? AND org_id = ?", budget.ID, budget.OrgID).
-		Select(budgetConfigColumns).UpdateColumns(&row)
+		Select(columns).UpdateColumns(&row)
 	if res.Error != nil {
 		return fmt.Errorf("failed to update budget %q: %w", budget.Name, res.Error)
 	}
@@ -290,10 +372,14 @@ func updateBudget(tx *gorm.DB, budget *gwmodels.Budget) error {
 }
 
 func (r *budgetRepository) Delete(ctx context.Context, ouID, name string) error {
+	return r.DeleteInTx(ctx, r.db, ouID, name)
+}
+
+func (r *budgetRepository) DeleteInTx(ctx context.Context, tx *gorm.DB, ouID, name string) error {
 	if ouID == "" {
 		return errNoOrganization
 	}
-	res := r.db.WithContext(ctx).Where("org_id = ? AND name = ?", ouID, name).Delete(&budgetRow{})
+	res := tx.WithContext(ctx).Where("org_id = ? AND name = ?", ouID, name).Delete(&budgetRow{})
 	if res.Error != nil {
 		return fmt.Errorf("failed to delete budget %q: %w", name, res.Error)
 	}
@@ -301,6 +387,10 @@ func (r *budgetRepository) Delete(ctx context.Context, ouID, name string) error 
 		return gwerr.ErrBudgetNotFound
 	}
 	return nil
+}
+
+func (r *budgetRepository) Transaction(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	return r.db.WithContext(ctx).Transaction(fn)
 }
 
 func (r *budgetRepository) List(ctx context.Context, ouID string) ([]gwmodels.Budget, error) {

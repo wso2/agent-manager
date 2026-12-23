@@ -24,6 +24,9 @@ type BudgetServerStatus struct {
 	CreatedBy     *string              `json:"createdBy,omitempty"`
 	CreatedAt     time.Time            `json:"createdAt"`
 	UpdatedAt     time.Time            `json:"updatedAt"`
+	Managed       *ManagedStatus       `json:"managed,omitempty"`
+	// The gateways that pushed this budget, by name. Present only on a budget imported from gateways; removed is true once that gateway deleted it or its push was refused.
+	Gateways []BudgetServerStatusGatewaysInner `json:"gateways,omitempty"`
 }
 
 // NewBudgetServerStatus instantiates a new BudgetServerStatus object
@@ -157,6 +160,70 @@ func (o *BudgetServerStatus) SetUpdatedAt(v time.Time) {
 	o.UpdatedAt = v
 }
 
+// GetManaged returns the Managed field value if set, zero value otherwise.
+func (o *BudgetServerStatus) GetManaged() ManagedStatus {
+	if o == nil || IsNil(o.Managed) {
+		var ret ManagedStatus
+		return ret
+	}
+	return *o.Managed
+}
+
+// GetManagedOk returns a tuple with the Managed field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *BudgetServerStatus) GetManagedOk() (*ManagedStatus, bool) {
+	if o == nil || IsNil(o.Managed) {
+		return nil, false
+	}
+	return o.Managed, true
+}
+
+// HasManaged returns a boolean if a field has been set.
+func (o *BudgetServerStatus) HasManaged() bool {
+	if o != nil && !IsNil(o.Managed) {
+		return true
+	}
+
+	return false
+}
+
+// SetManaged gets a reference to the given ManagedStatus and assigns it to the Managed field.
+func (o *BudgetServerStatus) SetManaged(v ManagedStatus) {
+	o.Managed = &v
+}
+
+// GetGateways returns the Gateways field value if set, zero value otherwise.
+func (o *BudgetServerStatus) GetGateways() []BudgetServerStatusGatewaysInner {
+	if o == nil || IsNil(o.Gateways) {
+		var ret []BudgetServerStatusGatewaysInner
+		return ret
+	}
+	return o.Gateways
+}
+
+// GetGatewaysOk returns a tuple with the Gateways field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *BudgetServerStatus) GetGatewaysOk() ([]BudgetServerStatusGatewaysInner, bool) {
+	if o == nil || IsNil(o.Gateways) {
+		return nil, false
+	}
+	return o.Gateways, true
+}
+
+// HasGateways returns a boolean if a field has been set.
+func (o *BudgetServerStatus) HasGateways() bool {
+	if o != nil && !IsNil(o.Gateways) {
+		return true
+	}
+
+	return false
+}
+
+// SetGateways gets a reference to the given []BudgetServerStatusGatewaysInner and assigns it to the Gateways field.
+func (o *BudgetServerStatus) SetGateways(v []BudgetServerStatusGatewaysInner) {
+	o.Gateways = v
+}
+
 func (o BudgetServerStatus) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -175,6 +242,12 @@ func (o BudgetServerStatus) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["createdAt"] = o.CreatedAt
 	toSerialize["updatedAt"] = o.UpdatedAt
+	if !IsNil(o.Managed) {
+		toSerialize["managed"] = o.Managed
+	}
+	if !IsNil(o.Gateways) {
+		toSerialize["gateways"] = o.Gateways
+	}
 	return toSerialize, nil
 }
 

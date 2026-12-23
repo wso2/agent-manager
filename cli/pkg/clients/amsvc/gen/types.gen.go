@@ -4316,7 +4316,18 @@ type BudgetServerStatus struct {
 	// CurrentPeriod Spend this period, zero before any usage. Left out of the reply to a create or update
 	// when it cannot be read.
 	CurrentPeriod *BudgetCurrentPeriod `json:"currentPeriod,omitempty"`
-	UpdatedAt     time.Time            `json:"updatedAt"`
+
+	// Gateways The gateways that pushed this budget, by name. Present only on a budget imported from
+	// gateways; removed is true once that gateway deleted it or its push was refused.
+	Gateways *[]struct {
+		Name    string `json:"name"`
+		Removed bool   `json:"removed"`
+	} `json:"gateways,omitempty"`
+
+	// Managed Present only on a budget imported from gateways: which fields can still be edited
+	// here and the gateways it comes from.
+	Managed   *ManagedStatus `json:"managed,omitempty"`
+	UpdatedAt time.Time      `json:"updatedAt"`
 }
 
 // BudgetSpec defines model for BudgetSpec.

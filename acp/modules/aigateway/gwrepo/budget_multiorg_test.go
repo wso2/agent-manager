@@ -126,7 +126,7 @@ func TestMultiOrg_ProviderAndChannelUseAreCheckedPerOrg(t *testing.T) {
 	mk(b, "b-budget", true)
 
 	// B's budgets use provider "openai" and channel "finance-email"; A's deletion is not blocked.
-	names, err := BudgetsUsing(gdb, a, func(c gwmodels.BudgetConfig) bool { return len(c.Filters) > 0 })
+	names, err := BudgetsUsing(gdb, a, func(b gwmodels.Budget) bool { return len(b.Configuration.Filters) > 0 })
 	require.NoError(t, err)
 	assert.Empty(t, names)
 	names, err = ChannelBudgets(gdb, a, channel)
