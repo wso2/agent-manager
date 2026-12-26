@@ -130,11 +130,13 @@ interface ErrorPageProps {
     message: string;
     title: string;
     subTitle?: string;
-    /** When provided, shows a secondary "Sign Out" button next to "Try Again". */
+    /** When provided, shows a secondary "Sign out" button. */
     onLogout?: () => void;
+    /** Replaces the default "Try again" action and page reload. */
+    primaryAction?: { label: string; onClick: () => void };
 }
 
-function ErrorPage({ message, title, subTitle, onLogout }: ErrorPageProps) {
+function ErrorPage({ message, title, subTitle, onLogout, primaryAction }: ErrorPageProps) {
     return (
         <ErrorLayout
             visual={errorVisual}
@@ -156,10 +158,10 @@ function ErrorPage({ message, title, subTitle, onLogout }: ErrorPageProps) {
                     <Button
                         variant="contained"
                         color="primary"
-                        startIcon={<RefreshCw size={18} />}
-                        onClick={() => window.location.reload()}
+                        startIcon={primaryAction ? undefined : <RefreshCw size={18} />}
+                        onClick={primaryAction?.onClick ?? (() => window.location.reload())}
                     >
-                        Try again
+                        {primaryAction?.label ?? "Try again"}
                     </Button>
                 </>
             }
