@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -18,7 +18,10 @@
 package modelconfig
 
 import (
+	"github.com/spf13/cobra"
+
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 )
 
 // StringPtr returns a pointer to v.
@@ -59,4 +62,22 @@ func MergeExistingEnvMappings(
 		out[env] = toRequest(m)
 	}
 	return out
+}
+
+// CompleteAgentArg completes the optional [agent] positional argument with the
+// project's agents.
+func CompleteAgentArg(f *cmdutil.Factory) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+		if len(args) > 0 {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		return cmdutil.CompleteAgents(cmd, f), cobra.ShellCompDirectiveNoFileComp
+	}
+}
+
+// CompleteEnvFlag completes the --env flag with the resolved org's environment names.
+func CompleteEnvFlag(f *cmdutil.Factory) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return cmdutil.CompleteEnvironments(cmd, f), cobra.ShellCompDirectiveNoFileComp
+	}
 }
