@@ -21,7 +21,9 @@ import json
 import secrets
 import subprocess
 import sys
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, List
 
@@ -127,6 +129,71 @@ def test_an_anthropic_style_judge_sends_a_bearer_key_too(llm):
     headers, request = llm.requests[0]
     assert headers["authorization"] == f"Bearer {KEY}" and "x-api-key" not in headers
     assert request["model"] == "claude-sonnet-4-6"
+
+
+def test_an_anthropic_address_gets_the_key_only_in_x_api_key(llm):
+    judge = {"baseUrl": llm.url, "model": "anthropic/claude-sonnet-4-6", "apiKey": KEY, "apiKeyHeader": "x-api-key"}
+    score(body([{"name": "Helpful", "identifier": "helpfulness", "builtin": True}], [small_trace("t1")], judge))
+    headers = llm.requests[0][0]
+    assert headers["x-api-key"] == KEY and "authorization" not in headers
+
+
+@pytest.mark.parametrize("header", [None, "api-key"])
+def test_an_ai_gateway_proxy_gets_the_key_in_api_key(llm, header):
+    judge = {"baseUrl": llm.url, "model": "gpt-4o-mini", "apiKey": KEY}
+    if header:
+        judge["apiKeyHeader"] = header
+    score(body([custom_judge("Polite", "Rate: {trace.output}")], [small_trace("t1")], judge))
+    headers = llm.requests[0][0]
+    assert headers["api-key"] == KEY and KEY not in headers["authorization"]
+
+
+class Answers:
+    """A server on 127.0.0.1 that keeps the headers of every request and answers each with the status, to the address."""
+
+    def __init__(self, status: int, to: str = ""):
+        self.requests: List[dict] = []
+        answers = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args: Any) -> None:
+                pass
+
+            def answer(self) -> None:
+                answers.requests.append({k.lower(): v for k, v in self.headers.items()})
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.send_response(status)
+                if to:
+                    self.send_header("Location", to + self.path)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            do_GET = do_POST = answer
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.mark.parametrize("status", [302, 307])
+@pytest.mark.parametrize(
+    "model, header", [("gpt-4o-mini", "Authorization"), ("anthropic/claude-sonnet-4-6", "x-api-key")]
+)
+def test_a_judge_address_that_redirects_fails_the_item_and_is_not_followed(status, model, header):
+    second = Answers(404)
+    first = Answers(status, second.url)
+    try:
+        judge = {"baseUrl": first.url + "/v1", "model": model, "apiKey": KEY, "apiKeyHeader": header}
+        out = score(body([custom_judge("Polite", "Rate: {trace.output}")], [small_trace("t1")], judge))
+    finally:
+        first.close()
+        second.close()
+    assert [e["error"] for e in of(out, "Polite")] == [scorer.REDIRECTED]
+    assert first.requests and not second.requests and KEY not in json.dumps(out)
 
 
 def test_a_builtin_judge_uses_the_connection_model(llm):

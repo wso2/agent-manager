@@ -197,14 +197,14 @@ Evaluation runners score monitor runs: each asks observability-controller for a 
      --set runner.image.tag=<tag>
    ```
 
-2. For LLM judges, name the AI Gateway in `controller.judge_hosts`, as `host:port`, the way a judge connection names it: the address the console shows for an LLM proxy. Unset, every LLM judge fails, and built-in and custom code evaluators still run. The product chart's bundled gateway answers at `http://<release>-gateway-runtime:8080` by default, a name only ACP's own namespace resolves. For a data plane in another namespace, give the gateway its full name in the product chart, then name it here:
+2. For LLM judges, `controller.judge_hosts` lists the hosts a judge connection may name, as `host:port`. The chart lists `api.openai.com:443` and `api.anthropic.com:443`. To call another provider, or the AI Gateway from the address the console shows for an LLM proxy, set the whole list: a value replaces the chart's. An entry may also be `*.example.com:443`, any subdomain on that port, or `*` alone, every host, only on a plane that serves one organization ([Judge hosts](../../../docs/platform/observability.md#how-a-run-is-scored)). Empty, every LLM judge fails, and built-in and custom code evaluators still run. The product chart's bundled gateway answers at `http://<release>-gateway-runtime:8080` by default, a name only ACP's own namespace resolves. For a data plane in another namespace, give the gateway its full name in the product chart, then name it here:
 
    ```bash
    helm upgrade acp <chart> -n acp --reuse-values \
      --set aiGateway.defaultGateway.vhost=http://acp-aigw-gateway-runtime.acp.svc:8080 \
      --set aigw.gateway.config.policy_configurations.mcpauth_v1.gatewayhost=acp-aigw-gateway-runtime.acp.svc
    helm upgrade observability-plane <chart> -n observability --reuse-values \
-     --set config.controller.judge_hosts=acp-aigw-gateway-runtime.acp.svc:8080
+     --set config.controller.judge_hosts='acp-aigw-gateway-runtime.acp.svc:8080\,api.openai.com:443\,api.anthropic.com:443'
    ```
 
 What the chart runs, and where it differs from Compose:

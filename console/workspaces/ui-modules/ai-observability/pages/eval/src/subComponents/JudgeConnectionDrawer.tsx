@@ -52,7 +52,7 @@ interface JudgeConnectionDrawerProps {
   onClose: () => void;
 }
 
-/** Sets the AI Gateway proxy that every LLM judge in the organization calls. */
+/** Sets the LLM provider or AI Gateway proxy that every LLM judge in the organization calls. */
 export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerProps) {
   const { orgId } = useParams<{ orgId: string }>();
   const { data: current, isLoading, error: loadError } = useJudgeConnection(orgId, open);
@@ -95,19 +95,21 @@ export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerPr
       <DrawerContent>
         <Form.Stack spacing={3}>
           <Typography variant="body2" color="text.secondary">
-            Every LLM judge in the organization calls this AI Gateway proxy.
+            Every LLM judge in the organization calls this address: an LLM provider&apos;s own, or
+            an AI Gateway proxy.
           </Typography>
           {!!loadError && <Alert severity="error">{getErrorMessage(loadError)}</Alert>}
           {!!saveError && <Alert severity="error">{getErrorMessage(saveError)}</Alert>}
           <TextInput
             label="Address"
             id="judgeBaseUrl"
-            placeholder="http://default-default.gateway.localhost:19080/<proxy context>"
+            placeholder="https://api.openai.com/v1"
             value={baseUrl}
             disabled={isLoading}
             onChange={(event) => setBaseUrl(event.target.value)}
             helperText={
-              "The AI Gateway proxy URL, for example " +
+              "An LLM provider's address, such as https://api.openai.com/v1 or " +
+              "https://api.anthropic.com, or an AI Gateway proxy URL, such as " +
               "http://default-default.gateway.localhost:19080/<proxy context>"
             }
           />
@@ -118,7 +120,7 @@ export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerPr
             value={model}
             disabled={isLoading}
             onChange={(event) => setModel(event.target.value)}
-            helperText="The model the proxy sends judge prompts to"
+            helperText="The model that answers judge prompts"
           />
           <TextInput
             label="API key header (optional)"
@@ -128,8 +130,8 @@ export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerPr
             disabled={isLoading}
             onChange={(event) => setApiKeyHeader(event.target.value)}
             helperText={
-              "The header the proxy reads its API key from: the Header Name the AI Gateway " +
-              "shows beside the proxy's Endpoint URL. Left empty, api-key."
+              "Authorization for OpenAI, x-api-key for Anthropic. Empty for an AI Gateway " +
+              "proxy: api-key, or the Header Name it shows beside the proxy's Endpoint URL."
             }
           />
           <TextInput
@@ -137,7 +139,7 @@ export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerPr
             id="judgeApiKey"
             type="password"
             autoComplete="new-password"
-            placeholder={needsKey ? "The proxy's API key" : "Leave empty to keep the stored key"}
+            placeholder={needsKey ? "The provider's or the proxy's API key" : "Leave empty to keep the stored key"}
             value={apiKey}
             disabled={isLoading}
             onChange={(event) => setApiKey(event.target.value)}

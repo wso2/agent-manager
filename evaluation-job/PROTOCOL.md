@@ -109,7 +109,7 @@ What one job carries: the evaluators of a monitor run, the judge connection and 
 | `evaluators[].source` | A custom evaluator's Python code or judge prompt, at most 256 KiB. |
 | `evaluators[].config` | The evaluator's settings, an object. |
 | `judge` | The judge connection. Needed only when a judge runs. |
-| `judge.baseUrl` | An OpenAI- or Anthropic-style address, `http://` or `https://`. |
+| `judge.baseUrl` | An OpenAI- or Anthropic-style address, `http://` or `https://`. Judge calls follow no redirect: a redirect answer fails the item. |
 | `judge.model` | The model for a judge that names none. |
 | `judge.apiKey` | The judge key. It lives only while the batch is scored and never reaches custom code. |
 | `judge.apiKeyHeader` | The header that carries the key. `api-key` when left out. |

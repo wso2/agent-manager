@@ -87,6 +87,15 @@ describe("JudgeConnectionDrawer", () => {
     expect(vi.mocked(useJudgeConnection)).toHaveBeenCalledWith("default", true);
   });
 
+  it("names both an LLM provider's address and an AI Gateway proxy", () => {
+    mockConnection(null);
+    renderDrawer();
+    expect(screen.getByText(/an LLM provider's own, or\s+an AI Gateway proxy/)).toBeInTheDocument();
+    expect(screen.getByText(/api\.anthropic\.com, or an AI Gateway proxy URL/)).toBeInTheDocument();
+    expect(screen.getByText(/x-api-key for Anthropic\. Empty for an AI/)).toBeInTheDocument();
+    expect(field("judgeApiKey").placeholder).toBe("The provider's or the proxy's API key");
+  });
+
   it("saves with no key when the field is left empty, so the stored key is kept", () => {
     mockConnection(STORED);
     renderDrawer();

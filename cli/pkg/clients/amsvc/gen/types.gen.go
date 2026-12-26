@@ -6223,14 +6223,15 @@ type JudgeConnectionSpec struct {
 	// again when the address moves to another scheme, host or port.
 	ApiKey *string `json:"apiKey,omitempty"`
 
-	// ApiKeyHeader The header the key is sent in: the header the LLM proxy reads its API key from. Left out,
-	// the saved header, or `api-key` when none is saved, which the document then shows. `Authorization` sends the key as a bearer token.
+	// ApiKeyHeader The header the key is sent in: `Authorization` for OpenAI, which sends it as a bearer token,
+	// `x-api-key` for Anthropic, or the header an AI Gateway proxy reads its API key from. Left out,
+	// the saved header, or `api-key` when none is saved, which the document then shows.
 	// Not a header the HTTP client sets itself: Host, Content-Length, Content-Type,
 	// Transfer-Encoding or Connection.
 	ApiKeyHeader *string `json:"apiKeyHeader,omitempty"`
 
-	// BaseUrl The base URL of an OpenAI-style API, such as an AI gateway's proxy: http or https,
-	// with no login, query or fragment.
+	// BaseUrl The base URL of an OpenAI- or Anthropic-style API: an LLM provider's own address or an
+	// AI Gateway proxy, http or https, with no login, query or fragment.
 	BaseUrl string `json:"baseUrl"`
 
 	// Model The model an LLM judge uses when its monitor leaves `model` empty.

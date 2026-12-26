@@ -88,21 +88,57 @@ type WorkerSettings struct {
 	BatchTraces int
 	// BatchBytes is the most bytes in one batch's JSON.
 	BatchBytes int
-	// JudgeHosts are the host:port pairs from ParseJudgeHosts; none refuses every judge.
-	JudgeHosts map[string]bool
+	// JudgeHosts are the hosts runners may call judges at; none refuses every judge.
+	JudgeHosts JudgeHosts
 }
 
-// ParseJudgeHosts reads host:port pairs as the run worker compares them, the host lower-cased.
-func ParseJudgeHosts(list []string) (map[string]bool, error) {
-	hosts := map[string]bool{}
+// JudgeHosts are the controller.judge_hosts entries: exact host:port pairs, *.domain:port wildcards, or every host.
+type JudgeHosts struct {
+	exact map[string]bool
+	// wildcards maps a port to the domains whose subdomains may be called on it, each with its leading dot.
+	wildcards map[string][]string
+	all       bool
+}
+
+// ParseJudgeHosts reads host:port, *.domain:port and * entries, the host lower-cased.
+func ParseJudgeHosts(list []string) (JudgeHosts, error) {
+	hosts := JudgeHosts{exact: map[string]bool{}, wildcards: map[string][]string{}}
 	for _, h := range list {
+		if h == "*" {
+			hosts.all = true
+			continue
+		}
 		host, port, err := net.SplitHostPort(h)
 		if err != nil || host == "" || !validPort(port) {
-			return nil, fmt.Errorf("%q is not host:port", h)
+			return JudgeHosts{}, fmt.Errorf("%q is not host:port", h)
 		}
-		hosts[net.JoinHostPort(strings.ToLower(host), port)] = true
+		host = strings.ToLower(host)
+		if !strings.Contains(host, "*") {
+			hosts.exact[net.JoinHostPort(host, port)] = true
+			continue
+		}
+		domain, ok := strings.CutPrefix(host, "*.")
+		if !ok || domain == "" || strings.Contains(domain, "*") || strings.HasPrefix(domain, ".") {
+			return JudgeHosts{}, fmt.Errorf("%q: a * stands only for a whole first label, as in *.example.com:443, or alone", h)
+		}
+		hosts.wildcards[port] = append(hosts.wildcards[port], "."+domain)
 	}
 	return hosts, nil
+}
+
+// All reports whether every host may be called.
+func (h JudgeHosts) All() bool { return h.all }
+
+// Allows reports whether a lower-cased host:port may be called; a wildcard never matches an IP address.
+func (h JudgeHosts) Allows(hostPort string) bool {
+	if h.all || h.exact[hostPort] {
+		return true
+	}
+	host, port, err := net.SplitHostPort(hostPort)
+	if err != nil || net.ParseIP(host) != nil {
+		return false
+	}
+	return slices.ContainsFunc(h.wildcards[port], func(domain string) bool { return strings.HasSuffix(host, domain) })
 }
 
 // validPort is a port number from 1 to 65535.
@@ -345,7 +381,7 @@ func (w *RunWorker) plan(ctx context.Context, run runRow) (*runWork, error) {
 					return nil, runFailure("an evaluator is an LLM judge, but no judge connection is set: an ACP Admin sets it")
 				case conn.APIKey == "":
 					return nil, runFailure("the judge connection has no key: an ACP Admin sets it again")
-				case !w.cfg.JudgeHosts[judgeHost(conn.BaseURL)]:
+				case !w.cfg.JudgeHosts.Allows(judgeHost(conn.BaseURL)):
 					return nil, runFailure(fmt.Sprintf("the judge connection's host %s is not one this plane's runners may call: "+
 						"whoever runs the plane adds it to controller.judge_hosts", judgeHost(conn.BaseURL)))
 				}

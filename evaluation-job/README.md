@@ -63,8 +63,9 @@ for one trace with its spans, at most 20. `judge` is needed only when a judge ru
 
 - `baseUrl`: an OpenAI- or Anthropic-style address. A judge model without a provider gets `openai/`.
 - `apiKey`: the judge key, required. The runner passes no key of its own environment to a judge.
-- `apiKeyHeader`: the header that carries the key. `api-key` (the default) suits an AI gateway proxy.
-  `Authorization` sends the key as a bearer token, for a plain OpenAI-style address.
+- `apiKeyHeader`: the header that carries the key. `api-key` (the default) suits an AI Gateway proxy.
+  `Authorization` sends the key as a bearer token, for OpenAI's own address; `x-api-key`, for
+  Anthropic's own address, sends it in that header alone.
 
 The answer has a score, a skip reason or an error for each evaluator and each trace or span, and
 one error for each evaluator that could not run at all:
@@ -155,13 +156,16 @@ Agent Manager's Compose files mount the token as a file instead and set `EVALUAT
 The file is the runner's own, mode 0600, so custom code, which runs as another user, can't read it;
 the runner refuses a file that others can read.
 
-Put the runner on a network that reaches observability-controller's runner port and the AI Gateway, where
-judge calls go, and nothing else. Nothing needs to reach the runner but the health check. To score
+Put the runner on a network that reaches observability-controller's runner port and the judge
+connection's host, an LLM provider or an AI Gateway proxy, and nothing else. Nothing needs to reach the runner but the health check. To score
 more batches at once, run more runners with the same settings.
 
 Judge calls don't use `HTTPS_PROXY`: the process that calls the judge starts with only `PATH`,
 `LOG_LEVEL` and the `EVALUATION_RUNNER_*` settings, so proxy variables never reach it. The calls to
 observability-controller use no proxy either.
+
+Judge calls follow no redirect: a judge address that answers with a redirect fails that item, so the
+key is sent to no other address.
 
 The `http` address above is for a runner beside the server on a private network. A runner on
 another machine needs an `https` address, or the token travels unencrypted.

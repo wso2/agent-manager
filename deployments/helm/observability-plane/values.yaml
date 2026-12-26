@@ -56,6 +56,10 @@ config:
     # The console's origin, which may read traces from a browser: Agent
     # Manager's public URL, https://acp.example.com.
     allowed_origins: ""
+    # The hosts LLM judges may be called at, comma separated: host:port,
+    # *.example.com:443 for any subdomain, or * for every host (only on a
+    # plane that serves one organization). Setting it replaces this list.
+    judge_hosts: api.openai.com:443,api.anthropic.com:443
   # clickhouse:
   #   database: otel
   #   ttl_days: 30

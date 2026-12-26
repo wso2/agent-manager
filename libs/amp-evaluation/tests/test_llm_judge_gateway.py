@@ -352,6 +352,27 @@ def test_gateway_kwargs_authorization_gives_the_sdk_the_key(model):
     assert LLMAsJudgeEvaluator._gateway_kwargs(model) == {"api_base": "https://gw.example/v1", "api_key": "secret-key"}
 
 
+def test_gateway_kwargs_x_api_key_gives_anthropic_the_key_only_in_that_header():
+    from anthropic import Omit
+
+    _set_gateway()
+    os.environ["AMP_LLM_JUDGE_API_KEY_HEADER"] = "x-api-key"
+    reload_config()
+    kw = LLMAsJudgeEvaluator._gateway_kwargs("anthropic/claude-haiku-4-5")
+    assert kw["api_key"] == "secret-key"
+    headers = kw["client_args"]["default_headers"]
+    assert headers["x-api-key"] == "secret-key" and isinstance(headers["Authorization"], Omit)
+
+
+def test_gateway_kwargs_x_api_key_keeps_openai_on_the_placeholder():
+    _set_gateway()
+    os.environ["AMP_LLM_JUDGE_API_KEY_HEADER"] = "x-api-key"
+    reload_config()
+    kw = LLMAsJudgeEvaluator._gateway_kwargs("openai/gpt-4o-mini")
+    assert kw["client_args"] == {"default_headers": {"x-api-key": "secret-key"}}
+    assert kw["api_key"] != "secret-key"
+
+
 def test_gateway_kwargs_authorization_keeps_groq_on_the_gateway():
     _set_gateway()
     os.environ["AMP_LLM_JUDGE_API_KEY_HEADER"] = "Authorization"

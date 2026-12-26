@@ -759,6 +759,13 @@ The "explanation" field MUST be formatted as valid Markdown. Use headings, bulle
                 bearer["client_args"] = timeout_args
             return bearer
 
+        # Anthropic's own key header: the key goes only in x-api-key, never with a placeholder bearer.
+        if header_name.lower() == "x-api-key" and provider == "anthropic":
+            from anthropic import Omit
+
+            direct: dict = {"default_headers": {"Authorization": Omit(), "x-api-key": cfg.api_key}, **timeout_args}
+            return {"api_base": cfg.api_base, "api_key": cfg.api_key, "client_args": direct}
+
         # Azure SDKs send their api_key in the "api-key" header natively, which
         # is exactly the gateway's auth header — pass the real key straight
         # through (a placeholder would be sent as the gateway credential). The

@@ -178,8 +178,10 @@ func newScoring(t *testing.T, db *gorm.DB) *scoring {
 		s.reported++
 		return errNotConnected
 	}
+	hosts, err := ParseJudgeHosts([]string{"ai-gateway.invalid:80"})
+	require.NoError(t, err)
 	s.worker, err = NewRunWorker(db, s.scores, "clickhouse", s.settings.Settings, s.reads, s.runners, report, func() bool { return false },
-		WorkerSettings{BatchTraces: 2, BatchBytes: DefaultRunnerBatchBytes, JudgeHosts: map[string]bool{"ai-gateway.invalid:80": true}}, log)
+		WorkerSettings{BatchTraces: 2, BatchBytes: DefaultRunnerBatchBytes, JudgeHosts: hosts}, log)
 	require.NoError(t, err)
 	s.worker.idle = 20 * time.Millisecond
 	s.worker.saveWaits = []time.Duration{5 * time.Millisecond, 5 * time.Millisecond}
@@ -749,9 +751,9 @@ func TestRunnerTokenIsNeededAndNoSecretIsLogged(t *testing.T) {
 	assert.NotContains(t, logs, s.token, "the runner token was logged")
 }
 
-// TestOnlyAListedJudgeHostIsCalled: a judge connection whose host and port are in controller.judge_hosts goes to the runner,
-// compared lower-cased and with the scheme's port when the address names none; another host, or no list, fails the
-// run with the host and the setting to add it to.
+// TestOnlyAListedJudgeHostIsCalled: a judge connection whose host and port controller.judge_hosts allows goes to the
+// runner, compared lower-cased and with the scheme's port when the address names none; another host, or no list,
+// fails the run with the host and the setting to add it to.
 func TestOnlyAListedJudgeHostIsCalled(t *testing.T) {
 	for _, tc := range []struct {
 		hosts   []string
@@ -764,6 +766,9 @@ func TestOnlyAListedJudgeHostIsCalled(t *testing.T) {
 		{[]string{"ai-gateway.invalid:443"}, "http://ai-gateway.invalid/openai/v1", "ai-gateway.invalid:80"},
 		{[]string{"ai-gateway.invalid:443"}, "https://ai-gateway.invalid:8443/openai/v1", "ai-gateway.invalid:8443"},
 		{[]string{"ai-gateway.invalid:443"}, "https://llm.example.com/v1", "llm.example.com:443"},
+		{[]string{"*.example.com:443"}, "https://LLM.Example.com/v1", ""},
+		{[]string{"*.example.com:443"}, "https://example.com/v1", "example.com:443"},
+		{[]string{"*"}, "http://10.0.0.1:8080/v1", ""},
 		{nil, "https://ai-gateway.invalid/openai/v1", "ai-gateway.invalid:443"},
 	} {
 		db := planeDB(t)
@@ -792,6 +797,46 @@ func TestOnlyAListedJudgeHostIsCalled(t *testing.T) {
 		assert.Equal(t, "the judge connection's host "+tc.refused+" is not one this plane's runners may call: "+
 			"whoever runs the plane adds it to controller.judge_hosts", failure.Error())
 	}
+}
+
+// TestJudgeHostsTakeExactPairsWildcardsAndAll: an entry is host:port, *.domain:port or *; any other * is refused,
+// naming the entry. A wildcard matches subdomains at any depth on its port, never the bare domain or an IP address.
+func TestJudgeHostsTakeExactPairsWildcardsAndAll(t *testing.T) {
+	for _, bad := range []string{"a.*.com:443", "*a.com:443", "*:443", "*.example.com", "*.*.com:443", "*..com:443", "*.:443", "**", "gateway.example.com"} {
+		_, err := ParseJudgeHosts([]string{"api.openai.com:443", bad})
+		require.Error(t, err, "%q was accepted", bad)
+		assert.Contains(t, err.Error(), fmt.Sprintf("%q", bad))
+	}
+	hosts, err := ParseJudgeHosts([]string{"API.OpenAI.com:443", "*.Example.com:443", "10.0.0.1:443"})
+	require.NoError(t, err)
+	assert.False(t, hosts.All())
+	for hostPort, want := range map[string]bool{
+		"api.openai.com:443":       true,
+		"api.openai.com:80":        false,
+		"llm.example.com:443":      true,
+		"eu.llm.example.com:443":   true,
+		"example.com:443":          false,
+		"llm.example.com:8443":     false,
+		"badexample.com:443":       false,
+		"10.0.0.1:443":             true,
+		"10.0.0.2:443":             false,
+		"[::1]:443":                false,
+		"llm.example.com.evil:443": false,
+	} {
+		assert.Equal(t, want, hosts.Allows(hostPort), hostPort)
+	}
+	wild, err := ParseJudgeHosts([]string{"*.0.0.1:443"})
+	require.NoError(t, err)
+	assert.False(t, wild.Allows("10.0.0.1:443"), "a wildcard matched an IP address")
+	all, err := ParseJudgeHosts([]string{"*"})
+	require.NoError(t, err)
+	assert.True(t, all.All())
+	for _, hostPort := range []string{"anything.invalid:1", "10.0.0.1:443", "[::1]:19080"} {
+		assert.True(t, all.Allows(hostPort), hostPort)
+	}
+	none, err := ParseJudgeHosts(nil)
+	require.NoError(t, err)
+	assert.False(t, none.Allows("api.openai.com:443"))
 }
 
 // TestUserPortAndRunnerPortServeOnlyTheirOwnRoutes: the user API's port answers 404 for the three runner routes,

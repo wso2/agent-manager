@@ -19,11 +19,11 @@ var _ MappedNullable = &JudgeConnectionSpec{}
 
 // JudgeConnectionSpec struct for JudgeConnectionSpec
 type JudgeConnectionSpec struct {
-	// The base URL of an OpenAI-style API, such as an AI gateway's proxy: http or https, with no login, query or fragment.
+	// The base URL of an OpenAI- or Anthropic-style API: an LLM provider's own address or an AI Gateway proxy, http or https, with no login, query or fragment.
 	BaseUrl string `json:"baseUrl"`
 	// The model an LLM judge uses when its monitor leaves `model` empty.
 	Model string `json:"model"`
-	// The header the key is sent in: the header the LLM proxy reads its API key from. Left out, the saved header, or `api-key` when none is saved, which the document then shows. `Authorization` sends the key as a bearer token. Not a header the HTTP client sets itself: Host, Content-Length, Content-Type, Transfer-Encoding or Connection.
+	// The header the key is sent in: `Authorization` for OpenAI, which sends it as a bearer token, `x-api-key` for Anthropic, or the header an AI Gateway proxy reads its API key from. Left out, the saved header, or `api-key` when none is saved, which the document then shows. Not a header the HTTP client sets itself: Host, Content-Length, Content-Type, Transfer-Encoding or Connection.
 	ApiKeyHeader *string `json:"apiKeyHeader,omitempty"`
 	// The key the judge sends. Never returned. Left out, the stored key is kept; it must be sent again when the address moves to another scheme, host or port.
 	ApiKey *string `json:"apiKey,omitempty"`
