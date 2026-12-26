@@ -50,6 +50,8 @@ type APIKeyRepository interface {
 	Delete(artifactUUID, name string) error
 	ListByArtifact(ctx context.Context, artifactUUID string) ([]models.StoredAPIKey, error)
 	ListByArtifactKind(ouID, kind string) ([]models.StoredAPIKey, error)
+	// ListByArtifacts returns the user-managed API keys of the given artifacts of the organization.
+	ListByArtifacts(ctx context.Context, ouID string, artifactUUIDs []uuid.UUID) ([]models.StoredAPIKey, error)
 	// ListByArtifactKindAndEnvs returns all active API keys for artifacts of any of the given kinds
 	// whose handle encodes one of the supplied environment UUIDs (handle format: "project/agent/<envUUID>").
 	// Used by the gateway bulk-sync path to scope agent keys to the gateway's own environments.
@@ -135,6 +137,22 @@ func (r *APIKeyRepo) Delete(artifactUUID, name string) error {
 func (r *APIKeyRepo) ListByArtifact(ctx context.Context, artifactUUID string) ([]models.StoredAPIKey, error) {
 	var keys []models.StoredAPIKey
 	err := r.db.WithContext(ctx).Where("artifact_uuid = ?", artifactUUID).Find(&keys).Error
+	return keys, err
+}
+
+// ListByArtifacts returns the user-managed API keys of the given artifacts, which must belong to the
+// organization. Console test keys and others are left out in the query, so a page reads only the keys
+// it shows.
+func (r *APIKeyRepo) ListByArtifacts(ctx context.Context, ouID string, artifactUUIDs []uuid.UUID) ([]models.StoredAPIKey, error) {
+	keys := []models.StoredAPIKey{}
+	if len(artifactUUIDs) == 0 {
+		return keys, nil
+	}
+	err := r.db.WithContext(ctx).
+		Joins("JOIN artifacts a ON api_keys.artifact_uuid = a.uuid").
+		Where("a.ou_id = ? AND api_keys.artifact_uuid IN ? AND api_keys.purpose = ?", ouID, artifactUUIDs,
+			models.APIKeyPurposeUserManaged).
+		Find(&keys).Error
 	return keys, err
 }
 

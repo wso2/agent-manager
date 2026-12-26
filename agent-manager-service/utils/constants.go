@@ -58,6 +58,12 @@ const (
 	MaxSafePathLength      = 1024 // application / Dockerfile / schema / base path
 )
 
+// Path parameter names of the key manager and OAuth2 key routes
+const (
+	PathParamKeyManagerName = "keyManagerName"
+	PathParamOAuth2KeyName  = "keyName"
+)
+
 // Path parameter names used in HTTP routes
 const (
 	PathParamOrgName      = "orgName"

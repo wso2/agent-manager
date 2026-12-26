@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -49,6 +49,8 @@ const ampScopes = "amp:agent-identity:create amp:agent-identity:delete amp:agent
 	"amp:environment:create amp:environment:delete amp:environment:read amp:environment:update " +
 	"amp:evaluator:create amp:evaluator:delete amp:evaluator:read amp:evaluator:update " +
 	"amp:gateway:create amp:gateway:delete amp:gateway:read amp:gateway:token-manage amp:gateway:update " +
+	"amp:key-manager:create amp:key-manager:delete amp:key-manager:read amp:key-manager:update " +
+	"amp:oauth2-key:create amp:oauth2-key:delete amp:oauth2-key:read amp:oauth2-key:token-manage amp:oauth2-key:update " +
 	"amp:git-secret:create amp:git-secret:delete amp:git-secret:read " +
 	"amp:group:create amp:group:delete amp:group:read amp:group:update " +
 	"amp:llm-provider-template:create amp:llm-provider-template:delete amp:llm-provider-template:read amp:llm-provider-template:update " +

@@ -32,6 +32,8 @@ var PredefinedRolePermissions = map[string][]Permission{
 		ProjectCreate, ProjectRead, ProjectUpdate, ProjectDelete,
 		EnvironmentCreate, EnvironmentRead, EnvironmentUpdate, EnvironmentDelete,
 		GatewayCreate, GatewayRead, GatewayUpdate, GatewayDelete, GatewayTokenManage,
+		KeyManagerCreate, KeyManagerRead, KeyManagerUpdate, KeyManagerDelete,
+		OAuth2KeyCreate, OAuth2KeyRead, OAuth2KeyUpdate, OAuth2KeyDelete, OAuth2KeyTokenManage,
 		DataPlaneRead, DeploymentPipelineRead, DeploymentPipelineCreate, DeploymentPipelineUpdate, DeploymentPipelineDelete,
 		GitSecretCreate, GitSecretRead, GitSecretDelete,
 		LLMProviderTemplateCreate, LLMProviderTemplateRead, LLMProviderTemplateUpdate, LLMProviderTemplateDelete,
@@ -63,6 +65,8 @@ var PredefinedRolePermissions = map[string][]Permission{
 
 	RoleDeveloper: {
 		OrgView,
+		KeyManagerRead,
+		OAuth2KeyCreate, OAuth2KeyRead, OAuth2KeyUpdate, OAuth2KeyDelete, OAuth2KeyTokenManage,
 		ProjectCreate, ProjectRead, ProjectUpdate, ProjectDelete,
 		EnvironmentRead,
 		GatewayRead,
@@ -91,6 +95,8 @@ var PredefinedRolePermissions = map[string][]Permission{
 
 	RoleAILead: {
 		OrgView,
+		KeyManagerRead,
+		OAuth2KeyCreate, OAuth2KeyRead, OAuth2KeyUpdate, OAuth2KeyDelete, OAuth2KeyTokenManage,
 		ProjectRead,
 		EnvironmentRead,
 		DataPlaneRead, DeploymentPipelineRead,
@@ -116,6 +122,8 @@ var PredefinedRolePermissions = map[string][]Permission{
 		ProjectCreate, ProjectRead, ProjectUpdate, ProjectDelete,
 		EnvironmentCreate, EnvironmentRead, EnvironmentUpdate, EnvironmentDelete,
 		GatewayCreate, GatewayRead, GatewayUpdate, GatewayDelete, GatewayTokenManage,
+		KeyManagerCreate, KeyManagerRead, KeyManagerUpdate, KeyManagerDelete,
+		OAuth2KeyCreate, OAuth2KeyRead, OAuth2KeyUpdate, OAuth2KeyDelete, OAuth2KeyTokenManage,
 		DataPlaneRead, DeploymentPipelineRead, DeploymentPipelineCreate, DeploymentPipelineUpdate, DeploymentPipelineDelete,
 		GitSecretRead,
 		LLMProviderTemplateCreate, LLMProviderTemplateRead, LLMProviderTemplateUpdate, LLMProviderTemplateDelete,

@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -24,7 +24,13 @@ import {
   useFeatureManagement,
   type FeatureManagementProviderProps,
 } from "./FeatureManagementProvider";
-import { useEnvironmentFeatures, useGatewayFeatures, usePipelineFeatures } from "./features";
+import {
+  useCredentialsFeatures,
+  useEnvironmentFeatures,
+  useGatewayFeatures,
+  useKeyManagerFeatures,
+  usePipelineFeatures,
+} from "./features";
 import { useFeatureFlag, useResourceAccess } from "./hooks";
 
 const withProvider = (props: Omit<FeatureManagementProviderProps, "children">) =>
@@ -105,6 +111,66 @@ describe("FeatureManagementProvider", () => {
       wrapper: withProvider({ featureAccess: { gateway_write: false } }),
     });
     expect(result.current).toEqual({ canView: true, canWrite: false, canManageTokens: true });
+  });
+
+  it("gates each key manager action on its own permission", () => {
+    const { result } = renderHook(() => useKeyManagerFeatures(), {
+      wrapper: withProvider({ featureAccess: { key_manager_create: false } }),
+    });
+    expect(result.current).toEqual({
+      canView: true,
+      canCreate: false,
+      canUpdate: true,
+      canDelete: true,
+    });
+  });
+
+  it("denies every key manager action without read", () => {
+    const { result } = renderHook(() => useKeyManagerFeatures(), {
+      wrapper: withProvider({ featureAccess: { key_manager_read: false } }),
+    });
+    expect(result.current).toEqual({
+      canView: false,
+      canCreate: false,
+      canUpdate: false,
+      canDelete: false,
+    });
+  });
+
+  // [access overrides, [view, create, update, delete, token]]
+  it.each([
+    [{}, [true, true, true, true, true]],
+    [{ oauth2_key_read: false }, [false, false, false, false, false]],
+    [{ key_manager_read: false }, [true, false, false, true, true]],
+    [{ oauth2_key_create: false, oauth2_key_delete: false }, [true, false, true, false, true]],
+    [{ oauth2_key_update: false }, [true, true, false, true, true]],
+    [{ oauth2_key_token_manage: false }, [true, true, true, true, false]],
+  ])("gates OAuth2 keys with access %j", (featureAccess, [view, create, update, remove, token]) => {
+    const { result } = renderHook(() => useCredentialsFeatures(), {
+      wrapper: withProvider({ featureAccess }),
+    });
+    expect(result.current).toEqual({
+      canView: true,
+      canViewOAuth2Keys: view,
+      canCreateOAuth2Keys: create,
+      canUpdateOAuth2Keys: update,
+      canDeleteOAuth2Keys: remove,
+      canGetOAuth2KeyTokens: token,
+      canViewAPIKeys: true,
+    });
+  });
+
+  // The page shows while any tab does. [access overrides, [page, API keys]]
+  it.each([
+    [{}, [true, true]],
+    [{ llm_provider_api_key_manage: false }, [true, false]],
+    [{ oauth2_key_read: false }, [true, true]],
+    [{ oauth2_key_read: false, llm_provider_api_key_manage: false }, [false, false]],
+  ])("gates the Credentials page and LLM service providers' API keys with access %j", (featureAccess, [page, apiKeys]) => {
+    const { result } = renderHook(() => useCredentialsFeatures(), {
+      wrapper: withProvider({ featureAccess }),
+    });
+    expect(result.current).toMatchObject({ canView: page, canViewAPIKeys: apiKeys });
   });
 
   it("reads a resource's access pair", () => {

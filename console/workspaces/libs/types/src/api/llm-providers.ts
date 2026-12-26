@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,7 +16,12 @@
  * under the License.
  */
 
-import type { EnvironmentVariable, OrgPathParams, OrgProjPathParams } from "./common";
+import type {
+  APIKeyInfo,
+  EnvironmentVariable,
+  OrgPathParams,
+  OrgProjPathParams,
+} from "./common";
 
 // -----------------------------------------------------------------------------
 // ExtractionIdentifier — used for token/model extraction in templates
@@ -554,6 +559,24 @@ export type CreateLLMProviderAPIKeyPathParams = LLMProviderPathParams;
 export type RotateLLMProviderAPIKeyPathParams = LLMProviderAPIKeyPathParams;
 export type RevokeLLMProviderAPIKeyPathParams = LLMProviderAPIKeyPathParams;
 export type ListLLMProviderAPIKeysPathParams = LLMProviderPathParams;
+
+/** One LLM provider's masked API keys. */
+export interface LLMProviderAPIKeys {
+  providerId: string;
+  providerName: string;
+  keys: APIKeyInfo[];
+}
+
+/** `GET /orgs/{orgName}/llm-provider-api-keys`: a page of the providers that take API keys. */
+export interface ListOrgLLMProviderAPIKeysResponse {
+  providers: LLMProviderAPIKeys[];
+  /** Every LLM provider of the organization that takes API keys. */
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export type ListOrgLLMProviderAPIKeysPathParams = OrgPathParams;
 
 // -----------------------------------------------------------------------------
 // LLM API keys (proxy)

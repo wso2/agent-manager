@@ -32,6 +32,7 @@ import (
 // LLMProviderAPIKeyController handles API key operations for LLM providers
 type LLMProviderAPIKeyController interface {
 	ListAPIKeys(w http.ResponseWriter, r *http.Request)
+	ListOrgAPIKeys(w http.ResponseWriter, r *http.Request)
 	CreateAPIKey(w http.ResponseWriter, r *http.Request)
 	RevokeAPIKey(w http.ResponseWriter, r *http.Request)
 	RotateAPIKey(w http.ResponseWriter, r *http.Request)
@@ -74,6 +75,27 @@ func (c *llmProviderAPIKeyController) ListAPIKeys(w http.ResponseWriter, r *http
 		}
 	}
 
+	utils.WriteSuccessResponse(w, http.StatusOK, response)
+}
+
+// ListOrgAPIKeys handles GET /api/v1/orgs/{ouID}/llm-provider-api-keys: the API keys of every LLM
+// provider in the organization that takes them.
+func (c *llmProviderAPIKeyController) ListOrgAPIKeys(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	ouID := middleware.OUIDFromRequest(r)
+	// The same paging as the LLM provider list: 20 by default, at most 100.
+	limit := getIntQueryParam(r, "limit", 20)
+	if limit <= 0 {
+		limit = 20
+	}
+	limit = min(limit, 100)
+	offset := max(getIntQueryParam(r, "offset", 0), 0)
+	response, err := c.apiKeyService.ListOrgAPIKeys(ctx, ouID, limit, offset)
+	if err != nil {
+		logger.GetLogger(ctx).Error("ListOrgLLMProviderAPIKeys: failed to list API keys", "ouID", ouID, "error", err)
+		utils.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to list API keys")
+		return
+	}
 	utils.WriteSuccessResponse(w, http.StatusOK, response)
 }
 

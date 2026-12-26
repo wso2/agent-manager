@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -70,6 +70,17 @@ export interface FeatureAccessConfig {
   gateway_write: boolean;
   /** Create and revoke self-hosted gateway registration tokens. */
   gateway_token_write: boolean;
+  /** Key managers have separate create, update and delete permissions, so no `_write`. */
+  key_manager_read: boolean;
+  key_manager_create: boolean;
+  key_manager_update: boolean;
+  key_manager_delete: boolean;
+  /** OAuth2 keys: separate create, update and delete permissions, and one to get tokens. */
+  oauth2_key_read: boolean;
+  oauth2_key_create: boolean;
+  oauth2_key_update: boolean;
+  oauth2_key_delete: boolean;
+  oauth2_key_token_manage: boolean;
   pipeline_read: boolean;
   pipeline_write: boolean;
   git_secret_read: boolean;

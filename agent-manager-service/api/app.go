@@ -74,6 +74,9 @@ func registerAPIRoutes(rr *middleware.RouteRegistrar, params *wiring.AppParams) 
 	registerIdentityRoutes(rr, params.IdentityController)
 	registerMCPProxyScopeRoutes(rr, params.MCPProxyScopeController)
 	registerAgentIdentityRoutes(rr, params.AgentIdentityController)
+	registerSettingsRoutes(rr, params.SettingsController)
+	registerKeyManagerRoutes(rr, params.KeyManagerController)
+	registerOAuth2KeyRoutes(rr, params.OAuth2KeyController)
 	registerTelemetryRoutes(rr)
 }
 

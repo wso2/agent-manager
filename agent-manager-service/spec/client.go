@@ -92,9 +92,13 @@ type APIClient struct {
 
 	IdentityUsersAPI *IdentityUsersAPIService
 
+	KeyManagersAPI *KeyManagersAPIService
+
 	LLMAPIKeysAPI *LLMAPIKeysAPIService
 
 	LLMDeploymentsAPI *LLMDeploymentsAPIService
+
+	LLMProviderAPIKeysAPI *LLMProviderAPIKeysAPIService
 
 	LLMProviderTemplatesAPI *LLMProviderTemplatesAPIService
 
@@ -110,6 +114,8 @@ type APIClient struct {
 
 	MonitorAlertingAPI *MonitorAlertingAPIService
 
+	OAuth2KeysAPI *OAuth2KeysAPIService
+
 	ProjectMCPProxiesAPI *ProjectMCPProxiesAPIService
 
 	ProjectMCPProxyAPIKeysAPI *ProjectMCPProxyAPIKeysAPIService
@@ -117,6 +123,8 @@ type APIClient struct {
 	ProjectMCPProxyEnvironmentsAPI *ProjectMCPProxyEnvironmentsAPIService
 
 	SelfHostedGatewaysAPI *SelfHostedGatewaysAPIService
+
+	SettingsAPI *SettingsAPIService
 
 	ShadowAgentDiscoveryAPI *ShadowAgentDiscoveryAPIService
 
@@ -161,8 +169,10 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.IdentityGroupsAPI = (*IdentityGroupsAPIService)(&c.common)
 	c.IdentityRolesAPI = (*IdentityRolesAPIService)(&c.common)
 	c.IdentityUsersAPI = (*IdentityUsersAPIService)(&c.common)
+	c.KeyManagersAPI = (*KeyManagersAPIService)(&c.common)
 	c.LLMAPIKeysAPI = (*LLMAPIKeysAPIService)(&c.common)
 	c.LLMDeploymentsAPI = (*LLMDeploymentsAPIService)(&c.common)
+	c.LLMProviderAPIKeysAPI = (*LLMProviderAPIKeysAPIService)(&c.common)
 	c.LLMProviderTemplatesAPI = (*LLMProviderTemplatesAPIService)(&c.common)
 	c.LLMProvidersAPI = (*LLMProvidersAPIService)(&c.common)
 	c.LLMProxiesAPI = (*LLMProxiesAPIService)(&c.common)
@@ -170,10 +180,12 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.MCPProxiesAPI = (*MCPProxiesAPIService)(&c.common)
 	c.MCPProxyScopesAPI = (*MCPProxyScopesAPIService)(&c.common)
 	c.MonitorAlertingAPI = (*MonitorAlertingAPIService)(&c.common)
+	c.OAuth2KeysAPI = (*OAuth2KeysAPIService)(&c.common)
 	c.ProjectMCPProxiesAPI = (*ProjectMCPProxiesAPIService)(&c.common)
 	c.ProjectMCPProxyAPIKeysAPI = (*ProjectMCPProxyAPIKeysAPIService)(&c.common)
 	c.ProjectMCPProxyEnvironmentsAPI = (*ProjectMCPProxyEnvironmentsAPIService)(&c.common)
 	c.SelfHostedGatewaysAPI = (*SelfHostedGatewaysAPIService)(&c.common)
+	c.SettingsAPI = (*SettingsAPIService)(&c.common)
 	c.ShadowAgentDiscoveryAPI = (*ShadowAgentDiscoveryAPIService)(&c.common)
 	c.TelemetryAPI = (*TelemetryAPIService)(&c.common)
 

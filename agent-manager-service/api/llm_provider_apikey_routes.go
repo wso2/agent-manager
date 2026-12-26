@@ -26,6 +26,8 @@ import (
 // RegisterLLMProviderAPIKeyRoutes registers API key routes for LLM providers
 func RegisterLLMProviderAPIKeyRoutes(rr *middleware.RouteRegistrar, ctrl controllers.LLMProviderAPIKeyController) {
 	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/llm-providers/{id}/api-keys", rbac.LLMProviderAPIKeyManage, ctrl.ListAPIKeys)
+	// Every provider's keys in one request, for the Credentials page.
+	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/llm-provider-api-keys", rbac.LLMProviderAPIKeyManage, ctrl.ListOrgAPIKeys)
 	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/llm-providers/{id}/api-keys", rbac.LLMProviderAPIKeyManage,
 		growthanalytics.Track("amp.connections.llm-provider-api-key", actionDims("issued-provider-api-key"), ctrl.CreateAPIKey))
 	rr.HandleFuncWithValidationAndAuthz("DELETE /orgs/{orgName}/llm-providers/{id}/api-keys/{keyName}", rbac.LLMProviderAPIKeyManage,

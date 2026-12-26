@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -48,6 +48,8 @@ import {
   LazyAddLLMProvidersOrg,
   LazyViewMCPServerComponent,
   LazyGatewaysOrg,
+  LazyKeyManagersOrg,
+  LazyCredentialsOrg,
   LazyShadowAgentDiscoveryOrg,
   LazyThunderInstancesOrg,
   LazySettingsOrg,
@@ -92,9 +94,11 @@ import {
   type ExternalPageModule,
 } from "@agent-management-platform/views";
 import {
+  useCredentialsFeatures,
   useEnvironmentFeatures,
   useFeatureFlag,
   useGatewayFeatures,
+  useKeyManagerFeatures,
   usePipelineFeatures,
 } from "@agent-management-platform/feature-management";
 import {
@@ -263,6 +267,8 @@ export function RootRouter() {
   const agentIdEnabled = useFeatureFlag("enableAgentIdentity");
   const { canView: canViewEnvironments } = useEnvironmentFeatures();
   const { canView: canViewGateways } = useGatewayFeatures();
+  const { canView: canViewKeyManagers } = useKeyManagerFeatures();
+  const { canView: canViewCredentials } = useCredentialsFeatures();
   // Off, the Shadow Agent Discovery and agent registry routes do not exist, so a
   // direct link renders the not-found page.
   const shadowAgentsEnabled = useShadowAgentsEnabled();
@@ -361,6 +367,26 @@ export function RootRouter() {
               <Route
                 path={relativeRouteMap.children.org.children.gateways.path + "/*"}
                 element={<LazyGatewaysOrg />}
+              />
+            )}
+            {canViewKeyManagers && (
+              <Route
+                path={relativeRouteMap.children.org.children.keyManagers.path + "/*"}
+                element={
+                  <Suspense fallback={<LoadingFallback />}>
+                    <LazyKeyManagersOrg />
+                  </Suspense>
+                }
+              />
+            )}
+            {canViewCredentials && (
+              <Route
+                path={relativeRouteMap.children.org.children.credentials.path + "/*"}
+                element={
+                  <Suspense fallback={<LoadingFallback />}>
+                    <LazyCredentialsOrg />
+                  </Suspense>
+                }
               />
             )}
             <Route

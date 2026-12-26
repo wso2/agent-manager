@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -41,6 +41,8 @@ const llmProxy = resource('llm-proxy');
 const mcpServer = resource('mcp-server');
 const evaluator = resource('evaluator');
 const monitor = resource('monitor');
+const keyManager = resource('key-manager');
+const oauth2Key = resource('oauth2-key');
 const members = ['amp:org:invite-member', 'amp:org:remove-member'];
 const roleScopes = ['amp:role:read', ...crud('role')];
 const groupScopes = ['amp:group:read', ...crud('group')];
@@ -62,6 +64,15 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   gateway_read: gateway.read,
   gateway_write: gateway.write,
   gateway_token_write: { anyOf: ['amp:gateway:token-manage'] },
+  key_manager_read: keyManager.read,
+  key_manager_create: { anyOf: ['amp:key-manager:create'] },
+  key_manager_update: { anyOf: ['amp:key-manager:update'] },
+  key_manager_delete: { anyOf: ['amp:key-manager:delete'] },
+  oauth2_key_read: oauth2Key.read,
+  oauth2_key_create: { anyOf: ['amp:oauth2-key:create'] },
+  oauth2_key_update: { anyOf: ['amp:oauth2-key:update'] },
+  oauth2_key_delete: { anyOf: ['amp:oauth2-key:delete'] },
+  oauth2_key_token_manage: { anyOf: ['amp:oauth2-key:token-manage'] },
   pipeline_read: pipeline.read,
   pipeline_write: pipeline.write,
   git_secret_read: { anyOf: ['amp:git-secret:read'] },

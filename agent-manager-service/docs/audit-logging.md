@@ -141,7 +141,7 @@ On top of that, anything a caller attaches by hand passes an **allow-list keyed 
 
 Where a secret must be referenced, `audit.SecretRef` stores a SHA-256 prefix plus the last four characters — enough to correlate "the key that was rotated" with "the key later used", never enough to use.
 
-**URLs are reduced to scheme, host and path.** A URL is the one declared value that can hold a credential in its own syntax — RFC 3986 userinfo (`https://user:pass@idp.example/jwks`) or a token in the query. A detail declared `KindURL` has its userinfo, query and fragment removed before the record is written, and a `[redacted-components]` marker says something was there. This is enforced at redaction, not at the emit site, so it cannot be forgotten by the next caller; a test fails if a URL-valued detail is declared as anything else.
+**URLs are reduced to scheme, host and path.** A URL is the one declared value that can hold a credential in its own syntax — RFC 3986 userinfo (`https://user:pass@idp.example/jwks`) or a token in the query. A detail declared `KindURL` has its userinfo, query and fragment removed before the record is written, and a `[redacted-components]` marker says something was there. This is enforced at redaction, not at the emit site, so it cannot be forgotten by the next caller; a test fails if a URL-valued detail is declared as anything else. A list of URIs declared `KindURIList`, such as an access token request's resource indicators, has each entry reduced the same way; a URI with no host, such as a URN, keeps its scheme and opaque part and loses its query and fragment.
 
 **The free-form attribute summary never records attribute values.** The user-creation API takes a free-form attribute map that is known to carry passwords. For `user:create`, `username` is copied explicitly into `details.username` and used as the resource id and name; the rest of the attribute map is represented only by its key names (`attributeKeys`), a count (`attributeCount`), and a flag when a key looks credential-shaped (`containsSensitiveKey`) — see `audit.AttributeKeySummary`.
 
@@ -318,6 +318,9 @@ The operations below emit a record describing what actually changed, not just th
 |---|---|---|
 | API keys | `api-key:create` / `:rotate` / `:revoke` (agent, LLM provider, LLM proxy); `api-key:create` / `:revoke` for the per-environment keys Agent Manager issues an agent's MCP config itself | Fail-closed |
 | API keys | `api-key:issue-test` (console Try-It) | Fail-open |
+| Key managers | `key-manager:create` / `:update` / `:delete` (stores or removes the client registration credential) | Fail-closed |
+| OAuth2 keys | `oauth2-key:create` / `:update` / `:delete` / `:generate-token` (registers, changes or deletes a client at a key manager, or issues an access token with one) | Fail-closed |
+| OAuth2 keys | `oauth2-key:rotate-registration-token` (a read, update, delete or token request on a key made its key manager rotate its stored registration token, or drop one it rejected; recorded alongside that call) | Fail-open |
 | Git secrets | `git-secret:create` / `:delete` | Fail-closed |
 | Gateway tokens | `gateway-token:rotate` / `:revoke` | Fail-closed |
 | Agent tokens | `agent-token:mint`, `agent-token:regenerate-tracing` | Fail-closed |
@@ -414,6 +417,9 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `git-secret:delete` | credential | 4 critical | — |
 | `group:add-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
 | `group:remove-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
+| `key-manager:create` | credential | 4 critical | `authMethod`, `displayName`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `keyManagerHandle`, `provisioningClientId`, `provisioningUsername`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
+| `key-manager:delete` | credential | 4 critical | `authMethod`, `displayName`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `keyManagerHandle`, `provisioningClientId`, `provisioningUsername`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
+| `key-manager:update` | credential | 4 critical | `authMethod`, `displayName`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `keyManagerHandle`, `provisioningClientId`, `provisioningUsername`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
 | `monitor-score:publish` | config | 1 info | `monitorId`, `runId`, `scoreCount` |
 | `monitor:create` | config | 1 info | `agentName`, `evaluators`, `monitorName`, `monitorType` |
 | `monitor:delete` | config | 2 notice | `agentName`, `evaluators`, `monitorName`, `monitorType` |
@@ -422,6 +428,11 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `monitor:start` | config | 2 notice | `agentName`, `evaluators`, `monitorName`, `monitorType` |
 | `monitor:stop` | config | 2 notice | `agentName`, `evaluators`, `monitorName`, `monitorType` |
 | `monitor:update` | config | 1 info | `agentName`, `evaluators`, `monitorName`, `monitorType` |
+| `oauth2-key:create` | credential | 4 critical | `consumerKey`, `displayName`, `keyHandle`, `keyManagerHandle`, `rollback` (`deleted`, `failed` or `skipped`, when the registered client could not be saved) |
+| `oauth2-key:delete` | credential | 4 critical | `clientKept`, `consumerKey`, `deletion`, `displayName`, `keyHandle`, `keyManagerHandle` |
+| `oauth2-key:generate-token` | credential | 4 critical | `consumerKey`, `displayName`, `keyHandle`, `keyManagerHandle`, `resources` (each URI without userinfo, query or fragment), `scopes` |
+| `oauth2-key:rotate-registration-token` | credential | 4 critical | `change` (`rotated` or `cleared`), `consumerKey`, `displayName`, `keyHandle`, `keyManagerHandle` |
+| `oauth2-key:update` | credential | 4 critical | `appliedDisplayName` (the saved name, on success), `consumerKey`, `displayName`, `keyHandle`, `keyManagerHandle` |
 | `project:create` | config | 2 notice | `projectName` |
 | `project:delete` | config | 3 warning | `projectName` |
 | `project:read` | read | 1 info | — |

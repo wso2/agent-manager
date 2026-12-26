@@ -29,6 +29,21 @@ const (
 	ActionAPIKeyRotate    Action = "api-key:rotate"
 	ActionAPIKeyRevoke    Action = "api-key:revoke"
 	ActionAPIKeyIssueTest Action = "api-key:issue-test"
+
+	// Key managers: the OAuth2 authorization servers where the platform registers clients, and the
+	// credential it presents to do so.
+	ActionKeyManagerCreate Action = "key-manager:create"
+	ActionKeyManagerUpdate Action = "key-manager:update"
+	ActionKeyManagerDelete Action = "key-manager:delete"
+
+	// OAuth2 keys: OAuth2 clients on a key manager, and the access tokens issued with them.
+	ActionOAuth2KeyCreate        Action = "oauth2-key:create"
+	ActionOAuth2KeyUpdate        Action = "oauth2-key:update"
+	ActionOAuth2KeyDelete        Action = "oauth2-key:delete"
+	ActionOAuth2KeyGenerateToken Action = "oauth2-key:generate-token"
+	// ActionOAuth2KeyRotateRegistrationToken records that a call on a key's client (a read, an update, a
+	// delete or a token request) rotated or dropped its stored RFC 7592 registration token.
+	ActionOAuth2KeyRotateRegistrationToken Action = "oauth2-key:rotate-registration-token"
 	// ActionAPIKeySync is a data-plane gateway pulling the key material it is
 	// entitled to. Recorded because a compromised gateway credential harvesting
 	// keys looks exactly like a legitimate sync until you can see who pulled
@@ -210,6 +225,8 @@ const (
 // against one emit site matches every other.
 const (
 	ResourceAPIKey            = "api-key"
+	ResourceKeyManager        = "key-manager"
+	ResourceOAuth2Key         = "oauth2-key"
 	ResourceGitSecret         = "git-secret"
 	ResourceGateway           = "gateway"
 	ResourceGatewayToken      = "gateway-token"
@@ -234,6 +251,76 @@ const (
 //nolint:gochecknoinits // The registry is package state; declaring each action's
 func init() {
 	// Credential lifecycle. All critical: these grant or withdraw access.
+	// A key manager decides where the platform registers OAuth2 clients and with which credential.
+	// secretChanged says whether a new provisioning credential was stored, never its value.
+	keyManagerFields := map[string]FieldKind{
+		"keyManagerHandle":     KindIdentifier,
+		"displayName":          KindName,
+		"type":                 KindEnum,
+		"authMethod":           KindEnum,
+		"tokenEndpoint":        KindURL,
+		"registrationEndpoint": KindURL,
+		"secretChanged":        KindFlag,
+		// The identity the platform acts as at the identity server, for client credentials or basic
+		// authentication. Neither is a secret, and a change of either needs the secret again.
+		"provisioningClientId": KindIdentifier,
+		"provisioningUsername": KindIdentifier,
+		// The trust inputs: jwksUri says where the signing keys are fetched from, jwksSkipTlsVerify
+		// whether that fetch validates the certificate.
+		"issuer":            KindName,
+		"jwksUri":           KindURL,
+		"jwksSkipTlsVerify": KindFlag,
+	}
+	registerCredential(ActionKeyManagerCreate, keyManagerFields)
+	registerCredential(ActionKeyManagerUpdate, keyManagerFields)
+	registerCredential(ActionKeyManagerDelete, keyManagerFields)
+
+	// An OAuth2 key is a client registered at a key manager; its secret and tokens are never recorded.
+	registerCredential(ActionOAuth2KeyCreate, map[string]FieldKind{
+		"keyHandle":        KindIdentifier,
+		"displayName":      KindName,
+		"keyManagerHandle": KindIdentifier,
+		"consumerKey":      KindIdentifier,
+		// On the outcome record of a client registered but not saved: deleted (removed at the key
+		// manager again), failed (left there, orphaned) or skipped (another key's client, kept).
+		"rollback": KindEnum,
+	})
+	registerCredential(ActionOAuth2KeyUpdate, map[string]FieldKind{
+		"keyHandle":        KindIdentifier,
+		"displayName":      KindName,
+		"keyManagerHandle": KindIdentifier,
+		"consumerKey":      KindIdentifier,
+		// The name the update saved, on its successful outcome only; displayName is the name before.
+		"appliedDisplayName": KindName,
+	})
+	registerCredential(ActionOAuth2KeyDelete, map[string]FieldKind{
+		"keyHandle":        KindIdentifier,
+		"displayName":      KindName,
+		"keyManagerHandle": KindIdentifier,
+		"consumerKey":      KindIdentifier,
+		// Only the platform's record was deleted; the client stays at the key manager.
+		"clientKept": KindFlag,
+		// On the outcome record, what happened to the client: confirmed (the key manager deleted it,
+		// or answered that it is gone), detached (the record alone was removed, on purpose), pending
+		// (the key manager accepted the delete for later) or unconfirmed (not known; the key is kept).
+		"deletion": KindIdentifier,
+	})
+	registerCredential(ActionOAuth2KeyGenerateToken, map[string]FieldKind{
+		"keyHandle":        KindIdentifier,
+		"displayName":      KindName,
+		"keyManagerHandle": KindIdentifier,
+		"consumerKey":      KindIdentifier,
+		"scopes":           KindNameList,
+		"resources":        KindURIList,
+	})
+	registerCredential(ActionOAuth2KeyRotateRegistrationToken, map[string]FieldKind{
+		"keyHandle":        KindIdentifier,
+		"displayName":      KindName,
+		"keyManagerHandle": KindIdentifier,
+		"consumerKey":      KindIdentifier,
+		"change":           KindEnum,
+	})
+
 	registerCredential(ActionAPIKeyCreate, map[string]FieldKind{
 		"ownerType":        KindEnum,
 		"ownerName":        KindName,

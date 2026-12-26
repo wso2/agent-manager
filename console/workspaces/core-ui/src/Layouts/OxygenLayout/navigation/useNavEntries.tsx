@@ -50,6 +50,8 @@ import {
   RadioTower,
   ScanSearch,
   Library,
+  KeyRound,
+  UserRoundCog,
 } from "@wso2/oxygen-ui-icons-react";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import {
@@ -58,10 +60,12 @@ import {
   useShadowAgentsEnabled,
 } from "@agent-management-platform/api-client";
 import {
+  useCredentialsFeatures,
   useEnvironmentFeatures,
   useFeatureFlag,
   useFeatureManagement,
   useGatewayFeatures,
+  useKeyManagerFeatures,
   usePipelineFeatures,
 } from "@agent-management-platform/feature-management";
 import { thunderInstancesMetadata } from "@agent-management-platform/env-thunders/metadata";
@@ -128,6 +132,8 @@ function useBuildNavEntries(): NavEntry[] {
   const { canView: canViewEnvironments } = useEnvironmentFeatures();
   const { canView: canViewGateways } = useGatewayFeatures();
   const { canView: canViewPipelines } = usePipelineFeatures();
+  const { canView: canViewKeyManagers } = useKeyManagerFeatures();
+  const { canView: canViewCredentials } = useCredentialsFeatures();
   const { hasAccess } = useFeatureManagement();
   // Events isn't a feature-management resource; it follows the token's scopes.
   const { enforced, scopes } = useTokenScopes();
@@ -368,6 +374,21 @@ function useBuildNavEntries(): NavEntry[] {
         section: "infrastructure",
         routes: when(canViewPipelines, "org", route(org.children.deploymentPipelines.path)),
       },
+      {
+        id: "key-managers",
+        label: "Key managers",
+        icon: <UserRoundCog size={20} />,
+        section: "infrastructure",
+        routes: when(canViewKeyManagers, "org", route(org.children.keyManagers.path)),
+      },
+      {
+        // The organization's credentials; an agent's own are its "credentials" entry above.
+        id: "org-credentials",
+        label: "Credentials",
+        icon: <KeyRound size={20} />,
+        section: "infrastructure",
+        routes: when(canViewCredentials, "org", route(org.children.credentials.path)),
+      },
       ...(["groups", "roles"] as const).map((key): NavEntry => {
         const ChildIcon = thunderInstancesMetadata.children[key].icon;
         return {
@@ -419,8 +440,10 @@ function useBuildNavEntries(): NavEntry[] {
     canSeeResources,
     canSeeSettings,
     canSeeShadowAgents,
+    canViewCredentials,
     canViewEnvironments,
     canViewGateways,
+    canViewKeyManagers,
     canViewPipelines,
     eventsEnabled,
     externalNavItems,

@@ -18,7 +18,7 @@
 
 import { beforeEach, expect, it, vi } from "vitest";
 import { httpGET } from "../utils";
-import { listLLMDeployments } from "./llm-providers";
+import { listLLMDeployments, listOrgLLMProviderAPIKeys } from "./llm-providers";
 
 vi.mock("../utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../utils")>()),
@@ -83,4 +83,22 @@ it("preserves non-404 deployment history errors", async () => {
 
   await expect(listLLMDeployments({ orgName: "acme", providerId: "provider" })).rejects.toBe(denied);
   expect(httpGET).toHaveBeenCalledTimes(1);
+});
+
+it("lists every LLM provider's API keys in one request", async () => {
+  const body = { providers: [{ providerId: "u1", providerName: "OpenAI", keys: [] }] };
+  vi.mocked(httpGET).mockResolvedValueOnce(Response.json(body));
+  await expect(
+    listOrgLLMProviderAPIKeys({ orgName: "acme" }, undefined, async () => "jwt"),
+  ).resolves.toEqual(body);
+  expect(httpGET).toHaveBeenCalledWith("/api/v1/orgs/acme/llm-provider-api-keys", {
+    token: "jwt",
+  });
+
+  vi.mocked(httpGET).mockResolvedValueOnce(Response.json(body));
+  await listOrgLLMProviderAPIKeys({ orgName: "acme" }, { limit: 5, offset: 10 }, async () => "jwt");
+  expect(httpGET).toHaveBeenLastCalledWith("/api/v1/orgs/acme/llm-provider-api-keys", {
+    token: "jwt",
+    searchParams: { limit: "5", offset: "10" },
+  });
 });
