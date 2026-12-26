@@ -60,6 +60,10 @@ type LLMProxyConfig struct {
 	Policies     []LLMPolicy     `json:"policies,omitempty"`
 	Security     *SecurityConfig `json:"security,omitempty"`
 
+	// MonitorIngress is internal provisioning metadata, persisted with the proxy
+	// before its monitor mapping exists. Older proxies use the mapping as a fallback.
+	MonitorIngress bool `json:"monitorIngress,omitempty"`
+
 	// AuthRolloutPendingGateways names gateways for which no deployment of the config
 	// above was recorded. A gateway that is merely unreachable is not one of them:
 	// DeployLLMProxy persists the deployment and publishes a durable event, which the

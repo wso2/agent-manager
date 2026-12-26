@@ -89,6 +89,8 @@ type ProvisionProxyParams struct {
 	// SkipKVSecret skips storing the proxy API key in the secret store.
 	// Set by callers (e.g. monitors) that manage their own composite secret.
 	SkipKVSecret bool
+	// MonitorIngress uses the evaluation job's fixed API-Key header.
+	MonitorIngress bool
 }
 
 // ProvisionedProxy is returned from a successful ProvisionProxy call.
@@ -157,6 +159,17 @@ func (p *LLMProxyProvisioner) SecretClient() secretmanagersvc.SecretManagementCl
 	return p.secretClient
 }
 
+// proxyIngressForConsumer preserves the provider's auth requirement while using
+// the evaluation client's fixed header for monitor proxies.
+func proxyIngressForConsumer(provider *models.LLMProvider, monitor bool) *models.SecurityConfig {
+	security := newProxyIngressSecurity(provider)
+	if monitor {
+		security.APIKey.Key = models.DefaultLLMProxyAPIKeyHeader
+		security.APIKey.In = "header"
+	}
+	return security
+}
+
 // ProvisionProxy runs the full proxy provisioning sequence:
 //  1. Resolve provider
 //  2. Build proxy config + upstream auth (if provider is secured)
@@ -179,12 +192,13 @@ func (p *LLMProxyProvisioner) ProvisionProxy(ctx context.Context, params Provisi
 		Description: params.Description,
 		ProjectUUID: params.ProjectUUID,
 		Configuration: models.LLMProxyConfig{
-			Name:     params.ProxyName,
-			Version:  models.DefaultProxyVersion,
-			Context:  &contextPath,
-			Provider: provider.UUID.String(),
-			Policies: params.Policies,
-			Security: newProxyIngressSecurity(provider),
+			Name:           params.ProxyName,
+			Version:        models.DefaultProxyVersion,
+			Context:        &contextPath,
+			Provider:       provider.UUID.String(),
+			Policies:       params.Policies,
+			Security:       proxyIngressForConsumer(provider, params.MonitorIngress),
+			MonitorIngress: params.MonitorIngress,
 		},
 	}
 
