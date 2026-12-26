@@ -179,6 +179,24 @@ func TestDetermineDeploymentStatusWithRuntimeReadiness(t *testing.T) {
 	})
 }
 
+func TestDetermineDeploymentStatusFromNotReadyReason(t *testing.T) {
+	cases := map[string]string{
+		"ResourcesProgressing": DeploymentStatusInProgress,
+		"ResourcesUnknown":     DeploymentStatusInProgress,
+		"ResourcesDegraded":    DeploymentStatusFailed,
+		"ResourceApplyFailed":  DeploymentStatusFailed,
+		"RenderingFailed":      DeploymentStatusFailed,
+		"UnrecognizedReason":   DeploymentStatusFailed,
+	}
+	for reason, want := range cases {
+		t.Run(reason, func(t *testing.T) {
+			binding := readyBinding()
+			binding.Status.Conditions = &[]gen.Condition{{Type: "Ready", Status: "False", Reason: reason}}
+			assert.Equal(t, want, determineDeploymentStatus(binding, runtimeReplicaState{}))
+		})
+	}
+}
+
 // A resource reporting itself not ready, with nothing serving, must report failed rather
 // than sitting at in-progress forever. Reproduces the observed case: an ExternalSecret that
 // will not sync leaves the container in CreateContainerConfigError ("secret ... not found")
