@@ -1,0 +1,197 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P03
+title: Gateways and LLM service providers (incl. guardrails, rate limits, API keys)
+cases:
+  - id: "N.16"
+    title: Gateways list, view, edit
+    mode: UI
+    routes: [org.gateways, org.gateways.view, org.gateways.edit]
+    steps:
+      - Gateways - check the table (default gateway and one per added environment).
+      - View the default gateway - virtual host, environments.
+      - Edit Gateway - change Display Name, save, reload; change it back.
+    expect:
+      - Gateways listed with correct envs; edit persists (gateway.* event at the webhook).
+  - id: "N.16-sh"
+    title: Self-hosted gateway drawer, setup steps, registration tokens
+    mode: UI
+    needs: [feature.self_hosted_gateways]
+    routes: [org.gateways]
+    steps:
+      - "CLI (once) - enable the flag: helm upgrade the wso2-agent-manager release with --reuse-values --set FEATURE_FLAG_ENABLE_SELF_HOSTED_GATEWAYS value path from values.yaml (search the chart values for enableSelfHostedGateways), via kube.sh; wait for amp-api/amp-console rollout."
+      - Gateways, Add gateway drawer - walk the Docker and Kubernetes (Helm) setup steps.
+      - Registration tokens - New token, copy, Revoke; create tokens up to the active-token limit.
+    expect:
+      - Setup steps render with real values; token create/revoke work; limit is enforced with a clear message.
+  - id: "G.13"
+    title: Gateway token issuers (identity providers)
+    mode: UI+CLI
+    depends: ["N.16"]
+    routes: [org.gateways.view]
+    steps:
+      - Default gateway, Token Issuers - add one - environment default, name "<pfx>-idp", "Discover from URL" with <urls.idp>/.well-known/openid-configuration, Fetch.
+      - If the dialog offers a script command instead of saving (non-managed mode), copy it and run it through run.sh (release - toolbox).
+      - Check it is listed; remove it.
+    expect:
+      - Discovery fills issuer + JWKS URI; issuer added (directly or via the script) and removed cleanly.
+  - id: "8.1"
+    title: Register and deploy an OpenAI LLM provider
+    mode: UI
+    needs: [llm.openai_key]
+    routes: [org.llmProviders, org.llmProviders.add, org.llmProviders.view]
+    steps:
+      - LLM Service Providers, Add LLM Service Provider - template OpenAI, Name "<pfx>-openai", Version, Context path (optional) "/<pfx>-openai", Endpoint URL default, API key = llm.openai_key.
+      - Deploy it to every gateway/environment (Deployment tab).
+      - "CLI - call it once through the gateway with the cURL snippet the console shows (use the API key from its API Keys tab)."
+    expect:
+      - Provider created and deployed in default, stg and prd; the cURL call returns a completion. R:llm_openai.
+  - id: "8.1-anthropic"
+    title: Register and deploy an Anthropic provider
+    mode: UI+CLI
+    needs: [llm.anthropic_key]
+    routes: [org.llmProviders.add]
+    steps:
+      - Add LLM Service Provider - template Anthropic, "<pfx>-anthropic", key llm.anthropic_key; deploy; run its cURL snippet as is.
+    expect:
+      - Deployed; snippet works unmodified. R:llm_anthropic.
+  - id: "8.1-azure"
+    title: Register and deploy an Azure OpenAI provider
+    mode: UI+CLI
+    needs: [llm.azure_openai.key]
+    routes: [org.llmProviders.add]
+    steps:
+      - Template Azure OpenAI with llm.azure_openai endpoint/key/deployment; deploy; run the snippet.
+    expect:
+      - Deployed; snippet works unmodified.
+  - id: "N.18-gemini"
+    title: Gemini provider
+    mode: UI+CLI
+    needs: [llm.gemini_key]
+    routes: [org.llmProviders.add]
+    steps:
+      - Template Gemini (use a tool-capable model); deploy; proxy one call with the snippet.
+    expect:
+      - Deploys and proxies the call.
+  - id: "N.18-mistral"
+    title: Mistral provider
+    mode: UI+CLI
+    needs: [llm.mistral_key]
+    routes: [org.llmProviders.add]
+    steps:
+      - Template Mistral; deploy; proxy one call.
+    expect:
+      - Deploys and proxies the call.
+  - id: "N.18-bedrock"
+    title: AWS Bedrock provider
+    mode: UI+CLI
+    needs: [llm.bedrock.access_key]
+    routes: [org.llmProviders.add]
+    steps:
+      - Template AWS Bedrock with llm.bedrock region/access key/secret; deploy; proxy one call.
+    expect:
+      - Deploys and proxies the call.
+  - id: "N.18-foundry"
+    title: Azure AI Foundry provider
+    mode: UI+CLI
+    needs: [llm.azure_foundry.key]
+    routes: [org.llmProviders.add]
+    steps:
+      - Template Azure AI Foundry with llm.azure_foundry values; deploy; proxy one call.
+    expect:
+      - Deploys and proxies the call.
+  - id: "N.17"
+    title: LLM provider tabs end to end
+    mode: UI+CLI
+    depends: ["8.1"]
+    routes: [org.llmProviders.view, org.llmProviders.view.edit]
+    steps:
+      - Overview - OpenAPI resources and preview render.
+      - Connection - endpoint, Authentication Header, credentials, resilience timeouts; change a timeout, save, reload.
+      - Security - method and Header Key shown.
+      - Rate Limiting - Provider Level, Request Counts quota 2 per minute; save; CLI - three quick calls, the third returns 429; then remove the limit.
+      - Guardrails - Add guardrail, PII masking; CLI - send a prompt containing an email address, check it is masked/blocked; add a URL guardrail and check a URL prompt is handled; remove both.
+      - Consumers - empty now ("No consumers yet"); revisit after bindings (P07).
+      - Deployment - undeploy from prd, then redeploy.
+      - Edit LLM Provider - name/description; save.
+      - Note that there is no Models tab (it is commented out in code) - not a failure.
+    expect:
+      - Each tab saves and its effect is enforced at the gateway (429, masking); llm_provider.* events arrive at the webhook.
+  - id: "8.4"
+    title: "Provider API keys: custom header, native header, rotate, revoke"
+    mode: UI+CLI
+    depends: ["8.1"]
+    routes: [org.llmProviders.view]
+    steps:
+      - API Keys tab - create a key; edit the API key header name (e.g. X-E2E-Key); CLI - call with the new header.
+      - CLI - call with the provider's native header (Authorization Bearer).
+      - Rotate the key; call with the new key, then with the old.
+      - Revoke; call again.
+    expect:
+      - New header honoured, native header honoured, rotated key works and old fails, revoked key rejected (401/403).
+  - id: "8.8"
+    title: Provider rename conflict
+    mode: UI
+    depends: ["8.1"]
+    routes: [org.llmProviders.view.edit]
+    steps:
+      - Create "<pfx>-openai-2" (OpenAI, same key), deploy it (R:llm_openai2, used later for switching).
+      - Rename <pfx>-openai-2 to <pfx>-openai.
+    expect:
+      - Clear name-conflict error; nothing renamed.
+  - id: "8.9"
+    title: Access Control - custom spec import and download from URL
+    mode: UI
+    depends: ["8.1"]
+    routes: [org.llmProviders.view]
+    steps:
+      - Access Control tab - paste a small OpenAPI spec (e.g. from <run-dir>/ref/samples/customer-support-agent/openapi.yaml); save; reload.
+      - Use "download spec from URL" with a raw GitHub URL of the same file; save; reload.
+    expect:
+      - The spec persists after reload both ways (this failed in the last release run - check carefully).
+  - id: "G.14"
+    title: Rate limiting variants - consumer level, per resource, cost; context path
+    mode: UI+CLI
+    depends: ["8.1"]
+    routes: [org.llmProviders.view]
+    steps:
+      - Rate Limiting - Consumer Level with Token Count and Cost (Budget USD) quotas; save; reload.
+      - Per-resource limits - set a limit on one resource and a Default Resource Limit; save; reload.
+      - CLI - exceed the per-resource limit and check 429; then clear all limits.
+    expect:
+      - All variants persist; per-resource limit enforced only on that resource.
+  - id: "8.12"
+    title: Same guardrail twice with different config
+    mode: UI+CLI
+    depends: ["8.1"]
+    routes: [org.llmProviders.view]
+    steps:
+      - Guardrails - add PII masking twice with different entity settings; save; reload.
+      - CLI - call through the gateway with content that triggers both.
+    expect:
+      - Both instances kept and both applied.
+  - id: "8.13"
+    title: Guardrails that call an external service
+    mode: UI+CLI
+    needs: ["guardrails.azure_content_safety.key|guardrails.bedrock_guardrail.access_key"]
+    depends: ["8.1"]
+    routes: [org.llmProviders.view]
+    steps:
+      - Guardrails - open the picker; for each external guardrail with credentials in inputs.guardrails, read its config hint; if it needs gateway Helm values, set them with helm upgrade --reuse-values via kube.sh and wait for the gateway rollout.
+      - Add the guardrail; CLI - send a prompt it should block.
+    expect:
+      - The guardrail blocks the prompt with a clear guardrail error.

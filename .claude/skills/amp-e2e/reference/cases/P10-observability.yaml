@@ -1,0 +1,190 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P10
+title: Traces, logs, metrics, instrumentation
+cases:
+  - id: "10.0-traffic"
+    title: Generate varied traffic for the observability and eval cases
+    mode: UI+CLI
+    depends: ["8.2", "9.3"]
+    routes: [org.projects.agents.environment.tryOut]
+    steps:
+      - IT Helpdesk agent - Try it - 6 conversations (2-3 turns each) including one with a tool call that fails (ask about a non-existent ticket), one in Sinhala and one in Japanese (for 10.21), and one with a conversation id from a client.
+      - "CLI - 10 more requests via the invoke URL with the API key; include 2 malformed requests (failed requests for 10.16)."
+    expect:
+      - All requests answered (except the deliberately malformed ones).
+  - id: "10.1"
+    title: Server-side trace filters
+    mode: UI
+    depends: ["10.0-traffic"]
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - Traces - Advanced Filters - Model used, Tool called, "Only traces where a tool call failed", MCP server, Performance (execution duration and token ranges), Conversation ID; apply each alone, then combine two.
+      - Status toggle (Errors / Success).
+    expect:
+      - Each filter returns only matching traces; a combination is the intersection.
+  - id: "G.23"
+    title: Traces - go to trace ID, columns, scores tab, no-conversation filter, export
+    mode: UI
+    depends: ["10.0-traffic"]
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - Go to trace ID - paste a known trace id; it opens; try a bogus id.
+      - Columns menu - hide/show columns; reload.
+      - The filter "Only traces without a conversation ID".
+      - Export (download lands in ~/Downloads - check the file).
+      - Open a trace - Scores tab (after P11 monitors ran it shows scores; revisit in P11).
+    expect:
+      - Each control works; export file contains the listed traces.
+  - id: "10.2"
+    title: Trace list infinite scroll
+    mode: UI
+    depends: ["10.0-traffic"]
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - Scroll to the end (Load more) in both sort orders; note trace ids.
+    expect:
+      - No gaps or duplicates.
+  - id: "10.3"
+    title: Trace and span details, token totals
+    mode: UI
+    depends: ["10.0-traffic"]
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - Open a multi-LLM-call trace; span tabs Overview, Tools, Attributes (search attributes), Status.
+    expect:
+      - Trace token total equals the sum of its leaf LLM spans.
+  - id: "N.20"
+    title: Conversation view, attribute panels, time range
+    mode: UI
+    depends: ["10.0-traffic"]
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - Click a conversation id to filter; open the conversation; Input/Output Messages panels; custom time range.
+    expect:
+      - Correct grouping and content.
+  - id: "10.21"
+    title: UTF-8 content in traces
+    mode: UI
+    depends: ["10.0-traffic"]
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - Open the Sinhala and Japanese traces. R:trace_si, R:trace_ja = their trace ids (used by 10.11-utf8).
+    expect:
+      - Text renders correctly (no mojibake).
+  - id: "N.21"
+    title: Runtime logs
+    mode: UI
+    depends: ["5.1"]
+    routes: [org.projects.agents.environment.observability.logs]
+    steps:
+      - Runtime Logs - Search logs, Log level multi-select (Error, Warn, Info, Debug), time range, switch environment, Refresh.
+    expect:
+      - Filtering correct per env.
+  - id: "10.6"
+    title: Build logs, runtime logs and system metrics
+    mode: UI
+    depends: ["5.1"]
+    routes: [org.projects.agents.build, org.projects.agents.environment.observability.metrics]
+    steps:
+      - Build Details - logs; System Metrics - CPU Usage and Memory Usage charts, time ranges.
+    expect:
+      - Logs stream; charts stable; limits shown when set (G.5).
+  - id: "N.23"
+    title: Metrics page states
+    mode: UI
+    depends: ["5.1"]
+    routes: [org.projects.agents.environment.observability.metrics]
+    steps:
+      - Time ranges; switch env; an idle agent (e.g. <pfx>-cs-cat3) for the empty state.
+    expect:
+      - Correct charts and empty state.
+  - id: "10.7"
+    title: Default instrumentation across frameworks
+    mode: UI
+    depends: ["5.3", "5.1"]
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - Check traces exist for LangGraph (customer-support, it-helpdesk) and Strands (insurance) agents.
+      - CrewAI / LlamaIndex - only if inputs.samples.crewai_repo / llamaindex_repo are given - create, build, invoke.
+    expect:
+      - Each framework emits traces.
+  - id: "10.8"
+    title: Instrumentation on/off per env and for Agent Kind agents
+    mode: UI
+    depends: ["5.4"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Turn instrumentation off in stg for the IT Helpdesk agent and for <pfx>-cs-cat; redeploy; invoke; wait 2 min; turn on again; invoke.
+    expect:
+      - Traces stop while off and resume after.
+  - id: "10.9"
+    title: OTel GenAI (.NET) traces render
+    mode: UI
+    depends: ["5.2"]
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - Open a <pfx>-ext-dotnet trace.
+    expect:
+      - Parsed and rendered with model, tokens and per-kind icons.
+  - id: "10.10"
+    title: Trace list at volume
+    mode: UI+CLI
+    depends: ["8.2"]
+    long_wait: true
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - "CLI (background) - run <run-dir>/ref/samples/it-helpdesk-agent/scripts/seed_traffic.py against the IT Helpdesk invoke URL (read its --help; aim for ~1000 traces; it costs OpenAI tokens)."
+      - Continue other cases; come back at the end of P10 - list, scroll and filter.
+    expect:
+      - List and filters stay responsive (< 3 s per load).
+  - id: 10.7-oldmcp-ext
+    title: Agent with an older mcp library starts and is traced (amp-instrument, run locally)
+    mode: UI+CLI
+    needs:
+    - llm.openai_key
+    depends:
+    - '5.2'
+    routes:
+    - org.projects.newAgent.connect
+    - org.projects.agents.environment.observability.traces
+    steps:
+    - Register external agent "<pfx>-ext-oldmcp" (Python); Setup Agent drawer - Generate API Key (add to .secrets).
+    - CLI - venv in <run-dir>/fixtures/ext-oldmcp; pip install -r <run-dir>/ref/samples/insurance-support-agent/agent/requirements.txt amp-instrumentation; then pin an older mcp - `pip
+      index versions mcp`, try the release about 6 minor versions back, and step forward until pip resolves it with the sample's other pins. Record the mcp version (python -c 'import importlib.metadata
+      as m; print(m.version("mcp"))').
+    - CLI - in the sample's agent/ dir run `amp-instrument python main.py` in the background with OPENAI_API_KEY, AMP_OTEL_ENDPOINT, AMP_AGENT_API_KEY, PORT=18020; POST localhost:18020/chat
+      {"session_id":"s1","message":"What policies do I have?"}.
+    expect:
+    - The agent starts (no import or instrumentation error in its log), replies, and its traces arrive. --actual names the mcp version.
+  - id: 10.7-oldmcp
+    title: Platform-hosted agent with an older mcp library starts
+    mode: UI
+    needs:
+    - llm.openai_key
+    - samples.old_mcp_repo
+    depends:
+    - G.11
+    routes:
+    - org.projects.newAgent.create.source
+    - org.projects.agents.environment.observability.traces
+    steps:
+    - Source Code agent from samples.old_mcp_repo (Branch samples.old_mcp_branch, default main; Path samples.old_mcp_path, default /), Python, the start command and port from its README.
+      Name "<pfx>-oldmcp". Auto instrumentation on.
+    - Build, deploy; Try it once; open Traces; CLI - pod restarts count via kube.sh.
+    expect:
+    - Deployment Running with 0 restarts; reply works; traces arrive.

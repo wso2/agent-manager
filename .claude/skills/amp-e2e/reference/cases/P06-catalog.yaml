@@ -1,0 +1,84 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P06
+title: Publish (Agent Kinds) and the Agent catalog
+cases:
+  - id: "5.4"
+    title: Publish Agent Kinds and create agents from them (Chat, Custom API)
+    mode: UI+CLI
+    depends: ["5.1", "G.3-customapi"]
+    routes: [org.projects.agents.publish, org.projects.agents.publish.createNewVersion, org.catalog,
+             org.catalog.kindDetails, org.projects.newAgent.create.catalog, org.projects.newAgent.create.catalog.withKind]
+    steps:
+      - "<pfx>-cs - Publish - Create New Version - Display Name 'CS Kind <pfx>', Labels, Version Name v1, pick the succeeded build, runtime configuration (OPENAI_API_KEY Mandatory + Secret). Publish. R:kind_cs."
+      - Same for <pfx>-hotelapi (Custom API). R:kind_hotelapi. (The A2A kind is published in P09.)
+      - Agent Catalog - search, open each kind.
+      - Add Agent - Platform-Hosted - Agent Catalog - pick CS Kind, version v1, fill the mandatory secret; create "<pfx>-cs-cat" and deploy. R:agent_cs_cat.
+      - CLI - call the new agent through its gateway URL; open Try it (Chat) and for the hotel kind agent Try it (Swagger).
+    expect:
+      - Kinds published; catalog agents deploy and answer through the gateway; Swagger loads.
+  - id: "5.5"
+    title: Agent Kind new version inherits build config
+    mode: UI
+    depends: ["5.4"]
+    routes: [org.projects.agents.publish.createNewVersion, org.projects.agents.publish.versionDetails]
+    steps:
+      - "<pfx>-cs - Publish - Create New Version v2 from a newer build; check the inherited configuration; open version details."
+    expect:
+      - Build config inherited; version details correct.
+  - id: "5.15"
+    title: Catalog agent inherits the published build's health checks
+    mode: UI
+    depends: ["5.13", "5.5"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Ensure v2 was published from a build with Liveness on (5.13). Create "<pfx>-cs-cat2" from v2; open Deploy.
+    expect:
+      - Liveness on in the new agent.
+  - id: "G.7"
+    title: Catalog agent - Select Kind Version; Publish from source agent
+    mode: UI
+    depends: ["5.5"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - "<pfx>-cs-cat - Deploy - Select Kind Version - switch v1 to v2; deploy; then back to v1."
+      - Use "Publish from source agent" link and check it lands on the source agent's Publish page.
+    expect:
+      - Version switch redeploys the chosen version; link correct.
+  - id: "N.12"
+    title: Catalog management - edit kind, runtime config editor, delete version
+    mode: UI
+    depends: ["5.5"]
+    routes: [org.projects.agents.publish.editKind, org.catalog.kindDetails]
+    steps:
+      - Edit Agent Kind - description and labels; save.
+      - Runtime config editor - add a key, toggle Mandatory and Secret, Upload .env file; save.
+      - Kind details - Configuration Schema, API Specification, Usage table, "View agent" (new tab), View source agent.
+      - Delete version v2 only if no agent uses it (switch <pfx>-cs-cat2 away first or delete it).
+    expect:
+      - All persist; agent_kind.* events; deleting an in-use version is blocked with a message.
+  - id: "G.28"
+    title: Add instance from kind details; catalog intro; Unpublish
+    mode: UI
+    depends: ["N.12"]
+    routes: [org.catalog, org.catalog.kindDetails]
+    steps:
+      - Catalog - open "How agent kinds work" carousel; step through.
+      - Kind details - Add instance - choose project <pfx>-main - create "<pfx>-cs-cat3".
+      - Publish a throwaway kind from <pfx>-bal and Unpublish it (danger zone).
+    expect:
+      - Instance created in the chosen project; unpublished kind disappears from the catalog.

@@ -1,0 +1,183 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P07
+title: Bind LLM providers and MCP servers to agents (Configure)
+cases:
+  - id: "8.2"
+    title: Internal agent calls the LLM through the gateway (it-helpdesk, USE_LLM_PROVIDER)
+    mode: UI+CLI
+    depends: ["5.3", "8.1"]
+    routes: [org.projects.agents.configure.llmProviders, org.projects.agents.configure, org.projects.agents.configure.llmProviders.add,
+             org.projects.agents.configure.llmProviders.view, org.projects.agents.configure.llmProviders.edit]
+    steps:
+      - IT Helpdesk agent (R:agent_helpdesk) - Configure - LLM - Connect to LLM Provider - per environment pick <pfx>-openai; keep the default Environment Variable Names; add a guardrail; save.
+      - Deploy - env var USE_LLM_PROVIDER=true, remove OPENAI_API_KEY; redeploy.
+      - "CLI (if amctl is installed) - amctl agent llm set on the same agent for stg as the CLI path."
+      - Try it - ask a question. Open <pfx>-openai - Consumers tab.
+      - Integration guide - switch Python / Copilot prompt.
+    expect:
+      - Reply works; LLM spans show the gateway route; token usage recorded; Consumers lists the agent with "Go to project/agent".
+  - id: "8.3"
+    title: LLM cURL snippets run unmodified
+    mode: UI+CLI
+    depends: ["8.2"]
+    routes: [org.projects.agents.configure.llmProviders.view, org.llmProviders.view]
+    steps:
+      - Copy the agent-config cURL snippet (agent LLM config view) and the provider cURL snippet; run each as is via run.sh (repeat for Anthropic/Azure providers if they exist).
+    expect:
+      - Every snippet returns a completion without edits.
+  - id: "8.5"
+    title: Switch the agent's LLM provider
+    mode: UI+CLI
+    depends: ["8.2", "8.8"]
+    routes: [org.projects.agents.configure.llmProviders.edit]
+    steps:
+      - Edit LLM Configuration - switch default env to <pfx>-openai-2; save; redeploy.
+      - "CLI - kube.sh kubectl exec into the pod, env | grep -i LLM (mask values)."
+    expect:
+      - Injected URL/key point at the new provider; nothing stale or missing.
+  - id: "8.6"
+    title: Rename LLM env var names
+    mode: UI+CLI
+    depends: ["8.5"]
+    routes: [org.projects.agents.configure.llmProviders.edit]
+    steps:
+      - Edit LLM Configuration - URL variable name LLM_URL_E2E, API key variable name LLM_KEY_E2E; save; redeploy.
+      - CLI - check the pod env; then rename back and redeploy so the sample keeps working.
+    expect:
+      - Pod gets the new names (old ones gone), and the old names again after the revert.
+  - id: "9.3"
+    title: Agent calls MCP tools through the proxy; out-of-scope tool is 403
+    mode: UI+CLI
+    depends: ["8.2", "9.2"]
+    routes: [org.projects.agents.configure.mcpProxies, org.projects.agents.configure.mcpProxies.add, org.projects.agents.configure.mcpProxies.view]
+    steps:
+      - IT Helpdesk agent - Configure - MCP - Connect to MCP Server - Select MCP Server <pfx>-mcp; Tool Configuration (only the <pfx>:read tool); keep Environment Variable Names and AgentID Variables; save; redeploy.
+      - "CLI - with the injected MCP URL + key (view page: client credentials, issuer/token/JWKS, Copy scopes), call tools/list and an in-scope tools/call, then an out-of-scope tool (JSON-RPC over curl)."
+      - Check the tool disabled in N.19 is not listed; re-enable it in Manage Tools afterwards.
+    expect:
+      - In-scope call succeeds, out-of-scope returns 403; disabled tool hidden.
+  - id: "G.9"
+    title: Rotate/revoke agent LLM and MCP config API keys
+    mode: UI+CLI
+    depends: ["8.2", "9.3"]
+    routes: [org.projects.agents.configure.llmProviders.view, org.projects.agents.configure.mcpProxies.view]
+    steps:
+      - LLM config view - rotate the API key; redeploy; Try it works. Revoke on a throwaway config and check the call fails.
+      - MCP config view - rotate the key; "Discover tools again".
+    expect:
+      - Rotation keeps the agent working after redeploy; revoked config fails; tool list refreshes.
+  - id: "9.4"
+    title: it-helpdesk OAuth MCP end to end (GitHub)
+    mode: UI
+    needs: [mcp.github_pat, mcp.issue_repo]
+    depends: ["9.10", "8.2"]
+    routes: [org.projects.agents.configure.mcpProxies.add]
+    steps:
+      - "<pfx>-github MCP server - Security - OAuth with a scope bound to the issue tools."
+      - IT Helpdesk agent - connect <pfx>-github; check the OAuth fields in the form; env USE_MCP=true, MCP_OAUTH=true, ISSUE_TRACKER_REPO=mcp.issue_repo; redeploy.
+      - Try it - "List the open issues in the tracker".
+    expect:
+      - Agent lists real issues via the AgentID token.
+  - id: "9.5"
+    title: MCP env var updates reach the pod
+    mode: UI+CLI
+    depends: ["9.3"]
+    routes: [org.projects.agents.configure.mcpProxies.view]
+    steps:
+      - Change the MCP Environment Variable Names; redeploy; CLI - pod env.
+      - Rename back; redeploy.
+    expect:
+      - Pod gets the changes (not just the console).
+  - id: "9.6"
+    title: MCP on a catalog agent
+    mode: UI
+    depends: ["5.4", "9.1"]
+    routes: [org.projects.newAgent.create.catalog.withKind]
+    steps:
+      - Create "<pfx>-cs-mcp" from CS Kind with MCP server <pfx>-mcp selected in the create form.
+    expect:
+      - MCP URL and key injected at creation (Deploy config shows them); no manual redeploy needed.
+  - id: "9.8"
+    title: Forwarded token header reaches the upstream
+    mode: UI+CLI
+    needs: [fixture.mcp_local_public]
+    depends: ["9.3"]
+    routes: [org.mcpProxies.view]
+    steps:
+      - Register "<pfx>-mcp-local" for the tunnelled insurance MCP server; Security - set a forwarded token header; check it in the OAuth settings.
+      - Call a tool; read <run-dir>/fixtures/mcp.log for the received headers.
+    expect:
+      - Header shown in OAuth settings and present at the upstream.
+  - id: 8.2-insurance
+    title: Insurance agent (Strands) calls the LLM through the gateway (OPENAI_BASE_URL)
+    mode: UI+CLI
+    depends:
+    - '5.3'
+    - '8.1'
+    routes:
+    - org.projects.agents.configure.llmProviders.add
+    - org.projects.agents.configure.llmProviders.view
+    steps:
+    - Insurance agent (R:agent_insurance) - Configure - LLM - Connect to LLM Provider - <pfx>-openai for default. Environment Variable Names - URL = OPENAI_BASE_URL, API key = OPENAI_API_KEY
+      (the sample reads these; see its README). Save.
+    - Deploy - remove the agent's own OPENAI_API_KEY variable so the injected one is used; redeploy.
+    - 'CLI - kube.sh $RD kubectl get pod -o yaml for the agent: OPENAI_BASE_URL is present and points at the gateway (print only the host).'
+    - Try it - "What policies do I have?". Open <pfx>-openai - Consumers; open the agent's latest trace.
+    - If the call fails with 401 or 404, compare the injected URL and header with the provider's cURL snippet (8.3) and record exactly what differed.
+    expect:
+    - Reply lists the fixture policies; the LLM span goes through the gateway; the provider records the agent's token usage.
+  - id: 8.2-dotnet
+    title: Docker-built .NET agent calls the LLM through the gateway (OPENAI_BASE_URL)
+    mode: UI+CLI
+    depends:
+    - G.3-docker
+    - '8.1'
+    routes:
+    - org.projects.agents.configure.llmProviders.add
+    steps:
+    - <pfx>-dotnet (R:agent_dotnet) - Configure - LLM - Connect to LLM Provider - <pfx>-openai for default; Environment Variable Names URL = OPENAI_BASE_URL, API key = OPENAI_API_KEY;
+      save; remove the agent's own OPENAI_API_KEY; redeploy.
+    - Try it - ask a question; open the trace and <pfx>-openai - Consumers.
+    expect:
+    - Reply works; OTel GenAI spans show the gateway endpoint; token usage recorded on the provider.
+  - id: 9.3-insurance
+    title: Insurance agent uses its MCP tools through a proxy with Agent ID scopes (MCP-TOOLS.md)
+    mode: UI+CLI
+    needs:
+    - fixture.mcp_local_public
+    depends:
+    - 8.2-insurance
+    - '9.2'
+    routes:
+    - org.mcpProxies.add
+    - org.mcpProxies.view
+    - org.projects.agents.configure.mcpProxies.add
+    - org.projects.agents.agentId
+    steps:
+    - MCP Proxies (org) - add <fixtures.mcp.url> as "<pfx>-ins" (handle <pfx>-ins). Advanced Configurations - Header X-Insurance-Upstream-Key = the key in <run-dir>/fixtures/mcp.upstream_key.
+      Fetch tools; save.
+    - Manage Tools - Deny all, then allow only list_policies and lookup_policy. Deploy the proxy to default.
+    - Security - OAuth - action read (scope <pfx>-ins:read) mapped to both tools. Agent ID - Roles - create "<pfx>-policy-reader" in default with that scope; assign the insurance agent's
+      identity (turn Agent ID on for the agent if it is off). Apply.
+    - Insurance agent - Configure - MCP - Connect to MCP Server - <pfx>-ins; URL variable name INSURANCE_MCP_URL; Agent ID variable names AMP_AGENTID_CLIENT_ID / AMP_AGENTID_CLIENT_SECRET
+      / AMP_AGENTID_TOKEN_ENDPOINT. Add env USE_MCP=true and AMP_AGENTID_SCOPES=<pfx>-ins:read. Redeploy.
+    - Try it (new session) - "List my insurance policies using your tools", then "Look up OZ-HOME-2280". Open the trace.
+    - Remove the agent from <pfx>-policy-reader; redeploy (drops the cached token); ask again. Then restore the role and redeploy.
+    expect:
+    - With the role - fixture policies returned (OZ-AUTO-4417, OZ-HOME-2280, OZ-TRAV-9153) and the trace shows remote list_policies / lookup_policy calls via the proxy.
+    - Without the role - token or tool discovery is denied and the agent does not fall back to local tools; restoring the role restores the calls.
