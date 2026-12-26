@@ -71,6 +71,23 @@ describe("project queries", () => {
     });
   });
 
+  it("useListProjectsPage sends a trimmed search, or none when blank", async () => {
+    api.listProjects.mockResolvedValue({ list: [], pagination: { total: 0 } });
+    const page = { limit: 12, offset: 0, search: "  web " };
+    const hook = await render(() => hooks.useListProjectsPage(org, page));
+    await waitFor(() => hook.result.current.data !== undefined);
+    expect(api.listProjects).toHaveBeenCalledWith(org, { ...page, search: "web" }, ui.getToken);
+    expect(hook.client.getQueryData(["projects", org, "page", page])).toEqual({
+      list: [], pagination: { total: 0 },
+    });
+
+    const blank = await render(() => hooks.useListProjectsPage(org, { limit: 12, offset: 0, search: " " }));
+    await waitFor(() => blank.result.current.data !== undefined);
+    expect(api.listProjects).toHaveBeenLastCalledWith(
+      org, { limit: 12, offset: 0, search: undefined }, ui.getToken,
+    );
+  });
+
   it("useListAllProjects gathers every page", async () => {
     api.listProjects
       .mockResolvedValueOnce({ list: Array(100).fill({ metadata: { name: "x" } }), pagination: { total: 101, limit: 100, offset: 0 } })

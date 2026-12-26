@@ -37,7 +37,7 @@ func NewAgentHandler(agentSvc services.AgentManagerService, events services.Even
 
 func (h *AgentHandler) ListAgents(ctx context.Context, ouID string, projName string, limit int32, offset int32) ([]*models.AgentResponse, int32, error) {
 	// MCP tools do not expose label filtering yet; list unfiltered.
-	return h.agentSvc.ListAgents(ctx, ouID, projName, nil, limit, offset)
+	return h.agentSvc.ListAgents(ctx, ouID, projName, nil, "", limit, offset)
 }
 
 func (h *AgentHandler) GetAgent(ctx context.Context, ouID string, projectName string, agentName string) (*models.AgentResponse, error) {

@@ -37,7 +37,7 @@ func NewProjectHandler(infraSvc services.InfraResourceManager, events services.E
 }
 
 func (h *ProjectHandler) ListProjects(ctx context.Context, ouID string, limit int, offset int) ([]*models.ProjectResponse, int32, error) {
-	return h.infraSvc.ListProjects(ctx, ouID, limit, offset)
+	return h.infraSvc.ListProjects(ctx, ouID, "", limit, offset)
 }
 
 func (h *ProjectHandler) CreateProject(ctx context.Context, ouID string, payload apiv1.CreateProjectRequest) (*models.ProjectResponse, error) {

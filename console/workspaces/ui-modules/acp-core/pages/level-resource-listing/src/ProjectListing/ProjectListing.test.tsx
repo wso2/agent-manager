@@ -24,16 +24,35 @@ type Confirmation = { title: string; description: string; onConfirm: () => void 
 
 const hoisted = vi.hoisted(() => ({
   canWrite: true,
-  projects: { data: undefined as unknown, isPending: false },
+  projects: { data: undefined as unknown, isPending: false } as {
+    data: unknown;
+    isPending: boolean;
+    isPlaceholderData?: boolean;
+  },
+  pageArgs: [] as unknown[][],
   deleteProject: vi.fn(),
   isDeleting: false,
   addConfirmation: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
-  useListProjects: () => hoisted.projects,
+  // With a search it answers as the server does: only the matches, counted in the total.
+  useListProjectsPage: (...args: unknown[]) => {
+    hoisted.pageArgs.push(args);
+    const term = (args[1] as { search?: string }).search?.trim().toLowerCase();
+    const data = hoisted.projects.data as
+      | { list: { metadata: { name: string }; spec: { displayName: string } }[] }
+      | undefined;
+    if (!term || !data) return hoisted.projects;
+    const list = data.list.filter((p) =>
+      [p.metadata.name, p.spec.displayName].some((f) => f.toLowerCase().includes(term)),
+    );
+    return { ...hoisted.projects, data: { list, pagination: { total: list.length } } };
+  },
   useDeleteProject: () => ({ mutate: hoisted.deleteProject, isPending: hoisted.isDeleting }),
 }));
+// The search goes out as typed; useDebouncedValue has its own test.
+vi.mock("../useDebouncedValue", () => ({ useDebouncedValue: <T,>(value: T) => value }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useResourceAccess: () => ({ canWrite: hoisted.canWrite }),
 }));
@@ -82,6 +101,7 @@ beforeEach(() => {
   hoisted.canWrite = true;
   hoisted.isDeleting = false;
   hoisted.projects = twoProjects;
+  hoisted.pageArgs = [];
 });
 
 describe("ProjectListing", () => {
@@ -187,5 +207,59 @@ describe("ProjectListing", () => {
     renderPage();
 
     expect(screen.queryByText("Shop")).not.toBeInTheDocument();
+  });
+
+  it("asks the server for one page at a time and pages over its total", () => {
+    hoisted.projects = {
+      data: { ...twoProjects.data, pagination: { total: 30, limit: 12, offset: 0 } },
+      isPending: false,
+    };
+    renderPage();
+
+    expect(hoisted.pageArgs.at(-1)).toEqual([
+      { orgName: "acme" },
+      { limit: 12, offset: 0, search: "" },
+    ]);
+    expect(screen.getByText("1–12 of 30")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+
+    expect(hoisted.pageArgs.at(-1)?.[1]).toEqual({ limit: 12, offset: 12, search: "" });
+  });
+
+  it("goes back to the first page when the page size changes", () => {
+    hoisted.projects = {
+      data: { ...twoProjects.data, pagination: { total: 30, limit: 12, offset: 0 } },
+      isPending: false,
+    };
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.click(screen.getByRole("option", { name: "24" }));
+
+    expect(hoisted.pageArgs.at(-1)?.[1]).toEqual({ limit: 24, offset: 0, search: "" });
+  });
+
+  it("shows no paginator when every project fits on one page", () => {
+    renderPage();
+
+    expect(screen.queryByText(/projects per page/i)).not.toBeInTheDocument();
+  });
+
+  it("asks the server to search, from the first page, keeping Add project", () => {
+    hoisted.projects = {
+      data: { ...twoProjects.data, pagination: { total: 30, limit: 12, offset: 0 } },
+      isPending: false,
+    };
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+
+    fireEvent.change(screen.getByPlaceholderText("Search projects"), { target: { value: "zzz" } });
+
+    expect(hoisted.pageArgs.at(-1)?.[1]).toEqual({ limit: 12, offset: 0, search: "zzz" });
+    expect(screen.getByText("No projects match your search")).toBeInTheDocument();
+    // No match is not an empty org: the header still offers Add project.
+    expect(screen.getByRole("link", { name: "Add project" })).toBeInTheDocument();
   });
 });

@@ -181,6 +181,8 @@ func TestAgentTokenController_GetJWKS(t *testing.T) {
 type stubProjects struct {
 	services.InfraResourceManager
 	err error
+	// The search text the last ListProjects got.
+	gotSearch string
 }
 
 func (s *stubProjects) ListOrganizations(context.Context, int, int) ([]*models.OrganizationResponse, int32, error) {
@@ -191,7 +193,8 @@ func (s *stubProjects) GetOrganization(context.Context, string) (*models.Organiz
 	return nil, s.err
 }
 
-func (s *stubProjects) ListProjects(context.Context, string, int, int) ([]*models.ProjectResponse, int32, error) {
+func (s *stubProjects) ListProjects(_ context.Context, _ string, search string, _, _ int) ([]*models.ProjectResponse, int32, error) {
+	s.gotSearch = search
 	return nil, 0, s.err
 }
 
@@ -236,6 +239,19 @@ func TestInfraResourceController_UpstreamFailures(t *testing.T) {
 		assert.Equal(t, http.StatusInternalServerError, w.Code, name)
 		assert.Equal(t, tc.msg, decodeError(t, w).Message, name)
 	}
+}
+
+func TestInfraResourceController_ListProjectsSearch(t *testing.T) {
+	svc := &stubProjects{}
+	w := httptest.NewRecorder()
+	NewInfraResourceController(svc, nil).ListProjects(w, orgRequest(http.MethodGet, "/x?search=Help%20Desk", ""))
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "Help Desk", svc.gotSearch)
+
+	w = httptest.NewRecorder()
+	NewInfraResourceController(&stubProjects{}, nil).ListProjects(w, orgRequest(http.MethodGet, "/x?search="+strings.Repeat("a", 101), ""))
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, "Invalid search parameter: must be at most 100 characters", decodeError(t, w).Message)
 }
 
 func TestInfraResourceController_GetProjectOrgNotFound(t *testing.T) {

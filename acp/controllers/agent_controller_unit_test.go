@@ -58,13 +58,16 @@ type stubAgentService struct {
 	retry      func(env string) (models.AgentIdentityEnvironmentView, error)
 	roles      func(env string) ([]thundersvc.ThunderRole, error)
 	groups     func(env string) ([]thundersvc.ThunderGroup, error)
+	// The search text the last ListAgents got.
+	gotSearch string
 }
 
 func (s *stubAgentService) GetAgent(_ context.Context, ouID, proj, agent string) (*models.AgentResponse, error) {
 	return s.get(ouID, proj, agent)
 }
 
-func (s *stubAgentService) ListAgents(_ context.Context, ouID, proj string, labels map[string]string, limit, offset int32) ([]*models.AgentResponse, int32, error) {
+func (s *stubAgentService) ListAgents(_ context.Context, ouID, proj string, labels map[string]string, search string, limit, offset int32) ([]*models.AgentResponse, int32, error) {
+	s.gotSearch = search
 	return s.list(ouID, proj, labels, limit, offset)
 }
 
@@ -317,6 +320,21 @@ func TestAgentController_ListAgents(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code)
 		assert.JSONEq(t, `{"count":0,"list":[],"pagination":{"limit":500,"offset":0,"total":0}}`, w.Body.String(),
 			"an empty page is [] on the wire, never null")
+	})
+
+	t.Run("the search text is passed through", func(t *testing.T) {
+		svc := &stubAgentService{list: func(string, string, map[string]string, int32, int32) ([]*models.AgentResponse, int32, error) {
+			return nil, 0, nil
+		}}
+		w := serveAgent(t, svc, nil, list, agentCall{method: http.MethodGet, url: "/x?search=Support%20Bot"})
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, "Support Bot", svc.gotSearch)
+	})
+
+	t.Run("a search longer than 100 characters is refused", func(t *testing.T) {
+		w := serveAgent(t, &stubAgentService{}, nil, list, agentCall{method: http.MethodGet, url: "/x?search=" + strings.Repeat("a", 101)})
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, "Invalid search parameter: must be at most 100 characters", decodeError(t, w).Message)
 	})
 
 	t.Run("an explicit page is passed through", func(t *testing.T) {

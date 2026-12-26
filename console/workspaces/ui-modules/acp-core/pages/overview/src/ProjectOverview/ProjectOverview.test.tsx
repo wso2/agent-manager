@@ -22,19 +22,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
   canWriteProject: true,
-  canCreateAgent: true,
   project: { data: undefined as unknown, isLoading: false },
-  agents: { data: undefined as unknown, isSuccess: false, isFetching: false },
   panelProps: [] as unknown[],
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useGetProject: () => hoisted.project,
-  useListAgents: () => hoisted.agents,
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useResourceAccess: () => ({ canWrite: hoisted.canWriteProject }),
-  useFeatureAccess: () => hoisted.canCreateAgent,
 }));
 vi.mock("@agent-management-platform/level-resource-listing", () => ({
   AgentList: () => <div>agent list</div>,
@@ -66,14 +62,9 @@ const renderPage = () =>
     </MemoryRouter>,
   );
 
-const someAgents = { data: { agents: [{ name: "bot" }] }, isSuccess: true, isFetching: false };
-const noAgents = { data: { agents: [] }, isSuccess: true, isFetching: false };
-
 beforeEach(() => {
   hoisted.canWriteProject = true;
-  hoisted.canCreateAgent = true;
   hoisted.project = { data: { metadata: { name: "shop" }, spec: { displayName: "Shop", description: "Storefront agents" } }, isLoading: false };
-  hoisted.agents = someAgents;
   hoisted.panelProps = [];
 });
 
@@ -102,34 +93,5 @@ describe("ProjectOverview", () => {
     renderPage();
 
     expect(screen.queryByRole("button", { name: "Edit project" })).not.toBeInTheDocument();
-  });
-
-  it("sends a project with no agents to the Add a New Agent page", () => {
-    hoisted.agents = noAgents;
-    renderPage();
-
-    expect(screen.getByText("at /org/acme/project/shop/newAgent")).toBeInTheDocument();
-  });
-
-  it("keeps a project with no agents when the user cannot create agents", () => {
-    hoisted.agents = noAgents;
-    hoisted.canCreateAgent = false;
-    renderPage();
-
-    expect(screen.getByText("Shop")).toBeInTheDocument();
-  });
-
-  it("stays when the agent list failed to load", () => {
-    hoisted.agents = { data: undefined, isSuccess: false, isFetching: false };
-    renderPage();
-
-    expect(screen.getByText("Shop")).toBeInTheDocument();
-  });
-
-  it("waits for a refetch to finish before redirecting", () => {
-    hoisted.agents = { ...noAgents, isFetching: true };
-    renderPage();
-
-    expect(screen.getByText("Shop")).toBeInTheDocument();
   });
 });

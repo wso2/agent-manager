@@ -32,6 +32,7 @@ import {
   type ListAgentDocumentsQuery,
   type ListAgentsPathParams,
   type ListAgentsQuery,
+  type ListPageQuery,
   type ListOrgAgentsPathParams,
   type CreateAgentRequest,
   type UpdateAgentPathParams,
@@ -138,6 +139,20 @@ export async function listOrgAgents(
       provisioningType: doc.spec.provisioning?.type,
     })),
   };
+}
+
+// One page of agents: one project's, or every project's when projName is omitted. With
+// search, only the agents whose name, display name or a key:value label contains it; the
+// page's total then counts those.
+export async function listAgentPage(
+  params: ListOrgAgentsPathParams & { projName?: string },
+  query: ListPageQuery,
+  getToken?: () => Promise<string>,
+): Promise<AgentDocumentList> {
+  return listAgentDocuments(
+    { ...query, search: query.search?.trim() || undefined, project: params.projName || undefined },
+    getToken,
+  );
 }
 
 // Every agent in every project, in full (type, labels, createdAt); reads every page.

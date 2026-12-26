@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import {
   createProject,
   deleteProject,
@@ -32,6 +32,7 @@ import type {
   ListProjectsPathParams,
   GetProjectPathParams,
   ListProjectsQuery,
+  ListPageQuery,
   CreateProjectPathParams,
   DeleteProjectPathParams,
   UpdateProjectPathParams,
@@ -48,6 +49,22 @@ export function useListProjects(
     queryKey: ['projects', params, query],
     queryFn: () => listProjects(params, query, getToken),
     enabled: !!params.orgName,
+  });
+}
+
+/**
+ * One page of an org's projects, narrowed by the server to those whose name or display
+ * name contains search, with the total for a paginator. Keeps the previous page on
+ * screen while the next one loads.
+ */
+export function useListProjectsPage(params: ListProjectsPathParams, page: ListPageQuery) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<ProjectDocumentList>({
+    queryKey: ['projects', params, 'page', page],
+    queryFn: () =>
+      listProjects(params, { ...page, search: page.search?.trim() || undefined }, getToken),
+    enabled: !!params.orgName,
+    placeholderData: keepPreviousData,
   });
 }
 

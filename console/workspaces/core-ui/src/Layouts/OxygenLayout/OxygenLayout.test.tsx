@@ -505,6 +505,12 @@ describe("OxygenLayout navigation", () => {
     expect(cost.previousElementSibling).not.toHaveClass("MuiDivider-root");
   });
 
+  it("draws a divider between the last group and the items set apart after it", () => {
+    renderAt("/org/acme/overview");
+    const help = screen.getByRole("link", { name: "Help" }).closest(".MuiBox-root")!;
+    expect(help.previousElementSibling).toHaveClass("MuiDivider-root");
+  });
+
   it("shows an Agent management section above Resources holding agents' identities and evaluators", () => {
     renderAt("/org/acme/overview");
     const agents = screen.getByText("Agent management").closest(".MuiBox-root")! as HTMLElement;

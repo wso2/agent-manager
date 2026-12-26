@@ -34,7 +34,9 @@ type InfraResourceManager interface {
 	ListOrgEnvironments(ctx context.Context, ouID string) ([]*models.EnvironmentResponse, error)
 	ListOrganizations(ctx context.Context, limit int, offset int) ([]*models.OrganizationResponse, int32, error)
 	GetOrganization(ctx context.Context, ouID string) (*models.OrganizationResponse, error)
-	ListProjects(ctx context.Context, ouID string, limit int, offset int) ([]*models.ProjectResponse, int32, error)
+	// ListProjects lists the org's projects that match search (all of them when it is empty),
+	// then returns the page limit/offset asks for and how many matched.
+	ListProjects(ctx context.Context, ouID string, search string, limit int, offset int) ([]*models.ProjectResponse, int32, error)
 	GetProject(ctx context.Context, ouID string, projectName string) (*models.ProjectResponse, error)
 	CreateProject(ctx context.Context, ouID string, payload apiv1.CreateProjectRequest) (*models.ProjectResponse, error)
 	UpdateProject(ctx context.Context, ouID string, projectName string, payload apiv1.UpdateProjectRequest) (*models.ProjectResponse, error)
@@ -120,7 +122,7 @@ func (s *infraResourceManager) UpdateProject(ctx context.Context, ouID string, p
 	return s.platform.GetProject(ctx, ouID, projectName)
 }
 
-func (s *infraResourceManager) ListProjects(ctx context.Context, ouID string, limit int, offset int) ([]*models.ProjectResponse, int32, error) {
+func (s *infraResourceManager) ListProjects(ctx context.Context, ouID string, search string, limit int, offset int) ([]*models.ProjectResponse, int32, error) {
 	s.logger.Debug("ListProjects called", "ouID", ouID, "limit", limit, "offset", offset)
 
 	// Validate organization exists
@@ -136,6 +138,8 @@ func (s *infraResourceManager) ListProjects(ctx context.Context, ouID string, li
 		return nil, 0, fmt.Errorf("failed to list projects for organization %s: %w", ouID, err)
 	}
 	s.logger.Debug("Retrieved projects", "ouID", ouID, "totalCount", len(projects))
+	// Search before counting and paging, so the total counts the matches.
+	projects = filterBySearch(projects, search, projectMatches)
 
 	total := len(projects)
 	// Apply pagination

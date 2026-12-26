@@ -43,6 +43,6 @@ export type CreateProjectInput = ProjectSpec & { name: string };
 export type ListProjectsPathParams = { orgName: string | undefined };
 export type CreateProjectPathParams = { orgName: string | undefined };
 export type GetProjectPathParams = { orgName: string | undefined; projName: string | undefined };
-export type ListProjectsQuery = ListQuery;
+export type ListProjectsQuery = ListQuery & { search?: string };
 export type DeleteProjectPathParams = { orgName: string | undefined; projName: string | undefined };
 export type UpdateProjectPathParams = { orgName: string | undefined; projName: string | undefined };

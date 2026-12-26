@@ -30,6 +30,7 @@ const ui = vi.hoisted(() => ({
 }));
 const api = vi.hoisted(() => ({
   listAgents: vi.fn(),
+  listAgentPage: vi.fn(),
   listOrgAgents: vi.fn(),
   listAllAgents: vi.fn(),
   getAgent: vi.fn(),
@@ -102,6 +103,12 @@ const queries: QueryRow[] = [
     ["agents", { orgName: "o", projName: "p" }, { limit: 5 }],
     { list: [agentDoc("a")], pagination: { total: 1, limit: 5, offset: 0 } },
     { agents: [flatAgent("a")], total: 1, limit: 5, offset: 0 }],
+  ["useListAgentsPage",
+    () => hooks.useListAgentsPage({ orgName: "o" }, { limit: 12, offset: 0, search: "a" }),
+    "listAgentPage", [{ orgName: "o" }, { limit: 12, offset: 0, search: "a" }],
+    ["agents", { orgName: "o" }, "page", { limit: 12, offset: 0, search: "a" }],
+    { list: [agentDoc("a")], pagination: { total: 1, limit: 12, offset: 0 } },
+    { agents: [flatAgent("a")], total: 1, limit: 12, offset: 0 }],
   ["useListAllAgents", () => hooks.useListAllAgents({ orgName: "o" }), "listAllAgents",
     [{ orgName: "o" }], ["agents", { orgName: "o" }, "all"],
     { list: [agentDoc("a")], pagination: { total: 1, limit: 1, offset: 0 } },

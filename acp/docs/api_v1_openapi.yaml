@@ -875,6 +875,16 @@ paths:
       summary: List the projects of the organization
       operationId: listProjects
       parameters:
+        - name: search
+          in: query
+          description: >-
+            Keep only the projects whose name or display name contains this text,
+            ignoring case. Applied before limit and offset, so pagination.total
+            counts the matches.
+          required: false
+          schema:
+            type: string
+            maxLength: 100
         - name: limit
           in: query
           description: Maximum number of results to return
@@ -1086,6 +1096,16 @@ paths:
           required: false
           schema:
             type: string
+        - name: search
+          in: query
+          description: >-
+            Keep only the agents whose name, display name or a label (as
+            key:value) contains this text, ignoring case. Applied before limit
+            and offset, so pagination.total counts the matches.
+          required: false
+          schema:
+            type: string
+            maxLength: 100
         - name: limit
           in: query
           description: Maximum number of results to return

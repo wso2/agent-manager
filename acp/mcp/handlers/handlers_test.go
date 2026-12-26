@@ -37,7 +37,7 @@ type agentSvcStub struct {
 	createFn func(ouID, proj string, req *apiv1.CreateAgentRequest) error
 }
 
-func (s *agentSvcStub) ListAgents(_ context.Context, ouID, proj string, labels map[string]string, limit, offset int32) ([]*models.AgentResponse, int32, error) {
+func (s *agentSvcStub) ListAgents(_ context.Context, ouID, proj string, labels map[string]string, _ string, limit, offset int32) ([]*models.AgentResponse, int32, error) {
 	return s.listFn(ouID, proj, labels, limit, offset)
 }
 
@@ -138,7 +138,7 @@ type infraSvcStub struct {
 	err                 error
 }
 
-func (s *infraSvcStub) ListProjects(_ context.Context, ouID string, limit, offset int) ([]*models.ProjectResponse, int32, error) {
+func (s *infraSvcStub) ListProjects(_ context.Context, ouID string, _ string, limit, offset int) ([]*models.ProjectResponse, int32, error) {
 	s.gotLimit, s.gotOffset = limit, offset
 	return []*models.ProjectResponse{{Name: "p1", OrgName: ouID}}, 1, s.err
 }

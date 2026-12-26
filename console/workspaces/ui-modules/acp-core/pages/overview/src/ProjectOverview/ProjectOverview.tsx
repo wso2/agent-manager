@@ -16,18 +16,15 @@
  * under the License.
  */
 
-import React, { useEffect } from "react";
+import React from "react";
 import { Box, Button, Stack } from "@wso2/oxygen-ui";
 import { Edit } from "@wso2/oxygen-ui-icons-react";
 import { PageLayout } from "@agent-management-platform/views";
 import { AgentList } from "@agent-management-platform/level-resource-listing";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import { absoluteRouteMap, PLUGIN_MOUNT_POINTS } from "@agent-management-platform/types";
-import { useFeatureAccess, useResourceAccess } from "@agent-management-platform/feature-management";
-import {
-  useListAgents,
-  useGetProject,
-} from "@agent-management-platform/api-client";
+import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { useGetProject } from "@agent-management-platform/api-client";
 import { AgentTypeSummary } from "./subComponents/AgentTypeSummary";
 import {
   OverviewPanels,
@@ -43,27 +40,12 @@ export const ProjectOverview: React.FC = () => {
   }>();
   const navigate = useNavigate();
   const { canWrite: canWriteProject } = useResourceAccess("project");
-  const canCreateAgent = useFeatureAccess("agent_create");
+  // A project with no agents stays here too: the agent list shows its own empty
+  // state with a create button, and the project can still be edited.
   const { data: project, isLoading } = useGetProject({
     orgName: orgId,
     projName: projectId,
   });
-  const { data: agents, isSuccess: isAgentsLoaded, isFetching: isAgentsFetching } = useListAgents({
-    orgName: orgId,
-    projName: projectId,
-  });
-  // Only a successful, empty response counts; a failed load must not redirect.
-  const hasNoAgents = isAgentsLoaded && !agents?.agents?.length;
-
-  // A project with no agents has nothing to overview; send the user to create one.
-  useEffect(() => {
-    if (canCreateAgent && orgId && projectId && hasNoAgents && !isAgentsFetching) {
-      // Replace so browser Back doesn't land here and redirect again.
-      navigate(generatePath(projectRoutes.children.newAgent.path, { orgId, projectId }), {
-        replace: true,
-      });
-    }
-  }, [canCreateAgent, orgId, projectId, hasNoAgents, isAgentsFetching, navigate]);
 
   return (
     <PageLayout

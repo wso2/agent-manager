@@ -42,6 +42,7 @@ import {
   getAgentGroups,
   getAgentIdentity,
   getAgentRoles,
+  listAgentPage,
   listAgents,
   listOrgAgents,
   listAllAgents,
@@ -142,6 +143,26 @@ describe("listAgents", () => {
   it("throws the server's error body on a non-OK response", async () => {
     http.httpGET.mockResolvedValue(json({ message: "x" }, 500));
     await expect(listAgents({} as never)).rejects.toEqual({ message: "x" });
+  });
+});
+
+describe("listAgentPage", () => {
+  it("sends the trimmed search and the project, when there is one", async () => {
+    http.httpGET.mockResolvedValue(json({ list: [] }));
+    await listAgentPage({ orgName: "o", projName: "p" }, { limit: 12, offset: 0, search: "  bot " }, getToken);
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v2/agents", {
+      searchParams: [["limit", "12"], ["offset", "0"], ["search", "bot"], ["project", "p"]],
+      token: "tok",
+    });
+  });
+
+  it("lists every project's agents, and drops a blank search", async () => {
+    http.httpGET.mockResolvedValue(json({ list: [] }));
+    await listAgentPage({ orgName: "o" }, { limit: 12, offset: 24, search: "   " }, getToken);
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v2/agents", {
+      searchParams: [["limit", "12"], ["offset", "24"]],
+      token: "tok",
+    });
   });
 });
 

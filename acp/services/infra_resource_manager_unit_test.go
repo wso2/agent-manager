@@ -233,7 +233,7 @@ func TestInfraResourceManager_ListProjects(t *testing.T) {
 				return nil, boom
 			},
 		}
-		_, _, err := newInfraManager(oc).ListProjects(context.Background(), org, 10, 0)
+		_, _, err := newInfraManager(oc).ListProjects(context.Background(), org, "", 10, 0)
 		assert.ErrorIs(t, err, boom)
 	})
 
@@ -247,7 +247,7 @@ func TestInfraResourceManager_ListProjects(t *testing.T) {
 				return all, nil
 			},
 		}
-		page, total, err := newInfraManager(oc).ListProjects(context.Background(), org, 2, 1)
+		page, total, err := newInfraManager(oc).ListProjects(context.Background(), org, "", 2, 1)
 		require.NoError(t, err)
 		assert.Equal(t, int32(4), total)
 		require.Len(t, page, 2)
@@ -263,10 +263,35 @@ func TestInfraResourceManager_ListProjects(t *testing.T) {
 				return all, nil
 			},
 		}
-		page, total, err := newInfraManager(oc).ListProjects(context.Background(), org, 10, 5)
+		page, total, err := newInfraManager(oc).ListProjects(context.Background(), org, "", 10, 5)
 		require.NoError(t, err)
 		assert.Equal(t, int32(1), total)
 		assert.Empty(t, page)
+	})
+
+	t.Run("searches name and display name before paging", func(t *testing.T) {
+		all := []*models.ProjectResponse{
+			{Name: "shop", DisplayName: "Storefront"},
+			{Name: "support", DisplayName: "Help Desk"},
+			{Name: "billing", DisplayName: "Store Billing"},
+		}
+		oc := &repomocks.PlatformRepositoryMock{
+			GetOrganizationFunc: okOrg(),
+			ListProjectsFunc: func(_ context.Context, _ string) ([]*models.ProjectResponse, error) {
+				return all, nil
+			},
+		}
+		page, total, err := newInfraManager(oc).ListProjects(context.Background(), org, " STORE", 1, 1)
+		require.NoError(t, err)
+		assert.Equal(t, int32(2), total, "the total counts the matches")
+		require.Len(t, page, 1)
+		assert.Equal(t, "billing", page[0].Name)
+
+		page, total, err = newInfraManager(oc).ListProjects(context.Background(), org, "help", 10, 0)
+		require.NoError(t, err)
+		assert.Equal(t, int32(1), total)
+		require.Len(t, page, 1)
+		assert.Equal(t, "support", page[0].Name)
 	})
 }
 

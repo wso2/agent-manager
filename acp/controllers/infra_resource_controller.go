@@ -162,7 +162,12 @@ func (c *infraResourceController) ListProjects(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	projects, total, err := c.infraResourceManager.ListProjects(ctx, ouID, limit, offset)
+	search, ok := parseListSearch(w, r, "ListProjects")
+	if !ok {
+		return
+	}
+
+	projects, total, err := c.infraResourceManager.ListProjects(ctx, ouID, search, limit, offset)
 	if err != nil {
 		log.Error("ListProjects: failed to list projects", "error", err)
 		HandleCommonErrors(w, err, "Failed to list projects")
