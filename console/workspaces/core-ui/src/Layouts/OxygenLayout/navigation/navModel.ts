@@ -47,7 +47,8 @@ export type NavSectionId =
   | "observability"
   | "evaluation"
   | "infrastructure"
-  | "identities";
+  | "identities"
+  | "cost-management";
 
 export interface NavEntry {
   /** Stable id, also the `:navKey` of the gate URL. */

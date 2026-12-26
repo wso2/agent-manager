@@ -62,12 +62,16 @@ export async function listAllProjects(
  * Hook to list every project in an org, for pickers that must offer all of
  * them.
  */
-export function useListAllProjects(params: ListProjectsPathParams) {
+export function useListAllProjects(
+  params: ListProjectsPathParams,
+  options?: { enabled?: boolean; silent?: boolean },
+) {
   const { getToken } = useAuthHooks();
   return useApiQuery<ProjectListResponse>({
     queryKey: ['projects', params, 'all'],
     queryFn: () => listAllProjects(params, getToken),
-    enabled: !!params.orgName,
+    enabled: !!params.orgName && (options?.enabled ?? true),
+    silent: options?.silent,
   });
 }
 

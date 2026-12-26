@@ -18,3 +18,4 @@
 
 export * from './utils';
 export * from './listAllPages';
+export * from './pagination';

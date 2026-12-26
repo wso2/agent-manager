@@ -90,6 +90,12 @@ export interface FeatureAccessConfig {
   monitor_write: boolean;
   /** Start, stop and re-run monitors. */
   monitor_execute: boolean;
+  /** See costs, pricing and budgets. */
+  cost_read: boolean;
+  /** Create, update and import budgets. */
+  cost_write: boolean;
+  /** Delete budgets. */
+  cost_delete: boolean;
   member_read: boolean;
   /** Add or invite users to the organization. */
   member_invite: boolean;
