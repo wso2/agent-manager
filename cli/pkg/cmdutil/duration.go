@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -18,6 +18,8 @@ package cmdutil
 
 import (
 	"fmt"
+	"math"
+	"strconv"
 	"time"
 )
 
@@ -29,11 +31,13 @@ func ParseDuration(s string) (time.Duration, error) {
 		return 24 * time.Hour, nil
 	}
 	if s[len(s)-1] == 'd' {
-		var n int
-		if _, err := fmt.Sscanf(s[:len(s)-1], "%d", &n); err != nil || n <= 0 {
+		const day = 24 * time.Hour
+		const maxDays = math.MaxInt64 / int64(day)
+		n, err := strconv.ParseInt(s[:len(s)-1], 10, 64)
+		if err != nil || n <= 0 || n > maxDays {
 			return 0, fmt.Errorf("invalid duration: %s", s)
 		}
-		return time.Duration(n) * 24 * time.Hour, nil
+		return time.Duration(n) * day, nil
 	}
 	d, err := time.ParseDuration(s)
 	if err != nil {
