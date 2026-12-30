@@ -54,6 +54,7 @@ func TestSelfHostedVhost(t *testing.T) {
 		{"https://gw.example.com?"},
 		{"https://gw.example.com#"},
 		{"https://gw.example.com:99999"},
+		{"https://a,b"},
 	} {
 		_, err := selfHostedVhost(endpoints)
 		require.ErrorIs(t, err, utils.ErrInvalidInput, "endpoints %v", endpoints)

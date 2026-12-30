@@ -17,6 +17,7 @@
 package services
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -34,13 +35,16 @@ func registerWithVhost(repo *repomocks.GatewayRepositoryMock, vhost string) erro
 
 func TestRegisterGateway_StoresTrimmedVhost(t *testing.T) {
 	for vhost, want := range map[string]string{
-		"gw.example.com":                                 "gw.example.com",
-		"  gw.example.com\n":                             "gw.example.com",
-		"gw.example.com:8443":                            "gw.example.com:8443",
-		"https://gw.example.com":                         "https://gw.example.com",
-		"https://gw.example.com/":                        "https://gw.example.com/",
-		"10.0.0.5:8443":                                  "10.0.0.5:8443",
-		"https://[2001:db8::1]:80":                       "https://[2001:db8::1]:80",
+		"gw.example.com":           "gw.example.com",
+		"  gw.example.com\n":       "gw.example.com",
+		"gw.example.com:8443":      "gw.example.com:8443",
+		"https://gw.example.com":   "https://gw.example.com",
+		"https://gw.example.com/":  "https://gw.example.com/",
+		"GW.Example.com":           "GW.Example.com",
+		"gw.example.com.":          "gw.example.com.",
+		"gateway:8080":             "gateway:8080",
+		"10.0.0.5:8443":            "10.0.0.5:8443",
+		"https://[2001:db8::1]:80": "https://[2001:db8::1]:80",
 		"http://default-default.gateway.localhost:19080": "http://default-default.gateway.localhost:19080",
 	} {
 		t.Run(vhost, func(t *testing.T) {
@@ -69,6 +73,12 @@ func TestRegisterGateway_InvalidVhostRejectedBeforeAnyWrite(t *testing.T) {
 		"gw.example.com:port",
 		"gw example.com",
 		"ftp://gw.example.com",
+		"<x>",
+		"a,b",
+		"gw..example.com",
+		"-gw.example.com",
+		"*.example.com",
+		strings.Repeat("abcdefg.", 32) + "com",
 	} {
 		t.Run(vhost, func(t *testing.T) {
 			// A mock with no funcs set panics if registration reaches the repository.

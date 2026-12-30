@@ -18,10 +18,12 @@ package services
 
 import (
 	"errors"
+	"net"
 	"net/url"
 	"strings"
 
 	"github.com/google/uuid"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -113,7 +115,8 @@ func selfHostedVhost(endpoints []string) (string, error) {
 	return (&url.URL{Scheme: parsed.Scheme, Host: parsed.Host}).String(), nil
 }
 
-// parseGatewayBaseURL parses an http or https URL that has no path other than "/", no user info, query or fragment.
+// parseGatewayBaseURL parses an http or https URL with a valid host name or IP address, no path other than "/", and no
+// user info, query or fragment.
 func parseGatewayBaseURL(rawURL string) (*url.URL, error) {
 	parsed, err := ssrf.ValidateURLShape(rawURL)
 	if err != nil {
@@ -122,5 +125,13 @@ func parseGatewayBaseURL(rawURL string) (*url.URL, error) {
 	if (parsed.Path != "" && parsed.Path != "/") || strings.ContainsAny(rawURL, "?#") {
 		return nil, errors.New("url must not include a path, query or fragment")
 	}
+	if !isHostnameOrIP(parsed.Hostname()) {
+		return nil, errors.New("url host is not a valid host name or IP address")
+	}
 	return parsed, nil
+}
+
+func isHostnameOrIP(host string) bool {
+	name := strings.ToLower(strings.TrimSuffix(host, "."))
+	return net.ParseIP(host) != nil || len(validation.IsDNS1123Subdomain(name)) == 0
 }
