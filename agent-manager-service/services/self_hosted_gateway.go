@@ -17,6 +17,7 @@
 package services
 
 import (
+	"errors"
 	"net/url"
 	"strings"
 
@@ -105,10 +106,21 @@ func selfHostedVhost(endpoints []string) (string, error) {
 	if len(endpoints) == 0 {
 		return "", invalid
 	}
-	endpoint := strings.TrimSpace(endpoints[0])
-	parsed, err := ssrf.ValidateURLShape(endpoint)
-	if err != nil || (parsed.Path != "" && parsed.Path != "/") || strings.ContainsAny(endpoint, "?#") {
+	parsed, err := parseGatewayBaseURL(strings.TrimSpace(endpoints[0]))
+	if err != nil {
 		return "", invalid
 	}
 	return (&url.URL{Scheme: parsed.Scheme, Host: parsed.Host}).String(), nil
+}
+
+// parseGatewayBaseURL parses an http or https URL that has no path other than "/", no user info, query or fragment.
+func parseGatewayBaseURL(rawURL string) (*url.URL, error) {
+	parsed, err := ssrf.ValidateURLShape(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	if (parsed.Path != "" && parsed.Path != "/") || strings.ContainsAny(rawURL, "?#") {
+		return nil, errors.New("url must not include a path, query or fragment")
+	}
+	return parsed, nil
 }

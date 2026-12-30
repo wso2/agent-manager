@@ -237,7 +237,7 @@ func (s *PlatformGatewayService) RegisterGateway(
 	hosting string,
 ) (*GatewayResponse, error) {
 	// 1. Validate inputs. The trimmed values are the ones checked for uniqueness and stored.
-	name, displayName = strings.TrimSpace(name), strings.TrimSpace(displayName)
+	name, displayName, vhost = strings.TrimSpace(name), strings.TrimSpace(displayName), strings.TrimSpace(vhost)
 	if err := s.validateGatewayInput(ouID, name, displayName, vhost); err != nil {
 		return nil, err
 	}
@@ -1335,12 +1335,22 @@ func (s *PlatformGatewayService) validateGatewayInput(ouID, name, displayName, v
 		return err
 	}
 
-	// VHost validation
+	return validateGatewayVhost(vhost)
+}
+
+// validateGatewayVhost requires a host with an optional http or https scheme and port. Context paths are appended to
+// the stored value, so it may end in a "/" but carry no other path, and no query or fragment.
+func validateGatewayVhost(vhost string) error {
 	vhost = strings.TrimSpace(vhost)
 	if vhost == "" {
 		return utils.NewInvalidInputError("Host is required", "vhost is required")
 	}
-
+	if _, err := parseGatewayBaseURL(ensureURLScheme(vhost)); err != nil {
+		return utils.NewInvalidInputError(
+			"Host must be a host name with an optional http or https scheme and port, such as gateway.example.com "+
+				"or https://gateway.example.com:8443, with no path, query or fragment",
+			"invalid gateway vhost: "+err.Error())
+	}
 	return nil
 }
 
