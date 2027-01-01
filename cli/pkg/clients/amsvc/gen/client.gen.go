@@ -327,8 +327,10 @@ type ClientInterface interface {
 
 	UpdateEventDestination(ctx context.Context, orgName string, destinationId string, body UpdateEventDestinationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// RotateEventDestinationSecret request
-	RotateEventDestinationSecret(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// RotateEventDestinationSecretWithBody request with any body
+	RotateEventDestinationSecretWithBody(ctx context.Context, orgName string, destinationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RotateEventDestinationSecret(ctx context.Context, orgName string, destinationId string, body RotateEventDestinationSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// TestEventDestination request
 	TestEventDestination(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2281,8 +2283,20 @@ func (c *Client) UpdateEventDestination(ctx context.Context, orgName string, des
 	return c.Client.Do(req)
 }
 
-func (c *Client) RotateEventDestinationSecret(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRotateEventDestinationSecretRequest(c.Server, orgName, destinationId)
+func (c *Client) RotateEventDestinationSecretWithBody(ctx context.Context, orgName string, destinationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateEventDestinationSecretRequestWithBody(c.Server, orgName, destinationId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateEventDestinationSecret(ctx context.Context, orgName string, destinationId string, body RotateEventDestinationSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateEventDestinationSecretRequest(c.Server, orgName, destinationId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -9664,8 +9678,19 @@ func NewUpdateEventDestinationRequestWithBody(server string, orgName string, des
 	return req, nil
 }
 
-// NewRotateEventDestinationSecretRequest generates requests for RotateEventDestinationSecret
-func NewRotateEventDestinationSecretRequest(server string, orgName string, destinationId string) (*http.Request, error) {
+// NewRotateEventDestinationSecretRequest calls the generic RotateEventDestinationSecret builder with application/json body
+func NewRotateEventDestinationSecretRequest(server string, orgName string, destinationId string, body RotateEventDestinationSecretJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRotateEventDestinationSecretRequestWithBody(server, orgName, destinationId, "application/json", bodyReader)
+}
+
+// NewRotateEventDestinationSecretRequestWithBody generates requests for RotateEventDestinationSecret with any type of body
+func NewRotateEventDestinationSecretRequestWithBody(server string, orgName string, destinationId string, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9697,10 +9722,12 @@ func NewRotateEventDestinationSecretRequest(server string, orgName string, desti
 		return nil, err
 	}
 
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	req, err := http.NewRequest("POST", queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -24720,8 +24747,10 @@ type ClientWithResponsesInterface interface {
 
 	UpdateEventDestinationWithResponse(ctx context.Context, orgName string, destinationId string, body UpdateEventDestinationJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateEventDestinationResp, error)
 
-	// RotateEventDestinationSecretWithResponse request
-	RotateEventDestinationSecretWithResponse(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*RotateEventDestinationSecretResp, error)
+	// RotateEventDestinationSecretWithBodyWithResponse request with any body
+	RotateEventDestinationSecretWithBodyWithResponse(ctx context.Context, orgName string, destinationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateEventDestinationSecretResp, error)
+
+	RotateEventDestinationSecretWithResponse(ctx context.Context, orgName string, destinationId string, body RotateEventDestinationSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateEventDestinationSecretResp, error)
 
 	// TestEventDestinationWithResponse request
 	TestEventDestinationWithResponse(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*TestEventDestinationResp, error)
@@ -27245,6 +27274,7 @@ type TestEventDestinationResp struct {
 	HTTPResponse *http.Response
 	JSON200      *EventDestinationTestResponse
 	JSON404      *ErrorResponse
+	JSON429      *ErrorResponse
 }
 
 // Status returns HTTPResponse.Status
@@ -34228,9 +34258,17 @@ func (c *ClientWithResponses) UpdateEventDestinationWithResponse(ctx context.Con
 	return ParseUpdateEventDestinationResp(rsp)
 }
 
-// RotateEventDestinationSecretWithResponse request returning *RotateEventDestinationSecretResp
-func (c *ClientWithResponses) RotateEventDestinationSecretWithResponse(ctx context.Context, orgName string, destinationId string, reqEditors ...RequestEditorFn) (*RotateEventDestinationSecretResp, error) {
-	rsp, err := c.RotateEventDestinationSecret(ctx, orgName, destinationId, reqEditors...)
+// RotateEventDestinationSecretWithBodyWithResponse request with arbitrary body returning *RotateEventDestinationSecretResp
+func (c *ClientWithResponses) RotateEventDestinationSecretWithBodyWithResponse(ctx context.Context, orgName string, destinationId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateEventDestinationSecretResp, error) {
+	rsp, err := c.RotateEventDestinationSecretWithBody(ctx, orgName, destinationId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateEventDestinationSecretResp(rsp)
+}
+
+func (c *ClientWithResponses) RotateEventDestinationSecretWithResponse(ctx context.Context, orgName string, destinationId string, body RotateEventDestinationSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateEventDestinationSecretResp, error) {
+	rsp, err := c.RotateEventDestinationSecret(ctx, orgName, destinationId, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -39918,6 +39956,13 @@ func ParseTestEventDestinationResp(rsp *http.Response) (*TestEventDestinationRes
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
 
 	}
 

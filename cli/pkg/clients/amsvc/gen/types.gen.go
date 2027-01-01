@@ -4465,7 +4465,8 @@ type EventDeliveryCounts struct {
 type EventDeliveryListResponse struct {
 	Deliveries []EventDeliveryResponse `json:"deliveries"`
 
-	// Total Deliveries matching the query, ignoring limit and offset.
+	// Total Deliveries matching the query, ignoring limit and offset, counted up
+	// to 10000.
 	Total int `json:"total"`
 }
 
@@ -4585,7 +4586,10 @@ type EventDestinationResponse struct {
 	Kind           string                         `json:"kind"`
 	LastDeliveryAt *time.Time                     `json:"lastDeliveryAt,omitempty"`
 	Name           string                         `json:"name"`
-	Projects       []string                       `json:"projects"`
+
+	// PreviousSecretExpiresAt Until when the secret a rotation replaced stays in use beside the new one.
+	PreviousSecretExpiresAt *time.Time `json:"previousSecretExpiresAt,omitempty"`
+	Projects                []string   `json:"projects"`
 
 	// Secret The generated secret. Only in the response that creates it.
 	Secret *string `json:"secret,omitempty"`
@@ -4611,7 +4615,9 @@ type EventDestinationResponseHealth string
 
 // EventDestinationSecretResponse defines model for EventDestinationSecretResponse.
 type EventDestinationSecretResponse struct {
-	Secret string `json:"secret"`
+	// PreviousSecretExpiresAt Until when the replaced secret stays in use. Absent when it stopped at once.
+	PreviousSecretExpiresAt *time.Time `json:"previousSecretExpiresAt,omitempty"`
+	Secret                  string     `json:"secret"`
 }
 
 // EventDestinationSummary A destination as subscriptions below the organization see it, without its settings.
@@ -7049,6 +7055,12 @@ type RoleResponse struct {
 	} `json:"permissions,omitempty"`
 }
 
+// RotateEventDestinationSecretRequest defines model for RotateEventDestinationSecretRequest.
+type RotateEventDestinationSecretRequest struct {
+	// Immediate Stop using the replaced secret at once instead of after 24 hours.
+	Immediate *bool `json:"immediate,omitempty"`
+}
+
 // RotateGatewayTokenRequest defines model for RotateGatewayTokenRequest.
 type RotateGatewayTokenRequest struct {
 	// OrgId Optional. OU ID of the caller's organization. The organization always comes from the token; a different value is refused with 403.
@@ -8607,7 +8619,7 @@ type ListOrgEventDeliveriesParams struct {
 	// Limit Maximum number of deliveries (default 50, at most 100).
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Offset Number of deliveries to skip.
+	// Offset Number of deliveries to skip, at most 10000. Narrow the query to see older ones.
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
@@ -8864,7 +8876,7 @@ type ListAgentEventDeliveriesParams struct {
 	// Limit Maximum number of deliveries (default 50, at most 100).
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Offset Number of deliveries to skip.
+	// Offset Number of deliveries to skip, at most 10000. Narrow the query to see older ones.
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
@@ -9035,7 +9047,7 @@ type ListProjectEventDeliveriesParams struct {
 	// Limit Maximum number of deliveries (default 50, at most 100).
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Offset Number of deliveries to skip.
+	// Offset Number of deliveries to skip, at most 10000. Narrow the query to see older ones.
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
@@ -9301,6 +9313,9 @@ type CreateEventDestinationJSONRequestBody = EventDestinationRequest
 
 // UpdateEventDestinationJSONRequestBody defines body for UpdateEventDestination for application/json ContentType.
 type UpdateEventDestinationJSONRequestBody = EventDestinationRequest
+
+// RotateEventDestinationSecretJSONRequestBody defines body for RotateEventDestinationSecret for application/json ContentType.
+type RotateEventDestinationSecretJSONRequestBody = RotateEventDestinationSecretRequest
 
 // CreateOrgEventSubscriptionJSONRequestBody defines body for CreateOrgEventSubscription for application/json ContentType.
 type CreateOrgEventSubscriptionJSONRequestBody = EventSubscriptionRequest
