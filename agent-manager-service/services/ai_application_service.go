@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -44,6 +46,9 @@ type AIApplicationService struct {
 	gatewayService *GatewayEventsService
 	ocClient       client.OpenChoreoClient
 	logger         *slog.Logger
+
+	pushMu sync.Mutex
+	pushes map[string]context.CancelFunc // scheduled pushes by gateway ID
 }
 
 // NewAIApplicationService creates a new AIApplicationService.
@@ -62,6 +67,7 @@ func NewAIApplicationService(
 		gatewayService: gatewayService,
 		ocClient:       ocClient,
 		logger:         logger,
+		pushes:         map[string]context.CancelFunc{},
 	}
 }
 
@@ -155,7 +161,9 @@ func (s *AIApplicationService) Delete(ctx context.Context, ouID, projectName, ag
 	return nil
 }
 
-// DeleteIfUnused deletes the application unless the agent still has API keys in the environment.
+// DeleteIfUnused deletes the application unless the agent still has API keys in the environment. A concurrent save
+// can commit keys after that check and reuse the application just before it is deleted, so the keys are checked again
+// afterwards and the application is recreated if there are any.
 func (s *AIApplicationService) DeleteIfUnused(ctx context.Context, ouID, projectName, agentID, envName string, envUUID uuid.UUID) error {
 	keys, err := s.apiKeyRepo.ListByAgentEnvironment(ctx, ouID, projectName, agentID, envUUID)
 	if err != nil {
@@ -164,7 +172,27 @@ func (s *AIApplicationService) DeleteIfUnused(ctx context.Context, ouID, project
 	if len(keys) > 0 {
 		return nil
 	}
-	return s.Delete(ctx, ouID, projectName, agentID, envName)
+	app, err := s.appRepo.GetByAgentEnv(ctx, ouID, projectName, agentID, envName)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		return fmt.Errorf("failed to fetch AI application before delete: %w", err)
+	}
+	if err := s.Delete(ctx, ouID, projectName, agentID, envName); err != nil {
+		return err
+	}
+	keys, err = s.apiKeyRepo.ListByAgentEnvironment(ctx, ouID, projectName, agentID, envUUID)
+	if err != nil {
+		return fmt.Errorf("failed to list API keys after deleting the AI application: %w", err)
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	if _, _, err := s.EnsureAndBind(ctx, ouID, projectName, agentID, envName, app.Handle, app.Name); err != nil {
+		return fmt.Errorf("failed to recreate AI application that came into use: %w", err)
+	}
+	return nil
 }
 
 // DeleteAllByAgent removes all AIApplication records for the given org+project+agent and
@@ -285,6 +313,54 @@ func (s *AIApplicationService) environmentUUIDs(ctx context.Context, ouID string
 		result[env.Name] = id
 	}
 	return result, nil
+}
+
+// keyLinkPushTimes are how long after a gateway asked for its API keys it is sent their links. It drops links to keys it
+// hasn't stored yet and doesn't report when it is done storing them, so a second push covers a slow or large sync.
+var keyLinkPushTimes = []time.Duration{5 * time.Second, 30 * time.Second}
+
+// keyLinkPushTimeout bounds one push.
+const keyLinkPushTimeout = time.Minute
+
+// SchedulePush sends a gateway the key links of the org's AI applications once it has had time to store the API keys it
+// just fetched. It doesn't block, outlives ctx, and replaces a push already scheduled for the gateway.
+func (s *AIApplicationService) SchedulePush(ctx context.Context, ouID, gatewayID string) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	s.pushMu.Lock()
+	if cancelPrevious, ok := s.pushes[gatewayID]; ok {
+		cancelPrevious()
+	}
+	s.pushes[gatewayID] = cancel
+	s.pushMu.Unlock()
+
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				s.logger.Error("Panic while pushing AI application key links", "gatewayID", gatewayID, "ouID", ouID, "panic", r)
+			}
+			s.pushMu.Lock()
+			if ctx.Err() == nil { // not replaced, so the entry is still this push's
+				delete(s.pushes, gatewayID)
+			}
+			s.pushMu.Unlock()
+			cancel()
+		}()
+		start := time.Now()
+		for _, at := range keyLinkPushTimes {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Until(start.Add(at))):
+			}
+			pushCtx, cancelPush := context.WithTimeout(ctx, keyLinkPushTimeout)
+			err := s.PushToGateway(pushCtx, ouID, gatewayID)
+			cancelPush()
+			if err != nil && ctx.Err() == nil {
+				s.logger.Error("Failed to push AI application key links; agents may share consumer rate limits until the next push",
+					"gatewayID", gatewayID, "ouID", ouID, "error", err)
+			}
+		}
+	}()
 }
 
 // maxKeyPushes bounds how often PushToGateway resends an application whose keys keep changing.

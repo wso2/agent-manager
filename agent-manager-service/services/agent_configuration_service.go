@@ -209,6 +209,7 @@ type rollbackResource struct {
 	appAgentID     string
 	appProjectName string
 	appEnvName     string
+	appEnvUUID     uuid.UUID
 	// Set only by processEnvProxyUpdate (Scenario B): the proxy already existed
 	// before this operation, so a later failure must restore its prior
 	// configuration instead of deleting it outright.
@@ -229,6 +230,7 @@ type rollbackResource struct {
 // key binding that an earlier, now-rolled-back environment already changed.
 type pendingAppBinding struct {
 	ouID, projectName, agentID, envName string
+	envUUID                             uuid.UUID
 	appHandle, appName                  string
 }
 
@@ -251,6 +253,7 @@ func (s *agentConfigurationService) flushPendingAppBindings(
 				appAgentID:     p.agentID,
 				appProjectName: p.projectName,
 				appEnvName:     p.envName,
+				appEnvUUID:     p.envUUID,
 			})
 		}
 		if err != nil {
@@ -1602,7 +1605,7 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 		// key — deferred until every environment succeeds (flushPendingAppBindings).
 		agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, env.Name)
 		pendingAppBindings = append(pendingAppBindings, pendingAppBinding{
-			ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: env.Name,
+			ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: env.Name, envUUID: envUUID,
 			appHandle: agentAppHandle,
 			appName:   fmt.Sprintf("%s Application", config.AgentID),
 		})
@@ -1951,7 +1954,7 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 			// deferred until every environment succeeds (flushPendingAppBindings).
 			agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, env.Name)
 			pendingAppBindings = append(pendingAppBindings, pendingAppBinding{
-				ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: env.Name,
+				ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: env.Name, envUUID: envUUID,
 				appHandle: agentAppHandle,
 				appName:   fmt.Sprintf("%s Application", config.AgentID),
 			})
@@ -2025,9 +2028,10 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 	if err := s.flushPendingAppBindings(ctx, pendingAppBindings, &mcpAppRollback); err != nil {
 		// mcpAppRollback holds any AI applications a partially-successful flush
 		// already created — cleanupMCPConfig only tears down the MCP config
-		// itself, so those apps must be rolled back separately or they leak.
-		s.rollbackProxies(ctx, mcpAppRollback, ouID)
+		// itself, so those apps must be rolled back separately or they leak. They
+		// are kept while the agent has keys, so this config's keys must go first.
 		_ = s.cleanupMCPConfig(ctx, config, ouID, envMap)
+		s.rollbackProxies(ctx, mcpAppRollback, ouID)
 		return nil, err
 	}
 
@@ -2270,7 +2274,7 @@ func (s *agentConfigurationService) processEnvProviderChange(
 	// — deferred until every environment succeeds (flushPendingAppBindings in Update).
 	agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, envName)
 	pendingBind = pendingAppBinding{
-		ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: envName,
+		ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: envName, envUUID: envUUID,
 		appHandle: agentAppHandle,
 		appName:   fmt.Sprintf("%s Application", config.AgentID),
 	}
@@ -2552,7 +2556,7 @@ func (s *agentConfigurationService) processNewEnv(
 	// — deferred until every environment succeeds (flushPendingAppBindings in Update).
 	agentAppHandle := agentAppIdentifier(config.ProjectName, config.AgentID, envName)
 	pendingBind := pendingAppBinding{
-		ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: envName,
+		ouID: ouID, projectName: config.ProjectName, agentID: config.AgentID, envName: envName, envUUID: envUUID,
 		appHandle: agentAppHandle,
 		appName:   fmt.Sprintf("%s Application", config.AgentID),
 	}
@@ -6689,10 +6693,10 @@ func (s *agentConfigurationService) rollbackProxies(ctx context.Context, resourc
 			}
 		}
 
-		// Delete the AI application only if this rollback resource was the one that
-		// created it (i.e. it didn't exist before this operation).
+		// Delete the AI application only if this operation created it and nothing uses it by now.
+		// Application resources come last, so this operation's own keys are already revoked.
 		if res.createdNewApp {
-			if err := s.aiApplicationService.Delete(ctx, ouID, res.appProjectName, res.appAgentID, res.appEnvName); err != nil {
+			if err := s.aiApplicationService.DeleteIfUnused(ctx, ouID, res.appProjectName, res.appAgentID, res.appEnvName, res.appEnvUUID); err != nil {
 				s.logger.Warn("Failed to delete AI application during rollback (best-effort)",
 					"agentID", res.appAgentID, "envName", res.appEnvName, "error", err)
 			}

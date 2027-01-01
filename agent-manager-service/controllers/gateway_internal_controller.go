@@ -337,7 +337,12 @@ func (c *gatewayInternalController) GetLLMProviderAPIKeys(w http.ResponseWriter,
 
 // GetLLMProxyAPIKeys handles GET /api/internal/v1/llm-proxies/api-keys
 func (c *gatewayInternalController) GetLLMProxyAPIKeys(w http.ResponseWriter, r *http.Request) {
-	c.getAPIKeysByKinds(w, r, models.KindLLMProxy, models.KindMCPProxy, models.KindMCPMapping)
+	identity, ok := c.getAPIKeysByKinds(w, r, models.KindLLMProxy, models.KindMCPProxy, models.KindMCPMapping)
+	if ok {
+		// Gateways ask for these keys on every connect, after the provider keys. Only then can they link keys to
+		// applications, and they don't ask for the links.
+		c.aiApplicationService.SchedulePush(r.Context(), identity.OUID, identity.ID)
+	}
 }
 
 // GetAPIKeys handles GET /api/internal/v1/apis/api-keys
@@ -389,12 +394,13 @@ type controlPlaneAPIKeyResponse struct {
 	Source       string            `json:"source"`
 }
 
-func (c *gatewayInternalController) getAPIKeysByKinds(w http.ResponseWriter, r *http.Request, kinds ...string) {
+// getAPIKeysByKinds serves the org's keys of the given artifact kinds. Returns the gateway that asked, and whether it got them.
+func (c *gatewayInternalController) getAPIKeysByKinds(w http.ResponseWriter, r *http.Request, kinds ...string) (gatewayIdentity, bool) {
 	log := logger.GetLogger(r.Context())
 
 	identity, ok := c.authenticateGateway(w, r, "internal-read")
 	if !ok {
-		return
+		return gatewayIdentity{}, false
 	}
 
 	keys := make([]models.StoredAPIKey, 0)
@@ -403,11 +409,12 @@ func (c *gatewayInternalController) getAPIKeysByKinds(w http.ResponseWriter, r *
 		if err != nil {
 			log.Error("Failed to list API keys", "kind", kind, "error", err)
 			http.Error(w, "Failed to list API keys", http.StatusInternalServerError)
-			return
+			return gatewayIdentity{}, false
 		}
 		keys = append(keys, kindKeys...)
 	}
 	writeAPIKeys(w, keys)
+	return identity, true
 }
 
 func writeAPIKeys(w http.ResponseWriter, keys []models.StoredAPIKey) {

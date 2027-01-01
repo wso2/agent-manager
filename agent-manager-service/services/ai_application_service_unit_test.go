@@ -20,7 +20,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -207,4 +209,122 @@ func TestAIApplicationService_PushToGatewayEndsOnTheCurrentKeys(t *testing.T) {
 
 	require.NotEmpty(t, hub.published)
 	assert.ElementsMatch(t, []string{oldKey, newKey}, mappedKeyUUIDs(t, hub.published[len(hub.published)-1]))
+}
+
+// A save for the same agent can commit keys between the check and the delete, and would then find its application gone.
+func TestAIApplicationService_DeleteIfUnused(t *testing.T) {
+	const ou, project, agent, env = "ou-1", "proj", "agent-a", "default"
+	envUUID, key := uuid.New(), uuid.NewString()
+
+	tests := []struct {
+		name        string
+		before      []string // keys stored when the application is checked
+		after       []string // keys stored once it is deleted
+		wantDeletes int
+		wantCreates int
+	}{
+		{name: "keeps an application that has keys", before: []string{key}, after: []string{key}},
+		{name: "deletes an application without keys", wantDeletes: 1},
+		{name: "recreates it when a save added keys meanwhile", after: []string{key}, wantDeletes: 1, wantCreates: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stored := map[uuid.UUID][]string{envUUID: tt.before}
+			apps := &repomocks.AIApplicationRepositoryMock{
+				GetByAgentEnvFunc: func(context.Context, string, string, string, string) (*models.AIApplication, error) {
+					return &models.AIApplication{UUID: uuid.New(), Handle: "h", Name: "n"}, nil
+				},
+				DeleteByAgentEnvFunc: func(context.Context, *gorm.DB, string, string, string, string) error {
+					stored[envUUID] = tt.after
+					return nil
+				},
+				CreateFunc: func(_ context.Context, _ *gorm.DB, app *models.AIApplication) (bool, error) {
+					assert.Equal(t, "h", app.Handle)
+					assert.Equal(t, "n", app.Name)
+					return true, nil
+				},
+			}
+			gateways := &repomocks.GatewayRepositoryMock{
+				GetByOrganizationIDFunc: func(context.Context, string) ([]*models.Gateway, error) {
+					return []*models.Gateway{{UUID: uuid.New()}}, nil
+				},
+			}
+			hub := &stubEventHub{}
+			svc := NewAIApplicationService(apps, appKeysOf(stored), gateways, NewGatewayEventsService(hub),
+				environments(map[string]uuid.UUID{env: envUUID}), discardLogger())
+
+			require.NoError(t, svc.DeleteIfUnused(context.Background(), ou, project, agent, env, envUUID))
+
+			assert.Len(t, apps.DeleteByAgentEnvCalls(), tt.wantDeletes)
+			assert.Len(t, apps.CreateCalls(), tt.wantCreates)
+			if tt.wantCreates > 0 {
+				require.NotEmpty(t, hub.published)
+				assert.Equal(t, tt.after, mappedKeyUUIDs(t, hub.published[len(hub.published)-1]))
+			}
+		})
+	}
+}
+
+// Another configuration of the agent can start using the application before this one is rolled back.
+func TestRollbackProxies_KeepsAnApplicationStillInUse(t *testing.T) {
+	envUUID := uuid.New()
+	apps := &repomocks.AIApplicationRepositoryMock{}
+	svc := &agentConfigurationService{
+		logger: discardLogger(),
+		aiApplicationService: NewAIApplicationService(apps, appKeysOf(map[uuid.UUID][]string{envUUID: {uuid.NewString()}}),
+			&repomocks.GatewayRepositoryMock{}, nil, environments(nil), discardLogger()),
+	}
+
+	// The repository mock panics if the application is looked up or deleted.
+	svc.rollbackProxies(context.Background(), []rollbackResource{{
+		createdNewApp: true, appAgentID: "agent-a", appProjectName: "proj", appEnvName: "default", appEnvUUID: envUUID,
+	}}, "ou-1")
+
+	assert.Empty(t, apps.DeleteByAgentEnvCalls())
+}
+
+// countingEventHub counts events published from another goroutine.
+type countingEventHub struct {
+	stubEventHub
+	published atomic.Int32
+}
+
+func (h *countingEventHub) PublishEvent(context.Context, string, eventhub.Event) error {
+	h.published.Add(1)
+	return nil
+}
+
+// A gateway drops links to API keys it hasn't stored yet and doesn't say when it has stored them.
+func TestAIApplicationService_SchedulePush(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		devUUID := uuid.New()
+		apps := &repomocks.AIApplicationRepositoryMock{
+			ListByOrgFunc: func(context.Context, string) ([]models.AIApplication, error) {
+				return []models.AIApplication{{UUID: uuid.New(), EnvironmentName: "dev"}}, nil
+			},
+		}
+		hub := &countingEventHub{}
+		svc := NewAIApplicationService(apps, appKeysOf(map[uuid.UUID][]string{devUUID: {uuid.NewString()}}),
+			&repomocks.GatewayRepositoryMock{}, NewGatewayEventsService(hub),
+			environments(map[string]uuid.UUID{"dev": devUUID}), discardLogger())
+		publishedAfter := func(d time.Duration) int32 {
+			time.Sleep(d)
+			synctest.Wait()
+			return hub.published.Load()
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		svc.SchedulePush(ctx, "ou-1", "gw-1")
+		cancel() // the request that triggers the push ends long before it runs
+		assert.Zero(t, publishedAfter(3*time.Second), "the gateway is still storing its keys")
+
+		svc.SchedulePush(context.Background(), "ou-1", "gw-1")
+		assert.Zero(t, publishedAfter(3*time.Second), "a newer key sync replaces the scheduled push")
+		assert.EqualValues(t, 1, publishedAfter(2*time.Second))
+		assert.EqualValues(t, 2, publishedAfter(25*time.Second), "a slow sync is covered by a second push")
+		assert.EqualValues(t, 2, publishedAfter(time.Hour))
+		svc.pushMu.Lock()
+		defer svc.pushMu.Unlock()
+		assert.Empty(t, svc.pushes, "finished pushes are forgotten")
+	})
 }

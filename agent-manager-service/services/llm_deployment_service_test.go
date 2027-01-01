@@ -514,7 +514,7 @@ func TestGenerateLLMProviderDeploymentYAML_WithGlobalTokenRateLimit(t *testing.T
 }
 
 // TestGenerateLLMProviderDeploymentYAML_ConsumerRequestLimitIsPerApplication guards against every agent
-// sharing one request counter: advanced-ratelimit ignores consumerBased and counts per route unless the
+// sharing one request counter: advanced-ratelimit has no consumerBased and counts per route unless the
 // quota says how to tell consumers apart.
 func TestGenerateLLMProviderDeploymentYAML_ConsumerRequestLimitIsPerApplication(t *testing.T) {
 	service := &LLMProviderDeploymentService{}
@@ -553,22 +553,23 @@ func TestGenerateLLMProviderDeploymentYAML_ConsumerRequestLimitIsPerApplication(
 		t.Fatalf("expected %s policy to exist", advancedRateLimitPolicyName)
 	}
 
-	got, err := yaml.Marshal(policy.Paths[0].Params["quotas"])
+	got, err := yaml.Marshal(policy.Paths[0].Params)
 	if err != nil {
-		t.Fatalf("failed to marshal quotas: %v", err)
+		t.Fatalf("failed to marshal params: %v", err)
 	}
-	// Exact match: the installed policy schema rejects unknown keyExtraction fields.
-	want := `- keyExtraction:
-    - type: apiname
-    - key: x-wso2-application-id
-      type: metadata
-  limits:
-    - duration: 1m
-      limit: 3
-  name: consumer-request-limit
+	// Exact match: the policy's schema rejects unknown fields, consumerBased included, and with them the provider.
+	want := `quotas:
+    - keyExtraction:
+        - type: apiname
+        - key: x-wso2-application-id
+          type: metadata
+      limits:
+        - duration: 1m
+          limit: 3
+      name: consumer-request-limit
 `
 	if string(got) != want {
-		t.Fatalf("unexpected quotas:\n%s\nwant:\n%s", got, want)
+		t.Fatalf("unexpected params:\n%s\nwant:\n%s", got, want)
 	}
 }
 

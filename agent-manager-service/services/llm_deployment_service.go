@@ -909,11 +909,10 @@ func renderLLMProvider(provider *models.LLMProvider) (string, error) {
 							Path:    "/*",
 							Methods: []string{"*"},
 							Params: map[string]interface{}{
-								"consumerBased": true,
 								"quotas": []map[string]interface{}{
 									{
 										"name": "consumer-request-limit",
-										// advanced-ratelimit ignores consumerBased and counts per route by default.
+										// advanced-ratelimit counts per route by default, and its schema rejects consumerBased.
 										"keyExtraction": []map[string]interface{}{
 											{"type": "apiname"},
 											{"type": "metadata", "key": gatewayApplicationIDMetadataKey},
