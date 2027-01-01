@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2026-2027), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -76,6 +76,34 @@ const openPicker = () =>
   fireEvent.click(screen.getByRole("button", { name: /add policy/i }));
 
 describe("PolicyListSection catalog picker", () => {
+  it("offers rate limits only when includeRateLimits is set", () => {
+    const catalogData = catalog([
+      policy(),
+      policy({ name: "basic-ratelimit", displayName: "Rate Limit - Basic" }),
+      policy({ name: "llm-cost", displayName: "LLM Cost" }),
+    ]);
+
+    const { unmount } = renderWithProviders(
+      <PolicyListSection
+        policies={[]}
+        onAdd={vi.fn()}
+        onEdit={vi.fn()}
+        onRemove={vi.fn()}
+        catalogData={catalogData}
+      />,
+    );
+    openPicker();
+    expect(screen.getByText("PII Masking")).toBeInTheDocument();
+    expect(screen.queryByText("Rate Limit - Basic")).not.toBeInTheDocument();
+    unmount();
+
+    renderList({ catalogData, filterPolicies: undefined, includeRateLimits: true });
+    openPicker();
+    expect(screen.getByText("PII Masking")).toBeInTheDocument();
+    expect(screen.getByText("Rate Limit - Basic")).toBeInTheDocument();
+    expect(screen.queryByText("LLM Cost")).not.toBeInTheDocument();
+  });
+
   it("lets not-installed catalog rows be picked and warns once one is opened", () => {
     renderList({
       catalogData: catalog([

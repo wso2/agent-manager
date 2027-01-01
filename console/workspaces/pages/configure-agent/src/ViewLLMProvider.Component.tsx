@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2026-2027), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License. You may obtain a copy of the License at
  *
@@ -1309,7 +1309,8 @@ export const ViewLLMProviderComponent: React.FC = () => {
           <PolicyListSection
             providerId={selectedProviderUuid}
             title="Guardrails"
-            description="Add safety policies to enforce consistent protections."
+            description="Add safety policies and rate limits for this agent."
+            includeRateLimits
             addButtonLabel="Add guardrail"
             drawerAddTitle="Add Guardrail"
             drawerEditTitle="Edit Guardrail"

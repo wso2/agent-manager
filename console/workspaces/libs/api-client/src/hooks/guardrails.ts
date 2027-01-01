@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2026-2027), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -57,11 +57,13 @@ const NON_GUARDRAIL_POLICY_EXCLUDELIST = new Set([
   "basic-auth",
   "jwt-auth",
   "cors",
+  // Rate limits: providers set these in the Rate Limiting tab, agents in their
+  // own guardrail picker (see filterAgentGuardrailPolicies).
   "advanced-ratelimit",
   "basic-ratelimit",
-  // Rate limiting policies managed via the Rate Limiting tab
   "token-based-ratelimit",
   "llm-cost-based-ratelimit",
+  // Calculates the cost for llm-cost-based-ratelimit; the service adds it.
   "llm-cost",
   "mcp-acl-list",
   "mcp-auth",
@@ -87,6 +89,14 @@ const NON_GUARDRAIL_POLICY_EXCLUDELIST = new Set([
   "request-rewrite",
   "set-headers",
   "subscription-validation",
+]);
+
+// Rate limits that can be set on a single agent's LLM proxy.
+const AGENT_RATE_LIMIT_POLICIES = new Set([
+  "advanced-ratelimit",
+  "basic-ratelimit",
+  "token-based-ratelimit",
+  "llm-cost-based-ratelimit",
 ]);
 
 /**
@@ -115,6 +125,21 @@ export function filterGuardrailPolicies(
       return false;
     return !NON_GUARDRAIL_POLICY_EXCLUDELIST.has(p.name);
   });
+}
+
+/**
+ * The guardrails filterGuardrailPolicies shows, plus the rate limits. For an
+ * agent's LLM configuration, whose policies run on that agent's own proxy.
+ * The hub files rate limits under "AI", not "Guardrails", so they are kept
+ * whatever their category or status.
+ */
+export function filterAgentGuardrailPolicies(
+  policies: GuardrailDefinition[],
+): GuardrailDefinition[] {
+  const guardrails = new Set(filterGuardrailPolicies(policies));
+  return policies.filter(
+    (p) => guardrails.has(p) || AGENT_RATE_LIMIT_POLICIES.has(p.name),
+  );
 }
 
 export interface GuardrailsCatalogResponse {

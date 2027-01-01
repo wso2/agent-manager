@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2026-2027), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -26,6 +26,7 @@ vi.mock("@agent-management-platform/auth", () => ({
 }));
 
 import {
+  filterAgentGuardrailPolicies,
   filterGuardrailPolicies,
   toGuardrailCatalog,
   type GuardrailDefinition,
@@ -131,19 +132,46 @@ describe("toMCPCatalog", () => {
   });
 });
 
-describe("filterGuardrailPolicies", () => {
-  const def = (overrides: Partial<GuardrailDefinition>): GuardrailDefinition => ({
-    name: "p",
-    version: "v1.0.0",
-    displayName: "P",
-    description: "",
-    provider: "hub",
-    source: "hub",
-    status: "installed",
-    categories: [],
-    isLatest: true,
-    ...overrides,
+const def = (overrides: Partial<GuardrailDefinition>): GuardrailDefinition => ({
+  name: "p",
+  version: "v1.0.0",
+  displayName: "P",
+  description: "",
+  provider: "hub",
+  source: "hub",
+  status: "installed",
+  categories: [],
+  isLatest: true,
+  ...overrides,
+});
+
+describe("filterAgentGuardrailPolicies", () => {
+  const rateLimits = [
+    "advanced-ratelimit",
+    "basic-ratelimit",
+    "token-based-ratelimit",
+    "llm-cost-based-ratelimit",
+  ];
+  const names = (policies: GuardrailDefinition[]) => policies.map((p) => p.name);
+
+  it.each(["installed", "not_installed"] as const)(
+    "adds %s rate limits that the provider picker hides",
+    (status) => {
+      const catalog = ["pii", ...rateLimits].map((name) =>
+        def({ name, status, categories: name === "pii" ? ["Guardrails"] : ["AI"] }),
+      );
+      expect(names(filterAgentGuardrailPolicies(catalog))).toEqual(["pii", ...rateLimits]);
+      expect(names(filterGuardrailPolicies(catalog))).toEqual(["pii"]);
+    },
+  );
+
+  it("still hides llm-cost, MCP limits and policies that are not guardrails", () => {
+    const catalog = ["llm-cost", "mcp-ratelimit", "jwt-auth", "cors"].map((name) => def({ name }));
+    expect(filterAgentGuardrailPolicies(catalog)).toEqual([]);
   });
+});
+
+describe("filterGuardrailPolicies", () => {
 
   it("hides a not-installed AI-only item", () => {
     const out = filterGuardrailPolicies([
