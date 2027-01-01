@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -24,7 +24,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -59,9 +58,9 @@ type APIKeyRepository interface {
 	ListPermanentByArtifactKinds(ouID string, kinds []string) ([]models.StoredAPIKey, error)
 	// GetByArtifactAndName returns gorm.ErrRecordNotFound when no row matches.
 	GetByArtifactAndName(artifactUUID, name string) (*models.StoredAPIKey, error)
-	// ListByApplicationUUID returns all API keys whose artifact_uuid matches the given AI application UUID.
-	// Used by the gateway bulk-sync path to populate per-application key bindings.
-	ListByApplicationUUID(applicationUUID string) ([]models.StoredAPIKey, error)
+	// ListByAgentEnvironment returns the API keys an agent uses in one environment.
+	// Used to tell gateways which keys belong to which AI application.
+	ListByAgentEnvironment(ctx context.Context, ouID, projectName, agentID string, environmentUUID uuid.UUID) ([]models.StoredAPIKey, error)
 	// ListActiveByArtifactTx returns the artifact's keys a gateway would still accept at now.
 	ListActiveByArtifactTx(ctx context.Context, tx *gorm.DB, artifactUUID uuid.UUID, now time.Time) ([]models.StoredAPIKey, error)
 	// Transaction runs fn in a database transaction, with a repository bound to it and the transaction itself, so a
@@ -192,10 +191,38 @@ func (r *APIKeyRepo) GetByArtifactAndName(artifactUUID, name string) (*models.St
 	return &key, nil
 }
 
-// ListByApplicationUUID returns all API keys whose artifact_uuid matches the given AI application UUID.
-func (r *APIKeyRepo) ListByApplicationUUID(applicationUUID string) ([]models.StoredAPIKey, error) {
+// ListByAgentEnvironment returns the API keys an agent uses in one environment, found through the
+// proxies its configurations are mapped to:
+//   - keys attached to its LLM proxies or MCP mappings (agent to proxy)
+//   - keys its LLM proxies present to their provider. These are attached to the provider, which other
+//     agents share, and are named after the proxy.
+func (r *APIKeyRepo) ListByAgentEnvironment(
+	ctx context.Context, ouID, projectName, agentID string, environmentUUID uuid.UUID,
+) ([]models.StoredAPIKey, error) {
 	var keys []models.StoredAPIKey
-	err := r.db.Where("artifact_uuid = ?", applicationUUID).Find(&keys).Error
+	err := r.db.WithContext(ctx).Raw(
+		`
+		WITH configs AS (
+			SELECT uuid FROM agent_configurations
+			WHERE ou_id = @ou AND project_name = @project AND agent_id = @agent
+		), proxies AS (
+			SELECT p.uuid, p.provider_uuid, a.handle
+			FROM env_agent_model_mapping m
+			JOIN llm_proxies p ON p.uuid = m.llm_proxy_uuid
+			JOIN artifacts a ON a.uuid = p.uuid
+			WHERE m.environment_uuid = @env AND m.config_uuid IN (SELECT uuid FROM configs)
+		)
+		SELECT k.* FROM api_keys k
+		WHERE k.ou_id = @ou AND (
+			k.artifact_uuid IN (SELECT uuid FROM proxies)
+			OR (k.artifact_uuid, k.name) IN (SELECT provider_uuid, handle FROM proxies)
+			OR k.artifact_uuid IN (
+				SELECT m.artifact_uuid FROM env_agent_mcp_mapping m
+				WHERE m.environment_uuid = @env AND m.config_uuid IN (SELECT uuid FROM configs)
+			)
+		)`,
+		map[string]interface{}{"ou": ouID, "project": projectName, "agent": agentID, "env": environmentUUID},
+	).Scan(&keys).Error
 	return keys, err
 }
 

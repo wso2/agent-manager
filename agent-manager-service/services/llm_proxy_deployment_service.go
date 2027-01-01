@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -569,6 +569,8 @@ func renderLLMProxy(proxy *models.LLMProxy, provider *models.LLMProvider) (strin
 	}
 
 	// Process and normalize policies
+	var costLimitPaths []models.LLMPolicyPath
+	hasCostPolicy := false
 	for _, p := range proxy.Configuration.Policies {
 		// Deep copy paths
 		paths := make([]models.LLMPolicyPath, 0, len(p.Paths))
@@ -585,6 +587,16 @@ func renderLLMProxy(proxy *models.LLMProxy, provider *models.LLMProvider) (strin
 			Version: normalizePolicyVersionToMajor(p.Version),
 			Paths:   paths,
 		})
+		switch p.Name {
+		case costBasedRateLimitPolicyName:
+			costLimitPaths = append(costLimitPaths, paths...)
+		case llmCostPolicyName:
+			hasCostPolicy = true
+		}
+	}
+	// A cost limit counts nothing unless llm-cost calculates the cost. The console doesn't offer llm-cost, so add it.
+	if len(costLimitPaths) > 0 && !hasCostPolicy {
+		policies = append(policies, llmCostPolicyFor(costLimitPaths))
 	}
 
 	// Build provider reference

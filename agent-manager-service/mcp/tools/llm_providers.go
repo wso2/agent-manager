@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -688,7 +688,8 @@ func listLLMGuardrails(handler LLMProviderToolsetHandler) func(context.Context, 
 // nonGuardrailPolicies are gateway policies that are not LLM guardrails: auth,
 // CORS, rate limiting (managed separately), MCP-only and mediation policies.
 // The gateways report them alongside the guardrails, and the console hides them
-// from its guardrail picker with this same list; keep the two in step:
+// from its provider guardrail picker with this same list (the agent's picker
+// also offers rate limits); keep the two in step:
 // console/workspaces/libs/api-client/src/hooks/guardrails.ts,
 // NON_GUARDRAIL_POLICY_EXCLUDELIST.
 var nonGuardrailPolicies = map[string]bool{

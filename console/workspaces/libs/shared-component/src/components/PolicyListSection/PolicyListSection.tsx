@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2026-2027), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -32,6 +32,7 @@ import {
 import { Plus, ShieldCheck, Trash } from "@wso2/oxygen-ui-icons-react";
 import { NoDataFound } from "@agent-management-platform/views";
 import {
+  filterAgentGuardrailPolicies,
   normalizePolicyVersionToMajor,
   useLLMPoliciesCatalog,
   type GuardrailDefinition,
@@ -63,6 +64,11 @@ export interface PolicyListSectionProps {
    */
   providerId?: string;
   filterPolicies?: (policies: GuardrailDefinition[]) => GuardrailDefinition[];
+  /**
+   * Also offers rate limits in the default picker, for an agent's own LLM
+   * proxy. Ignored when filterPolicies is supplied.
+   */
+  includeRateLimits?: boolean;
   /** False when the policy hub is unreachable; defaults to the catalog's own flag. */
   hubAvailable?: boolean;
   /** Defaults to the catalog's own scope. */
@@ -113,6 +119,7 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
   catalogError,
   providerId,
   filterPolicies,
+  includeRateLimits = false,
   hubAvailable,
   availabilityScope,
   matchApplied: matchAppliedProp,
@@ -444,7 +451,10 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
         catalogData={activeCatalog}
         isLoadingCatalog={activeIsLoading}
         catalogError={activeError}
-        filterPolicies={filterPolicies}
+        filterPolicies={
+          filterPolicies ??
+          (includeRateLimits ? filterAgentGuardrailPolicies : undefined)
+        }
         hubAvailable={hubAvailable}
         availabilityScope={availabilityScope}
         isAdded={isAdded}

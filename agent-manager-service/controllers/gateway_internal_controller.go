@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -55,7 +55,7 @@ type gatewayInternalController struct {
 	gatewayService         *services.PlatformGatewayService
 	gatewayInternalService *services.GatewayInternalAPIService
 	apiKeyRepo             repositories.APIKeyRepository
-	aiApplicationRepo      repositories.AIApplicationRepository
+	aiApplicationService   *services.AIApplicationService
 }
 
 // NewGatewayInternalController creates a new gateway internal controller
@@ -63,13 +63,13 @@ func NewGatewayInternalController(
 	gatewayService *services.PlatformGatewayService,
 	gatewayInternalService *services.GatewayInternalAPIService,
 	apiKeyRepo repositories.APIKeyRepository,
-	aiApplicationRepo repositories.AIApplicationRepository,
+	aiApplicationService *services.AIApplicationService,
 ) GatewayInternalController {
 	return &gatewayInternalController{
 		gatewayService:         gatewayService,
 		gatewayInternalService: gatewayInternalService,
 		apiKeyRepo:             apiKeyRepo,
-		aiApplicationRepo:      aiApplicationRepo,
+		aiApplicationService:   aiApplicationService,
 	}
 }
 
@@ -337,7 +337,12 @@ func (c *gatewayInternalController) GetLLMProviderAPIKeys(w http.ResponseWriter,
 
 // GetLLMProxyAPIKeys handles GET /api/internal/v1/llm-proxies/api-keys
 func (c *gatewayInternalController) GetLLMProxyAPIKeys(w http.ResponseWriter, r *http.Request) {
-	c.getAPIKeysByKinds(w, r, models.KindLLMProxy, models.KindMCPProxy, models.KindMCPMapping)
+	identity, ok := c.getAPIKeysByKinds(w, r, models.KindLLMProxy, models.KindMCPProxy, models.KindMCPMapping)
+	if ok {
+		// Gateways ask for these keys on every connect, after the provider keys. Only then can they link keys to
+		// applications, and they don't ask for the links.
+		c.aiApplicationService.SchedulePush(r.Context(), identity.OUID, identity.ID)
+	}
 }
 
 // GetAPIKeys handles GET /api/internal/v1/apis/api-keys
@@ -389,12 +394,13 @@ type controlPlaneAPIKeyResponse struct {
 	Source       string            `json:"source"`
 }
 
-func (c *gatewayInternalController) getAPIKeysByKinds(w http.ResponseWriter, r *http.Request, kinds ...string) {
+// getAPIKeysByKinds serves the org's keys of the given artifact kinds. Returns the gateway that asked, and whether it got them.
+func (c *gatewayInternalController) getAPIKeysByKinds(w http.ResponseWriter, r *http.Request, kinds ...string) (gatewayIdentity, bool) {
 	log := logger.GetLogger(r.Context())
 
 	identity, ok := c.authenticateGateway(w, r, "internal-read")
 	if !ok {
-		return
+		return gatewayIdentity{}, false
 	}
 
 	keys := make([]models.StoredAPIKey, 0)
@@ -403,11 +409,12 @@ func (c *gatewayInternalController) getAPIKeysByKinds(w http.ResponseWriter, r *
 		if err != nil {
 			log.Error("Failed to list API keys", "kind", kind, "error", err)
 			http.Error(w, "Failed to list API keys", http.StatusInternalServerError)
-			return
+			return gatewayIdentity{}, false
 		}
 		keys = append(keys, kindKeys...)
 	}
 	writeAPIKeys(w, keys)
+	return identity, true
 }
 
 func writeAPIKeys(w http.ResponseWriter, keys []models.StoredAPIKey) {
@@ -470,7 +477,7 @@ func (c *gatewayInternalController) GetApplications(w http.ResponseWriter, r *ht
 		return
 	}
 
-	apps, err := c.aiApplicationRepo.ListByOrg(ctx, identity.OUID)
+	apps, err := c.aiApplicationService.ListWithKeys(ctx, identity.OUID)
 	if err != nil {
 		log.Error("Failed to list AI applications", "error", err)
 		http.Error(w, "Failed to list applications", http.StatusInternalServerError)
@@ -478,15 +485,10 @@ func (c *gatewayInternalController) GetApplications(w http.ResponseWriter, r *ht
 	}
 
 	result := make([]gatewayApplicationResponse, 0, len(apps))
-	for _, app := range apps {
-		keys, err := c.apiKeyRepo.ListByApplicationUUID(app.UUID.String())
-		if err != nil {
-			log.Error("Failed to list API keys for application", "applicationUUID", app.UUID, "error", err)
-			http.Error(w, "Failed to list application key bindings", http.StatusInternalServerError)
-			return
-		}
-		mappings := make([]models.ApplicationAPIKeyMapping, 0, len(keys))
-		for _, k := range keys {
+	for _, entry := range apps {
+		app := entry.Application
+		mappings := make([]models.ApplicationAPIKeyMapping, 0, len(entry.Keys))
+		for _, k := range entry.Keys {
 			mappings = append(mappings, models.ApplicationAPIKeyMapping{APIKeyUUID: k.UUID.String()})
 		}
 		result = append(result, gatewayApplicationResponse{

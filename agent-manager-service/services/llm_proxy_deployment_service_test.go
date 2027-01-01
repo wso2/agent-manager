@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -21,6 +21,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -659,4 +661,80 @@ func findSubstring(s, substr string) bool {
 		}
 	}
 	return false
+}
+
+// TestGenerateLLMProxyDeploymentYAML_CostLimitAddsCostCalculation verifies that a cost limit set on an agent's proxy
+// also deploys llm-cost, which calculates the cost the limit counts. Without it the limit never counts anything.
+func TestGenerateLLMProxyDeploymentYAML_CostLimitAddsCostCalculation(t *testing.T) {
+	policy := func(name string, paths ...string) models.LLMPolicy {
+		p := models.LLMPolicy{Name: name, Version: "v1.2.0"}
+		for _, path := range paths {
+			p.Paths = append(p.Paths, models.LLMPolicyPath{
+				Path: path, Methods: []string{"*"}, Params: map[string]interface{}{"from": name},
+			})
+		}
+		return p
+	}
+
+	tests := []struct {
+		name          string
+		policies      []models.LLMPolicy
+		wantNames     []string
+		wantCostPaths []string
+	}{
+		{
+			name:          "cost limit gets llm-cost last, on the same paths",
+			policies:      []models.LLMPolicy{policy("llm-cost-based-ratelimit", "/chat/completions", "/*"), policy("pii-masking-regex", "/*")},
+			wantNames:     []string{"llm-cost-based-ratelimit", "pii-masking-regex", "llm-cost"},
+			wantCostPaths: []string{"/chat/completions", "/*"},
+		},
+		{
+			name:          "two cost limits on one path share one llm-cost path",
+			policies:      []models.LLMPolicy{policy("llm-cost-based-ratelimit", "/*"), policy("llm-cost-based-ratelimit", "/*")},
+			wantNames:     []string{"llm-cost-based-ratelimit", "llm-cost-based-ratelimit", "llm-cost"},
+			wantCostPaths: []string{"/*"},
+		},
+		{
+			name:          "llm-cost sent by the caller is not duplicated",
+			policies:      []models.LLMPolicy{policy("llm-cost-based-ratelimit", "/*"), policy("llm-cost", "/*")},
+			wantNames:     []string{"llm-cost-based-ratelimit", "llm-cost"},
+			wantCostPaths: []string{"/*"},
+		},
+		{
+			name:      "request and token limits do not need llm-cost",
+			policies:  []models.LLMPolicy{policy("advanced-ratelimit", "/*"), policy("token-based-ratelimit", "/*")},
+			wantNames: []string{"advanced-ratelimit", "token-based-ratelimit"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			provider := &models.LLMProvider{UUID: uuid.New(), Artifact: &models.Artifact{Handle: "openai-provider"}}
+			service := &LLMProxyDeploymentService{providerRepo: providerRepoMock(provider, nil)}
+			proxy := &models.LLMProxy{
+				Handle: "test-proxy",
+				Configuration: models.LLMProxyConfig{
+					Name: "Test Proxy", Version: "1.0.0", Provider: provider.UUID.String(), Policies: tt.policies,
+				},
+			}
+
+			yamlStr, err := service.generateLLMProxyDeploymentYAML(proxy, "test-org")
+			require.NoError(t, err)
+			var deployment LLMProxyDeploymentYAML
+			require.NoError(t, yaml.Unmarshal([]byte(yamlStr), &deployment))
+
+			var names, costPaths []string
+			for _, p := range deployment.Spec.Policies {
+				names = append(names, p.Name)
+				assert.Equal(t, "v1", p.Version)
+				if p.Name == llmCostPolicyName {
+					for _, path := range p.Paths {
+						costPaths = append(costPaths, path.Path)
+					}
+				}
+			}
+			assert.Equal(t, tt.wantNames, names)
+			assert.Equal(t, tt.wantCostPaths, costPaths)
+		})
+	}
 }

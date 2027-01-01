@@ -47,9 +47,12 @@ const (
 	advancedRateLimitPolicyName   = "advanced-ratelimit"
 	costBasedRateLimitPolicyName  = "llm-cost-based-ratelimit"
 	llmCostPolicyName             = "llm-cost"
-	apiKeyAuthPolicyName          = "api-key-auth"
-	rateLimitPolicyVersion        = "v1"
-	apiKeyAuthPolicyVersion       = "v1"
+
+	// gatewayApplicationIDMetadataKey is where the gateway puts the ID of the application linked to the request's API key.
+	gatewayApplicationIDMetadataKey = "x-wso2-application-id"
+	apiKeyAuthPolicyName            = "api-key-auth"
+	rateLimitPolicyVersion          = "v1"
+	apiKeyAuthPolicyVersion         = "v1"
 )
 
 // LLMProviderDeploymentService handles LLM deployment business logic
@@ -906,10 +909,14 @@ func renderLLMProvider(provider *models.LLMProvider) (string, error) {
 							Path:    "/*",
 							Methods: []string{"*"},
 							Params: map[string]interface{}{
-								"consumerBased": true,
 								"quotas": []map[string]interface{}{
 									{
 										"name": "consumer-request-limit",
+										// advanced-ratelimit counts per route by default, and its schema rejects consumerBased.
+										"keyExtraction": []map[string]interface{}{
+											{"type": "apiname"},
+											{"type": "metadata", "key": gatewayApplicationIDMetadataKey},
+										},
 										"limits": []map[string]interface{}{
 											{
 												"limit":    requestLimit.Count,
@@ -958,25 +965,8 @@ func renderLLMProvider(provider *models.LLMProvider) (string, error) {
 		}
 	}
 
-	// llm-cost must run before llm-cost-based-ratelimit in the response phase.
-	// Response-phase policies execute in reverse list order, so llm-cost is appended
-	// after llm-cost-based-ratelimit to guarantee it fires first at response time.
-	// llm-cost is scoped to the same paths as llm-cost-based-ratelimit, not globally.
 	if len(costPaths) > 0 {
-		seen := make(map[string]bool, len(costPaths))
-		var llmCostPaths []models.LLMPolicyPath
-		for _, cp := range costPaths {
-			key := cp.Path + "|" + strings.Join(cp.Methods, ",")
-			if !seen[key] {
-				seen[key] = true
-				llmCostPaths = append(llmCostPaths, models.LLMPolicyPath{Path: cp.Path, Methods: cp.Methods})
-			}
-		}
-		policies = append(policies, models.LLMPolicy{
-			Name:    llmCostPolicyName,
-			Version: rateLimitPolicyVersion,
-			Paths:   llmCostPaths,
-		})
+		policies = append(policies, llmCostPolicyFor(costPaths))
 	}
 
 	// Step 3: Append user-defined policies with version normalization
@@ -1015,6 +1005,22 @@ func renderLLMProvider(provider *models.LLMProvider) (string, error) {
 	}
 
 	return string(yamlBytes), nil
+}
+
+// llmCostPolicyFor returns the llm-cost policy that calculates the cost llm-cost-based-ratelimit counts, scoped to the
+// paths the cost limits apply to rather than globally. Append it after the cost limits: response-phase policies
+// execute in reverse list order, so that is what makes llm-cost run first.
+func llmCostPolicyFor(costLimitPaths []models.LLMPolicyPath) models.LLMPolicy {
+	seen := make(map[string]bool, len(costLimitPaths))
+	paths := make([]models.LLMPolicyPath, 0, len(costLimitPaths))
+	for _, cp := range costLimitPaths {
+		key := cp.Path + "|" + strings.Join(cp.Methods, ",")
+		if !seen[key] {
+			seen[key] = true
+			paths = append(paths, models.LLMPolicyPath{Path: cp.Path, Methods: cp.Methods})
+		}
+	}
+	return models.LLMPolicy{Name: llmCostPolicyName, Version: rateLimitPolicyVersion, Paths: paths}
 }
 
 // parseResourceKey splits a resource key of the form "METHOD-/path" back into its
