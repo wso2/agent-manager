@@ -414,7 +414,6 @@ func (s *monitorSchedulerService) syncSingleRunStatus(ctx context.Context, run *
 	if len(updates) > 0 {
 		publish := func() {}
 		if status, ok := updates["status"].(string); ok && (status == models.RunStatusSuccess || status == models.RunStatusFailed) {
-			errMsg, _ := updates["error_message"].(string)
 			var err error
 			snapshot := *run
 			completedAt := updates["completed_at"].(time.Time)
@@ -422,7 +421,7 @@ func (s *monitorSchedulerService) syncSingleRunStatus(ctx context.Context, run *
 			if _, disabled := s.runObserver.(NoopMonitorRunObserver); disabled {
 				updates["event_queued_at"] = completedAt
 			}
-			publish, err = s.runObserver.PrepareMonitorRunFinished(ctx, monitor, &snapshot, status, errMsg)
+			publish, err = s.runObserver.PrepareMonitorRunFinished(ctx, monitor, &snapshot, status)
 			if err != nil {
 				s.logger.Error("Failed to prepare monitor run event", "runID", run.ID, "error", err)
 				publish = func() {}
@@ -459,7 +458,7 @@ func (s *monitorSchedulerService) failStaleRun(ctx context.Context, monitor *mod
 	if _, disabled := s.runObserver.(NoopMonitorRunObserver); disabled {
 		updates["event_queued_at"] = completedAt
 	}
-	publish, err := s.runObserver.PrepareMonitorRunFinished(ctx, monitor, &snapshot, models.RunStatusFailed, reason)
+	publish, err := s.runObserver.PrepareMonitorRunFinished(ctx, monitor, &snapshot, models.RunStatusFailed)
 	if err != nil {
 		s.logger.Error("Failed to prepare stale monitor run event", "runID", run.ID, "error", err)
 		publish = func() {}

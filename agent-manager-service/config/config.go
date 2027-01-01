@@ -407,6 +407,13 @@ const (
 	EventsModeOff = "off"
 )
 
+// Delivery worker limits. The upper one keeps a mistyped value from opening
+// hundreds of outgoing requests and database connections per replica.
+const (
+	DefaultEventsDeliveryWorkers = 8
+	MaxEventsDeliveryWorkers     = 64
+)
+
 // EventsConfig configures the platform event bus and the delivery of events
 // to event destinations.
 type EventsConfig struct {
@@ -419,6 +426,12 @@ type EventsConfig struct {
 	// The bus carries every org's events, so a shared server must not be
 	// open to whoever can reach it.
 	NATSToken string `json:"-"`
+	// NATSCAFile is a PEM file of the certificate authority that issued the
+	// NATS server's certificate. Empty trusts the system's.
+	NATSCAFile string
+	// NATSAllowPlaintext also connects to a NATS server without TLS. Off by
+	// default; enable only for local development.
+	NATSAllowPlaintext bool
 	// AllowPrivateDestinations lets destination URLs resolve to private,
 	// loopback or link-local addresses, and allows plain http. Off by default
 	// so an admin cannot point the service at internal infrastructure; enable
@@ -427,6 +440,8 @@ type EventsConfig struct {
 	// DeliveryMaxAttempts is how many times a delivery is tried before it is
 	// marked failed.
 	DeliveryMaxAttempts int
+	// DeliveryWorkers is how many deliveries each replica sends at once.
+	DeliveryWorkers int
 	// DeliveryRetentionDays is how long the delivery log is kept.
 	DeliveryRetentionDays int
 }

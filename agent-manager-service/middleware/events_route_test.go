@@ -18,10 +18,14 @@ package middleware
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -36,6 +40,10 @@ type capturePublisher struct{ got []events.Event }
 func (c *capturePublisher) Publish(_ context.Context, e events.Event) error {
 	c.got = append(c.got, e)
 	return nil
+}
+
+func (c *capturePublisher) PublishInBackground(_ context.Context, e events.Event) {
+	c.got = append(c.got, e)
 }
 
 func serveEvent(t *testing.T, pattern string, pathValues map[string]string, handler http.HandlerFunc) *capturePublisher {
@@ -127,12 +135,14 @@ func TestWithEvents_APIKeyEventNamesKeyAndEnvironment(t *testing.T) {
 func TestWithEvents_HandlerAnnotations(t *testing.T) {
 	pub := serveEvent(t, "PUT /orgs/{orgName}/projects/{projName}", map[string]string{"orgName": "acme", "projName": "p1"},
 		func(w http.ResponseWriter, r *http.Request) {
-			events.AddData(r.Context(), "changed", []string{"description"})
+			events.AddData(r.Context(), "displayName", "Project one")
+			events.AddData(r.Context(), "undefined", "x")
 			w.WriteHeader(http.StatusNoContent)
 		})
 	require.Len(t, pub.got, 1)
 	assert.Equal(t, events.ScopeProject, pub.got[0].Scope)
-	assert.Equal(t, []string{"description"}, pub.got[0].Data.(map[string]any)["changed"])
+	assert.Equal(t, map[string]any{"displayName": "Project one"}, pub.got[0].Data,
+		"an annotation is held to the type's fields too")
 }
 
 func TestWithEvents_AgentEventsAreEnvironmentSpecific(t *testing.T) {
@@ -204,32 +214,78 @@ func TestWithEventsIgnoresUndeclaredEnvironmentQuery(t *testing.T) {
 	}
 }
 
-// flushCheckPublisher records whether the response had been sent when the
-// event was persisted.
-type flushCheckPublisher struct {
-	w       *httptest.ResponseRecorder
-	flushed bool
+func TestWithEvents_DataHoldsOnlyTheTypesFields(t *testing.T) {
+	pub := serveEvent(t, "PUT /orgs/{orgName}/environments/{envID}", map[string]string{"orgName": "acme", "envID": "dev"},
+		func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"name":"dev","dataplaneRef":"dp","gateway":{"ingress":{}},"addedLater":"x"}`))
+		})
+	require.Len(t, pub.got, 1)
+	assert.Equal(t, map[string]any{"name": "dev"}, pub.got[0].Data)
 }
 
-func (p *flushCheckPublisher) Publish(context.Context, events.Event) error {
-	p.flushed = p.w.Flushed
-	return nil
+// slowOutbox holds every insert until released.
+type slowOutbox struct {
+	events.Outbox
+	entered chan events.Event
+	release chan struct{}
+	saved   atomic.Int32
 }
 
-func TestWithEvents_SendsResponseBeforePersistingEvent(t *testing.T) {
-	w := httptest.NewRecorder()
-	pub := &flushCheckPublisher{w: w}
-	meta := audit.RouteMeta{
-		Pattern: "POST /orgs/{orgName}/projects", Method: http.MethodPost,
-		Path: "/orgs/{orgName}/projects", Params: []string{"orgName"},
+func (o *slowOutbox) Put(ctx context.Context, e events.Event) error {
+	o.entered <- e
+	select {
+	case <-o.release:
+		o.saved.Add(1)
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	h := WithEvents(pub, meta)(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"name":"p1"}`))
-	})
-	req := httptest.NewRequest(http.MethodPost, "/x", nil)
-	req.SetPathValue("orgName", "acme")
-	req = req.WithContext(orgctx.WithResolvedOrg(req.Context(), orgctx.ResolvedOrg{OUID: "ou-1", OuHandle: "acme"}))
-	h(w, req)
-	assert.True(t, pub.flushed, "the client must not wait on the outbox insert")
+}
+
+// The client must get the end of the response, not just its bytes, while the
+// outbox insert is still running.
+func TestWithEvents_ResponseCompletesBeforeTheInsert(t *testing.T) {
+	for _, proto := range []string{"HTTP/1.1", "HTTP/2.0"} {
+		t.Run(proto, func(t *testing.T) {
+			outbox := &slowOutbox{entered: make(chan events.Event, 1), release: make(chan struct{})}
+			pub := events.NewAsyncPublisher(nil, outbox, slog.New(slog.DiscardHandler))
+			meta := audit.RouteMeta{
+				Pattern: "POST /orgs/{orgName}/projects", Method: http.MethodPost,
+				Path: "/orgs/{orgName}/projects", Params: []string{"orgName"},
+			}
+			h := WithEvents(pub, meta)(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = w.Write([]byte(`{"name":"p1"}`))
+			})
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				h(w, r.WithContext(orgctx.WithResolvedOrg(r.Context(), orgctx.ResolvedOrg{OUID: "ou-1", OuHandle: "acme"})))
+			}))
+			srv.EnableHTTP2 = proto == "HTTP/2.0"
+			srv.StartTLS()
+			t.Cleanup(srv.Close)
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, nil)
+			require.NoError(t, err)
+			resp, err := srv.Client().Do(req)
+			require.NoError(t, err)
+			assert.Equal(t, proto, resp.Proto)
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err, "the response must end while the insert is held")
+			require.NoError(t, resp.Body.Close())
+			assert.JSONEq(t, `{"name":"p1"}`, string(body))
+			assert.Zero(t, outbox.saved.Load(), "the insert is still running")
+
+			select {
+			case e := <-outbox.entered:
+				assert.Equal(t, "p1", e.Project)
+			case <-ctx.Done():
+				t.Fatal("the event was never inserted")
+			}
+			close(outbox.release)
+			pub.Stop()
+			assert.EqualValues(t, 1, outbox.saved.Load(), "the insert outlives its request")
+		})
+	}
 }

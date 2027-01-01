@@ -52,12 +52,12 @@ func testMonitor() *models.Monitor {
 
 func TestMonitorAlertService_MonitorLookupErrors(t *testing.T) {
 	t.Run("missing monitor is not found", func(t *testing.T) {
-		svc := NewMonitorAlertService(&repomocks.MonitorAlertRepositoryMock{}, monitorRepoWith(nil, gorm.ErrRecordNotFound), &repomocks.EventRepositoryMock{})
+		svc := NewMonitorAlertService(&repomocks.MonitorAlertRepositoryMock{}, monitorRepoWith(nil, gorm.ErrRecordNotFound), &repomocks.EventRepositoryMock{}, testProjects())
 		_, _, err := svc.GetAlert(context.Background(), testMonitorRef)
 		assert.ErrorIs(t, err, utils.ErrMonitorNotFound)
 	})
 	t.Run("a database error is not masked as not found", func(t *testing.T) {
-		svc := NewMonitorAlertService(&repomocks.MonitorAlertRepositoryMock{}, monitorRepoWith(nil, errors.New("db down")), &repomocks.EventRepositoryMock{})
+		svc := NewMonitorAlertService(&repomocks.MonitorAlertRepositoryMock{}, monitorRepoWith(nil, errors.New("db down")), &repomocks.EventRepositoryMock{}, testProjects())
 		err := svc.DeleteAlert(context.Background(), testMonitorRef)
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, utils.ErrMonitorNotFound)
@@ -70,7 +70,7 @@ func TestMonitorAlertService_GetAlertWhenDisabled(t *testing.T) {
 			return nil, gorm.ErrRecordNotFound
 		},
 	}
-	svc := NewMonitorAlertService(repo, monitorRepoWith(testMonitor(), nil), &repomocks.EventRepositoryMock{})
+	svc := NewMonitorAlertService(repo, monitorRepoWith(testMonitor(), nil), &repomocks.EventRepositoryMock{}, testProjects())
 	w, found, err := svc.GetAlert(context.Background(), testMonitorRef)
 	require.NoError(t, err)
 	assert.False(t, found)
@@ -93,7 +93,7 @@ func TestMonitorAlertService_SaveAlertValidatesThresholds(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// SaveAlertFunc is nil: an invalid alert must not be stored.
-			svc := NewMonitorAlertService(&repomocks.MonitorAlertRepositoryMock{}, monitorRepoWith(testMonitor(), nil), &repomocks.EventRepositoryMock{})
+			svc := NewMonitorAlertService(&repomocks.MonitorAlertRepositoryMock{}, monitorRepoWith(testMonitor(), nil), &repomocks.EventRepositoryMock{}, testProjects())
 			_, err := svc.SaveAlert(context.Background(), testMonitorRef, MonitorAlertSettings{
 				Thresholds: []models.ScoreThreshold{valid, tt.threshold},
 			})
@@ -116,7 +116,7 @@ func TestMonitorAlertService_MonitorScope(t *testing.T) {
 			case "name":
 				m.Name = "another"
 			}
-			svc := NewMonitorAlertService(&repomocks.MonitorAlertRepositoryMock{}, monitorRepoWith(m, nil), &repomocks.EventRepositoryMock{})
+			svc := NewMonitorAlertService(&repomocks.MonitorAlertRepositoryMock{}, monitorRepoWith(m, nil), &repomocks.EventRepositoryMock{}, testProjects())
 			_, _, err := svc.GetAlert(context.Background(), testMonitorRef)
 			assert.ErrorIs(t, err, utils.ErrMonitorNotFound)
 		})
@@ -166,7 +166,7 @@ func TestMonitorAlertService_SaveAlertDestinations(t *testing.T) {
 				return tt.destination, tt.lookupErr
 			}}
 			m := testMonitor()
-			svc := NewMonitorAlertService(repo, monitorRepoWith(m, nil), eventRepo)
+			svc := NewMonitorAlertService(repo, monitorRepoWith(m, nil), eventRepo, testProjects())
 			result, err := svc.SaveAlert(context.Background(), testMonitorRef, MonitorAlertSettings{NotifyOnFailure: true, DestinationIDs: tt.ids})
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, err, tt.wantErr)
@@ -188,14 +188,14 @@ func TestMonitorAlertService_SaveAlertDestinations(t *testing.T) {
 }
 
 func TestMonitorAlertService_SaveAlertRequiresCondition(t *testing.T) {
-	svc := NewMonitorAlertService(&repomocks.MonitorAlertRepositoryMock{}, monitorRepoWith(testMonitor(), nil), &repomocks.EventRepositoryMock{})
+	svc := NewMonitorAlertService(&repomocks.MonitorAlertRepositoryMock{}, monitorRepoWith(testMonitor(), nil), &repomocks.EventRepositoryMock{}, testProjects())
 	_, err := svc.SaveAlert(context.Background(), testMonitorRef, MonitorAlertSettings{DestinationIDs: []string{uuid.NewString()}})
 	assert.ErrorIs(t, err, utils.ErrInvalidInput)
 }
 
 func TestMonitorAlertService_RejectsNonfiniteThreshold(t *testing.T) {
 	for _, value := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
-		svc := NewMonitorAlertService(&repomocks.MonitorAlertRepositoryMock{}, monitorRepoWith(testMonitor(), nil), &repomocks.EventRepositoryMock{})
+		svc := NewMonitorAlertService(&repomocks.MonitorAlertRepositoryMock{}, monitorRepoWith(testMonitor(), nil), &repomocks.EventRepositoryMock{}, testProjects())
 		_, err := svc.SaveAlert(context.Background(), testMonitorRef, MonitorAlertSettings{Thresholds: []models.ScoreThreshold{{Evaluator: "Helpfulness", Aggregation: "mean", Operator: "below", Value: value}}})
 		assert.ErrorIs(t, err, utils.ErrInvalidInput)
 	}
@@ -205,7 +205,46 @@ func TestMonitorAlertService_DeleteSharedSettings(t *testing.T) {
 	m := testMonitor()
 	called := false
 	repo := &repomocks.MonitorAlertRepositoryMock{DeleteAlertFunc: func(_ context.Context, id uuid.UUID) error { called = true; assert.Equal(t, m.ID, id); return nil }}
-	svc := NewMonitorAlertService(repo, monitorRepoWith(m, nil), &repomocks.EventRepositoryMock{})
+	svc := NewMonitorAlertService(repo, monitorRepoWith(m, nil), &repomocks.EventRepositoryMock{}, testProjects())
 	require.NoError(t, svc.DeleteAlert(context.Background(), testMonitorRef))
 	assert.True(t, called)
+}
+
+func TestMonitorAlertService_SaveAlertBreachSettings(t *testing.T) {
+	number := func(n int32) *int32 { return &n }
+	tests := []struct {
+		name                          string
+		consecutive, reminder         *int32
+		wantConsecutive, wantReminder int
+		wantErr                       bool
+	}{
+		{name: "defaults when omitted", wantConsecutive: 1},
+		{name: "smallest", consecutive: number(1), reminder: number(0), wantConsecutive: 1},
+		{name: "largest", consecutive: number(100), reminder: number(10080), wantConsecutive: 100, wantReminder: 10080},
+		{name: "no breaches", consecutive: number(0), wantErr: true},
+		{name: "too many breaches", consecutive: number(101), wantErr: true},
+		{name: "negative reminder", reminder: number(-1), wantErr: true},
+		{name: "reminder over 7 days", reminder: number(10081), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &repomocks.MonitorAlertRepositoryMock{SaveAlertFunc: func(context.Context, *models.MonitorAlert) error { return nil }}
+			eventRepo := &repomocks.EventRepositoryMock{GetDestinationFunc: func(context.Context, string, uuid.UUID) (*models.EventDestination, error) {
+				return &models.EventDestination{OUID: "ou-1", Availability: models.DestinationAvailableAll}, nil
+			}}
+			svc := NewMonitorAlertService(repo, monitorRepoWith(testMonitor(), nil), eventRepo, testProjects())
+			saved, err := svc.SaveAlert(context.Background(), testMonitorRef, MonitorAlertSettings{
+				NotifyOnFailure: true, DestinationIDs: []string{uuid.NewString()},
+				ConsecutiveBreaches: tt.consecutive, ReminderIntervalMinutes: tt.reminder,
+			})
+			if tt.wantErr {
+				assert.ErrorIs(t, err, utils.ErrInvalidInput)
+				assert.Empty(t, repo.SaveAlertCalls())
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantConsecutive, saved.ConsecutiveBreaches)
+			assert.Equal(t, tt.wantReminder, saved.ReminderIntervalMinutes)
+		})
+	}
 }

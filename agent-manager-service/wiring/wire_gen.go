@@ -154,7 +154,8 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	a2APublisher := services.NewA2APublisher(txRunner, platformAgentExposureRepository, a2AProxyRepository, a2AAgentCardRepository, artifactRepository, deploymentRepository, logger, agentExposurePublisher, a2AAgentKind)
 	agentManagerService := services.NewAgentManagerService(db, openChoreoClient, secretManagementClient, repositoryService, agentTokenManagerService, agentConfigRepository, agentConfigurationService, agentKindService, artifactRepository, aiApplicationService, gatewayRepository, agentThunderProvisioning, monitorManagerService, agentIdentityInjectionService, identityClient, buildSecretProvisioner, buildTokenIssuer, a2APublisher, a2AAgentCardRepository, deploymentRepository, gatewayEventsService, agentExposurePublisher, restAgentKind, logger)
 	eventRepository := repositories.NewEventRepository(db)
-	eventSubscriptionService := services.NewEventSubscriptionService(eventRepository, openChoreoClient, logger)
+	projectIdentities := services.NewProjectIdentities(openChoreoClient, publisherCredentialProvisioner)
+	eventSubscriptionService := services.NewEventSubscriptionService(eventRepository, openChoreoClient, projectIdentities, logger)
 	agentController := controllers.NewAgentController(agentManagerService, agentKindService, eventSubscriptionService)
 	agentKindController := controllers.NewAgentKindController(agentKindService)
 	infraResourceController := controllers.NewInfraResourceController(infraResourceManager, eventSubscriptionService)
@@ -216,15 +217,15 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	identityController := controllers.NewIdentityController(identityClient)
 	mcpProxyScopeController := controllers.NewMCPProxyScopeController(mcpProxyScopeService)
 	agentIdentityController := controllers.NewAgentIdentityController(envThunderResolver, agentThunderClientRepository, mcpProxyRepository, mcpProxyScopeRepository, mcpProxyService)
-	registry := ProvideDestinationDrivers(configConfig)
-	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, v, logger)
+	registry := ProvideDestinationDrivers(configConfig, logger)
+	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, projectIdentities, v, logger)
 	eventsController := controllers.NewEventsController(eventDestinationService, eventSubscriptionService)
 	shadowAgentRepository := repositories.NewShadowAgentRepository(db)
 	shadowConnectors := ProvideShadowConnectors(configConfig, logger)
 	shadowScanRunner := services.NewShadowScanRunner(configConfig, logger)
 	shadowAgentService := services.NewShadowAgentServiceWithScanRunner(shadowAgentRepository, shadowConnectors, agentManagerService, v, logger, shadowScanRunner)
 	shadowAgentController := controllers.NewShadowAgentController(shadowAgentService)
-	monitorAlertService := services.NewMonitorAlertService(monitorAlertRepository, monitorRepository, eventRepository)
+	monitorAlertService := services.NewMonitorAlertService(monitorAlertRepository, monitorRepository, eventRepository, projectIdentities)
 	monitorAlertController := controllers.NewMonitorAlertController(monitorAlertService)
 	bus, err := ProvideEventBus(configConfig, logger)
 	if err != nil {
@@ -239,7 +240,7 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	projectMCPCapabilityDiscoveryService := services.NewProjectMCPCapabilityDiscoveryService(mcpCapabilityDiscoveryRepository, projectMCPProxyService, logger)
 	shadowAgentScanner := services.NewShadowAgentScanner(shadowAgentRepository, shadowConnectors, v, logger)
 	deploymentTimeoutSweeper := services.NewConfiguredDeploymentTimeoutSweeper(deploymentRepository, logger, cfg)
-	eventDispatcherService := services.NewEventDispatcherService(bus, eventRepository, eventDestinationService, configConfig, logger)
+	eventDispatcherService := services.NewEventDispatcherService(bus, eventRepository, eventDestinationService, projectIdentities, configConfig, logger)
 	monitorAlertProcessor := services.NewMonitorAlertProcessor(bus, monitorAlertRepository, logger)
 	appParams := &AppParams{
 		AuthMiddleware:                   middleware,
@@ -417,7 +418,8 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	a2APublisher := services.NewA2APublisher(txRunner, platformAgentExposureRepository, a2AProxyRepository, a2AAgentCardRepository, artifactRepository, deploymentRepository, logger, agentExposurePublisher, a2AAgentKind)
 	agentManagerService := services.NewAgentManagerService(db, openChoreoClient, secretManagementClient, repositoryService, agentTokenManagerService, agentConfigRepository, agentConfigurationService, agentKindService, artifactRepository, aiApplicationService, gatewayRepository, agentThunderProvisioningService, monitorManagerService, agentIdentityInjectionService, identityClient, buildSecretProvisioner, buildTokenIssuer, a2APublisher, a2AAgentCardRepository, deploymentRepository, gatewayEventsService, agentExposurePublisher, restAgentKind, logger)
 	eventRepository := repositories.NewEventRepository(db)
-	eventSubscriptionService := services.NewEventSubscriptionService(eventRepository, openChoreoClient, logger)
+	projectIdentities := services.NewProjectIdentities(openChoreoClient, publisherCredentialProvisioner)
+	eventSubscriptionService := services.NewEventSubscriptionService(eventRepository, openChoreoClient, projectIdentities, logger)
 	agentController := controllers.NewAgentController(agentManagerService, agentKindService, eventSubscriptionService)
 	agentKindController := controllers.NewAgentKindController(agentKindService)
 	infraResourceController := controllers.NewInfraResourceController(infraResourceManager, eventSubscriptionService)
@@ -479,15 +481,15 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	identityController := controllers.NewIdentityController(identityClient)
 	mcpProxyScopeController := controllers.NewMCPProxyScopeController(mcpProxyScopeService)
 	agentIdentityController := controllers.NewAgentIdentityController(envThunderResolver, agentThunderClientRepository, mcpProxyRepository, mcpProxyScopeRepository, mcpProxyService)
-	registry := ProvideDestinationDrivers(configConfig)
-	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, v, logger)
+	registry := ProvideDestinationDrivers(configConfig, logger)
+	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, projectIdentities, v, logger)
 	eventsController := controllers.NewEventsController(eventDestinationService, eventSubscriptionService)
 	shadowAgentRepository := repositories.NewShadowAgentRepository(db)
 	shadowConnectors := ProvideShadowConnectors(configConfig, logger)
 	shadowScanRunner := services.NewShadowScanRunner(configConfig, logger)
 	shadowAgentService := services.NewShadowAgentServiceWithScanRunner(shadowAgentRepository, shadowConnectors, agentManagerService, v, logger, shadowScanRunner)
 	shadowAgentController := controllers.NewShadowAgentController(shadowAgentService)
-	monitorAlertService := services.NewMonitorAlertService(monitorAlertRepository, monitorRepository, eventRepository)
+	monitorAlertService := services.NewMonitorAlertService(monitorAlertRepository, monitorRepository, eventRepository, projectIdentities)
 	monitorAlertController := controllers.NewMonitorAlertController(monitorAlertService)
 	bus, err := ProvideEventBus(configConfig, logger)
 	if err != nil {
@@ -502,7 +504,7 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	projectMCPCapabilityDiscoveryService := services.NewProjectMCPCapabilityDiscoveryService(mcpCapabilityDiscoveryRepository, projectMCPProxyService, logger)
 	shadowAgentScanner := services.NewShadowAgentScanner(shadowAgentRepository, shadowConnectors, v, logger)
 	deploymentTimeoutSweeper := services.NewConfiguredDeploymentTimeoutSweeper(deploymentRepository, logger, cfg)
-	eventDispatcherService := services.NewEventDispatcherService(bus, eventRepository, eventDestinationService, configConfig, logger)
+	eventDispatcherService := services.NewEventDispatcherService(bus, eventRepository, eventDestinationService, projectIdentities, configConfig, logger)
 	monitorAlertProcessor := services.NewMonitorAlertProcessor(bus, monitorAlertRepository, logger)
 	appParams := &AppParams{
 		AuthMiddleware:                   authMiddleware,
@@ -601,7 +603,7 @@ var clientProviderSet = wire.NewSet(
 )
 
 var serviceProviderSet = wire.NewSet(services.NewAgentManagerService, services.NewAgentKindService, services.NewInfraResourceManager, services.NewAgentTokenManagerService, ProvideGitCredentialsService, services.NewRepositoryService, services.NewMonitorExecutor, services.NewMonitorManagerService, ProvideThunderConfig, services.NewMonitorSchedulerService, ProvideAgentIdentityInjectionServiceWithEndpointResolver, services.NewAgentThunderReconcilerService, services.NewA2ACardFetcher, services.NewA2ACardReconcilerService, services.NewProjectMCPCapabilityDiscoveryService, services.NewConfiguredDeploymentTimeoutSweeper, services.NewA2AAgentCardService, ProvideTxRunner, services.NewAgentExposurePublisher, services.NewA2APublisher, services.NewA2AProxyService, ProvideA2AProxyHooks, services.NewEvaluatorManagerService, services.NewEnvironmentService, ProvidePlatformGatewayService, services.NewLLMProviderTemplateService, services.NewLLMProviderService, services.NewLLMProxyService, services.NewLLMProviderDeploymentService, services.NewLLMProviderAPIKeyService, services.NewLLMProxyAPIKeyService, services.NewAgentAPIKeyService, services.NewLLMProxyDeploymentService, services.NewMCPProxyService, ProvidePolicyHubClient, services.NewProjectMCPProxyService, services.NewMCPProxyScopeService, wire.Bind(new(services.MCPProxyRedeployer), new(*services.MCPProxyService)), wire.Bind(new(controllers.MCPResourceServerIdentifierResolver), new(*services.MCPProxyService)), services.NewGatewayInternalAPIService, services.NewMonitorScoresService, services.NewBuildPublisherService, services.NewCatalogService, services.NewLLMProxyProvisioner, services.NewAgentConfigurationService, services.NewLLMTemplateStore, services.NewGitSecretService, services.NewAIApplicationService, ProvideEventBus,
-	ProvideEventPublisher, repositories.NewEventOutboxRepository, services.NewMonitorRunEvents, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService, services.NewMonitorAlertService, services.NewMonitorAlertProcessor, ProvideShadowConnectors, services.NewShadowScanRunner, services.NewShadowAgentServiceWithScanRunner, wire.Bind(new(services.ShadowAgentLookup), new(services.AgentManagerService)), services.NewShadowAgentScanner,
+	ProvideEventPublisher, repositories.NewEventOutboxRepository, services.NewMonitorRunEvents, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewProjectIdentities, services.NewEventDispatcherService, services.NewMonitorAlertService, services.NewMonitorAlertProcessor, ProvideShadowConnectors, services.NewShadowScanRunner, services.NewShadowAgentServiceWithScanRunner, wire.Bind(new(services.ShadowAgentLookup), new(services.AgentManagerService)), services.NewShadowAgentScanner,
 )
 
 var instrumentationProviderSet = wire.NewSet(
@@ -1164,7 +1166,10 @@ func ProvideShadowConnectors(cfg config.Config, logger *slog.Logger) services.Sh
 
 // ProvideDestinationDrivers registers the driver of each supported event
 // destination kind. Add a kind here once its driver exists.
-func ProvideDestinationDrivers(cfg config.Config) *eventdestinations.Registry {
+func ProvideDestinationDrivers(cfg config.Config, logger *slog.Logger) *eventdestinations.Registry {
+	if cfg.Events.AllowPrivateDestinations {
+		logger.Warn("EVENTS_ALLOW_PRIVATE_DESTINATIONS is on: destinations may use private addresses and connections without TLS; use it for local development only")
+	}
 	return eventdestinations.NewRegistry(webhook.New(cfg.Events.AllowPrivateDestinations), notify.New(cfg.Events.AllowPrivateDestinations))
 }
 
@@ -1179,7 +1184,13 @@ func ProvideEventBus(cfg config.Config, logger *slog.Logger) (events.Bus, error)
 		}
 		return bus, nil
 	case config.EventsModeNATS:
-		bus, err := events.Connect(cfg.Events.NATSURL, cfg.Events.NATSToken, "agent-manager-service", logger)
+		bus, err := events.Connect(events.ConnectOptions{
+			URL:            cfg.Events.NATSURL,
+			Token:          cfg.Events.NATSToken,
+			Name:           "agent-manager-service",
+			CAFile:         cfg.Events.NATSCAFile,
+			AllowPlaintext: cfg.Events.NATSAllowPlaintext,
+		}, logger)
 		if err != nil {
 			return nil, err
 		}

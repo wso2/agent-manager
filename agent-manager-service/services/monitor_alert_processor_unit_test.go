@@ -120,9 +120,10 @@ func TestMonitorAlerts_QueuesAlertsAndRecordsBreaches(t *testing.T) {
 			created = append(created, n...)
 			return nil
 		},
-		UpdateAlertBreachedFunc: func(_ context.Context, id uuid.UUID, keys []string, at time.Time) error {
+		UpdateAlertBreachedFunc: func(_ context.Context, id uuid.UUID, keys []string, state map[string]models.ThresholdBreach, at time.Time) error {
 			assert.Equal(t, alert.ID, id)
 			breached, evaluatedAt = keys, at
+			assert.Equal(t, 1, state[threshold.Key()].Runs)
 			return nil
 		},
 	}
@@ -238,8 +239,8 @@ func TestMonitorAlerts_RedeliveryRequeuesDurableAlert(t *testing.T) {
 			}
 			return nil
 		},
-		UpdateAlertBreachedFunc: func(_ context.Context, _ uuid.UUID, keys []string, at time.Time) error {
-			alert.Breached = keys
+		UpdateAlertBreachedFunc: func(_ context.Context, _ uuid.UUID, keys []string, state map[string]models.ThresholdBreach, at time.Time) error {
+			alert.Breached, alert.BreachState = keys, state
 			alert.LastEvaluatedAt = &at
 			return nil
 		},

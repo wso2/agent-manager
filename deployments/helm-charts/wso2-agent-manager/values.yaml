@@ -179,8 +179,14 @@ agentManagerService:
       # Disabled by default. Explicitly select nats or embedded to enable.
       mode: "off"
       # An existing NATS server with JetStream, e.g. nats://nats.infra:4222.
+      # It must offer TLS, with a certificate valid for the host in the URL.
       # Empty: use the bundled NATS.
       natsUrl: ""
+      # The certificate authority that issued an existing NATS server's
+      # certificate, read from a Secret. Empty: the system's authorities.
+      natsCA:
+        existingSecret: ""
+        existingSecretKey: "ca.crt"
       # The token for an existing NATS server that requires one, read from
       # a Secret. The bundled NATS generates its own (Secret amp-nats-auth).
       natsToken:
@@ -189,6 +195,9 @@ agentManagerService:
       # Delivery attempts before an event is marked failed. Retries back off
       # 10s, 1m, 5m, 30m, then every 2h.
       deliveryMaxAttempts: 6
+      # Deliveries each replica sends at once, 1 to 64. Each one can hold an
+      # outgoing request for up to 10s and uses a database connection.
+      deliveryWorkers: 8
       # Days the delivery history is kept.
       deliveryRetentionDays: 14
       # Let destination URLs resolve to private addresses or use plain
@@ -1015,6 +1024,12 @@ nats:
       memory: 64Mi
     limits:
       memory: 512Mi
+  # The server's certificate. By default the chart generates one, and its
+  # certificate authority, in the Secret amp-nats-tls. To supply your own, name
+  # a Secret with tls.crt, tls.key and ca.crt, valid for
+  # amp-nats.<namespace>.svc.cluster.local.
+  tls:
+    existingSecret: ""
   # Allow only the agent manager service to connect to NATS. No effect on
   # clusters whose CNI does not enforce NetworkPolicy.
   networkPolicy:

@@ -24,6 +24,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -33,6 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/spec"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 // describeFailingSubscriptions saves and reads subscriptions, but cannot load
@@ -82,4 +84,50 @@ func TestEventsController_SavedSubscriptionSurvivesDescribeFailure(t *testing.T)
 	w = httptest.NewRecorder()
 	h.GetSubscription(w, r)
 	assert.Equal(t, http.StatusInternalServerError, w.Code, "a read with nothing saved still reports the failure")
+}
+
+type stubDestinations struct {
+	services.EventDestinationService
+	immediate []bool
+	expires   *time.Time
+}
+
+func (s *stubDestinations) RotateSecret(
+	_ context.Context, _ string, _ uuid.UUID, immediate bool,
+) (*services.RotatedSecret, error) {
+	s.immediate = append(s.immediate, immediate)
+	return &services.RotatedSecret{Secret: "new", PreviousExpiresAt: s.expires}, nil
+}
+
+func (s *stubDestinations) Test(context.Context, string, uuid.UUID) (*services.DestinationTestResult, error) {
+	return nil, utils.ErrEventDestinationTestLimit
+}
+
+func TestEventsController_RotateDestinationSecret(t *testing.T) {
+	expires := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	stub := &stubDestinations{expires: &expires}
+	c := NewEventsController(stub, nil)
+	rotate := func(body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		r.SetPathValue(PathParamEventDestinationID, uuid.NewString())
+		w := httptest.NewRecorder()
+		c.RotateDestinationSecret(w, r)
+		return w
+	}
+	for _, body := range []string{"", "{}", `{"immediate":true}`} {
+		w := rotate(body)
+		require.Equal(t, http.StatusOK, w.Code, body)
+		assert.JSONEq(t, `{"secret":"new","previousSecretExpiresAt":"2026-01-02T03:04:05Z"}`, w.Body.String())
+	}
+	assert.Equal(t, []bool{false, false, true}, stub.immediate)
+	assert.Equal(t, http.StatusBadRequest, rotate(`{"immediate":"yes"}`).Code)
+	assert.Len(t, stub.immediate, 3, "an invalid request rotates nothing")
+}
+
+func TestEventsController_TestLimitAnswers429(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/", nil)
+	r.SetPathValue(PathParamEventDestinationID, uuid.NewString())
+	w := httptest.NewRecorder()
+	NewEventsController(&stubDestinations{}, nil).TestDestination(w, r)
+	assert.Equal(t, http.StatusTooManyRequests, w.Code)
 }

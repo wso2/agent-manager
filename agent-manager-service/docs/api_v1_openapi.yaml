@@ -13942,7 +13942,17 @@ paths:
       tags:
         - Events
       summary: Rotate an event destination's signing secret
+      description: |
+        The replaced secret stays in use for 24 hours, so receivers can change
+        over: each event is signed with both. Set immediate to stop using it at
+        once.
       operationId: rotateEventDestinationSecret
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RotateEventDestinationSecretRequest"
       responses:
         "200":
           description: The new secret, shown once
@@ -13951,7 +13961,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/EventDestinationSecretResponse"
         "400":
-          description: The kind has no generated secret
+          description: Invalid request body, or the kind has no generated secret
           content:
             application/json:
               schema:
@@ -13989,6 +13999,8 @@ paths:
       summary: Send a test event to an event destination
       description: |
         Sends a destination.test event straight to the destination and reports the result.
+        A destination can be tested 5 times a minute, one test at a time, and an
+        organization can send 20 tests a minute.
       operationId: testEventDestination
       responses:
         "200":
@@ -13999,6 +14011,12 @@ paths:
                 $ref: "#/components/schemas/EventDestinationTestResponse"
         "404":
           description: Event destination not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many test events, or a test of the destination is still running
           content:
             application/json:
               schema:
@@ -14186,10 +14204,11 @@ paths:
         - name: offset
           in: query
           required: false
-          description: Number of deliveries to skip.
+          description: Number of deliveries to skip, at most 10000. Narrow the query to see older ones.
           schema:
             type: integer
             minimum: 0
+            maximum: 10000
       responses:
         "200":
           description: Event deliveries, newest first
@@ -14441,10 +14460,11 @@ paths:
         - name: offset
           in: query
           required: false
-          description: Number of deliveries to skip.
+          description: Number of deliveries to skip, at most 10000. Narrow the query to see older ones.
           schema:
             type: integer
             minimum: 0
+            maximum: 10000
       responses:
         "200":
           description: Event deliveries, newest first
@@ -14720,10 +14740,11 @@ paths:
         - name: offset
           in: query
           required: false
-          description: Number of deliveries to skip.
+          description: Number of deliveries to skip, at most 10000. Narrow the query to see older ones.
           schema:
             type: integer
             minimum: 0
+            maximum: 10000
       responses:
         "200":
           description: Event deliveries, newest first
@@ -25466,6 +25487,10 @@ components:
         secret:
           type: string
           description: The generated secret. Only in the response that creates it.
+        previousSecretExpiresAt:
+          type: string
+          format: date-time
+          description: Until when the secret a rotation replaced stays in use beside the new one.
         subscriptions:
           type: array
           maxItems: 1000
@@ -25516,6 +25541,18 @@ components:
       properties:
         secret:
           type: string
+        previousSecretExpiresAt:
+          type: string
+          format: date-time
+          description: Until when the replaced secret stays in use. Absent when it stopped at once.
+
+    RotateEventDestinationSecretRequest:
+      type: object
+      properties:
+        immediate:
+          type: boolean
+          default: false
+          description: Stop using the replaced secret at once instead of after 24 hours.
 
     EventDestinationTestResponse:
       type: object
@@ -25714,13 +25751,17 @@ components:
             $ref: "#/components/schemas/EventDeliveryResponse"
         total:
           type: integer
-          description: Deliveries matching the query, ignoring limit and offset.
+          description: |
+            Deliveries matching the query, ignoring limit and offset, counted up
+            to 10000.
 
     MonitorScoreThreshold:
       type: object
       description: |
         Sends an alert when a score of the monitor's runs crosses a
-        value, and again when it crosses back.
+        value, and again when it crosses back. The alert's
+        consecutiveBreaches and reminderIntervalMinutes decide how many
+        breaches it takes and whether a continuing breach repeats.
       required: [evaluator, aggregation, operator, value]
       properties:
         evaluator:
@@ -25764,10 +25805,29 @@ components:
           maxItems: 20
           items:
             $ref: "#/components/schemas/MonitorScoreThreshold"
+        consecutiveBreaches:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+          default: 1
+          description: |
+            How many scored runs in a row must breach a threshold before it
+            alerts. Omitting it saves 1, which alerts on the first breach.
+        reminderIntervalMinutes:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 10080
+          default: 0
+          description: |
+            About how often to alert again while a threshold stays breached,
+            checked as each run is scored. Omitting it saves 0, which sends no
+            reminders.
 
     MonitorAlertResponse:
       type: object
-      required: [enabled, destinationIds, notifyOnFailure, notifyOnSuccess, thresholds]
+      required: [enabled, destinationIds, notifyOnFailure, notifyOnSuccess, thresholds, consecutiveBreaches, reminderIntervalMinutes]
       properties:
         destinationIds:
           type: array
@@ -25788,10 +25848,18 @@ components:
           maxItems: 1000
           items:
             $ref: "#/components/schemas/MonitorScoreThreshold"
+        consecutiveBreaches:
+          type: integer
+          format: int32
+          description: How many scored runs in a row must breach a threshold before it alerts.
+        reminderIntervalMinutes:
+          type: integer
+          format: int32
+          description: About how often a continuing breach alerts again. 0 sends no reminders.
         breached:
           type: array
           maxItems: 1000
-          description: The thresholds the latest evaluated run breached.
+          description: The thresholds the latest evaluated run breached, including any that have not alerted yet.
           items:
             $ref: "#/components/schemas/MonitorScoreThreshold"
         updatedAt:

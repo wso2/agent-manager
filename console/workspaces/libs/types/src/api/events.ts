@@ -126,6 +126,8 @@ export interface EventDestinationResponse {
   updatedAt: string;
   /** The generated secret, only in the response that creates the destination. */
   secret?: string;
+  /** Until when the secret a rotation replaced stays in use beside the new one. */
+  previousSecretExpiresAt?: string;
   /** The subscriptions that send to it, only when getting one destination. */
   subscriptions?: EventSubscriptionRef[];
 }
@@ -147,8 +149,15 @@ export interface EventDestinationSummaryListResponse {
   destinations: EventDestinationSummary[];
 }
 
+export interface RotateEventDestinationSecretRequest {
+  /** Stop using the replaced secret at once instead of after 24 hours. */
+  immediate?: boolean;
+}
+
 export interface EventDestinationSecretResponse {
   secret: string;
+  /** Until when the replaced secret stays in use, absent when it stopped at once. */
+  previousSecretExpiresAt?: string;
 }
 
 export interface EventDestinationTestResponse {
@@ -228,7 +237,7 @@ export interface EventDeliveryResponse {
 
 export interface EventDeliveryListResponse {
   deliveries: EventDeliveryResponse[];
-  /** Deliveries matching the query, ignoring limit and offset. */
+  /** Deliveries matching the query, ignoring limit and offset, counted up to 10000. */
   total: number;
 }
 

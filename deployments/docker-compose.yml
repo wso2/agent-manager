@@ -166,11 +166,13 @@ services:
       - GATEWAY_FAILURE_PERCENTAGE_THRESHOLD=${GATEWAY_FAILURE_PERCENTAGE_THRESHOLD:-10}
       # Platform events go to NATS JetStream and the event dispatcher in this
       # process delivers them to event destinations. Private and plain http
-      # destinations (a receiver on your machine) are allowed for local dev.
+      # destinations (a receiver on your machine) are allowed for local dev,
+      # and so is the nats container, which has no TLS certificate.
       # EVENTS_MODE=embedded runs NATS inside the service instead (in memory,
       # no nats container needed); EVENTS_MODE=off turns Events off.
       - EVENTS_MODE=nats
       - EVENTS_NATS_URL=nats://nats:4222
+      - EVENTS_NATS_ALLOW_PLAINTEXT=true
       - EVENTS_ALLOW_PRIVATE_DESTINATIONS=true
     volumes:
       # Mount source code for hot-reloading

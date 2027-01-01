@@ -12,6 +12,7 @@ package spec
 
 import (
 	"encoding/json"
+	"time"
 )
 
 // checks if the EventDestinationSecretResponse type satisfies the MappedNullable interface at compile time
@@ -20,6 +21,8 @@ var _ MappedNullable = &EventDestinationSecretResponse{}
 // EventDestinationSecretResponse struct for EventDestinationSecretResponse
 type EventDestinationSecretResponse struct {
 	Secret string `json:"secret"`
+	// Until when the replaced secret stays in use. Absent when it stopped at once.
+	PreviousSecretExpiresAt *time.Time `json:"previousSecretExpiresAt,omitempty"`
 }
 
 // NewEventDestinationSecretResponse instantiates a new EventDestinationSecretResponse object
@@ -64,6 +67,38 @@ func (o *EventDestinationSecretResponse) SetSecret(v string) {
 	o.Secret = v
 }
 
+// GetPreviousSecretExpiresAt returns the PreviousSecretExpiresAt field value if set, zero value otherwise.
+func (o *EventDestinationSecretResponse) GetPreviousSecretExpiresAt() time.Time {
+	if o == nil || IsNil(o.PreviousSecretExpiresAt) {
+		var ret time.Time
+		return ret
+	}
+	return *o.PreviousSecretExpiresAt
+}
+
+// GetPreviousSecretExpiresAtOk returns a tuple with the PreviousSecretExpiresAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *EventDestinationSecretResponse) GetPreviousSecretExpiresAtOk() (*time.Time, bool) {
+	if o == nil || IsNil(o.PreviousSecretExpiresAt) {
+		return nil, false
+	}
+	return o.PreviousSecretExpiresAt, true
+}
+
+// HasPreviousSecretExpiresAt returns a boolean if a field has been set.
+func (o *EventDestinationSecretResponse) HasPreviousSecretExpiresAt() bool {
+	if o != nil && !IsNil(o.PreviousSecretExpiresAt) {
+		return true
+	}
+
+	return false
+}
+
+// SetPreviousSecretExpiresAt gets a reference to the given time.Time and assigns it to the PreviousSecretExpiresAt field.
+func (o *EventDestinationSecretResponse) SetPreviousSecretExpiresAt(v time.Time) {
+	o.PreviousSecretExpiresAt = &v
+}
+
 func (o EventDestinationSecretResponse) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -75,6 +110,9 @@ func (o EventDestinationSecretResponse) MarshalJSON() ([]byte, error) {
 func (o EventDestinationSecretResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["secret"] = o.Secret
+	if !IsNil(o.PreviousSecretExpiresAt) {
+		toSerialize["previousSecretExpiresAt"] = o.PreviousSecretExpiresAt
+	}
 	return toSerialize, nil
 }
 

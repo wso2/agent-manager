@@ -19,7 +19,6 @@ package middleware
 import (
 	"bytes"
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -66,10 +65,6 @@ func WithEvents(publisher events.Publisher, meta audit.RouteMeta) func(http.Hand
 			if status < 200 || status > 299 {
 				return
 			}
-			// The response is complete. Send it now, so the client does not
-			// wait on the outbox insert below.
-			_ = http.NewResponseController(w).Flush()
-
 			// Actor and org resolve the same way the audit trail does.
 			ae := audit.BuildEvent(r.Context(), audit.Action(eventType))
 			if ae.OUID == "" {
@@ -87,25 +82,27 @@ func WithEvents(publisher events.Publisher, meta audit.RouteMeta) func(http.Hand
 				e.Subject = r.PathValue(meta.Params[n-1])
 			}
 
-			var data map[string]any
+			// response is what the event's attributes are read from; only
+			// the type's defined fields of it reach the event's data.
+			var response map[string]any
 			if !omitData && !rec.overflow && rec.body.Len() > 0 {
 				var decoded any
 				if json.Unmarshal(rec.body.Bytes(), &decoded) == nil {
 					if m, ok := events.Redact(decoded).(map[string]any); ok {
-						data = m
+						response = m
 					}
 				}
 			}
 			for k, v := range notes.Data() {
-				if data == nil {
-					data = map[string]any{}
+				if response == nil {
+					response = map[string]any{}
 				}
-				data[k] = v
+				response[k] = v
 			}
-			if data != nil {
+			if data := events.SelectData(eventType, response); len(data) > 0 {
 				e.Data = data
 			}
-			nameCreated(&e, meta, data)
+			nameCreated(&e, meta, response)
 
 			e.Environment = notes.Environment()
 			for _, p := range envPathParams {
@@ -118,15 +115,15 @@ func WithEvents(publisher events.Publisher, meta audit.RouteMeta) func(http.Hand
 			}
 			for _, f := range envResponseFields {
 				if e.Environment == "" {
-					if s, ok := data[f].(string); ok {
+					if s, ok := response[f].(string); ok {
 						e.Environment = s
 					}
 				}
 			}
 
-			if err := publisher.Publish(r.Context(), e); err != nil {
-				slog.ErrorContext(r.Context(), "Failed to persist route event", "eventId", e.ID, "orgId", e.OrgID, "error", err)
-			}
+			// In the background: the server ends the response only when this
+			// handler returns, so waiting here would hold the client up.
+			publisher.PublishInBackground(r.Context(), e)
 		}
 	}
 }

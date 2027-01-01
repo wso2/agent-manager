@@ -52,8 +52,10 @@ type Bus interface {
 	// within a short window adds it once.
 	Enqueue(ctx context.Context, queue, key string, body []byte) error
 	// Consume delivers a work queue's items to handle, shared across every
-	// replica consuming with the same consumer name.
-	Consume(ctx context.Context, queue, consumer string, handle func(Message)) (Subscription, error)
+	// replica consuming with the same consumer name. workers is how many
+	// items the caller works on at once: no more than that many wait behind
+	// them, so an item's own timeout does not run out while it waits.
+	Consume(ctx context.Context, queue, consumer string, workers int, handle func(Message)) (Subscription, error)
 
 	// Close releases the transport.
 	Close()

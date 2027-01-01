@@ -20,7 +20,7 @@ var _ MappedNullable = &EventDeliveryListResponse{}
 // EventDeliveryListResponse struct for EventDeliveryListResponse
 type EventDeliveryListResponse struct {
 	Deliveries []EventDeliveryResponse `json:"deliveries"`
-	// Deliveries matching the query, ignoring limit and offset.
+	// Deliveries matching the query, ignoring limit and offset, counted up to 10000.
 	Total int32 `json:"total"`
 }
 

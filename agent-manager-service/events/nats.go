@@ -18,6 +18,8 @@ package events
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -45,10 +47,14 @@ const (
 	// natsAckWait is how long a handler has before an unanswered message is
 	// redelivered; it must outlast a delivery to a destination.
 	natsAckWait = 30 * time.Second
-	// natsPullBuffer bounds the messages fetched ahead of the handler. The
-	// ack timer starts at fetch, so a large buffer behind a few slow
-	// deliveries would time out and be redelivered, sending them twice.
+	// natsPullBuffer bounds the events fetched ahead of a fan-out handler,
+	// which handles one at a time. The ack timer starts at fetch, so a large
+	// buffer behind a slow handler would time out and be redelivered. Work
+	// queues size theirs by their workers instead: see Consume.
 	natsPullBuffer = 16
+	// natsFetchRetryDelay is the wait before fetching work items again after a
+	// failed fetch.
+	natsFetchRetryDelay = time.Second
 	// natsQueueMaxAckPending bounds the work items a queue consumer holds
 	// unacknowledged. An item retried with a delay stays pending until the
 	// delay runs out, so the server's default of 1000 would let one failing
@@ -95,23 +101,52 @@ type NATSBus struct {
 
 var _ Bus = (*NATSBus)(nil)
 
-// Connect dials a NATS server, authenticating with token when it is set. It
-// keeps retrying in the background when the server is not up yet, so a slow
-// NATS start does not stop the service.
-func Connect(url, token, name string, logger *slog.Logger) (*NATSBus, error) {
-	nc, err := nats.Connect(url,
-		nats.Name(name),
-		nats.Token(token),
+// ConnectOptions is how to reach a NATS server.
+type ConnectOptions struct {
+	URL string
+	// Token authenticates to the server, when it requires one.
+	Token string
+	// Name identifies this client on the server.
+	Name string
+	// CAFile is a PEM file of the certificate authority that issued the
+	// server's certificate. Empty trusts the system's.
+	CAFile string
+	// AllowPlaintext also connects to a server that offers no TLS, for local
+	// development.
+	AllowPlaintext bool
+}
+
+// Connect dials a NATS server over TLS, verifying its certificate. It keeps
+// retrying in the background when the server is not up yet, so a slow NATS
+// start does not stop the service.
+func Connect(opts ConnectOptions, logger *slog.Logger) (*NATSBus, error) {
+	natsOpts := []nats.Option{
+		nats.Name(opts.Name),
+		nats.Token(opts.Token),
 		nats.RetryOnFailedConnect(true),
 		nats.MaxReconnects(-1),
-		nats.ReconnectWait(2*time.Second),
+		nats.ReconnectWait(2 * time.Second),
 		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
 			if err != nil {
 				logger.Warn("Disconnected from NATS", "error", err)
 			}
 		}),
+		nats.ReconnectErrHandler(func(_ *nats.Conn, err error) {
+			logger.Warn("Failed to connect to NATS; will retry", "error", err)
+		}),
 		nats.ReconnectHandler(func(*nats.Conn) { logger.Info("Reconnected to NATS") }),
-	)
+	}
+	if opts.AllowPlaintext {
+		logger.Warn("EVENTS_NATS_ALLOW_PLAINTEXT is on: the NATS connection may be unencrypted; use it for local development only")
+	} else {
+		// The client then refuses a server that does not offer TLS, before
+		// it sends the token.
+		natsOpts = append(natsOpts, nats.Secure(&tls.Config{MinVersion: tls.VersionTLS12}))
+	}
+	if opts.CAFile != "" {
+		natsOpts = append(natsOpts, nats.RootCAs(opts.CAFile))
+	}
+	nc, err := nats.Connect(opts.URL, natsOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to NATS: %w", err)
 	}
@@ -176,7 +211,15 @@ func (b *NATSBus) PublishEvent(ctx context.Context, e Event, body []byte) error 
 }
 
 func (b *NATSBus) SubscribeEvents(ctx context.Context, consumer string, handle func(Message)) (Subscription, error) {
-	return b.consume(ctx, EventsStream, eventConsumerConfig(consumer), handle)
+	c, err := b.js.CreateOrUpdateConsumer(ctx, EventsStream, eventConsumerConfig(consumer))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create consumer %s: %w", consumer, err)
+	}
+	cc, err := c.Consume(func(m jetstream.Msg) { handle(natsMessage{m}) }, jetstream.PullMaxMessages(natsPullBuffer))
+	if err != nil {
+		return nil, fmt.Errorf("failed to consume %s: %w", EventsStream, err)
+	}
+	return &natsSubscription{ConsumeContext: cc}, nil
 }
 
 func eventConsumerConfig(consumer string) jetstream.ConsumerConfig {
@@ -199,31 +242,74 @@ func (b *NATSBus) Enqueue(ctx context.Context, queue, key string, body []byte) e
 	return err
 }
 
-func (b *NATSBus) Consume(ctx context.Context, queue, consumer string, handle func(Message)) (Subscription, error) {
+// Consume fetches at most workers items ahead, the one its blocked handler
+// holds included. With every worker busy, each waiting item is picked up as
+// soon as one worker finishes, so it waits one send at most: a delivery's 10s
+// send timeout twice over stays inside natsAckWait, whatever the worker count.
+//
+// It fetches batch by batch rather than through the client's Consume, which
+// asks for more only when an item arrives while no request is in flight. With
+// a batch of one or two, every item can arrive before its request is
+// registered as sent, and the queue then stands still until a heartbeat is
+// missed.
+func (b *NATSBus) Consume(
+	ctx context.Context, queue, consumer string, workers int, handle func(Message),
+) (Subscription, error) {
 	q, ok := natsQueues[queue]
 	if !ok {
 		return nil, fmt.Errorf("unknown queue %q", queue)
 	}
-	return b.consume(ctx, q.stream, jetstream.ConsumerConfig{
+	c, err := b.js.CreateOrUpdateConsumer(ctx, q.stream, jetstream.ConsumerConfig{
 		Durable:       consumer,
 		AckPolicy:     jetstream.AckExplicitPolicy,
 		AckWait:       natsAckWait,
 		MaxAckPending: natsQueueMaxAckPending,
-	}, handle)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create consumer %s: %w", consumer, err)
+	}
+	loopCtx, cancel := context.WithCancel(ctx)
+	sub := &fetchSubscription{cancel: cancel, done: make(chan struct{})}
+	go func() {
+		defer close(sub.done)
+		fetchLoop(loopCtx, c, max(workers, 1), handle)
+	}()
+	return sub, nil
 }
 
-func (b *NATSBus) consume(
-	ctx context.Context, stream string, cfg jetstream.ConsumerConfig, handle func(Message),
-) (Subscription, error) {
-	c, err := b.js.CreateOrUpdateConsumer(ctx, stream, cfg)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create consumer %s: %w", cfg.Durable, err)
+// fetchLoop hands items to handle, batch at a time, until ctx ends.
+func fetchLoop(ctx context.Context, c jetstream.Consumer, batch int, handle func(Message)) {
+	for ctx.Err() == nil {
+		msgs, err := c.Fetch(batch, jetstream.FetchContext(ctx))
+		if err == nil {
+			for m := range msgs.Messages() {
+				if ctx.Err() != nil {
+					return // unanswered items are redelivered
+				}
+				handle(natsMessage{m})
+			}
+			err = msgs.Error()
+		}
+		// A batch that ends empty is no error. After one, such as a lost
+		// connection, wait before asking again.
+		if err != nil && !errors.Is(err, context.Canceled) {
+			select {
+			case <-ctx.Done():
+			case <-time.After(natsFetchRetryDelay):
+			}
+		}
 	}
-	cc, err := c.Consume(func(m jetstream.Msg) { handle(natsMessage{m}) }, jetstream.PullMaxMessages(natsPullBuffer))
-	if err != nil {
-		return nil, fmt.Errorf("failed to consume %s: %w", stream, err)
-	}
-	return &natsSubscription{ConsumeContext: cc}, nil
+}
+
+// fetchSubscription is a running fetchLoop. Stop returns once its handler has.
+type fetchSubscription struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func (s *fetchSubscription) Stop() {
+	s.cancel()
+	<-s.done
 }
 
 // natsSubscription joins the consumer callback before Stop returns, so callers

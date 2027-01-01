@@ -34,6 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 const (
@@ -43,7 +44,6 @@ const (
 	// eventFanoutMaxRetryDelay caps the doubling fan-out delay. With the bus's
 	// delivery limit, an event survives about 75 minutes of failures.
 	eventFanoutMaxRetryDelay = 5 * time.Minute
-	eventDeliveryWorkers     = 8
 	eventPruneInterval       = time.Hour
 	// eventDeliveryLostAfter is how long a delivery may stay pending without
 	// activity before it is failed as lost. A delivery in progress is
@@ -95,6 +95,7 @@ type eventDispatcher struct {
 	bus      events.Bus
 	repo     repositories.EventRepository
 	resolver DestinationResolver
+	projects *ProjectIdentities
 	cfg      config.EventsConfig
 	logger   *slog.Logger
 	now      func() time.Time
@@ -111,17 +112,22 @@ func NewEventDispatcherService(
 	bus events.Bus,
 	repo repositories.EventRepository,
 	resolver DestinationResolver,
+	projects *ProjectIdentities,
 	cfg config.Config,
 	logger *slog.Logger,
 ) EventDispatcherService {
+	if cfg.Events.DeliveryWorkers <= 0 {
+		cfg.Events.DeliveryWorkers = config.DefaultEventsDeliveryWorkers
+	}
 	return &eventDispatcher{
 		bus:      bus,
 		repo:     repo,
 		resolver: resolver,
+		projects: projects,
 		cfg:      cfg.Events,
 		logger:   logger.With("component", "event-dispatcher"),
 		now:      time.Now,
-		workers:  make(chan struct{}, eventDeliveryWorkers),
+		workers:  make(chan struct{}, cfg.Events.DeliveryWorkers),
 	}
 }
 
@@ -140,7 +146,7 @@ func (d *eventDispatcher) Start(ctx context.Context) error {
 		cancel()
 		return fmt.Errorf("failed to consume events: %w", err)
 	}
-	delivery, err := d.bus.Consume(runCtx, events.QueueEventDeliveries, eventDeliveryConsumer,
+	delivery, err := d.bus.Consume(runCtx, events.QueueEventDeliveries, eventDeliveryConsumer, cap(d.workers),
 		func(msg events.Message) {
 			// Deliveries run on a bounded pool so one slow destination does
 			// not stall the rest; the pool blocks the consumer when every
@@ -166,7 +172,7 @@ func (d *eventDispatcher) Start(ctx context.Context) error {
 	d.wg.Add(1)
 	go d.pruneLoop(runCtx)
 
-	d.logger.Info("Event dispatcher started", "maxAttempts", d.maxAttempts())
+	d.logger.Info("Event dispatcher started", "maxAttempts", d.maxAttempts(), "deliveryWorkers", cap(d.workers))
 	return nil
 }
 
@@ -321,7 +327,7 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 	stillWanted, err := d.stillWanted(ctx, delivery, dest, e)
 	if err != nil {
 		log.Error("Failed to check event delivery eligibility; will retry", "error", err)
-		_ = msg.Retry(eventFanoutRetryDelay)
+		_ = msg.Retry(eventFanoutDelay(msg.Attempt()))
 		return
 	}
 	if !stillWanted {
@@ -416,10 +422,15 @@ func eventFanoutDelay(attempt int) time.Duration {
 }
 
 // stillWanted checks that the subscription or monitor alert that queued a
-// delivery still exists, is enabled and may still use the destination.
+// delivery still exists, is enabled and may still use the destination. The
+// fan-out goes by project name; this also checks that the project is still the
+// one the destination was made available to.
 func (d *eventDispatcher) stillWanted(
 	ctx context.Context, delivery *models.EventDelivery, dest *models.EventDestination, e events.Event,
 ) (bool, error) {
+	if err := dropReplaced(ctx, dest, delivery.ProjectName, d.projects.CurrentInBackground); err != nil {
+		return false, err
+	}
 	if delivery.MonitorAlertID != nil {
 		if !dest.UsableBy(models.EventScopeAgent, delivery.ProjectName) {
 			return false, nil
@@ -483,18 +494,21 @@ func (d *eventDispatcher) pruneLoop(ctx context.Context) {
 	defer d.wg.Done()
 	ticker := time.NewTicker(eventPruneInterval)
 	defer ticker.Stop()
+	d.recordProjectIDs(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 			d.prune(ctx)
+			d.recordProjectIDs(ctx)
 		}
 	}
 }
 
 // prune fails deliveries whose jobs were lost, so the log does not show
-// them in progress until they age out, and deletes history past retention.
+// them in progress until they age out, and deletes history past retention and
+// secrets past their overlap.
 func (d *eventDispatcher) prune(ctx context.Context) {
 	if n, err := d.repo.FailStaleDeliveries(ctx, d.now().Add(-eventDeliveryLostAfter), eventDeliveryLostError); err != nil {
 		d.logger.Error("Failed to fail lost event deliveries", "error", err)
@@ -507,5 +521,40 @@ func (d *eventDispatcher) prune(ctx context.Context) {
 		d.logger.Error("Failed to prune event deliveries", "error", err)
 	} else if n > 0 {
 		d.logger.Info("Pruned event deliveries", "count", n)
+	}
+	if _, err := d.repo.ClearExpiredSecrets(ctx, d.now()); err != nil {
+		d.logger.Error("Failed to clear expired event destination secrets", "error", err)
+	}
+}
+
+// recordProjectIDs completes destinations saved before they kept the IDs of
+// their projects. A project that no longer exists is taken off instead, as
+// deleting it does now, so a later one of the same name does not take its
+// place.
+func (d *eventDispatcher) recordProjectIDs(ctx context.Context) {
+	list, err := d.repo.DestinationsMissingProjectIDs(ctx)
+	if err != nil {
+		d.logger.Error("Failed to find event destinations without project IDs", "error", err)
+		return
+	}
+	for i := range list {
+		dest := &list[i]
+		for _, project := range dest.Projects {
+			if dest.ProjectIDs[project] != "" {
+				continue
+			}
+			log := d.logger.With("destinationId", dest.ID, "project", project)
+			id, err := d.projects.CurrentInBackground(ctx, dest.OUID, project)
+			switch {
+			case errors.Is(err, utils.ErrProjectNotFound):
+				log.Warn("Removing a project that no longer exists from event destinations")
+				err = d.repo.RemoveProjectFromDestinations(ctx, dest.OUID, project)
+			case err == nil:
+				err = d.repo.RecordProjectID(ctx, dest.ID, project, id)
+			}
+			if err != nil {
+				log.Error("Failed to record the project ID of an event destination; will retry", "error", err)
+			}
+		}
 	}
 }

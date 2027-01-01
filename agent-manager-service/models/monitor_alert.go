@@ -18,6 +18,7 @@ package models
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,6 +29,7 @@ const (
 	NotificationMonitorRunFailed    = "monitor_run_failed"
 	NotificationMonitorRunSucceeded = "monitor_run_succeeded"
 	NotificationScoreBreached       = "score_breached"
+	NotificationScoreStillBreached  = "score_still_breached"
 	NotificationScoreRecovered      = "score_recovered"
 )
 
@@ -40,6 +42,14 @@ const (
 
 // MaxMonitorThresholds caps the thresholds of one monitor alert configuration.
 const MaxMonitorThresholds = 20
+
+// Limits of the settings that decide when a breach alerts and repeats.
+const (
+	DefaultConsecutiveBreaches = 1
+	MaxConsecutiveBreaches     = 100
+	// MaxReminderIntervalMinutes is 7 days.
+	MaxReminderIntervalMinutes = 7 * 24 * 60
+)
 
 // ScoreThreshold is one alert rule: the run's aggregated score of an
 // evaluator is breached when it is below (or above) Value.
@@ -64,6 +74,14 @@ func (t ScoreThreshold) Breached(score float64) bool {
 	return score < t.Value
 }
 
+// ThresholdBreach is how far a continuing breach of one threshold has got.
+type ThresholdBreach struct {
+	// Runs counts the scored runs in a row that breached the threshold.
+	Runs int `json:"runs"`
+	// AlertedAt is the time of the run that last alerted, or nil if none has.
+	AlertedAt *time.Time `json:"alertedAt,omitempty"`
+}
+
 // MonitorAlert stores shared alert settings for one monitor.
 type MonitorAlert struct {
 	ID              uuid.UUID        `gorm:"column:id;primaryKey;type:uuid;default:gen_random_uuid()"`
@@ -73,9 +91,17 @@ type MonitorAlert struct {
 	NotifyOnFailure bool             `gorm:"column:notify_on_failure;not null"`
 	NotifyOnSuccess bool             `gorm:"column:notify_on_success;not null"`
 	Thresholds      []ScoreThreshold `gorm:"column:thresholds;type:jsonb;serializer:json;not null"`
+	// ConsecutiveBreaches is how many scored runs in a row must breach a
+	// threshold before it alerts.
+	ConsecutiveBreaches int `gorm:"column:consecutive_breaches;not null"`
+	// ReminderIntervalMinutes is how often a continuing breach alerts again.
+	// Zero sends no reminders.
+	ReminderIntervalMinutes int `gorm:"column:reminder_interval_minutes;not null"`
 	// Breached holds the keys of the thresholds the latest evaluated run
-	// breached. A notification is sent when a threshold enters or leaves it.
+	// breached, whether or not they have alerted yet.
 	Breached []string `gorm:"column:breached;type:jsonb;serializer:json;not null"`
+	// BreachState tracks each breached threshold by key.
+	BreachState map[string]ThresholdBreach `gorm:"column:breach_state;type:jsonb;serializer:json;not null"`
 	// LastEvaluatedAt is the time of the latest run event the thresholds were
 	// evaluated against. An older event arriving late is not evaluated.
 	LastEvaluatedAt *time.Time `gorm:"column:last_evaluated_at"`
@@ -84,6 +110,38 @@ type MonitorAlert struct {
 }
 
 func (MonitorAlert) TableName() string { return "monitor_alerts" }
+
+// BreachOf returns the continuing breach of a threshold. ok is false when the
+// latest evaluated run did not breach it. A breach recorded without its state,
+// as versions before breach state did, has already alerted.
+func (w *MonitorAlert) BreachOf(key string) (breach ThresholdBreach, ok bool) {
+	if !slices.Contains(w.Breached, key) {
+		return ThresholdBreach{}, false
+	}
+	if breach, ok = w.BreachState[key]; ok {
+		return breach, true
+	}
+	alertedAt := time.Time{}
+	if w.LastEvaluatedAt != nil {
+		alertedAt = *w.LastEvaluatedAt
+	}
+	return ThresholdBreach{Runs: 1, AlertedAt: &alertedAt}, true
+}
+
+// KeepBreaches drops the breaches, and their state, of thresholds the alert no
+// longer has.
+func (w *MonitorAlert) KeepBreaches() {
+	breached := []string{}
+	state := map[string]ThresholdBreach{}
+	for _, t := range w.Thresholds {
+		key := t.Key()
+		if breach, ok := w.BreachOf(key); ok {
+			breached = append(breached, key)
+			state[key] = breach
+		}
+	}
+	w.Breached, w.BreachState = breached, state
+}
 
 // BreachedThresholds returns the thresholds the latest evaluated run breached.
 func (w *MonitorAlert) BreachedThresholds() []ScoreThreshold {

@@ -44,6 +44,17 @@ import type {
 } from "@agent-management-platform/types";
 
 const MAX_THRESHOLDS = 20;
+const MAX_CONSECUTIVE_BREACHES = 100;
+
+const REMINDER_OPTIONS = [
+  { minutes: 0, label: "Don't remind" },
+  { minutes: 60, label: "Every hour" },
+  { minutes: 6 * 60, label: "Every 6 hours" },
+  { minutes: 12 * 60, label: "Every 12 hours" },
+  { minutes: 24 * 60, label: "Every day" },
+  { minutes: 3 * 24 * 60, label: "Every 3 days" },
+  { minutes: 7 * 24 * 60, label: "Every 7 days" },
+];
 
 /** A threshold row being edited; the value is kept as typed. */
 export interface ThresholdRow {
@@ -60,6 +71,10 @@ export interface AlertSettingsValue {
   notifyOnFailure: boolean;
   notifyOnSuccess: boolean;
   thresholds: ThresholdRow[];
+  /** Runs in a row that must breach a threshold before it alerts, as typed. */
+  consecutiveBreaches: string;
+  /** How often a continuing breach alerts again; 0 never does. */
+  reminderIntervalMinutes: number;
 }
 
 let nextRowKey = 0;
@@ -80,7 +95,14 @@ export const thresholdKey = (t: MonitorScoreThreshold) => `${comparisonKey(t)}|$
 
 /** New monitor alerts start with failures only. */
 export function defaultAlertSettings(): AlertSettingsValue {
-  return { destinationIds: [], notifyOnFailure: true, notifyOnSuccess: false, thresholds: [] };
+  return {
+    destinationIds: [],
+    notifyOnFailure: true,
+    notifyOnSuccess: false,
+    thresholds: [],
+    consecutiveBreaches: "1",
+    reminderIntervalMinutes: 0,
+  };
 }
 
 export function alertSettingsFromResponse(alert: MonitorAlertResponse): AlertSettingsValue {
@@ -89,11 +111,23 @@ export function alertSettingsFromResponse(alert: MonitorAlertResponse): AlertSet
     notifyOnFailure: alert.notifyOnFailure,
     notifyOnSuccess: alert.notifyOnSuccess,
     thresholds: alert.thresholds.map(toRow),
+    consecutiveBreaches: String(alert.consecutiveBreaches ?? 1),
+    reminderIntervalMinutes: alert.reminderIntervalMinutes ?? 0,
   };
 }
 
+const validConsecutiveBreaches = (typed: string) => {
+  const n = Number(typed);
+  return typed.trim() !== "" && Number.isInteger(n) && n >= 1 && n <= MAX_CONSECUTIVE_BREACHES;
+};
+
 export function toAlertRequest(value: AlertSettingsValue): MonitorAlertRequest {
   return {
+    // Only shown, and so only checked, while there are thresholds.
+    consecutiveBreaches: validConsecutiveBreaches(value.consecutiveBreaches)
+      ? Number(value.consecutiveBreaches)
+      : 1,
+    reminderIntervalMinutes: value.reminderIntervalMinutes,
     destinationIds: value.destinationIds,
     notifyOnFailure: value.notifyOnFailure,
     notifyOnSuccess: value.notifyOnSuccess,
@@ -111,6 +145,7 @@ export interface AlertSettingsErrors {
   /** Nothing would ever notify. */
   nothingSelected: boolean;
   destinationRequired: boolean;
+  consecutiveBreaches: boolean;
 }
 
 /** Checks the settings against the monitor's evaluators. */
@@ -135,13 +170,20 @@ export function validateAlertSettings(
   return {
     rows,
     destinationRequired: value.destinationIds.length === 0,
+    consecutiveBreaches:
+      value.thresholds.length > 0 && !validConsecutiveBreaches(value.consecutiveBreaches),
     nothingSelected:
       !value.notifyOnFailure && !value.notifyOnSuccess && value.thresholds.length === 0,
   };
 }
 
 export function hasAlertSettingsErrors(errors: AlertSettingsErrors): boolean {
-  return errors.destinationRequired || errors.nothingSelected || errors.rows.some(Boolean);
+  return (
+    errors.destinationRequired ||
+    errors.nothingSelected ||
+    errors.consecutiveBreaches ||
+    errors.rows.some(Boolean)
+  );
 }
 
 interface MonitorAlertSettingsProps {
@@ -181,6 +223,17 @@ export function MonitorAlertSettings({
     (id) => !available.some((destination) => destination.id === id),
   );
   const selectedUnavailable = unavailableIds.length > 0;
+
+  // A value saved through the API need not be one of the options.
+  const reminderOptions = REMINDER_OPTIONS.some((o) => o.minutes === value.reminderIntervalMinutes)
+    ? REMINDER_OPTIONS
+    : [
+        ...REMINDER_OPTIONS,
+        {
+          minutes: value.reminderIntervalMinutes,
+          label: `Every ${value.reminderIntervalMinutes} minutes`,
+        },
+      ];
 
   const updateRow = (key: number, patch: Partial<ThresholdRow>) =>
     onChange({
@@ -308,7 +361,8 @@ export function MonitorAlertSettings({
           <Typography variant="subtitle2">Score thresholds</Typography>
           <Typography variant="body2" color="text.secondary">
             An alert is sent when a run&apos;s score crosses a threshold, and again when it is
-            back within it, not on every run. Scores range from 0 to 1.
+            back within it, not on every run. Set reminders to hear about a score that stays
+            outside its threshold. Scores range from 0 to 1.
           </Typography>
         </Box>
         {evaluators.length === 0 && (
@@ -416,6 +470,44 @@ export function MonitorAlertSettings({
             Add threshold
           </Button>
         </Box>
+        {value.thresholds.length > 0 && (
+          <Grid container spacing={2}>
+            <Grid size={{ xs: 12, md: 6 }}>
+              <TextInput
+                label="Runs in a row before alerting"
+                type="number"
+                disabled={readOnly}
+                value={value.consecutiveBreaches}
+                onChange={(e) => onChange({ ...value, consecutiveBreaches: e.target.value })}
+                error={showErrors && errors.consecutiveBreaches}
+                helperText={
+                  showErrors && errors.consecutiveBreaches
+                    ? `Enter a whole number from 1 to ${MAX_CONSECUTIVE_BREACHES}.`
+                    : "Use 2 or more to ignore a single bad run."
+                }
+                slotProps={{ htmlInput: { min: 1, max: MAX_CONSECUTIVE_BREACHES, step: 1 } }}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, md: 6 }}>
+              <TextInput
+                select
+                label="Remind while still crossed"
+                disabled={readOnly}
+                value={value.reminderIntervalMinutes}
+                onChange={(e) =>
+                  onChange({ ...value, reminderIntervalMinutes: Number(e.target.value) })
+                }
+                helperText="Sent after a run, so never more often than the monitor runs."
+              >
+                {reminderOptions.map((option) => (
+                  <MenuItem key={option.minutes} value={option.minutes}>
+                    {option.label}
+                  </MenuItem>
+                ))}
+              </TextInput>
+            </Grid>
+          </Grid>
+        )}
       </Stack>
 
       {showErrors && errors.nothingSelected && (

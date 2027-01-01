@@ -157,6 +157,15 @@ func (d *Driver) Deliver(ctx context.Context, dest eventdestinations.Destination
 	if err != nil {
 		return eventdestinations.Result{Err: err}
 	}
+	if dest.PreviousSecret != "" {
+		// Standard Webhooks takes several signatures, separated by spaces: a
+		// receiver accepts the request if any of them matches its secret.
+		previous, err := Sign(dest.PreviousSecret, msg.ID, ts, msg.Body)
+		if err != nil {
+			return eventdestinations.Result{Err: err}
+		}
+		signature += " " + previous
+	}
 	// Structured-mode CloudEvent: the body is the whole event.
 	req.Header.Set("Content-Type", events.MediaType)
 	req.Header.Set("User-Agent", userAgent)

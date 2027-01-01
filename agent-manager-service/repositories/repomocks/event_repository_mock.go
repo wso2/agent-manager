@@ -25,6 +25,9 @@ import (
 //			ClaimDeliveryFunc: func(ctx context.Context, id uuid.UUID, lease time.Duration) (bool, error) {
 //				panic("mock out the ClaimDelivery method")
 //			},
+//			ClearExpiredSecretsFunc: func(ctx context.Context, now time.Time) (int64, error) {
+//				panic("mock out the ClearExpiredSecrets method")
+//			},
 //			CreateDestinationFunc: func(ctx context.Context, d *models.EventDestination) error {
 //				panic("mock out the CreateDestination method")
 //			},
@@ -49,8 +52,14 @@ import (
 //			DestinationsByIDFunc: func(ctx context.Context, ouID string, ids []uuid.UUID) ([]models.EventDestination, error) {
 //				panic("mock out the DestinationsByID method")
 //			},
+//			DestinationsMissingProjectIDsFunc: func(ctx context.Context) ([]models.EventDestination, error) {
+//				panic("mock out the DestinationsMissingProjectIDs method")
+//			},
 //			FailStaleDeliveriesFunc: func(ctx context.Context, cutoff time.Time, reason string) (int64, error) {
 //				panic("mock out the FailStaleDeliveries method")
+//			},
+//			FinishDestinationTestFunc: func(ctx context.Context, id uuid.UUID) error {
+//				panic("mock out the FinishDestinationTest method")
 //			},
 //			GetDeliveryFunc: func(ctx context.Context, destinationID uuid.UUID, eventID string) (*models.EventDelivery, error) {
 //				panic("mock out the GetDelivery method")
@@ -79,11 +88,17 @@ import (
 //			RecordDeliveryFunc: func(ctx context.Context, d *models.EventDelivery) error {
 //				panic("mock out the RecordDelivery method")
 //			},
+//			RecordProjectIDFunc: func(ctx context.Context, destinationID uuid.UUID, projectName string, projectID string) error {
+//				panic("mock out the RecordProjectID method")
+//			},
 //			RecordQueuedDeliveryFunc: func(ctx context.Context, d *models.EventDelivery) error {
 //				panic("mock out the RecordQueuedDelivery method")
 //			},
 //			RemoveProjectFromDestinationsFunc: func(ctx context.Context, ouID string, projectName string) error {
 //				panic("mock out the RemoveProjectFromDestinations method")
+//			},
+//			ReserveDestinationTestFunc: func(ctx context.Context, ouID string, destinationID uuid.UUID) (uuid.UUID, error) {
+//				panic("mock out the ReserveDestinationTest method")
 //			},
 //			SubscriptionCountsFunc: func(ctx context.Context, ouID string, ids []uuid.UUID, since time.Time, loc repositories.DeliveryLocation) (repositories.SubscriptionCounts, error) {
 //				panic("mock out the SubscriptionCounts method")
@@ -113,6 +128,9 @@ type EventRepositoryMock struct {
 	// ClaimDeliveryFunc mocks the ClaimDelivery method.
 	ClaimDeliveryFunc func(ctx context.Context, id uuid.UUID, lease time.Duration) (bool, error)
 
+	// ClearExpiredSecretsFunc mocks the ClearExpiredSecrets method.
+	ClearExpiredSecretsFunc func(ctx context.Context, now time.Time) (int64, error)
+
 	// CreateDestinationFunc mocks the CreateDestination method.
 	CreateDestinationFunc func(ctx context.Context, d *models.EventDestination) error
 
@@ -137,8 +155,14 @@ type EventRepositoryMock struct {
 	// DestinationsByIDFunc mocks the DestinationsByID method.
 	DestinationsByIDFunc func(ctx context.Context, ouID string, ids []uuid.UUID) ([]models.EventDestination, error)
 
+	// DestinationsMissingProjectIDsFunc mocks the DestinationsMissingProjectIDs method.
+	DestinationsMissingProjectIDsFunc func(ctx context.Context) ([]models.EventDestination, error)
+
 	// FailStaleDeliveriesFunc mocks the FailStaleDeliveries method.
 	FailStaleDeliveriesFunc func(ctx context.Context, cutoff time.Time, reason string) (int64, error)
+
+	// FinishDestinationTestFunc mocks the FinishDestinationTest method.
+	FinishDestinationTestFunc func(ctx context.Context, id uuid.UUID) error
 
 	// GetDeliveryFunc mocks the GetDelivery method.
 	GetDeliveryFunc func(ctx context.Context, destinationID uuid.UUID, eventID string) (*models.EventDelivery, error)
@@ -167,11 +191,17 @@ type EventRepositoryMock struct {
 	// RecordDeliveryFunc mocks the RecordDelivery method.
 	RecordDeliveryFunc func(ctx context.Context, d *models.EventDelivery) error
 
+	// RecordProjectIDFunc mocks the RecordProjectID method.
+	RecordProjectIDFunc func(ctx context.Context, destinationID uuid.UUID, projectName string, projectID string) error
+
 	// RecordQueuedDeliveryFunc mocks the RecordQueuedDelivery method.
 	RecordQueuedDeliveryFunc func(ctx context.Context, d *models.EventDelivery) error
 
 	// RemoveProjectFromDestinationsFunc mocks the RemoveProjectFromDestinations method.
 	RemoveProjectFromDestinationsFunc func(ctx context.Context, ouID string, projectName string) error
+
+	// ReserveDestinationTestFunc mocks the ReserveDestinationTest method.
+	ReserveDestinationTestFunc func(ctx context.Context, ouID string, destinationID uuid.UUID) (uuid.UUID, error)
 
 	// SubscriptionCountsFunc mocks the SubscriptionCounts method.
 	SubscriptionCountsFunc func(ctx context.Context, ouID string, ids []uuid.UUID, since time.Time, loc repositories.DeliveryLocation) (repositories.SubscriptionCounts, error)
@@ -209,6 +239,13 @@ type EventRepositoryMock struct {
 			ID uuid.UUID
 			// Lease is the lease argument value.
 			Lease time.Duration
+		}
+		// ClearExpiredSecrets holds details about calls to the ClearExpiredSecrets method.
+		ClearExpiredSecrets []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Now is the now argument value.
+			Now time.Time
 		}
 		// CreateDestination holds details about calls to the CreateDestination method.
 		CreateDestination []struct {
@@ -280,6 +317,11 @@ type EventRepositoryMock struct {
 			// Ids is the ids argument value.
 			Ids []uuid.UUID
 		}
+		// DestinationsMissingProjectIDs holds details about calls to the DestinationsMissingProjectIDs method.
+		DestinationsMissingProjectIDs []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+		}
 		// FailStaleDeliveries holds details about calls to the FailStaleDeliveries method.
 		FailStaleDeliveries []struct {
 			// Ctx is the ctx argument value.
@@ -288,6 +330,13 @@ type EventRepositoryMock struct {
 			Cutoff time.Time
 			// Reason is the reason argument value.
 			Reason string
+		}
+		// FinishDestinationTest holds details about calls to the FinishDestinationTest method.
+		FinishDestinationTest []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID uuid.UUID
 		}
 		// GetDelivery holds details about calls to the GetDelivery method.
 		GetDelivery []struct {
@@ -366,6 +415,17 @@ type EventRepositoryMock struct {
 			// D is the d argument value.
 			D *models.EventDelivery
 		}
+		// RecordProjectID holds details about calls to the RecordProjectID method.
+		RecordProjectID []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// DestinationID is the destinationID argument value.
+			DestinationID uuid.UUID
+			// ProjectName is the projectName argument value.
+			ProjectName string
+			// ProjectID is the projectID argument value.
+			ProjectID string
+		}
 		// RecordQueuedDelivery holds details about calls to the RecordQueuedDelivery method.
 		RecordQueuedDelivery []struct {
 			// Ctx is the ctx argument value.
@@ -381,6 +441,15 @@ type EventRepositoryMock struct {
 			OuID string
 			// ProjectName is the projectName argument value.
 			ProjectName string
+		}
+		// ReserveDestinationTest holds details about calls to the ReserveDestinationTest method.
+		ReserveDestinationTest []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// DestinationID is the destinationID argument value.
+			DestinationID uuid.UUID
 		}
 		// SubscriptionCounts holds details about calls to the SubscriptionCounts method.
 		SubscriptionCounts []struct {
@@ -434,6 +503,7 @@ type EventRepositoryMock struct {
 	}
 	lockCandidateSubscriptions        sync.RWMutex
 	lockClaimDelivery                 sync.RWMutex
+	lockClearExpiredSecrets           sync.RWMutex
 	lockCreateDestination             sync.RWMutex
 	lockCreateSubscription            sync.RWMutex
 	lockDeleteDestination             sync.RWMutex
@@ -442,7 +512,9 @@ type EventRepositoryMock struct {
 	lockDestinationStats              sync.RWMutex
 	lockDestinationStatsOf            sync.RWMutex
 	lockDestinationsByID              sync.RWMutex
+	lockDestinationsMissingProjectIDs sync.RWMutex
 	lockFailStaleDeliveries           sync.RWMutex
+	lockFinishDestinationTest         sync.RWMutex
 	lockGetDelivery                   sync.RWMutex
 	lockGetDestination                sync.RWMutex
 	lockGetSubscription               sync.RWMutex
@@ -452,8 +524,10 @@ type EventRepositoryMock struct {
 	lockMonitorAlertWants             sync.RWMutex
 	lockPruneDeliveries               sync.RWMutex
 	lockRecordDelivery                sync.RWMutex
+	lockRecordProjectID               sync.RWMutex
 	lockRecordQueuedDelivery          sync.RWMutex
 	lockRemoveProjectFromDestinations sync.RWMutex
+	lockReserveDestinationTest        sync.RWMutex
 	lockSubscriptionCounts            sync.RWMutex
 	lockSubscriptionsByID             sync.RWMutex
 	lockSubscriptionsUsing            sync.RWMutex
@@ -542,6 +616,42 @@ func (mock *EventRepositoryMock) ClaimDeliveryCalls() []struct {
 	mock.lockClaimDelivery.RLock()
 	calls = mock.calls.ClaimDelivery
 	mock.lockClaimDelivery.RUnlock()
+	return calls
+}
+
+// ClearExpiredSecrets calls ClearExpiredSecretsFunc.
+func (mock *EventRepositoryMock) ClearExpiredSecrets(ctx context.Context, now time.Time) (int64, error) {
+	if mock.ClearExpiredSecretsFunc == nil {
+		panic("EventRepositoryMock.ClearExpiredSecretsFunc: method is nil but EventRepository.ClearExpiredSecrets was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		Now time.Time
+	}{
+		Ctx: ctx,
+		Now: now,
+	}
+	mock.lockClearExpiredSecrets.Lock()
+	mock.calls.ClearExpiredSecrets = append(mock.calls.ClearExpiredSecrets, callInfo)
+	mock.lockClearExpiredSecrets.Unlock()
+	return mock.ClearExpiredSecretsFunc(ctx, now)
+}
+
+// ClearExpiredSecretsCalls gets all the calls that were made to ClearExpiredSecrets.
+// Check the length with:
+//
+//	len(mockedEventRepository.ClearExpiredSecretsCalls())
+func (mock *EventRepositoryMock) ClearExpiredSecretsCalls() []struct {
+	Ctx context.Context
+	Now time.Time
+} {
+	var calls []struct {
+		Ctx context.Context
+		Now time.Time
+	}
+	mock.lockClearExpiredSecrets.RLock()
+	calls = mock.calls.ClearExpiredSecrets
+	mock.lockClearExpiredSecrets.RUnlock()
 	return calls
 }
 
@@ -861,6 +971,38 @@ func (mock *EventRepositoryMock) DestinationsByIDCalls() []struct {
 	return calls
 }
 
+// DestinationsMissingProjectIDs calls DestinationsMissingProjectIDsFunc.
+func (mock *EventRepositoryMock) DestinationsMissingProjectIDs(ctx context.Context) ([]models.EventDestination, error) {
+	if mock.DestinationsMissingProjectIDsFunc == nil {
+		panic("EventRepositoryMock.DestinationsMissingProjectIDsFunc: method is nil but EventRepository.DestinationsMissingProjectIDs was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+	}{
+		Ctx: ctx,
+	}
+	mock.lockDestinationsMissingProjectIDs.Lock()
+	mock.calls.DestinationsMissingProjectIDs = append(mock.calls.DestinationsMissingProjectIDs, callInfo)
+	mock.lockDestinationsMissingProjectIDs.Unlock()
+	return mock.DestinationsMissingProjectIDsFunc(ctx)
+}
+
+// DestinationsMissingProjectIDsCalls gets all the calls that were made to DestinationsMissingProjectIDs.
+// Check the length with:
+//
+//	len(mockedEventRepository.DestinationsMissingProjectIDsCalls())
+func (mock *EventRepositoryMock) DestinationsMissingProjectIDsCalls() []struct {
+	Ctx context.Context
+} {
+	var calls []struct {
+		Ctx context.Context
+	}
+	mock.lockDestinationsMissingProjectIDs.RLock()
+	calls = mock.calls.DestinationsMissingProjectIDs
+	mock.lockDestinationsMissingProjectIDs.RUnlock()
+	return calls
+}
+
 // FailStaleDeliveries calls FailStaleDeliveriesFunc.
 func (mock *EventRepositoryMock) FailStaleDeliveries(ctx context.Context, cutoff time.Time, reason string) (int64, error) {
 	if mock.FailStaleDeliveriesFunc == nil {
@@ -898,6 +1040,42 @@ func (mock *EventRepositoryMock) FailStaleDeliveriesCalls() []struct {
 	mock.lockFailStaleDeliveries.RLock()
 	calls = mock.calls.FailStaleDeliveries
 	mock.lockFailStaleDeliveries.RUnlock()
+	return calls
+}
+
+// FinishDestinationTest calls FinishDestinationTestFunc.
+func (mock *EventRepositoryMock) FinishDestinationTest(ctx context.Context, id uuid.UUID) error {
+	if mock.FinishDestinationTestFunc == nil {
+		panic("EventRepositoryMock.FinishDestinationTestFunc: method is nil but EventRepository.FinishDestinationTest was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  uuid.UUID
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockFinishDestinationTest.Lock()
+	mock.calls.FinishDestinationTest = append(mock.calls.FinishDestinationTest, callInfo)
+	mock.lockFinishDestinationTest.Unlock()
+	return mock.FinishDestinationTestFunc(ctx, id)
+}
+
+// FinishDestinationTestCalls gets all the calls that were made to FinishDestinationTest.
+// Check the length with:
+//
+//	len(mockedEventRepository.FinishDestinationTestCalls())
+func (mock *EventRepositoryMock) FinishDestinationTestCalls() []struct {
+	Ctx context.Context
+	ID  uuid.UUID
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  uuid.UUID
+	}
+	mock.lockFinishDestinationTest.RLock()
+	calls = mock.calls.FinishDestinationTest
+	mock.lockFinishDestinationTest.RUnlock()
 	return calls
 }
 
@@ -1253,6 +1431,50 @@ func (mock *EventRepositoryMock) RecordDeliveryCalls() []struct {
 	return calls
 }
 
+// RecordProjectID calls RecordProjectIDFunc.
+func (mock *EventRepositoryMock) RecordProjectID(ctx context.Context, destinationID uuid.UUID, projectName string, projectID string) error {
+	if mock.RecordProjectIDFunc == nil {
+		panic("EventRepositoryMock.RecordProjectIDFunc: method is nil but EventRepository.RecordProjectID was just called")
+	}
+	callInfo := struct {
+		Ctx           context.Context
+		DestinationID uuid.UUID
+		ProjectName   string
+		ProjectID     string
+	}{
+		Ctx:           ctx,
+		DestinationID: destinationID,
+		ProjectName:   projectName,
+		ProjectID:     projectID,
+	}
+	mock.lockRecordProjectID.Lock()
+	mock.calls.RecordProjectID = append(mock.calls.RecordProjectID, callInfo)
+	mock.lockRecordProjectID.Unlock()
+	return mock.RecordProjectIDFunc(ctx, destinationID, projectName, projectID)
+}
+
+// RecordProjectIDCalls gets all the calls that were made to RecordProjectID.
+// Check the length with:
+//
+//	len(mockedEventRepository.RecordProjectIDCalls())
+func (mock *EventRepositoryMock) RecordProjectIDCalls() []struct {
+	Ctx           context.Context
+	DestinationID uuid.UUID
+	ProjectName   string
+	ProjectID     string
+} {
+	var calls []struct {
+		Ctx           context.Context
+		DestinationID uuid.UUID
+		ProjectName   string
+		ProjectID     string
+	}
+	mock.lockRecordProjectID.RLock()
+	calls = mock.calls.RecordProjectID
+	mock.lockRecordProjectID.RUnlock()
+	return calls
+}
+
 // RecordQueuedDelivery calls RecordQueuedDeliveryFunc.
 func (mock *EventRepositoryMock) RecordQueuedDelivery(ctx context.Context, d *models.EventDelivery) error {
 	if mock.RecordQueuedDeliveryFunc == nil {
@@ -1326,6 +1548,46 @@ func (mock *EventRepositoryMock) RemoveProjectFromDestinationsCalls() []struct {
 	mock.lockRemoveProjectFromDestinations.RLock()
 	calls = mock.calls.RemoveProjectFromDestinations
 	mock.lockRemoveProjectFromDestinations.RUnlock()
+	return calls
+}
+
+// ReserveDestinationTest calls ReserveDestinationTestFunc.
+func (mock *EventRepositoryMock) ReserveDestinationTest(ctx context.Context, ouID string, destinationID uuid.UUID) (uuid.UUID, error) {
+	if mock.ReserveDestinationTestFunc == nil {
+		panic("EventRepositoryMock.ReserveDestinationTestFunc: method is nil but EventRepository.ReserveDestinationTest was just called")
+	}
+	callInfo := struct {
+		Ctx           context.Context
+		OuID          string
+		DestinationID uuid.UUID
+	}{
+		Ctx:           ctx,
+		OuID:          ouID,
+		DestinationID: destinationID,
+	}
+	mock.lockReserveDestinationTest.Lock()
+	mock.calls.ReserveDestinationTest = append(mock.calls.ReserveDestinationTest, callInfo)
+	mock.lockReserveDestinationTest.Unlock()
+	return mock.ReserveDestinationTestFunc(ctx, ouID, destinationID)
+}
+
+// ReserveDestinationTestCalls gets all the calls that were made to ReserveDestinationTest.
+// Check the length with:
+//
+//	len(mockedEventRepository.ReserveDestinationTestCalls())
+func (mock *EventRepositoryMock) ReserveDestinationTestCalls() []struct {
+	Ctx           context.Context
+	OuID          string
+	DestinationID uuid.UUID
+} {
+	var calls []struct {
+		Ctx           context.Context
+		OuID          string
+		DestinationID uuid.UUID
+	}
+	mock.lockReserveDestinationTest.RLock()
+	calls = mock.calls.ReserveDestinationTest
+	mock.lockReserveDestinationTest.RUnlock()
 	return calls
 }
 

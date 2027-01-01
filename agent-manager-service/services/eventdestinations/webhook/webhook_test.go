@@ -176,3 +176,26 @@ func TestDeliver_RedirectsMustKeepTheBody(t *testing.T) {
 		})
 	}
 }
+
+func TestDeliver_SignsWithBothSecretsDuringARotation(t *testing.T) {
+	current := SecretPrefix + base64.StdEncoding.EncodeToString([]byte("current-signing-key-for-the-test"))
+	previous := SecretPrefix + base64.StdEncoding.EncodeToString([]byte("previous-signing-key-for-the-tes"))
+	var signatures string
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		signatures = r.Header.Get(HeaderSignature)
+	}))
+	defer srv.Close()
+	d := New(true)
+	at := time.Unix(1700000000, 0)
+	d.now = func() time.Time { return at }
+	body := []byte(`{"id":"evt_1"}`)
+	res := d.Deliver(context.Background(), eventdestinations.Destination{
+		Config: json.RawMessage(`{"url":"` + srv.URL + `"}`), Secret: current, PreviousSecret: previous,
+	}, eventdestinations.Message{ID: "evt_1", Type: events.TypePrefix + "agent.deployed", Body: body})
+	require.NoError(t, res.Err)
+	first, err := Sign(current, "evt_1", at, body)
+	require.NoError(t, err)
+	second, err := Sign(previous, "evt_1", at, body)
+	require.NoError(t, err)
+	assert.Equal(t, first+" "+second, signatures)
+}

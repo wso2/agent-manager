@@ -50,7 +50,7 @@ spec:
         - name: nats
           image: "{{ .Values.nats.image.repository }}:{{ .Values.nats.image.tag }}"
           imagePullPolicy: {{ .Values.nats.image.pullPolicy }}
-          args: ["--jetstream", "--store_dir=/data", "--http_port=8222", "--auth=$(NATS_TOKEN)"]
+          args: ["--jetstream", "--store_dir=/data", "--http_port=8222", "--auth=$(NATS_TOKEN)", "--tls", "--tlscert=/etc/nats/tls/tls.crt", "--tlskey=/etc/nats/tls/tls.key"]
           env:
             - name: NATS_TOKEN
               valueFrom:
@@ -83,11 +83,23 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
-      {{- if not .Values.nats.persistence.enabled }}
+            - name: tls
+              mountPath: /etc/nats/tls
+              readOnly: true
       volumes:
+        - name: tls
+          secret:
+            secretName: {{ include "agent-management-platform.natsTLSSecretName" . }}
+            defaultMode: 0440
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+        {{- if not .Values.nats.persistence.enabled }}
         - name: data
           emptyDir: {}
-      {{- end }}
+        {{- end }}
   {{- if .Values.nats.persistence.enabled }}
   volumeClaimTemplates:
     - metadata:

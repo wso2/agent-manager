@@ -211,6 +211,8 @@ func (m *memEventStore) saveSubscription(
 
 func (m *memEventStore) mock() *repomocks.EventRepositoryMock {
 	return &repomocks.EventRepositoryMock{
+		ReserveDestinationTestFunc: func(context.Context, string, uuid.UUID) (uuid.UUID, error) { return uuid.New(), nil },
+		FinishDestinationTestFunc:  func(context.Context, uuid.UUID) error { return nil },
 		ListDestinationsFunc: func(_ context.Context, ouID string) ([]models.EventDestination, error) {
 			m.mu.Lock()
 			defer m.mu.Unlock()
@@ -411,7 +413,7 @@ func (m *memEventStore) mock() *repomocks.EventRepositoryMock {
 func newTestDestinationService(drivers ...eventdestinations.Driver) (EventDestinationService, *memEventStore, *repomocks.EventRepositoryMock) {
 	store := newMemEventStore()
 	repo := store.mock()
-	svc := NewEventDestinationService(repo, eventdestinations.NewRegistry(drivers...), testEventKey, slog.New(slog.DiscardHandler))
+	svc := NewEventDestinationService(repo, eventdestinations.NewRegistry(drivers...), testProjects(), testEventKey, slog.New(slog.DiscardHandler))
 	return svc, store, repo
 }
 
@@ -522,7 +524,7 @@ func TestEventDestinationService_KindWithoutSecret(t *testing.T) {
 	assert.Empty(t, secret)
 	assert.Empty(t, d.SecretEncrypted)
 
-	_, err = svc.RotateSecret(ctx, "ou-1", d.ID)
+	_, err = svc.RotateSecret(ctx, "ou-1", d.ID, true)
 	assert.ErrorIs(t, err, utils.ErrInvalidInput, "nothing to rotate")
 }
 
@@ -532,14 +534,16 @@ func TestEventDestinationService_RotateSecret(t *testing.T) {
 	d, first, err := svc.Create(ctx, "ou-1", validDestinationInput())
 	require.NoError(t, err)
 
-	second, err := svc.RotateSecret(ctx, "ou-1", d.ID)
+	second, err := svc.RotateSecret(ctx, "ou-1", d.ID, true)
 	require.NoError(t, err)
-	assert.NotEqual(t, first, second)
+	assert.NotEqual(t, first, second.Secret)
+	assert.Nil(t, second.PreviousExpiresAt)
 	stored, err := svc.Get(ctx, "ou-1", d.ID)
 	require.NoError(t, err)
 	_, dest, err := svc.Resolve(stored)
 	require.NoError(t, err)
-	assert.Equal(t, second, dest.Secret, "the new secret is the one used to sign")
+	assert.Equal(t, second.Secret, dest.Secret, "the new secret is the one used to sign")
+	assert.Empty(t, dest.PreviousSecret, "the old one stopped at once")
 }
 
 func TestEventDestinationService_UpdateCannotChangeKind(t *testing.T) {
@@ -565,7 +569,7 @@ func TestEventDestinationService_OrgIsolation(t *testing.T) {
 	_, err = svc.Update(ctx, "ou-2", d.ID, validDestinationInput())
 	assert.ErrorIs(t, err, utils.ErrEventDestinationNotFound)
 	assert.ErrorIs(t, svc.Delete(ctx, "ou-2", d.ID), utils.ErrEventDestinationNotFound)
-	_, err = svc.RotateSecret(ctx, "ou-2", d.ID)
+	_, err = svc.RotateSecret(ctx, "ou-2", d.ID, true)
 	assert.ErrorIs(t, err, utils.ErrEventDestinationNotFound)
 	_, err = svc.Test(ctx, "ou-2", d.ID)
 	assert.ErrorIs(t, err, utils.ErrEventDestinationNotFound)
@@ -739,4 +743,101 @@ func TestDestinationHealthOf(t *testing.T) {
 	assert.Equal(t, DestinationFailing, DestinationHealthOf(repositories.DestinationStats{
 		LastStatus: models.EventDeliveryPending, ConsecutiveFailures: 3,
 	}))
+}
+
+func TestEventDestinationService_RotateSecretWithOverlap(t *testing.T) {
+	svc, _, _ := newTestDestinationService(&fakeDestinationDriver{hasSecret: true})
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	svc.(*eventDestinationService).now = func() time.Time { return now }
+	ctx := auditCtx(&recordingAuditor{})
+	d, first, err := svc.Create(ctx, "ou-1", validDestinationInput())
+	require.NoError(t, err)
+	inUse := func() (current, previous string) {
+		stored, err := svc.Get(ctx, "ou-1", d.ID)
+		require.NoError(t, err)
+		_, dest, err := svc.Resolve(stored)
+		require.NoError(t, err)
+		return dest.Secret, dest.PreviousSecret
+	}
+
+	second, err := svc.RotateSecret(ctx, "ou-1", d.ID, false)
+	require.NoError(t, err)
+	require.NotNil(t, second.PreviousExpiresAt)
+	assert.Equal(t, now.Add(secretOverlap), *second.PreviousExpiresAt)
+	current, previous := inUse()
+	assert.Equal(t, second.Secret, current)
+	assert.Equal(t, first, previous)
+
+	third, err := svc.RotateSecret(ctx, "ou-1", d.ID, false)
+	require.NoError(t, err)
+	current, previous = inUse()
+	assert.Equal(t, third.Secret, current)
+	assert.Equal(t, second.Secret, previous, "at most two secrets are in use")
+
+	now = now.Add(secretOverlap)
+	_, previous = inUse()
+	assert.Empty(t, previous, "the overlap ended")
+
+	_, err = svc.RotateSecret(ctx, "ou-1", d.ID, false)
+	require.NoError(t, err)
+	_, err = svc.RotateSecret(ctx, "ou-1", d.ID, true)
+	require.NoError(t, err)
+	_, previous = inUse()
+	assert.Empty(t, previous, "an immediate rotation also ends an overlap")
+}
+
+func TestEventDestinationService_TestLimits(t *testing.T) {
+	driver := &fakeDestinationDriver{}
+	svc, _, repo := newTestDestinationService(driver)
+	ctx := auditCtx(&recordingAuditor{})
+	d, _, err := svc.Create(ctx, "ou-1", validDestinationInput())
+	require.NoError(t, err)
+
+	reserved := uuid.New()
+	repo.ReserveDestinationTestFunc = func(_ context.Context, ouID string, id uuid.UUID) (uuid.UUID, error) {
+		assert.Equal(t, "ou-1", ouID)
+		assert.Equal(t, d.ID, id)
+		return reserved, nil
+	}
+	_, err = svc.Test(ctx, "ou-1", d.ID)
+	require.NoError(t, err)
+	require.Len(t, repo.FinishDestinationTestCalls(), 1)
+	assert.Equal(t, reserved, repo.FinishDestinationTestCalls()[0].ID)
+
+	repo.ReserveDestinationTestFunc = func(context.Context, string, uuid.UUID) (uuid.UUID, error) {
+		return uuid.Nil, utils.ErrEventDestinationTestLimit
+	}
+	_, err = svc.Test(ctx, "ou-1", d.ID)
+	assert.ErrorIs(t, err, utils.ErrEventDestinationTestLimit)
+	assert.Len(t, driver.msgs, 1, "nothing is sent past the limit")
+}
+
+func TestEventDestinationService_BindsProjectsByID(t *testing.T) {
+	svc, store, _ := newTestDestinationService(&fakeDestinationDriver{})
+	ctx := auditCtx(&recordingAuditor{})
+	in := validDestinationInput()
+	in.Projects = []string{"payments", "missing"}
+	_, _, err := svc.Create(ctx, "ou-1", in)
+	require.ErrorIs(t, err, utils.ErrInvalidInput)
+	assert.Contains(t, err.Error(), `"missing"`)
+
+	in.Projects = []string{"payments"}
+	d, _, err := svc.Create(ctx, "ou-1", in)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"payments": "id-payments"}, d.ProjectIDs)
+
+	in.Projects = []string{"claims"}
+	updated, err := svc.Update(ctx, "ou-1", d.ID, in)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"claims": "id-claims"}, updated.ProjectIDs)
+
+	// The project was deleted, and another took its name.
+	store.mu.Lock()
+	replaced := store.destinations[d.ID]
+	replaced.ProjectIDs = map[string]string{"claims": "id-of-the-deleted-one"}
+	store.destinations[d.ID] = replaced
+	store.mu.Unlock()
+	list, _, err := svc.Available(ctx, "ou-1", "claims")
+	require.NoError(t, err)
+	assert.Empty(t, list)
 }

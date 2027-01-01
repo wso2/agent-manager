@@ -33,6 +33,7 @@ import type {
   EventSubscriptionResponse,
   EventTargetParams,
   EventTypeListResponse,
+  RotateEventDestinationSecretRequest,
 } from "@agent-management-platform/types";
 
 async function tokenOf(getToken?: () => Promise<string>) {
@@ -146,12 +147,13 @@ export async function deleteEventDestination(
 export async function rotateEventDestinationSecret(
   orgName: string | undefined,
   id: string,
+  body: RotateEventDestinationSecretRequest,
   getToken?: () => Promise<string>,
 ): Promise<EventDestinationSecretResponse> {
   const token = await tokenOf(getToken);
   const res = await httpPOST(
     `${orgEventsBase(orgName)}/destinations/${encodeURIComponent(id)}/rotate-secret`,
-    {},
+    body,
     { token },
   );
   return res.json();

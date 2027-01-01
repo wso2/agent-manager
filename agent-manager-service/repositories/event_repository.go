@@ -110,6 +110,20 @@ type EventRepository interface {
 	DestinationStatsOf(ctx context.Context, ouID string, id uuid.UUID) (DestinationStats, error)
 	// SubscriptionsUsing returns the subscriptions that send to a destination.
 	SubscriptionsUsing(ctx context.Context, ouID string, destinationID uuid.UUID) ([]models.EventSubscription, error)
+	// ReserveDestinationTest records the start of a test send to a destination
+	// and returns its ID. Past the limits, it fails with
+	// utils.ErrEventDestinationTestLimit.
+	ReserveDestinationTest(ctx context.Context, ouID string, destinationID uuid.UUID) (uuid.UUID, error)
+	// FinishDestinationTest records the end of a reserved test send.
+	FinishDestinationTest(ctx context.Context, id uuid.UUID) error
+	// ClearExpiredSecrets deletes the replaced secrets that expired by now.
+	ClearExpiredSecrets(ctx context.Context, now time.Time) (int64, error)
+	// DestinationsMissingProjectIDs returns the destinations made available to
+	// a project whose ID they do not hold.
+	DestinationsMissingProjectIDs(ctx context.Context) ([]models.EventDestination, error)
+	// RecordProjectID stores the ID of one of a destination's projects, unless
+	// it holds one already or is no longer available to the project.
+	RecordProjectID(ctx context.Context, destinationID uuid.UUID, projectName, projectID string) error
 	// RemoveProjectFromDestinations takes a deleted project out of the
 	// destinations made available to it.
 	RemoveProjectFromDestinations(ctx context.Context, ouID, projectName string) error
@@ -159,7 +173,7 @@ type EventRepository interface {
 	// gorm.ErrRecordNotFound.
 	GetDelivery(ctx context.Context, destinationID uuid.UUID, eventID string) (*models.EventDelivery, error)
 	// ListDeliveries returns a page of deliveries and the number matching
-	// the filter.
+	// the filter, counted up to MaxListedDeliveries.
 	ListDeliveries(ctx context.Context, f DeliveryFilter) ([]models.EventDelivery, int64, error)
 	// PruneDeliveries deletes deliveries queued before cutoff.
 	PruneDeliveries(ctx context.Context, cutoff time.Time) (int64, error)
@@ -288,7 +302,8 @@ func (r *eventRepository) UpdateDestination(
 		// Update from the struct, not a map, so the JSON columns go through
 		// their serializers; Select also writes zero values.
 		return tx.Model(&models.EventDestination{}).Where("id = ?", d.ID).
-			Select("name", "description", "config", "secret_encrypted", "availability", "projects", "updated_at").
+			Select("name", "description", "config", "secret_encrypted", "previous_secret_encrypted",
+				"previous_secret_expires_at", "availability", "projects", "project_ids", "updated_at").
 			UpdateColumns(d).Error
 	})
 	if pgErrorCode(err) == pgUniqueViolation {
@@ -429,12 +444,108 @@ func (r *eventRepository) RemoveProjectFromDestinations(ctx context.Context, ouI
 	return r.db.WithContext(ctx).Exec(`
 		UPDATE event_destinations
 		SET projects = projects - ?::text,
+			project_ids = project_ids - ?::text,
 			availability = CASE WHEN jsonb_array_length(projects - ?::text) = 0 THEN ? ELSE availability END,
 			updated_at = NOW()
 		WHERE ou_id = ? AND availability = ? AND projects @> ?::jsonb`,
-		projectName, projectName, models.DestinationAvailableOrg,
+		projectName, projectName, projectName, models.DestinationAvailableOrg,
 		ouID, models.DestinationAvailableProjects, string(selected),
 	).Error
+}
+
+// Limits on test sends, per destination and per organization.
+const (
+	MaxDestinationTestsPerMinute = 5
+	MaxOrgTestsPerMinute         = 20
+	maxRunningTestsPerOrg        = 5
+
+	destinationTestWindow = time.Minute
+	// destinationTestLease is how long a test that never finished counts as
+	// running. It outlasts a driver's send timeout.
+	destinationTestLease = 30 * time.Second
+)
+
+// ReserveDestinationTest counts and inserts under the org's advisory lock, so
+// the limits hold across replicas.
+func (r *eventRepository) ReserveDestinationTest(
+	ctx context.Context, ouID string, destinationID uuid.UUID,
+) (uuid.UUID, error) {
+	id := uuid.New()
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := advisoryXactLock(tx, eventDestinationTestNamespace, ouID); err != nil {
+			return fmt.Errorf("failed to lock the organization's destination tests: %w", err)
+		}
+		var n struct{ Org, Destination, OrgRunning, DestinationRunning int }
+		// clock_timestamp, not NOW: waiting for the lock takes time too.
+		err := tx.Raw(`
+			SELECT count(*) AS org,
+				count(*) FILTER (WHERE destination_id = @destination) AS destination,
+				count(*) FILTER (WHERE running) AS org_running,
+				count(*) FILTER (WHERE running AND destination_id = @destination) AS destination_running
+			FROM (
+				SELECT destination_id,
+					finished_at IS NULL AND started_at > clock_timestamp() - make_interval(secs => @lease) AS running
+				FROM event_destination_tests
+				WHERE ou_id = @org AND started_at > clock_timestamp() - make_interval(secs => @window)
+			) recent`,
+			sql.Named("destination", destinationID), sql.Named("org", ouID),
+			sql.Named("lease", destinationTestLease.Seconds()), sql.Named("window", destinationTestWindow.Seconds()),
+		).Scan(&n).Error
+		if err != nil {
+			return fmt.Errorf("failed to count destination tests: %w", err)
+		}
+		switch {
+		case n.DestinationRunning > 0:
+			return fmt.Errorf("%w: a test of this destination is still running", utils.ErrEventDestinationTestLimit)
+		case n.Destination >= MaxDestinationTestsPerMinute:
+			return fmt.Errorf("%w: a destination can be tested %d times a minute; try again shortly",
+				utils.ErrEventDestinationTestLimit, MaxDestinationTestsPerMinute)
+		case n.OrgRunning >= maxRunningTestsPerOrg, n.Org >= MaxOrgTestsPerMinute:
+			return fmt.Errorf("%w: the organization is testing many destinations; try again shortly",
+				utils.ErrEventDestinationTestLimit)
+		}
+		return tx.Exec(`INSERT INTO event_destination_tests (id, ou_id, destination_id, started_at)
+			VALUES (?, ?, ?, clock_timestamp())`, id, ouID, destinationID).Error
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return id, nil
+}
+
+// FinishDestinationTest also deletes the tests that no longer count.
+func (r *eventRepository) FinishDestinationTest(ctx context.Context, id uuid.UUID) error {
+	db := r.db.WithContext(ctx)
+	if err := db.Exec("UPDATE event_destination_tests SET finished_at = clock_timestamp() WHERE id = ?", id).Error; err != nil {
+		return err
+	}
+	return db.Exec("DELETE FROM event_destination_tests WHERE started_at < clock_timestamp() - make_interval(secs => ?)",
+		destinationTestWindow.Seconds()).Error
+}
+
+func (r *eventRepository) ClearExpiredSecrets(ctx context.Context, now time.Time) (int64, error) {
+	// updated_at stays: nothing a user could be editing changes.
+	res := r.db.WithContext(ctx).Exec(`
+		UPDATE event_destinations SET previous_secret_encrypted = NULL, previous_secret_expires_at = NULL
+		WHERE previous_secret_expires_at <= ?`, now)
+	return res.RowsAffected, res.Error
+}
+
+func (r *eventRepository) DestinationsMissingProjectIDs(ctx context.Context) ([]models.EventDestination, error) {
+	var out []models.EventDestination
+	err := r.db.WithContext(ctx).Where(`availability = ? AND EXISTS (
+		SELECT 1 FROM jsonb_array_elements_text(projects) AS p(name) WHERE NOT jsonb_exists(project_ids, p.name))`,
+		models.DestinationAvailableProjects).Find(&out).Error
+	return out, err
+}
+
+func (r *eventRepository) RecordProjectID(
+	ctx context.Context, destinationID uuid.UUID, projectName, projectID string,
+) error {
+	return r.db.WithContext(ctx).Exec(`
+		UPDATE event_destinations SET project_ids = project_ids || jsonb_build_object(?::text, ?::text)
+		WHERE id = ? AND jsonb_exists(projects, ?) AND NOT jsonb_exists(project_ids, ?)`,
+		projectName, projectID, destinationID, projectName, projectName).Error
 }
 
 func ownedSubscriptions(db *gorm.DB, t EventTarget) *gorm.DB {
@@ -672,6 +783,10 @@ func (r *eventRepository) GetDelivery(ctx context.Context, destinationID uuid.UU
 	return &d, nil
 }
 
+// MaxListedDeliveries bounds how far into a delivery log ListDeliveries counts
+// and callers may page.
+const MaxListedDeliveries = 10000
+
 func (r *eventRepository) ListDeliveries(ctx context.Context, f DeliveryFilter) ([]models.EventDelivery, int64, error) {
 	var subscription string
 	if f.SubscriptionID != nil {
@@ -697,7 +812,8 @@ func (r *eventRepository) ListDeliveries(ctx context.Context, f DeliveryFilter) 
 		return q
 	}
 	var total int64
-	if err := filtered().Count(&total).Error; err != nil {
+	counted := filtered().Select("1").Limit(MaxListedDeliveries)
+	if err := r.db.WithContext(ctx).Table("(?) AS counted", counted).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var out []models.EventDelivery

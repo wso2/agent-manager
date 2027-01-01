@@ -26,5 +26,11 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     setupFiles: "./setupTests.tsx",
+    server: {
+      deps: {
+        // Oxygen UI imports CSS, which Node cannot load by itself.
+        inline: ["@wso2/oxygen-ui", "@wso2/oxygen-ui-icons-react", "@mui/x-data-grid"],
+      },
+    },
   },
 });

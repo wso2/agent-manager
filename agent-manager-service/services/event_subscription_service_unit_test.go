@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -62,7 +63,7 @@ func putDestination(store *memEventStore, name, availability string, projects ..
 func newTestSubscriptionService() (EventSubscriptionService, *memEventStore, *repomocks.EventRepositoryMock) {
 	store := newMemEventStore()
 	repo := store.mock()
-	return NewEventSubscriptionService(repo, existingTargets(), slog.New(slog.DiscardHandler)), store, repo
+	return NewEventSubscriptionService(repo, existingTargets(), testProjects(), slog.New(slog.DiscardHandler)), store, repo
 }
 
 // existingTargets is an OpenChoreo where every project and agent exists
@@ -74,7 +75,7 @@ func existingTargets() *clientmocks.OpenChoreoClientMock {
 			if project == "missing" {
 				return nil, utils.ErrNotFound
 			}
-			return &models.ProjectResponse{Name: project}, nil
+			return &models.ProjectResponse{Name: project, UUID: "id-" + project}, nil
 		},
 		GetComponentFunc: func(_ context.Context, _, project, agent string) (*models.AgentResponse, error) {
 			if project == "missing" || agent == "missing" {
@@ -86,6 +87,11 @@ func existingTargets() *clientmocks.OpenChoreoClientMock {
 			return []*models.EnvironmentResponse{{Name: "development"}, {Name: "production"}}, nil
 		},
 	}
+}
+
+// testProjects finds every project but "missing"; project p has the ID "id-p".
+func testProjects() *ProjectIdentities {
+	return NewProjectIdentities(existingTargets(), NewStaticPublisherCredentialProvisioner())
 }
 
 func subscriptionInput(destination uuid.UUID, types ...string) EventSubscriptionInput {
@@ -423,7 +429,7 @@ func TestEventSubscriptionService_CleanupOutlivesCanceledRequest(t *testing.T) {
 			return check(ctx)
 		},
 	}
-	svc := NewEventSubscriptionService(repo, existingTargets(), slog.New(slog.DiscardHandler))
+	svc := NewEventSubscriptionService(repo, existingTargets(), testProjects(), slog.New(slog.DiscardHandler))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -449,5 +455,33 @@ func TestEventSubscriptionService_EventTypes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, orgTypes, len(all), "an org subscription can name every type")
 	_, err = svc.EventTypes("galaxy")
+	assert.ErrorIs(t, err, utils.ErrInvalidInput)
+}
+
+func TestEventSubscriptionService_DestinationOfAReplacedProject(t *testing.T) {
+	svc, store, _ := newTestSubscriptionService()
+	ctx := auditCtx(&recordingAuditor{})
+	d := models.EventDestination{
+		ID: uuid.New(), OUID: "ou-1", Name: "Ops", Kind: "fake", Config: json.RawMessage(`{}`),
+		Availability: models.DestinationAvailableProjects, Projects: []string{"payments"},
+		ProjectIDs: map[string]string{"payments": "id-of-the-deleted-one"},
+	}
+	store.destinations[d.ID] = d
+	target := repositories.EventTarget{OUID: "ou-1", Scope: models.EventScopeProject, ProjectName: "payments"}
+	_, err := svc.Create(ctx, target, subscriptionInput(d.ID, "agent.deployed"))
+	assert.ErrorIs(t, err, utils.ErrInvalidInput)
+
+	d.ProjectIDs = map[string]string{"payments": "id-payments"}
+	store.destinations[d.ID] = d
+	_, err = svc.Create(ctx, target, subscriptionInput(d.ID, "agent.deployed"))
+	assert.NoError(t, err)
+}
+
+func TestEventSubscriptionService_DeliveriesOffsetIsBounded(t *testing.T) {
+	svc, _, _ := newTestSubscriptionService()
+	target := repositories.EventTarget{OUID: "ou-1", Scope: models.EventScopeOrg}
+	_, err := svc.Deliveries(context.Background(), target, DeliveryQuery{Offset: repositories.MaxListedDeliveries})
+	assert.NoError(t, err)
+	_, err = svc.Deliveries(context.Background(), target, DeliveryQuery{Offset: repositories.MaxListedDeliveries + 1})
 	assert.ErrorIs(t, err, utils.ErrInvalidInput)
 }

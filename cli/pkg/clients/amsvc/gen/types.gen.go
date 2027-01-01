@@ -4465,7 +4465,8 @@ type EventDeliveryCounts struct {
 type EventDeliveryListResponse struct {
 	Deliveries []EventDeliveryResponse `json:"deliveries"`
 
-	// Total Deliveries matching the query, ignoring limit and offset.
+	// Total Deliveries matching the query, ignoring limit and offset, counted up
+	// to 10000.
 	Total int `json:"total"`
 }
 
@@ -4585,7 +4586,10 @@ type EventDestinationResponse struct {
 	Kind           string                         `json:"kind"`
 	LastDeliveryAt *time.Time                     `json:"lastDeliveryAt,omitempty"`
 	Name           string                         `json:"name"`
-	Projects       []string                       `json:"projects"`
+
+	// PreviousSecretExpiresAt Until when the secret a rotation replaced stays in use beside the new one.
+	PreviousSecretExpiresAt *time.Time `json:"previousSecretExpiresAt,omitempty"`
+	Projects                []string   `json:"projects"`
 
 	// Secret The generated secret. Only in the response that creates it.
 	Secret *string `json:"secret,omitempty"`
@@ -4611,7 +4615,9 @@ type EventDestinationResponseHealth string
 
 // EventDestinationSecretResponse defines model for EventDestinationSecretResponse.
 type EventDestinationSecretResponse struct {
-	Secret string `json:"secret"`
+	// PreviousSecretExpiresAt Until when the replaced secret stays in use. Absent when it stopped at once.
+	PreviousSecretExpiresAt *time.Time `json:"previousSecretExpiresAt,omitempty"`
+	Secret                  string     `json:"secret"`
 }
 
 // EventDestinationSummary A destination as subscriptions below the organization see it, without its settings.
@@ -6174,6 +6180,10 @@ type ModelConfigRequest struct {
 
 // MonitorAlertRequest defines model for MonitorAlertRequest.
 type MonitorAlertRequest struct {
+	// ConsecutiveBreaches How many scored runs in a row must breach a threshold before it
+	// alerts. Omitting it saves 1, which alerts on the first breach.
+	ConsecutiveBreaches *int32 `json:"consecutiveBreaches,omitempty"`
+
 	// DestinationIds Organization destinations available to this monitor's project.
 	DestinationIds []openapi_types.UUID `json:"destinationIds"`
 
@@ -6181,24 +6191,35 @@ type MonitorAlertRequest struct {
 	NotifyOnFailure bool `json:"notifyOnFailure"`
 
 	// NotifyOnSuccess Notify when a run completes.
-	NotifyOnSuccess bool                    `json:"notifyOnSuccess"`
-	Thresholds      []MonitorScoreThreshold `json:"thresholds"`
+	NotifyOnSuccess bool `json:"notifyOnSuccess"`
+
+	// ReminderIntervalMinutes About how often to alert again while a threshold stays breached,
+	// checked as each run is scored. Omitting it saves 0, which sends no
+	// reminders.
+	ReminderIntervalMinutes *int32                  `json:"reminderIntervalMinutes,omitempty"`
+	Thresholds              []MonitorScoreThreshold `json:"thresholds"`
 }
 
 // MonitorAlertResponse defines model for MonitorAlertResponse.
 type MonitorAlertResponse struct {
-	// Breached The thresholds the latest evaluated run breached.
+	// Breached The thresholds the latest evaluated run breached, including any that have not alerted yet.
 	Breached *[]MonitorScoreThreshold `json:"breached,omitempty"`
+
+	// ConsecutiveBreaches How many scored runs in a row must breach a threshold before it alerts.
+	ConsecutiveBreaches int32 `json:"consecutiveBreaches"`
 
 	// DestinationIds Organization destinations available to this monitor's project.
 	DestinationIds []openapi_types.UUID `json:"destinationIds"`
 
 	// Enabled Whether shared monitor alerting is enabled.
-	Enabled         bool                    `json:"enabled"`
-	NotifyOnFailure bool                    `json:"notifyOnFailure"`
-	NotifyOnSuccess bool                    `json:"notifyOnSuccess"`
-	Thresholds      []MonitorScoreThreshold `json:"thresholds"`
-	UpdatedAt       *time.Time              `json:"updatedAt,omitempty"`
+	Enabled         bool `json:"enabled"`
+	NotifyOnFailure bool `json:"notifyOnFailure"`
+	NotifyOnSuccess bool `json:"notifyOnSuccess"`
+
+	// ReminderIntervalMinutes About how often a continuing breach alerts again. 0 sends no reminders.
+	ReminderIntervalMinutes int32                   `json:"reminderIntervalMinutes"`
+	Thresholds              []MonitorScoreThreshold `json:"thresholds"`
+	UpdatedAt               *time.Time              `json:"updatedAt,omitempty"`
 }
 
 // MonitorEvaluator defines model for MonitorEvaluator.
@@ -6356,7 +6377,9 @@ type MonitorRunScoresResponse struct {
 }
 
 // MonitorScoreThreshold Sends an alert when a score of the monitor's runs crosses a
-// value, and again when it crosses back.
+// value, and again when it crosses back. The alert's
+// consecutiveBreaches and reminderIntervalMinutes decide how many
+// breaches it takes and whether a continuing breach repeats.
 type MonitorScoreThreshold struct {
 	// Aggregation Which of the run's aggregated scores to compare.
 	Aggregation MonitorScoreThresholdAggregation `json:"aggregation"`
@@ -7030,6 +7053,12 @@ type RoleResponse struct {
 		Permissions      *[]string `json:"permissions,omitempty"`
 		ResourceServerId *string   `json:"resourceServerId,omitempty"`
 	} `json:"permissions,omitempty"`
+}
+
+// RotateEventDestinationSecretRequest defines model for RotateEventDestinationSecretRequest.
+type RotateEventDestinationSecretRequest struct {
+	// Immediate Stop using the replaced secret at once instead of after 24 hours.
+	Immediate *bool `json:"immediate,omitempty"`
 }
 
 // RotateGatewayTokenRequest defines model for RotateGatewayTokenRequest.
@@ -8590,7 +8619,7 @@ type ListOrgEventDeliveriesParams struct {
 	// Limit Maximum number of deliveries (default 50, at most 100).
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Offset Number of deliveries to skip.
+	// Offset Number of deliveries to skip, at most 10000. Narrow the query to see older ones.
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
@@ -8847,7 +8876,7 @@ type ListAgentEventDeliveriesParams struct {
 	// Limit Maximum number of deliveries (default 50, at most 100).
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Offset Number of deliveries to skip.
+	// Offset Number of deliveries to skip, at most 10000. Narrow the query to see older ones.
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
@@ -9018,7 +9047,7 @@ type ListProjectEventDeliveriesParams struct {
 	// Limit Maximum number of deliveries (default 50, at most 100).
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Offset Number of deliveries to skip.
+	// Offset Number of deliveries to skip, at most 10000. Narrow the query to see older ones.
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
@@ -9284,6 +9313,9 @@ type CreateEventDestinationJSONRequestBody = EventDestinationRequest
 
 // UpdateEventDestinationJSONRequestBody defines body for UpdateEventDestination for application/json ContentType.
 type UpdateEventDestinationJSONRequestBody = EventDestinationRequest
+
+// RotateEventDestinationSecretJSONRequestBody defines body for RotateEventDestinationSecret for application/json ContentType.
+type RotateEventDestinationSecretJSONRequestBody = RotateEventDestinationSecretRequest
 
 // CreateOrgEventSubscriptionJSONRequestBody defines body for CreateOrgEventSubscription for application/json ContentType.
 type CreateOrgEventSubscriptionJSONRequestBody = EventSubscriptionRequest

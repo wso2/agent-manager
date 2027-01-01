@@ -18,8 +18,13 @@ package events
 
 import (
 	"context"
+	"crypto/tls"
+	"encoding/pem"
 	"fmt"
 	"log/slog"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -118,7 +123,7 @@ func TestNATSQueueKeepsDeliveringBehindDelayedRetries(t *testing.T) {
 		require.NoError(t, bus.Enqueue(ctx, QueueEventDeliveries, fmt.Sprintf("retry-%d", i), []byte("retry")))
 	}
 	fresh := make(chan struct{}, 1)
-	sub, err := bus.Consume(ctx, QueueEventDeliveries, "delivery-test", func(msg Message) {
+	sub, err := bus.Consume(ctx, QueueEventDeliveries, "delivery-test", 1, func(msg Message) {
 		if string(msg.Data()) == "fresh" {
 			_ = msg.Ack()
 			fresh <- struct{}{}
@@ -155,17 +160,110 @@ func TestNATSConnectAuthenticatesWithToken(t *testing.T) {
 	t.Cleanup(srv.Shutdown)
 	logger := slog.New(slog.DiscardHandler)
 
-	bus, err := Connect(srv.ClientURL(), "bus-token", "token-test", logger)
+	bus, err := Connect(ConnectOptions{URL: srv.ClientURL(), Token: "bus-token", Name: "token-test", AllowPlaintext: true}, logger)
 	require.NoError(t, err)
 	t.Cleanup(bus.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	require.NoError(t, bus.Setup(ctx))
 
-	anonymous, err := Connect(srv.ClientURL(), "", "token-test", logger)
+	anonymous, err := Connect(ConnectOptions{URL: srv.ClientURL(), Name: "token-test", AllowPlaintext: true}, logger)
 	require.NoError(t, err, "connection is retried in the background")
 	t.Cleanup(anonymous.Close)
 	short, cancelShort := context.WithTimeout(context.Background(), time.Second)
 	t.Cleanup(cancelShort)
 	assert.Error(t, anonymous.Setup(short), "a client without the token is refused")
+}
+
+// The ack timer runs from the fetch, so an item must not wait behind more
+// than one send: whatever the worker count, no more wait than are being sent.
+func TestNATSQueueFetchesNoMoreThanItsWorkersCanTake(t *testing.T) {
+	for _, workers := range []int{1, 3, 40} {
+		t.Run(fmt.Sprint(workers), func(t *testing.T) {
+			bus, err := StartEmbedded(slog.New(slog.DiscardHandler))
+			require.NoError(t, err)
+			t.Cleanup(bus.Close)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			t.Cleanup(cancel)
+			require.NoError(t, bus.Setup(ctx))
+			for i := range 4 * workers {
+				require.NoError(t, bus.Enqueue(ctx, QueueEventDeliveries, fmt.Sprintf("job-%d", i), []byte("job")))
+			}
+
+			slots := make(chan struct{}, workers)
+			release := make(chan struct{})
+			sub, err := bus.Consume(ctx, QueueEventDeliveries, "prefetch-test", workers, func(msg Message) {
+				select {
+				case slots <- struct{}{}:
+				case <-release:
+				}
+				_ = msg // held unanswered, as a send in progress would be
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { close(release); sub.Stop() })
+
+			consumer, err := bus.js.Consumer(ctx, "AMP_EVENT_DELIVERIES", "prefetch-test")
+			require.NoError(t, err)
+			fetched := func() int {
+				info, infoErr := consumer.Info(ctx)
+				require.NoError(t, infoErr)
+				return info.NumAckPending
+			}
+			for len(slots) < workers || fetched() <= workers { // ctx bounds the wait
+				time.Sleep(10 * time.Millisecond)
+			}
+			for range 10 {
+				require.LessOrEqual(t, fetched(), 2*workers, "at most one item waits per worker")
+				time.Sleep(20 * time.Millisecond)
+			}
+		})
+	}
+}
+
+func TestNATSConnectOverTLS(t *testing.T) {
+	// The test server's certificate, valid for 127.0.0.1.
+	issued := httptest.NewUnstartedServer(nil)
+	issued.StartTLS()
+	t.Cleanup(issued.Close)
+	caFile := filepath.Join(t.TempDir(), "ca.crt")
+	require.NoError(t, os.WriteFile(caFile, pem.EncodeToMemory(
+		&pem.Block{Type: "CERTIFICATE", Bytes: issued.Certificate().Raw}), 0o600))
+	start := func(cfg *tls.Config) string {
+		srv, err := server.NewServer(&server.Options{
+			Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir(), NoSigs: true,
+			TLSConfig: cfg, TLSTimeout: 5,
+		})
+		require.NoError(t, err)
+		go srv.Start()
+		require.True(t, srv.ReadyForConnections(10*time.Second))
+		t.Cleanup(srv.Shutdown)
+		return srv.ClientURL()
+	}
+	secure := start(&tls.Config{MinVersion: tls.VersionTLS12, Certificates: issued.TLS.Certificates})
+	plain := start(nil)
+
+	for _, tc := range []struct {
+		name string
+		opts ConnectOptions
+		ok   bool
+	}{
+		{"trusted certificate", ConnectOptions{URL: secure, CAFile: caFile}, true},
+		{"unknown certificate authority", ConnectOptions{URL: secure}, false},
+		{"server without TLS", ConnectOptions{URL: plain, CAFile: caFile}, false},
+		{"server without TLS, allowed", ConnectOptions{URL: plain, AllowPlaintext: true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bus, err := Connect(tc.opts, slog.New(slog.DiscardHandler))
+			require.NoError(t, err, "the connection is retried in the background")
+			t.Cleanup(bus.Close)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			t.Cleanup(cancel)
+			err = bus.Setup(ctx)
+			if tc.ok {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
+			}
+		})
+	}
 }
