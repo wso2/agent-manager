@@ -44,7 +44,7 @@ Lower levels see the wider levels' subscriptions that reach them, read-only and 
 
 Each event type carries a defined set of fields in `data`: identifiers, names, versions, status and a short summary. An event holds those fields and nothing else, and leaves out the ones that have no value. Fields may be added to a type; they are not removed or renamed. Everything else a receiver needs, such as a resource's settings, comes from the API: the CloudEvents attributes say which resource it is.
 
-`a.b` is the field `b` of the object `a`, or of each object when `a` is a list. `scores.aggregations.*` is every aggregation the evaluator reported.
+`a.b` is the field `b` of the object `a`, or of each object when `a` is a list. `scores.aggregations.*` is every aggregation the evaluator reported as a number, or as null when it has none.
 
 | Event types | Fields in `data` |
 |---|---|

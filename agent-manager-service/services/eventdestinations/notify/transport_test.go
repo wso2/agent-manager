@@ -131,6 +131,21 @@ func TestDeliverRetriesOnlyWhatMaySucceed(t *testing.T) {
 	}
 }
 
+// The text is not written as Markdown, so a URL asking for it is overridden.
+func TestDeliverNtfySendsPlainText(t *testing.T) {
+	d := New(false)
+	contentType := ""
+	d.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		contentType = r.Header.Get("Content-Type")
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})}
+	cfg, err := json.Marshal(Config{Service: "ntfy"})
+	require.NoError(t, err)
+	res := d.Deliver(context.Background(), eventdestinations.Destination{Config: cfg, Secret: "ntfy://ntfy.sh/topic?markdown=yes"}, message(t))
+	require.NoError(t, res.Err)
+	assert.Equal(t, "text/plain; charset=utf-8", contentType)
+}
+
 func TestAttemptClientRetriesAMixedFailure(t *testing.T) {
 	var c attemptClient
 	c.failed(http.StatusForbidden, true)

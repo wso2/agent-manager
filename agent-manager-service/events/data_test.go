@@ -98,6 +98,11 @@ func TestSelectData(t *testing.T) {
 	assert.Equal(t, map[string]any{"name": "p1"},
 		SelectData("project.updated", map[string]any{"name": "p1", "description": map[string]any{"text": "x"}}),
 		"a field that became an object does not bring its contents along")
+	assert.Equal(t, map[string]any{"scores": []any{map[string]any{"aggregations": map[string]any{"mean": 0.5, "median": nil}}}},
+		SelectData(TypeMonitorRunSucceeded, map[string]any{"scores": []any{map[string]any{"aggregations": map[string]any{
+			"mean": 0.5, "median": nil, "note": "text", "flag": true, "list": []any{"text"}, "nested": map[string]any{"a": 1},
+		}}}}),
+		"only numbers are kept under names that are not known")
 }
 
 // The subscriber documentation lists every type with its fields.

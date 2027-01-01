@@ -23,8 +23,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -296,10 +298,9 @@ func TestAsyncPublisher_BackgroundInsertsAreBounded(t *testing.T) {
 		send(i)
 		<-entered
 	}
-	// Past it the callers wait, and no further insert starts.
-	var callers sync.WaitGroup
+	// Past it the callers still move on, and no further insert starts.
 	for i := range extra {
-		callers.Go(func() { send(maxBackgroundInserts + i) })
+		send(maxBackgroundInserts + i)
 	}
 	require.Eventually(t, func() bool {
 		p.stats.mu.Lock()
@@ -309,9 +310,32 @@ func TestAsyncPublisher_BackgroundInsertsAreBounded(t *testing.T) {
 	assert.Empty(t, entered, "the limit holds")
 
 	close(release)
-	callers.Wait()
 	p.Stop()
 	assert.Len(t, saved, maxBackgroundInserts+extra, "an event over the limit waits; it is not dropped")
+}
+
+func TestAsyncPublisher_CallersWaitOnlyBrieflyWhenTooManyEventsAreHeld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var logs bytes.Buffer
+		outbox := publisherTestOutbox{put: func(ctx context.Context, _ Event) error {
+			<-ctx.Done() // the database does not answer
+			return ctx.Err()
+		}}
+		p := NewAsyncPublisher(nil, outbox, slog.New(slog.NewJSONHandler(&logs, nil)))
+		started := time.Now()
+		for range maxBackgroundEvents {
+			p.PublishInBackground(context.Background(), publisherTestEvent())
+		}
+		assert.Zero(t, time.Since(started), "callers move on while events can be held")
+
+		p.PublishInBackground(context.Background(), publisherTestEvent())
+		assert.Equal(t, maxPublishWait, time.Since(started))
+
+		p.Stop()
+		assert.Equal(t, backgroundInsertTimeout, time.Since(started), "waiting for a turn does not extend the deadline")
+		assert.Contains(t, logs.String(), errTooManyEvents.Error())
+		assert.Equal(t, maxBackgroundEvents+1, strings.Count(logs.String(), "it will not be delivered"), "every lost event is logged")
+	})
 }
 
 func TestAsyncPublisher_StopWaitsForBackgroundInserts(t *testing.T) {

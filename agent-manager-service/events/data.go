@@ -140,7 +140,9 @@ var dataFields = map[string][]string{
 	TypeMonitorRunFailed: slices.Concat(monitorRunData, []string{"run.error"}),
 }
 
-// anyField stands for every key of an object.
+// anyField stands for every key of an object whose value is a number, or null
+// for a number there is none of. The keys are not known here, so text under
+// them is not either.
 const anyField = "*"
 
 // fieldTree is a type's fields as nested sets; a leaf has no children.
@@ -188,7 +190,7 @@ func (t fieldTree) object(in map[string]any) map[string]any {
 	for key, value := range in {
 		sub, ok := t[key]
 		if !ok {
-			if sub, ok = t[anyField]; !ok {
+			if sub, ok = t[anyField]; !ok || !isNumberOrNull(value) {
 				continue
 			}
 		}
@@ -200,6 +202,11 @@ func (t fieldTree) object(in map[string]any) map[string]any {
 		return nil
 	}
 	return out
+}
+
+func isNumberOrNull(v any) bool {
+	_, number := v.(float64)
+	return number || v == nil
 }
 
 // value selects from one value, reporting false when it is not of the kind

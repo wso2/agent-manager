@@ -103,7 +103,8 @@ var offered = []service{
 	svc("smtp", "Email (SMTP)", "Email", "smtp://username:password@host:port/?fromaddress=from@example.com&toaddresses=to@example.com", "smtp", true, false),
 	statusOnly(withoutTitle(svc("pagerduty", "PagerDuty", "Incident", "pagerduty://[host[:port]]/integration-key", "pagerduty", false, true))),
 	svc("opsgenie", "Opsgenie", "Incident", "opsgenie://api.opsgenie.com/token?responders=team:ops", "opsgenie", false, true),
-	svc("ntfy", "ntfy", "Push", "ntfy://[username:password@]ntfy.sh/topic", "ntfy", true, true),
+	// The text is not written as Markdown, whatever the URL says.
+	withParam(svc("ntfy", "ntfy", "Push", "ntfy://[username:password@]ntfy.sh/topic", "ntfy", true, true), "markdown", "no"),
 	svc("gotify", "Gotify", "Push", "gotify://gotify-host/token", "gotify", true, true),
 	svc("pushover", "Pushover", "Push", "pushover://shoutrrr:apiToken@userKey/?devices=device", "pushover", false, true),
 	svc("twilio", "Twilio SMS", "SMS", "twilio://accountSID:authToken@fromNumber/toNumber", "twilio-sms", false, true),

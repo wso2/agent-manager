@@ -17,6 +17,7 @@
 package services
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 )
 
@@ -225,6 +227,31 @@ func TestEvaluateAlert_ConsecutiveBreachesAndReminders(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The database keeps microseconds: a run delivered again must still compare
+// equal to the time stored for it, and not count as another breach.
+func TestEvaluateAlert_RedeliveredRunCountsOnce(t *testing.T) {
+	e := events.New("evt-1", events.TypeMonitorRunSucceeded, events.ScopeAgent, "org", "p", "a", testRunTime.Add(123456789*time.Nanosecond))
+	e.Data = map[string]any{
+		"monitor": map[string]any{"id": uuid.NewString(), "name": "quality"},
+		"scores":  []any{map[string]any{"evaluator": "Helpfulness", "aggregations": map[string]any{"mean": 0.5}}},
+	}
+	raw, err := json.Marshal(e)
+	require.NoError(t, err)
+	run, ok := parseMonitorRunEvent(e, raw)
+	require.True(t, ok)
+
+	below := models.ScoreThreshold{Evaluator: "Helpfulness", Aggregation: "mean", Operator: models.ThresholdBelow, Value: 0.7}
+	alert := models.MonitorAlert{Thresholds: []models.ScoreThreshold{below}, ConsecutiveBreaches: 2}
+	first := evaluateAlert(&alert, run)
+	require.True(t, first.Evaluated)
+	stored := run.Time.Truncate(time.Microsecond)
+	alert.Breached, alert.BreachState, alert.LastEvaluatedAt = first.Breached, first.State, &stored
+
+	again := evaluateAlert(&alert, run)
+	assert.False(t, again.Evaluated)
+	assert.Empty(t, again.Notifications)
 }
 
 func TestEvaluateAlert_ThresholdsAreTrackedSeparately(t *testing.T) {

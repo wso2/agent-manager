@@ -89,9 +89,11 @@ func parseMonitorRunEvent(e events.Event, raw []byte) (monitorRunEvent, bool) {
 		return monitorRunEvent{}, false
 	}
 	run := monitorRunEvent{
-		EventID:     e.ID,
-		OrgID:       e.OrgID,
-		Time:        e.Time,
+		EventID: e.ID,
+		OrgID:   e.OrgID,
+		// As precise as the database keeps it, so a run delivered again is
+		// recognised by the time stored for it.
+		Time:        e.Time.Truncate(time.Microsecond),
 		Project:     e.Project,
 		Agent:       e.Agent,
 		Environment: e.Environment,
